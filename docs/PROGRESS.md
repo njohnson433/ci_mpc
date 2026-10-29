@@ -5,6 +5,16 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+- **2026-10-29 17:18 real FR3, resumed robot session: stage A in-motion tare closed-loop check PASSED (src-35).**
+  `mpc_free_space_session.sh approach --tare-after 0.01 --threshold 1.5`; logs ~/ci_mpc_runs/real/mpc_free/approach_1718,
+  session_20261029_171838 (robot_state.npz). 15 free-air descents (4 cm, smooth approach, caps 20 / 10 / 5 mm/s x 5),
+  live detector on: **0/15 stops, 0/15 offline triggers on O_F_ext_hat_K, 0/13 on the observer** (vs 15/15 with the top
+  tare, approach_1649). Live tare (Fz50 at 10 mm descended) 0.48-0.72 N, first descent 1.27 N. Peak 50 ms -Fz over the
+  tare: median 0.71 / 0.59 / 0.54 N at 20 / 10 / 5 mm/s, **worst 0.78 N (20 mm/s) = 1.9x margin to 1.5 N** (src-35
+  predicted worst 0.59 N / 2.5x; the 20 mm/s cap is the tight one). Observer: 2 descents (20 mm/s rep 1, 5 mm/s rep 4)
+  have no observer samples in the window (topic gaps; 86k observer vs 195k robot states), not a detector issue. No
+  reflex, no aborts, 1 'no MPC command' (end). Next: user chose the camera calibration (step 4a, Gemini 305, 9x12
+  checkerboard 30 mm under home) before `touch --reps 3`.
 - **2026-10-29 16:30-17:00 real FR3 session (src-54), PC shut down mid-session.** Logs: ~/ci_mpc_runs/real/mpc_free/
   {test_1630,test_1633,armid_1639,approach_1646,approach_1649}, session_20261029_* (robot_state.npz each),
   ~/ci_mpc_runs/real/breakaway/probe_1655, ~/ci_mpc_runs/real/session_20261029_163507 (hold + nudges).
