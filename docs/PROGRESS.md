@@ -184,7 +184,7 @@ Read this before starting work (and before re-investigating something "new").
   artefact; (3) Isaac scene: real joint friction / armature j7 0.046; (4) J^T check of the
   Cartesian breakaway from the joint values; (5) contact fixture (NIST board) for real contact runs.
 
-- **2026-10-29 18:18, stage A RUNNING (launched after the coordinator's "robot session ended"; PIDs 33753 / 33754):**
+- **2026-10-29 18:18, stage A RUNNING (launched after the coordinator's "robot session ended"; queue PIDs 33755 clean2 / 33756 heldout):**
   clean2 = `~/ci_mpc_runs/stageA/clean2` (TARE_FIX=1, NOISE_NAMES=hole, SETS "D1 H1 H2 H3 H5", CORES 16-23, domains 76);
   stage D resume = `~/ci_mpc_runs/stageA/heldout` (old values, SKIP_DONE=1, SETS "H1 H2 H3 H5", CORES 24-31, domains
   66, log queue2.out). Slots: stage B cores 0-11 + domains 160/180, src-0b cores 12-15; max 3 Isaac on the machine.
