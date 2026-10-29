@@ -5,6 +5,13 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+- **Next robot session TODO (2026-10-29, robot + src-5a):** (1) `touch --reps 3` (not run; book / box 3-5 cm under
+  the fingertips). (2) src-d9: `armid` rerun with z chirps 2-6 Hz (the arm model failed z at 3-5 Hz). (3) Nullspace
+  drift: j1 0.00 -> 0.25 rad, j7 +0.15 over the hand-eye run (damping only); consider a small nullspace stiffness
+  toward the start posture (controller change: sim check first). (4) Camera step 4b (hole vs board) + closer
+  hand-eye viewpoints. (5) CI-MPC push on the real cube once the offline eval supports it. Coordinate with src-5a.
+  Tonight's slots (src-5a): robot / push CI-MPC offline = cores 12-15 CPU only; stage A (src-29) 16-31, 2 Isaac,
+  domains 66/76; stage B (src-d9) 0-11, 1 Isaac, 160/180; machine cap 3 Isaac.
 - **2026-10-29 18:15 real FR3: SECOND CUBE PUSH with the fixes (55471aa; push_1815, `push --push-iters 1
   --push-height 0.025`, user ran it): moved 100.2 mm along +y (target 100), lateral 2.5 mm, yaw 1.7 deg.** TCP stayed on
   the line (x 0.4271 -> 0.4270, min 0.4264; was 7.3 mm drift), TCP 25 mm above the table (user: no need to go lower;
@@ -177,6 +184,15 @@ Read this before starting work (and before re-investigating something "new").
   artefact; (3) Isaac scene: real joint friction / armature j7 0.046; (4) J^T check of the
   Cartesian breakaway from the joint values; (5) contact fixture (NIST board) for real contact runs.
 
+- **2026-10-29 18:18, stage A RUNNING (launched after the coordinator's "robot session ended"; PIDs 33753 / 33754):**
+  clean2 = `~/ci_mpc_runs/stageA/clean2` (TARE_FIX=1, NOISE_NAMES=hole, SETS "D1 H1 H2 H3 H5", CORES 16-23, domains 76);
+  stage D resume = `~/ci_mpc_runs/stageA/heldout` (old values, SKIP_DONE=1, SETS "H1 H2 H3 H5", CORES 24-31, domains
+  66, log queue2.out). Slots: stage B cores 0-11 + domains 160/180, src-0b cores 12-15; max 3 Isaac on the machine.
+  - **Tare fix validated on hardware** (src-0b, approach_1718): in-motion tare after 10 mm + 1.5 N live detector,
+    false triggers 0/15 O_F_ext_hat_K, 0/13 observer (was 15/15); worst 0.78 N at 20 mm/s = 1.9x margin (offline
+    prediction 0.59 N / 2.5x: the margin is thinner than predicted but holds).
+  - Noted, not acted on: measured hand-eye chain error 1.36 mm rms / 3.05 mm max at 0.59 m (stage A's 2 mm camera hole
+    sigma is ~1 sigma of reality); the real camera has no 15 deg tilt (gemini305_sim.yaml differs). Sim unchanged.
 - **2026-10-29 evening, src-35: STOPPED (computer shut down). Stage A baselines + the approach tare fix.** Nothing
   running. Agreed plan (src-5e / user), in order:
   1. **DONE 2026-10-29 (after the reboot; queue + parser dry run, ramp logic emulated, no Isaac).** Descent counted from
