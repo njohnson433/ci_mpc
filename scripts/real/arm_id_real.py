@@ -458,6 +458,13 @@ if args.mode == "push":
         (cx, cy), (w, h), ang = cv2.minAreaRect(pts[:, :2].astype(np.float32))
         yaw = np.radians(ang)
         yaw = yaw - np.round(yaw / (np.pi / 2)) * np.pi / 2  # mod 90 deg, in [-45, 45)
+        # side faces on the camera side widen the outline toward the camera (push_1805: 57.7 x 52 mm, centre 4 mm
+        # off): the edges away from the camera are top-face edges -> centre = far edge - a/2 per box axis
+        Rb = np.array([[np.cos(yaw), -np.sin(yaw)], [np.sin(yaw), np.cos(yaw)]])
+        Lb = (pts[:, :2] - [cx, cy]) @ Rb
+        cam_b = (T_bc[:2, 3] - [cx, cy]) @ Rb
+        cL = np.array([Lb[:, j].max() - a / 2 if cam_b[j] < 0 else Lb[:, j].min() + a / 2 for j in range(2)])
+        cx, cy = np.array([cx, cy]) + Rb @ cL
         print(f"look {tag}: cube centre ({cx:.4f}, {cy:.4f}), yaw {np.degrees(yaw):.1f} deg, top face "
               f"{w * 1000:.1f} x {h * 1000:.1f} mm ({best[0]} px)", flush=True)
         return np.array([cx, cy, yaw])
@@ -477,8 +484,10 @@ if args.mode == "push":
     def push_once(k, s0, length):
         """one push of `length` along d_push from the measured cube pose s0 (heading = d_push, line contact)."""
         heading = np.arctan2(d_push[1], d_push[0])
-        th = s0[2] + np.round((heading - s0[2]) / (np.pi / 2)) * np.pi / 2  # the face whose normal is closest to d
-        n_ = np.array([np.cos(th), np.sin(th)])
+        # push along d itself, not along the face normal: the flat finger face (hand yaw fixed) turns a yawed cube flush
+        # and pushes it along d (along the face normal, a 4 deg cube would end ~7 mm off the line over 10 cm)
+        th = heading
+        n_ = d_push.copy()
         off = a / 2 + args.pusher_half  # cube centre to TCP along n_ while in contact
         pre = s0[:2] - n_ * (off + args.pre_contact)
         goto(f"p{k}_above", np.array([*pre, z_push + 0.08]))
@@ -506,7 +515,10 @@ if args.mode == "push":
             tp = t - t_contact
             if tp - plan["t_solve"] >= 0.05:  # 20 Hz MPC
                 tcp = fk(state["q"])[0][:2]
-                s_m = np.array([*(tcp + n_ * off), th])  # kinematic: cube = finger face + a/2 (sticking)
+                # kinematic: cube = finger face + a/2 (sticking), progress along the push only; the lateral stays on
+                # the reference line (push_1805: the measured lateral lag fed back, TCP drifted 7.3 mm, cube 4.8 mm)
+                prog = (tcp + n_ * off - s_start[:2]) @ n_
+                s_m = np.array([*(s_start[:2] + n_ * prog), th])
                 s_ref, ds_ref = line_reference(s_start, n_, args.push_speed, length, tp, cfg.horizon, cfg.dt)
                 u_ref = np.array([slider.nominal_input(s_ref[i], ds_ref[i], 0.0) for i in range(cfg.horizon)])
                 U, S, status = mpc.solve(s_m, 0.0, s_ref, u_ref)
