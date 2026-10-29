@@ -236,6 +236,12 @@ Read this before starting work (and before re-investigating something "new").
     (36385) failed H1 hole_elsewhere s1113-1115 + H2 s1201 within seconds each. Stopped 36385 + children and the daemon
     (exact PIDs), moved those 4 dirs to `_broken_boolbug_20261029/heldout_daemon/`, restarted. Lesson: after killing a
     run, `ROS_DOMAIN_ID=<d> ros2 daemon stop` (or kill that domain's daemon) before relaunching on the same domain.
+  - **clean2 D1 done (19:26): 19/20**, = old D1 v3 (0 mm / 1 N, same likelihood, identical hole estimates per seed):
+    same failure (s3: probes exhausted, 7.2 mm xy, 159 s), contact median 15.4 vs 16.1 s (paired, 19 both-ok: median
+    +1.8 s, mean +0.3 s), wrist peak median 9.7 vs 9.0 N, 0 ramp contacts in both. As expected from the sim no-op
+    (only the 1.5 N threshold differs): the tare fix costs nothing in sim.
+  - Stage D reference so far: H1 14/15 (all 5 conditions), H2 gear 1/5 (3 probe timeouts, 1 seated 8.9 mm short;
+    in the 1-3/5 range of earlier gear runs).
   - **Tare fix validated on hardware** (src-0b, approach_1718): in-motion tare after 10 mm + 1.5 N live detector,
     false triggers 0/15 O_F_ext_hat_K, 0/13 observer (was 15/15); worst 0.78 N at 20 mm/s = 1.9x margin (offline
     prediction 0.59 N / 2.5x: the margin is thinner than predicted but holds).
