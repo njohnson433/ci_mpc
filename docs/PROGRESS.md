@@ -5,6 +5,28 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+- **2026-10-29 evening: pushing CI-MPC (stage-B style) offline, overnight ablation queue running (9278029).**
+  `ci_mpc_planner/push_ci_mpc.py`: planar plant (box = rounded-square SDF, pusher = closed-finger outline points;
+  softplus normal force + regularized friction, ellipsoidal limit surface ground friction, arm stiction band),
+  quasi-static step by damped Newton, step gradients by the implicit function theorem (Jacobian = brute force to
+  2e-4), LM over 10 absolute set-points (dt 0.1 s), observer = the box equation driven by the measured pusher.
+  `scripts/push_ci_offline.py`: truth = the same plant with sharp contact (eps 0.05 mm, substeps <= 0.5 mm) and other
+  c / mu / f_max / initial yaw; first look noise 1 mm / 1 deg; controllers `line` (what ran on the robot),
+  `ci_obs` (robot-feasible), `ci_true` (true box state, upper bound). Bugs found on the way (each with mechanism):
+  1. rate relative to the reference step stalled the catch-up once the reference was held (box 95 of 100 mm) ->
+     plain damping + speed hinge (3 cm/s); 2. without a contact prior the cost is flat once the box is on the
+     reference: LM wandered off the face (retreat, sideways jumps, contact lost, no gradient) -> w_nom (pusher to the
+     face-centre contact point) + gap hinge + face hinge; 3. planning smoothing pushes from 1-2 mm before touch ->
+     `skin` offset calibrated so the force at zero gap = f_max (eps 0.5 / 1 / 2 mm -> skin 0.75 / 2.25 / 5.9 mm);
+     4. the sharp truth plant diverged on 10 mm set-point jumps -> substeps; 5. sim-script gating (observer ran before
+     contact, the MPC never started). **State at launch, 5 deg case:** ci_obs along -0.1..-0.3 mm, lateral -1.4..-2.5,
+     yaw <= 0.9 deg (= line: 0.2 / -1.9); **ci_true still stalls 18-22 mm short** (lateral wandering, contact lost
+     with a 7.5 mm gap; the truth plant may also jump the box under lateral sliding: unresolved). Small grid: ci_obs
+     score 1.32 vs line 1.18 (median |along| + |lat|): **no advantage over the straight line yet.**
+  Queue (cores 12-15, nice 10, src-5a slot): `setsid nohup scripts/queue_push_ci.sh ~/ci_mpc_runs/push_ci >
+  ~/ci_mpc_runs/push_ci.log 2>&1 < /dev/null &` (resumable). Phase 1: 14 configs one lever at a time (smoothing,
+  w_nom, w_gap, w_rate, w_speed, lm_iters, H, w_th, solve period) x 16 scenarios x ci_obs / ci_true + line; phase 2:
+  405-scenario grid for line, base, 2 best. Read: `python3 scripts/push_ci_summary.py ~/ci_mpc_runs/push_ci/{mid,full}`.
 - **Next robot session TODO (2026-10-29, robot + src-5a):** (1) `touch --reps 3` (not run; book / box 3-5 cm under
   the fingertips). (2) src-d9: `armid` rerun with z chirps 2-6 Hz (the arm model failed z at 3-5 Hz). (3) Nullspace
   drift: j1 0.00 -> 0.25 rad, j7 +0.15 over the hand-eye run (damping only); consider a small nullspace stiffness
