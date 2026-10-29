@@ -16,6 +16,8 @@
 #   approach  no MPC: arm_id_real.py approach: stage A smooth-approach descents in free air, false contact triggers ~3 min
 #   touch   no MPC: arm_id_real.py touch: descend onto a flat surface 3-5 cm under the fingertips, live contact detection,
 #           presses 0/1/2/3/0 N, back up (--reps N)
+#   handeye no MPC: arm_id_real.py handeye: also starts the Orbbec driver (~/orbbec_ws, Gemini 305 colour 1280x800,
+#           no depth); 22 poses around home over the checkerboard, image + q each; then handeye_calib.py   ~3 min
 #   e.g. mpc_free_space_session.sh all --step 0.08 --path-speed 0.08
 #        mpc_free_space_session.sh armid --axes x,z --freqs 0.5,2
 # Env: ROBOT_IP (192.168.1.200), ROS_DOMAIN_ID (61), GRIPPER=1 (load the Franka Hand gripper node).
@@ -29,6 +31,7 @@ case "$PRESET" in
   armid) DRIVER=arm ;;
   approach) DRIVER=approach ;;
   touch) DRIVER=touch ;;
+  handeye) DRIVER=handeye; CAMERA=1 ;;
   *) sed -n 2,20p "$0"; exit 1 ;;
 esac
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -54,8 +57,10 @@ uptime | grep -q "load average: [0-3][.,]" || echo "WARNING: machine load $(upti
 
 LAUNCH_PID=
 REC=
+CAM_PID=
 cleanup() {
   trap - EXIT INT TERM
+  [ -n "$CAM_PID" ] && kill -INT -- "-$CAM_PID" 2>/dev/null
   [ -n "$REC" ] && kill -INT "$REC" 2>/dev/null && wait "$REC" 2>/dev/null && tail -1 "$LOG/state_recorder.log"
   if [ -n "$LAUNCH_PID" ] && kill -0 "$LAUNCH_PID" 2>/dev/null; then
     echo "--- deactivating the controllers, stopping the launch"
@@ -83,6 +88,14 @@ for i in $(seq 60); do
   sleep 1
 done
 grep -q joint_state_broadcaster "$LOG/controllers.txt" || { echo "controller manager not up after 60 s"; exit 1; }
+
+if [ -n "$CAMERA" ]; then
+  source ~/orbbec_ws/install/local_setup.bash
+  echo "--- camera: orbbec_camera gemini_301_series (Gemini 305), log $LOG/camera.log"
+  setsid ros2 launch orbbec_camera gemini_301_series.launch.py color_width:=1280 color_height:=800 color_fps:=30 \
+    enable_depth:=false enable_point_cloud:=false > "$LOG/camera.log" 2>&1 &
+  CAM_PID=$!
+fi
 
 # background recorder: robot_state (q, tau_J, tau_J_d, tau_ext, motor position, O_F_ext_hat_K) at 200 Hz -> robot_state.npz
 python3 -u "$HERE/state_recorder.py" --out "$LOG/robot_state.npz" > "$LOG/state_recorder.log" 2>&1 &

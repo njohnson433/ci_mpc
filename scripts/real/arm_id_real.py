@@ -18,6 +18,11 @@
 #             each with 0.3 s ramps, and back up. Integral off throughout (it would wind up against the surface).
 #             Logged per hold: commanded K dz, -Fz of O_F_ext_hat_K and of the observer (minus the tare), first-touch
 #             peak (50 ms mean, 0.5 s after the trigger). Any 50 ms -Fz above --force-abort: straight to the retract.
+#   handeye   camera calibration data (stage A step 4a; wrist camera, checkerboard under home): glide through --he-poses
+#             set-points around home (translations up to 6 cm, tilts up to 0.25 rad, rz 0.4 rad), at each: 1 s settle,
+#             then the first --cam-topic frame received after it + q at that moment (arm static, so no time sync
+#             needed). Saves <out>/handeye/img_NN.png, poses.json (q, base-T-EE of the --ee-profile frame, set-point),
+#             camera_info.json. Calibrate offline with handeye_calib.py.
 # Needs: franka_hardware + cartesian_impedance_controller active, arm at the libfranka home pose; session script
 # mpc_free_space_session.sh armid | approach.
 # Results: <out>/arm_id.json (segments with start/end times, approach trigger counts) and raw.npz:
@@ -51,7 +56,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 AXES = {"x": 0, "y": 1, "z": 2, "rx": 3, "ry": 4, "rz": 5}
 
 p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-p.add_argument("mode", choices=["arm", "approach", "touch"])
+p.add_argument("mode", choices=["arm", "approach", "touch", "handeye"])
 p.add_argument("--axes", default="x,y,z,rx,ry,rz", help="arm: axes to excite")
 p.add_argument("--step", type=float, default=0.01, help="arm: translation step [m]")
 p.add_argument("--rot-step", type=float, default=0.05, help="arm: rotation step [rad]")
@@ -72,6 +77,8 @@ p.add_argument("--touch-speed", type=float, default=0.01, help="touch: descent s
 p.add_argument("--touch-depth", type=float, default=0.06, help="touch: give up below this descent [m]")
 p.add_argument("--press-forces", default="0,1,2,3,0", help="touch: set-point presses [N] (K_z dz)")
 p.add_argument("--force-abort", type=float, default=8.0, help="touch: retract above this 50 ms -Fz [N]")
+p.add_argument("--cam-topic", default="/camera/color", help="handeye: <topic>/image_raw + <topic>/camera_info")
+p.add_argument("--he-poses", type=int, default=0, help="handeye: use only the first N poses (0 = all)")
 p.add_argument("--integral", type=int, default=-1, help="integral_enabled (default: 0 for arm, 1 for approach)")
 p.add_argument("--rate", type=float, default=500.0, help="command rate [Hz]")
 p.add_argument("--abort-speed", type=float, default=0.2, help="[m/s]")
@@ -150,6 +157,20 @@ def on_obs(m):
 node.create_subscription(JointState, "/joint_states", on_js, qos_profile_sensor_data)
 node.create_subscription(FrankaRobotState, "/franka_robot_state_broadcaster/robot_state", on_rs, 100)
 node.create_subscription(WrenchStamped, "/cartesian_impedance_controller/external_wrench", on_obs, 100)
+cam = {"msg": None, "t": None, "info": None, "shots": []}
+if args.mode == "handeye":
+    from sensor_msgs.msg import CameraInfo, Image
+
+    def on_img(m):  # keep the message; decoding / PNG writing waits for finish() (the 500 Hz sender must not stall)
+        cam["msg"], cam["t"] = m, time.monotonic()
+
+    def on_info(m):
+        if cam["info"] is None:
+            cam["info"] = {"width": m.width, "height": m.height, "K": list(m.k), "D": list(m.d),
+                           "distortion_model": m.distortion_model, "frame_id": m.header.frame_id}
+
+    node.create_subscription(Image, args.cam_topic + "/image_raw", on_img, qos_profile_sensor_data)
+    node.create_subscription(CameraInfo, args.cam_topic + "/camera_info", on_info, qos_profile_sensor_data)
 pub = node.create_publisher(MpcCommand, "/cartesian_impedance_controller/mpc_command", qos_profile_sensor_data)
 out = {"mode": args.mode, "args": vars(args), "K": K, "D": D, "integral_enabled": integral, "config": cfg,
        "segments": []}
@@ -170,11 +191,32 @@ def finish(code):
                         rs_t=r[:, 0], rs_robot_t=r[:, 1], rs_mode=r[:, 2], rs_q=r[:, 3:10], rs_dq=r[:, 10:17],
                         rs_tau_J=r[:, 17:24], rs_tau_J_d=r[:, 24:31], rs_O_F_ext=r[:, 31:37],
                         obs_t=o[:, 0], obs_F=o[:, 1:7])
+    if cam["shots"]:
+        save_shots(os.path.join(args.out, "handeye"))
     json.dump(out, open(os.path.join(args.out, "arm_id.json"), "w"), indent=1)
     print(f"results: {args.out} ({len(a)} commands, {len(r)} robot states, {len(o)} observer samples)", flush=True)
     node.destroy_node()
     rclpy.try_shutdown()
     sys.exit(code)
+
+
+def save_shots(d):
+    import cv2
+    os.makedirs(d, exist_ok=True)
+    conv = {"rgb8": cv2.COLOR_RGB2BGR, "yuv422_yuy2": cv2.COLOR_YUV2BGR_YUY2, "yuv422": cv2.COLOR_YUV2BGR_UYVY}
+    poses = []
+    for i, (m, q, T, d6) in enumerate(cam["shots"]):
+        ch = 1 if m.encoding in ("mono8", "8UC1") else (2 if m.encoding.startswith("yuv422") else 3)
+        img = np.frombuffer(bytes(m.data), np.uint8).reshape(m.height, m.step)[:, :m.width * ch]
+        img = img.reshape(m.height, m.width, ch) if ch > 1 else img
+        if m.encoding in conv:
+            img = cv2.cvtColor(img, conv[m.encoding])
+        cv2.imwrite(os.path.join(d, f"img_{i:02d}.png"), img)
+        poses.append({"img": f"img_{i:02d}.png", "q": q.tolist(), "T_base_ee": T.tolist(), "setpoint_d6": list(d6),
+                      "stamp": m.header.stamp.sec + 1e-9 * m.header.stamp.nanosec, "encoding": m.encoding})
+    json.dump({"ee_profile": args.ee_profile, "poses": poses}, open(os.path.join(d, "poses.json"), "w"), indent=1)
+    json.dump(cam["info"], open(os.path.join(d, "camera_info.json"), "w"), indent=1)
+    print(f"handeye: {len(poses)} images -> {d}", flush=True)
 
 
 def abort(msg):
@@ -333,6 +375,55 @@ if args.mode == "arm":
             amp = min(amp_max, vel_max / (2 * np.pi * fr))
             sine(f"{name}_sin{fr:g}", ax, amp, fr)
             hold(1.0, f"{name}_sin{fr:g}_settle")
+    print("RESULT DONE", flush=True)
+    finish(0)
+
+if args.mode == "handeye":
+    # (translation [m], world-frame rotation vector [rad]) about home; checkerboard ~0.55 m under the camera, so a 0.25 rad
+    # tilt moves the view ~14 cm (board half-width 0.19 m, half field of view ~0.55 m). Rotations about 3 axes for AX=XB.
+    HE = [(0, 0, 0, 0, 0, 0), (0, 0, .05, 0, 0, 0), (0, 0, -.03, 0, 0, 0),
+          (.05, 0, 0, 0, 0, 0), (-.05, 0, 0, 0, 0, 0), (0, .05, 0, 0, 0, 0), (0, -.05, 0, 0, 0, 0),
+          (0, 0, 0, .2, 0, 0), (0, 0, 0, -.2, 0, 0), (0, 0, 0, 0, .2, 0), (0, 0, 0, 0, -.2, 0),
+          (0, 0, 0, 0, 0, .4), (0, 0, 0, 0, 0, -.4),
+          (.04, .04, .03, .15, -.15, .3), (-.04, .04, .03, .15, .15, -.3),
+          (.04, -.04, .03, -.15, -.15, -.3), (-.04, -.04, .03, -.15, .15, .3),
+          (.03, 0, -.02, 0, .25, .2), (-.03, 0, -.02, 0, -.25, -.2),
+          (0, .03, -.02, .25, 0, .2), (0, -.03, -.02, -.25, 0, -.2), (0, 0, 0, 0, 0, 0)]
+    HE = HE[:args.he_poses] if args.he_poses > 0 else HE
+    t_end = time.monotonic() + 5
+    while cam["msg"] is None and time.monotonic() < t_end:
+        hold(0.2, "wait_camera")
+    if cam["msg"] is None:
+        abort(f"no image on {args.cam_topic}/image_raw (camera driver running, ROS_DOMAIN_ID?)")
+    d_prev = np.zeros(6)
+    for i, d6 in enumerate(HE):
+        d6 = np.array(d6, dtype=float)
+        p0, R0_ = offset(d_prev)
+        p1, R1 = offset(d6)
+        dp_, dr_ = p1 - p0, pin.log3(R1 @ R0_.T)
+        T = max(2.0, np.linalg.norm(dp_) / 0.03, np.linalg.norm(dr_) / 0.25)  # <= ~5 cm/s, ~0.4 rad/s peak
+
+        def move(t, p0=p0, R0_=R0_, dp_=dp_, dr_=dr_, T=T):
+            s = min(t / T, 1.0)
+            a = 0.5 - 0.5 * np.cos(np.pi * s)
+            da = 0.5 * np.pi / T * np.sin(np.pi * s) if s < 1 else 0.0
+            return p0 + a * dp_, pin.exp3(a * dr_) @ R0_, da * dp_, da * dr_
+        run(f"he_move_{i}", T, move)
+        run(f"he_settle_{i}", 1.0, lambda t: (p1, R1, np.zeros(3), np.zeros(3)))
+        t_req = time.monotonic()
+        run(f"he_capture_{i}", 2.0, lambda t: (p1, R1, np.zeros(3), np.zeros(3)),
+            until=lambda: cam["t"] is not None and cam["t"] > t_req + 0.1)
+        if cam["t"] is None or cam["t"] <= t_req + 0.1:
+            abort(f"pose {i}: no camera frame within 2 s")
+        q = state["q"].copy()
+        dq = max(abs(np.array(rs[-1][10:17]))) if rs else float("nan")
+        pe, Re = fk(q)
+        T_be = np.eye(4)
+        T_be[:3, :3], T_be[:3, 3] = Re, pe
+        cam["shots"].append((cam["msg"], q, T_be, d6.tolist()))
+        print(f"pose {i}: set-point {np.round(d6, 3).tolist()}, TCP off by "
+              f"{np.linalg.norm(pe - p1) * 1000:.1f} mm, max |dq| {dq:.4f} rad/s", flush=True)
+        d_prev = d6
     print("RESULT DONE", flush=True)
     finish(0)
 
