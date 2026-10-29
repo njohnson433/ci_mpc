@@ -1,0 +1,145 @@
+#!/usr/bin/env python3
+# Offline closed loop for the real cube push (2026-10-29: 5 cm cube, closed gripper, 10 cm along +y, 2 cm/s), no Isaac.
+# "Truth" = push_ci_mpc.PushPlant with sharp contact and other box / friction parameters than the planner; the camera
+# looks once before the push (noise) and the pusher (TCP) is measured exactly. Controllers:
+#   line     what ran on the robot (push_1815): set-point straight along +y from 2 cm behind the looked face, at the
+#            push speed, the lateral fixed at the looked centre
+#   ci_obs   push_ci_mpc.PushCiMpc from first contact (creep in until the model gap < 1 mm), box state from the plant
+#            observer driven by the measured pusher (what the robot can do: the wrist camera cannot see the cube)
+#   ci_true  the same MPC on the true box state (upper bound: in-push tracking)
+# Metrics after the push: true box error to the target (look + 100 mm along +y): along, lateral, yaw.
+#   push_ci_offline.py --out runs.jsonl [--ctrl line,ci_obs,ci_true] [--grid small|full] [--shard i/n]
+import argparse
+import itertools
+import json
+import time
+
+import numpy as np
+
+from ci_mpc_planner.push_ci_mpc import PushCiMpc, PushMpcConfig, PushPlant, PushPlantParams, line_ref
+
+p = argparse.ArgumentParser()
+p.add_argument("--out", required=True)
+p.add_argument("--ctrl", default="line,ci_obs,ci_true")
+p.add_argument("--grid", default="small", choices=["small", "mid", "full"])
+p.add_argument("--shard", default="0/1")
+p.add_argument("--speed", type=float, default=0.02)
+p.add_argument("--length", type=float, default=0.10)
+p.add_argument("--dt", type=float, default=0.02, help="truth / control step [s]")
+p.add_argument("--solve-period", type=float, default=0.2)
+p.add_argument("--set", nargs="*", default=[], help="PushMpcConfig overrides name=value")
+p.add_argument("--model", nargs="*", default=[], help="planner PushPlantParams overrides name=value")
+p.add_argument("--hold", type=float, default=3.0, help="time after the reference ends [s]")
+p.add_argument("--trace", default="", help="ctrl,c,mu,f_max,yaw,seed: run one case, print the states")
+p.add_argument("--look-noise", default="0.001,1.0", help="first look noise std: xy [m], yaw [deg]")
+args = p.parse_args()
+
+A = 0.05
+HALF = 0.010
+D = np.array([0.0, 1.0])
+
+
+def truth_plant(c, mu, f_max):
+    return PushPlant(PushPlantParams(eps=5e-5, k_c=2e4, mu=mu, f_max=f_max, c=c, v_eps=1e-5, v_g=1e-5, max_du=5e-4))
+
+
+def run(ctrl, c, mu, f_max, yaw_deg, seed):
+    rng = np.random.default_rng(seed)
+    truth = truth_plant(c, mu, f_max)
+    s_true = np.array([0.0, 0.0, np.radians(yaw_deg)])
+    nxy, nth = (float(v) for v in args.look_noise.split(","))
+    look = s_true + np.r_[rng.normal(0, nxy, 2), np.radians(rng.normal(0, nth))]
+    look[2] = look[2] - np.round(look[2] / (np.pi / 2)) * np.pi / 2
+    target = look[:2] + D * args.length
+    off = A / 2 + HALF
+    p = look[:2] - D * (off + 0.02)
+    z = np.r_[p, s_true]
+    T_total = 0.02 / args.speed + args.length / args.speed + args.hold
+    n_steps = int(T_total / args.dt)
+    mp = PushPlantParams()
+    for kv in args.model:
+        k, v = kv.split("=")
+        setattr(mp, k, float(v))
+    model = PushPlant(mp)
+    cfg = PushMpcConfig()
+    for kv in args.set:
+        k, v = kv.split("=")
+        setattr(cfg, k, type(getattr(cfg, k))(float(v)))
+    mpc = PushCiMpc(model, cfg)
+    s_est = np.r_[look[:2], 0.0]  # the planner's box: looked centre, yaw 0 (the flat pusher turns it flush)
+    t_mpc0, U, t_plan = None, None, -1.0
+    solve_ms = []
+    u = p.copy()
+    for i in range(n_steps):
+        t = i * args.dt
+        if ctrl == "line":
+            u = look[:2] - D * (off + 0.02) + D * min(args.speed * t, 0.02 + args.length)
+            u[0] = look[0]
+        else:
+            if t_mpc0 is None:  # creep in at the push speed until the model sees contact (gap < 1 mm)
+                s_plan = s_true if ctrl == "ci_true" else s_est
+                gap = model.box_sdf(z[:2] + model.P, s_plan)[0].min()
+                if gap < 0.001:
+                    t_mpc0 = t
+                    s_start = s_plan.copy()
+                else:
+                    u = u + D * args.speed * args.dt
+            if t_mpc0 is not None:
+                tp = t - t_mpc0
+                if tp - t_plan >= args.solve_period - 1e-9:
+                    s_plan = s_true if ctrl == "ci_true" else s_est
+                    # reference from the looked start, moving toward the target at the push speed
+                    S_ref = line_ref(np.r_[s_start[:2], 0.0], D, args.speed,
+                                     max(0.0, (target - s_start[:2]) @ D), tp, mpc.cfg.H, mpc.cfg.dt)
+                    t0 = time.perf_counter()
+                    U, info = mpc.solve(np.r_[z[:2], s_plan], S_ref)
+                    solve_ms.append((time.perf_counter() - t0) * 1e3)
+                    t_plan = tp
+                k = min(int((tp - t_plan) / mpc.cfg.dt), mpc.cfg.H - 1)
+                a = (tp - t_plan - k * mpc.cfg.dt) / mpc.cfg.dt
+                u_prev = z[:2] if k == 0 else U[k - 1]
+                u = u_prev + min(a, 1.0) * (U[k] - u_prev) if k == 0 else U[k - 1] + a * (U[k] - U[k - 1])
+        if args.trace and i % 10 == 0:
+            print(f"t {t:.1f} u {np.round(u * 1e3, 1)} p {np.round(z[:2] * 1e3, 1)} box {np.round(z[2:4] * 1e3, 1)} "
+                  f"th {np.degrees(z[4]):.1f} est {np.round(s_est * 1e3, 1)} mpc {t_mpc0 is not None}")
+        p_prev = z[:2].copy()
+        z = truth.step(z, u)
+        if ctrl == "ci_obs" and t_mpc0 is not None:  # nothing touches the box before the first contact
+            s_est = model.track(s_est, p_prev, z[:2])
+    e = z[2:4] - target
+    return {"ctrl": ctrl, "c": c, "mu": mu, "f_max": f_max, "yaw0_deg": yaw_deg, "seed": seed,
+            "along_mm": float(e @ D) * 1e3, "lat_mm": float(e @ np.array([-D[1], D[0]])) * 1e3,
+            "yaw_deg": float(np.degrees(z[4])), "look_err_mm": float(np.linalg.norm(look[:2] - s_true[:2]) * 1e3),
+            "est_err_mm": float(np.linalg.norm(s_est[:2] - z[2:4]) * 1e3) if ctrl == "ci_obs" else None,
+            "solve_ms_med": float(np.median(solve_ms)) if solve_ms else None}
+
+
+if args.trace:
+    c_, *g_ = args.trace.split(",")
+    print(run(c_, *(float(v) for v in g_[:4]), int(g_[4])))
+    raise SystemExit
+if args.grid == "small":
+    grid = list(itertools.product([0.028], [0.3], [0.5], [0, 5], [0]))
+elif args.grid == "mid":  # 16 scenarios for the ablation queue
+    grid = list(itertools.product([0.02, 0.035], [0.2, 0.5], [0.5], [-5, 0, 5, 10], [0]))
+else:
+    grid = list(itertools.product([0.02, 0.028, 0.035], [0.2, 0.3, 0.5], [0.3, 0.5, 1.0], [-10, -5, 0, 5, 10], [0, 1, 2]))
+i_sh, n_sh = (int(v) for v in args.shard.split("/"))
+jobs = [(c, g) for c in args.ctrl.split(",") for g in grid][i_sh::n_sh]
+done = set()
+try:
+    for line in open(args.out):
+        r = json.loads(line)
+        done.add((r["ctrl"], r["c"], r["mu"], r["f_max"], r["yaw0_deg"], r["seed"]))
+except FileNotFoundError:
+    pass
+with open(args.out, "a") as fo:
+    for ctrl, g in jobs:
+        if (ctrl, *g) in done:
+            continue
+        t0 = time.time()
+        r = run(ctrl, *g)
+        r["wall_s"] = time.time() - t0
+        fo.write(json.dumps(r) + "\n")
+        fo.flush()
+        print(json.dumps(r), flush=True)
