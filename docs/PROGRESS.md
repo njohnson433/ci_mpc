@@ -5,6 +5,26 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+- **2026-10-29 17:38 real FR3: wrist-camera hand-eye calibration (stage A step 4a) done; step 4b (hole) open.**
+  Camera = Orbbec Gemini 305 (USB 3, fw 1.0.70). apt `ros-humble-orbbec-camera` 2.9.3 is broken on the ROS mirror
+  (index lists a .deb that 404s), so OrbbecSDK_ROS2 v2-main (2.10.6) is built from source in `~/orbbec_ws`
+  (`gemini_301_series.launch.py`; udev rules installed). Code c31b37b: `mpc_free_space_session.sh handeye` (driver
+  1280x800 colour, no depth; 22 static poses around home: +-5 cm, tilts 0.2-0.25 rad, rz +-0.4 rad, combos; 1 s
+  settle, image + q) and `handeye_calib.py` (8x11 inner corners / 30 mm, PnP, calibrateHandEye x5, board-in-base
+  spread; `--selftest` synthetic 0.6 mm). Run ~/ci_mpc_runs/real/mpc_free/handeye_1737/handeye (handeye.json).
+  - 22/22 boards detected; PnP reprojection 0.10 px median with the factory intrinsics (own calibrateCamera 0.076 px,
+    fx 616.7 vs factory 613.4 = 0.5 %); factory intrinsics kept (spread 1.36 vs 1.41 mm with own).
+  - **EE-T-cam** (EE = Desk profile frame; Horaud, all 5 methods within 1 mm): t = (55.8, -9.9, -81.6) mm, camera x/y
+    rotated 90 deg about EE z.
+  - **Geometric error of the chain** (board pose in base from every image, camera ~0.59 m above the board): corner
+    rms **1.36 mm**, max 3.05 mm; board centre std x/y/z 0.84 / 0.94 / 0.45 mm (range 3.1 / 4.4 / 2.0 mm); rotation max
+    6.3 mrad. Per image 0.25-2.74 mm, largest at the 0.25 rad tilts (img 19/20). Within stage A's assumed 2 mm hole
+    error as 1 sigma, but max-case ~3-4 mm at 0.6 m. Next: closer viewpoints (error scales with distance), 4b hole.
+  - **Nullspace drift seen:** start vs end at home (same set-point): j1 0.001 -> 0.247 rad, j7 0.786 -> 0.931 (the
+    elbow jumped at the first combined pose and stayed: nullspace damping only, no stiffness), EE orientation 11 mrad
+    off the set-point (rot. K 130 / 45). FK accounts for it, but the two home images disagree by 2.1 mm in the base
+    frame = configuration-dependent kinematic / camera-mount error; it is in the spread above.
+  Next: `touch --reps 3` (book / box 3-5 cm under the fingertips), then the robot session ends.
 - **2026-10-29 17:18 real FR3, resumed robot session: stage A in-motion tare closed-loop check PASSED (src-35).**
   `mpc_free_space_session.sh approach --tare-after 0.01 --threshold 1.5`; logs ~/ci_mpc_runs/real/mpc_free/approach_1718,
   session_20261029_171838 (robot_state.npz). 15 free-air descents (4 cm, smooth approach, caps 20 / 10 / 5 mm/s x 5),
