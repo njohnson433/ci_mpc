@@ -23,6 +23,15 @@
 #             then the first --cam-topic frame received after it + q at that moment (arm static, so no time sync
 #             needed). Saves <out>/handeye/img_NN.png, poses.json (q, base-T-EE of the --ee-profile frame, set-point),
 #             camera_info.json. Calibrate offline with handeye_calib.py.
+#   push      stage-2 pushing on the real arm (pusher_slider.PushingMpc): a red --cube-size cube on the table, gripper
+#             closed (session script GRIPPER=1). Look: from home, red mask (compact blob) -> contour rays (factory
+#             intrinsics, --handeye EE-T-cam, FK at the frame) cut with the plane table + cube size -> centre, yaw
+#             (mod 90). Push: pre-contact --pre-contact behind the face (TCP --push-height above the table), creep in,
+#             then the MPC along --push-dir for the remaining distance to the target (first look + --push-length). The
+#             wrist camera cannot see the cube at push height, so the slider state in the push is kinematic: while
+#             the flat finger face sticks, cube = finger face + a/2, yaw = the first look. Retreat, back home, look
+#             again; another push for the rest if the error along the push is above --push-tol (--push-iters).
+#             Safety: workspace box instead of --box, |F_ext| (50 ms, minus the tare at the start) > --force-abort.
 # Needs: franka_hardware + cartesian_impedance_controller active, arm at the libfranka home pose; session script
 # mpc_free_space_session.sh armid | approach.
 # Results: <out>/arm_id.json (segments with start/end times, approach trigger counts) and raw.npz:
@@ -56,7 +65,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 AXES = {"x": 0, "y": 1, "z": 2, "rx": 3, "ry": 4, "rz": 5}
 
 p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-p.add_argument("mode", choices=["arm", "approach", "touch", "handeye"])
+p.add_argument("mode", choices=["arm", "approach", "touch", "handeye", "push"])
 p.add_argument("--axes", default="x,y,z,rx,ry,rz", help="arm: axes to excite")
 p.add_argument("--step", type=float, default=0.01, help="arm: translation step [m]")
 p.add_argument("--rot-step", type=float, default=0.05, help="arm: rotation step [rad]")
@@ -79,6 +88,17 @@ p.add_argument("--press-forces", default="0,1,2,3,0", help="touch: set-point pre
 p.add_argument("--force-abort", type=float, default=8.0, help="touch: retract above this 50 ms -Fz [N]")
 p.add_argument("--cam-topic", default="/camera/color", help="handeye: <topic>/image_raw + <topic>/camera_info")
 p.add_argument("--he-poses", type=int, default=0, help="handeye: use only the first N poses (0 = all)")
+p.add_argument("--handeye", default=os.path.expanduser("~/ci_mpc_runs/real/mpc_free/handeye_1737/handeye/handeye.json"))
+p.add_argument("--cube-size", type=float, default=0.05, help="push: cube edge [m]")
+p.add_argument("--table-z", type=float, default=0.012, help="push: table height in base [m] (2026-10-29 depth + board)")
+p.add_argument("--push-dir", default="0,1", help="push: direction (base xy)")
+p.add_argument("--push-length", type=float, default=0.10, help="push: [m]")
+p.add_argument("--push-speed", type=float, default=0.02, help="push: reference speed [m/s]")
+p.add_argument("--push-height", type=float, default=0.013, help="push: TCP (fingertip end) above the table [m]")
+p.add_argument("--pusher-half", type=float, default=0.010, help="push: TCP to the closed fingers' outer face [m]")
+p.add_argument("--pre-contact", type=float, default=0.02, help="push: start this far behind the face [m]")
+p.add_argument("--push-tol", type=float, default=0.003, help="push: push again if the error along the push is larger")
+p.add_argument("--push-iters", type=int, default=2, help="push: max pushes")
 p.add_argument("--integral", type=int, default=-1, help="integral_enabled (default: 0 for arm, 1 for approach)")
 p.add_argument("--rate", type=float, default=500.0, help="command rate [Hz]")
 p.add_argument("--abort-speed", type=float, default=0.2, help="[m/s]")
@@ -158,7 +178,7 @@ node.create_subscription(JointState, "/joint_states", on_js, qos_profile_sensor_
 node.create_subscription(FrankaRobotState, "/franka_robot_state_broadcaster/robot_state", on_rs, 100)
 node.create_subscription(WrenchStamped, "/cartesian_impedance_controller/external_wrench", on_obs, 100)
 cam = {"msg": None, "t": None, "info": None, "shots": []}
-if args.mode == "handeye":
+if args.mode in ("handeye", "push"):
     from sensor_msgs.msg import CameraInfo, Image
 
     def on_img(m):  # keep the message; decoding / PNG writing waits for finish() (the 500 Hz sender must not stall)
@@ -241,6 +261,7 @@ def publish(pos, R, v, w):
 
 
 watch = {"prev": None}
+guard = {"tare": None}  # push: O_F_ext force at the start (50 ms mean)
 
 
 def check(x_cmd):
@@ -252,7 +273,15 @@ def check(x_cmd):
     if state["mode"] not in (None, 2):
         abort(f"robot left Move mode: {MODES.get(state['mode'], state['mode'])} (see launch.log)")
     x = fk(state["q"])[0]
-    if np.linalg.norm(x - P_HOME) > args.box:
+    if args.mode == "push":
+        lo, hi = np.array([0.25, -0.15, args.table_z + 0.006]), np.array([0.62, 0.30, 0.60])
+        if (x < lo).any() or (x > hi).any():
+            abort(f"TCP {np.round(x, 3).tolist()} outside the push workspace {lo.round(3).tolist()} - {hi.tolist()}")
+        if guard["tare"] is not None:
+            f = [row[31:34] for row in rs[-80:] if row[0] > now - 0.05]
+            if f and np.linalg.norm(np.mean(f, 0) - guard["tare"]) > args.force_abort:
+                abort(f"|F_ext| {np.linalg.norm(np.mean(f, 0) - guard['tare']):.1f} N > {args.force_abort} N")
+    elif np.linalg.norm(x - P_HOME) > args.box:
         abort(f"TCP {np.round(x, 3).tolist()} is > {args.box * 1000:.0f} mm from home")
     if np.linalg.norm(x - x_cmd) > args.abort_dev:
         abort(f"TCP {np.linalg.norm(x - x_cmd) * 1000:.1f} mm from the command")
@@ -324,6 +353,10 @@ def sine(name, ax, amp, freq):
     run(name, T, f, axis=ax, amp=amp, freq=freq)
 
 
+if args.mode == "push":  # imported before streaming (110 ms import gap after hold_start in the smoke test)
+    import cv2
+    from ci_mpc_planner.pusher_slider import PusherSlider, PushingMpc, PushingMpcConfig, SliderParams, line_reference
+
 # --- start
 # no cyclic garbage here; the collector's full passes over the growing logs stalled the sender 23 -> 151 ms every ~37 s
 # (armid_1639, 2026-10-29), and the controller holds after 50 ms without a command
@@ -375,6 +408,148 @@ if args.mode == "arm":
             amp = min(amp_max, vel_max / (2 * np.pi * fr))
             sine(f"{name}_sin{fr:g}", ax, amp, fr)
             hold(1.0, f"{name}_sin{fr:g}_settle")
+    print("RESULT DONE", flush=True)
+    finish(0)
+
+if args.mode == "push":
+    T_ec = np.array(json.load(open(args.handeye))["T_ee_cam"])
+    a = args.cube_size
+    d_push = np.array([float(v) for v in args.push_dir.split(",")])
+    d_push /= np.linalg.norm(d_push)
+    z_push = args.table_z + args.push_height
+    out["push"] = []
+
+    def look(tag):
+        """cube [x, y, yaw] from the next camera frame (arm static at home)."""
+        hold(1.0, f"look_settle_{tag}")
+        t_req = time.monotonic()
+        run(f"look_{tag}", 2.0, lambda t: (P_HOME, R_HOME, np.zeros(3), np.zeros(3)),
+            until=lambda: cam["t"] is not None and cam["t"] > t_req + 0.1)
+        m, q = cam["msg"], state["q"].copy()
+        if m is None or cam["t"] <= t_req + 0.1 or cam["info"] is None:
+            abort("no camera frame / camera_info")
+        img = np.frombuffer(bytes(m.data), np.uint8).reshape(m.height, m.step)[:, :m.width * 3]
+        img = cv2.cvtColor(img.reshape(m.height, m.width, 3), cv2.COLOR_RGB2BGR)
+        os.makedirs(args.out, exist_ok=True)
+        cv2.imwrite(os.path.join(args.out, f"look_{tag}.png"), img)
+        hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+        mask = (((hsv[..., 0] < 8) | (hsv[..., 0] > 170)) & (hsv[..., 1] > 120) & (hsv[..., 2] > 60)).astype(np.uint8)
+        mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
+        n, lab, st, _ = cv2.connectedComponentsWithStats(mask)
+        best = None
+        for i in range(1, n):  # compact square blob (the red ring at the table edge is long and hollow)
+            if st[i, 4] < 300:
+                continue
+            cnt = cv2.findContours((lab == i).astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0][0]
+            (_, _), (w, h), _ = cv2.minAreaRect(cnt)
+            if st[i, 4] / (w * h) > 0.8 and min(w, h) / max(w, h) > 0.7 and (best is None or st[i, 4] > best[0]):
+                best = (st[i, 4], cnt.reshape(-1, 2))
+        if best is None:
+            abort(f"look {tag}: no red cube in the image")
+        pe, Re = fk(q)
+        T_bc = np.eye(4)
+        T_bc[:3, :3], T_bc[:3, 3] = Re, pe
+        T_bc = T_bc @ T_ec
+        K_ = np.array(cam["info"]["K"]).reshape(3, 3)
+        ray = cv2.undistortPoints(best[1].astype(np.float64)[:, None], K_, np.array(cam["info"]["D"])).reshape(-1, 2)
+        ray = (T_bc[:3, :3] @ np.c_[ray, np.ones(len(ray))].T).T
+        z_top = args.table_z + a
+        pts = T_bc[:3, 3] + ray * ((z_top - T_bc[2, 3]) / ray[:, 2])[:, None]  # top-face outline on its plane
+        (cx, cy), (w, h), ang = cv2.minAreaRect(pts[:, :2].astype(np.float32))
+        yaw = np.radians(ang)
+        yaw = yaw - np.round(yaw / (np.pi / 2)) * np.pi / 2  # mod 90 deg, in [-45, 45)
+        print(f"look {tag}: cube centre ({cx:.4f}, {cy:.4f}), yaw {np.degrees(yaw):.1f} deg, top face "
+              f"{w * 1000:.1f} x {h * 1000:.1f} mm ({best[0]} px)", flush=True)
+        return np.array([cx, cy, yaw])
+
+    def goto(name, p_to, speed=0.05):
+        p_from = fk(state["q"])[0] if not sent else np.array(sent[-1][1:4])
+        dp_ = p_to - p_from
+        T = max(1.0, 1.875 * np.linalg.norm(dp_) / speed)  # min-jerk peak speed = speed
+
+        def f(t):
+            s_ = min(t / T, 1.0)
+            h_ = 10 * s_ ** 3 - 15 * s_ ** 4 + 6 * s_ ** 5
+            dh = (30 * s_ ** 2 - 60 * s_ ** 3 + 30 * s_ ** 4) / T if s_ < 1 else 0.0
+            return p_from + h_ * dp_, R_HOME, dh * dp_, np.zeros(3)
+        run(name, T + 0.3, f)
+
+    def push_once(k, s0, length):
+        """one push of `length` along d_push from the measured cube pose s0 (heading = d_push, line contact)."""
+        heading = np.arctan2(d_push[1], d_push[0])
+        th = s0[2] + np.round((heading - s0[2]) / (np.pi / 2)) * np.pi / 2  # the face whose normal is closest to d
+        n_ = np.array([np.cos(th), np.sin(th)])
+        off = a / 2 + args.pusher_half  # cube centre to TCP along n_ while in contact
+        pre = s0[:2] - n_ * (off + args.pre_contact)
+        goto(f"p{k}_above", np.array([*pre, z_push + 0.08]))
+        goto(f"p{k}_down", np.array([*pre, z_push]), speed=0.03)
+        hold(0.5, f"p{k}_settle", pos=np.array([*pre, z_push]))
+        f0 = [row[31:34] for row in rs[-80:] if row[0] > time.monotonic() - 0.05]
+        guard["tare"] = np.mean(f0, 0)
+        # MPC: sticking line contact at p_y 0; slider state from the TCP while in contact. The flat finger face keeps
+        # the cube's yaw (line contact), and the kinematic state cannot see a rotation, so v_t is pinned to ~0 and the
+        # pusher keeps the first-look yaw: the MPC sets the push speed along the path (smoke test with the point-contact
+        # v_t free: the predicted rotation fed back as 14 mm lateral drift).
+        sp = SliderParams(a=a, c=0.56 * a, mu_p=0.3, f_max=0.5)  # c / a as fitted in Isaac (0.045 / 0.08)
+        slider = PusherSlider(sp)
+        cfg = PushingMpcConfig(v_n_max=0.04, v_t_max=1e-4, horizon=30)  # 30: 20-28 ms solves at 50
+        mpc = PushingMpc(slider, cfg)
+        s_start = np.array([*s0[:2], th])
+        t_contact = args.pre_contact / args.push_speed  # creep at the push speed until the face is reached
+        T_total = t_contact + length / args.push_speed + 1.0
+        plan = {"t0": None, "U": None, "S": None, "t_solve": -1.0}
+        log = []
+
+        def f(t):
+            if t < t_contact:  # free motion up to the face
+                return np.array([*(pre + n_ * args.push_speed * t), z_push]), R_HOME, np.r_[n_ * args.push_speed, 0], np.zeros(3)
+            tp = t - t_contact
+            if tp - plan["t_solve"] >= 0.05:  # 20 Hz MPC
+                tcp = fk(state["q"])[0][:2]
+                s_m = np.array([*(tcp + n_ * off), th])  # kinematic: cube = finger face + a/2 (sticking)
+                s_ref, ds_ref = line_reference(s_start, n_, args.push_speed, length, tp, cfg.horizon, cfg.dt)
+                u_ref = np.array([slider.nominal_input(s_ref[i], ds_ref[i], 0.0) for i in range(cfg.horizon)])
+                U, S, status = mpc.solve(s_m, 0.0, s_ref, u_ref)
+                if U is not None:
+                    plan.update(t0=tp, U=U, S=S)
+                plan["t_solve"] = tp
+                log.append([tp, *s_m, *s_ref[0], *(U[0] if U is not None else [np.nan, np.nan])])
+            if plan["U"] is None:
+                return np.array([*(s_start[:2] - n_ * off), z_push]), R_HOME, np.zeros(3), np.zeros(3)
+            tau = min(max(0.0, tp - plan["t0"]), cfg.dt * cfg.horizon - 1e-9)
+            i = int(tau / cfg.dt)
+            al = (tau - i * cfg.dt) / cfg.dt
+            s_ = plan["S"][i] + al * (plan["S"][i + 1] - plan["S"][i])
+            xy = s_[:2] - n_ * off
+            return np.array([*xy, z_push]), R_HOME, np.r_[n_ * plan["U"][i][0], 0.0], np.zeros(3)
+        run(f"p{k}_push", T_total, f, length=length)
+        end = np.array(sent[-1][1:4])
+        guard["tare"] = None
+        goto(f"p{k}_back", np.array([*(end[:2] - n_ * args.pre_contact), z_push]), speed=0.02)
+        goto(f"p{k}_up", np.array([*(end[:2] - n_ * args.pre_contact), z_push + 0.08]))
+        goto(f"p{k}_home", P_HOME, speed=0.08)
+        return np.array(log)
+
+    s_first = look("0")
+    target = s_first[:2] + d_push * args.push_length
+    s_now, length = s_first, args.push_length
+    for k in range(args.push_iters):
+        print(f"push {k}: {length * 1000:.1f} mm along {d_push.round(3).tolist()} from ({s_now[0]:.4f}, {s_now[1]:.4f})",
+              flush=True)
+        lg = push_once(k, s_now, length)
+        s_now = look(str(k + 1))
+        e = s_now[:2] - target
+        along, lateral = float(e @ d_push), float(e @ np.array([-d_push[1], d_push[0]]))
+        moved = float((s_now[:2] - s_first[:2]) @ d_push)
+        print(f"after push {k}: moved {moved * 1000:.1f} mm along the push (target {args.push_length * 1000:.0f}); "
+              f"error along {along * 1000:.1f} mm, lateral {lateral * 1000:.1f} mm, yaw "
+              f"{np.degrees(s_now[2] - s_first[2]):.1f} deg", flush=True)
+        out["push"].append({"k": k, "length": length, "cube_after": s_now.tolist(), "target": target.tolist(), "err_along": along,
+                            "err_lateral": lateral, "moved": moved, "mpc_log": lg.tolist() if len(lg) else []})
+        if abs(along) <= args.push_tol or along > 0:  # never pull back (cannot); stop when within tolerance
+            break
+        length = -along
+    out["cube_first"] = s_first.tolist()
     print("RESULT DONE", flush=True)
     finish(0)
 

@@ -18,9 +18,12 @@
 #           presses 0/1/2/3/0 N, back up (--reps N)
 #   handeye no MPC: arm_id_real.py handeye: also starts the Orbbec driver (~/orbbec_ws, Gemini 305 colour 1280x800,
 #           no depth); 22 poses around home over the checkerboard, image + q each; then handeye_calib.py   ~3 min
+#   push    no MPC node: arm_id_real.py push: camera + gripper (closed before the push); look at the red cube from home,
+#           push it --push-length along --push-dir with the stage-2 pushing MPC, look again (correction push)
 #   e.g. mpc_free_space_session.sh all --step 0.08 --path-speed 0.08
 #        mpc_free_space_session.sh armid --axes x,z --freqs 0.5,2
-# Env: ROBOT_IP (192.168.1.200), ROS_DOMAIN_ID (61), GRIPPER=1 (load the Franka Hand gripper node).
+# Env: ROBOT_IP (192.168.1.200), ROS_DOMAIN_ID (61), GRIPPER=1 (load the Franka Hand gripper node), CAM_FPS (30;
+#      10 if the camera is on USB 2: 1280x800 colour only at 10 fps there).
 # Results: ~/ci_mpc_runs/real/mpc_free/<preset>_<HHMM>/ (mpc_free_space.json, raw.npz, mpc_node.log), session logs next
 # to them.
 PRESET=$1; shift
@@ -32,6 +35,7 @@ case "$PRESET" in
   approach) DRIVER=approach ;;
   touch) DRIVER=touch ;;
   handeye) DRIVER=handeye; CAMERA=1 ;;
+  push) DRIVER=push; CAMERA=1; GRIPPER=1 ;;
   *) sed -n 2,20p "$0"; exit 1 ;;
 esac
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -92,7 +96,7 @@ grep -q joint_state_broadcaster "$LOG/controllers.txt" || { echo "controller man
 if [ -n "$CAMERA" ]; then
   source ~/orbbec_ws/install/local_setup.bash
   echo "--- camera: orbbec_camera gemini_301_series (Gemini 305), log $LOG/camera.log"
-  setsid ros2 launch orbbec_camera gemini_301_series.launch.py color_width:=1280 color_height:=800 color_fps:=30 \
+  setsid ros2 launch orbbec_camera gemini_301_series.launch.py color_width:=1280 color_height:=800 color_fps:=${CAM_FPS:-30} \
     enable_depth:=false enable_point_cloud:=false > "$LOG/camera.log" 2>&1 &
   CAM_PID=$!
 fi
@@ -131,6 +135,12 @@ echo "--- 3. cartesian_impedance_controller active: the arm holds its pose"
 ros2 control list_controllers | grep -E "cartesian_impedance_controller.*active" > /dev/null \
   || { echo "cartesian_impedance_controller is not active"; exit 1; }
 
+if [ "$PRESET" = push ]; then
+  echo "--- closing the gripper (no object)"
+  timeout 30 ros2 action send_goal /franka_gripper/move franka_msgs/action/Move "{width: 0.0, speed: 0.03}" \
+    > "$LOG/gripper.txt" 2>&1 && grep -q SUCCEEDED "$LOG/gripper.txt" \
+    || { echo "gripper close failed:"; tail -5 "$LOG/gripper.txt"; exit 1; }
+fi
 if [ -n "$DRIVER" ]; then
   echo "--- 4. arm_id_real.py $DRIVER (set-points straight to the controller, no MPC) -> $D"
   python3 -u "$HERE/arm_id_real.py" "$DRIVER" --out "$D" "$@" 2>&1 | tee -i "$LOG/arm_id.out"
