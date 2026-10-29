@@ -5,6 +5,18 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+- **2026-10-29 ~18:10 real FR3: first cube push prepared (user: red 5 cm cube under home, push 10 cm +y with the closed
+  gripper), not run yet; `touch --reps 3` skipped for now (user switched to the cube).** Code a2fbee5:
+  `mpc_free_space_session.sh push` (camera + GRIPPER=1, gripper closed via /franka_gripper/move) -> `arm_id_real.py
+  push`. Look from home: red mask (compact blob; the red ring at the table edge is rejected), contour rays cut with
+  the plane table + 5 cm (depth on the red top is too noisy: 0.44-0.53 m on a flat face, height read 6.7-10 cm).
+  First look 2026-10-29: cube (0.421-0.425, 0.044-0.045), yaw ~0.4 deg, top 52 x 50 mm; static looks repeat to
+  0.2-0.7 mm. Push: TCP (fingertip end) 13 mm above the table, outer finger face (--pusher-half 10 mm, estimated)
+  on the -y face, 2 cm pre-contact, stage-2 PushingMpc (line contact: v_t pinned, horizon 30) on a kinematic slider
+  state (the wrist camera cannot see the cube at push height); look again, correction push if > 3 mm short.
+  Smoke tests (IK fake robot + real camera): first version drifted 14.5 mm laterally (point-contact rotation
+  fed back through the fixed-yaw kinematic state) -> fixed (< 1 mm); 110 ms import gap -> fixed; max gap 34 ms.
+  Camera on a USB 2 cable: 1280x800 colour only at 10 fps (CAM_FPS=10); back on USB 3 now.
 - **2026-10-29 17:38 real FR3: wrist-camera hand-eye calibration (stage A step 4a) done; step 4b (hole) open.**
   Camera = Orbbec Gemini 305 (USB 3, fw 1.0.70). apt `ros-humble-orbbec-camera` 2.9.3 is broken on the ROS mirror
   (index lists a .deb that 404s), so OrbbecSDK_ROS2 v2-main (2.10.6) is built from source in `~/orbbec_ws`
