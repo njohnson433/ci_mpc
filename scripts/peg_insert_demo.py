@@ -864,7 +864,7 @@ elif args.strategy == "probe":
             # stage A: decelerating descent to the hover height (a camera z error can put the surface above it: the
             # observer, tared in free air at the start, stops the ramp at contact)
             desc0 = Z_SAFE - above[2]  # descent before the ramp (segment B's last leg, straight down from Z_SAFE)
-            tared = desc0 * 1000 >= args.tare_after_mm
+            tared = bool(desc0 * 1000 >= args.tare_after_mm)
             if tared:
                 c["tare"] = force3(0.25, raw=True)
             t_a, zc, hit = state["t"], x[2], False
