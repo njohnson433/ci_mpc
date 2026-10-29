@@ -5,6 +5,11 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+- **2026-10-29 ~23:15 push CI-MPC horizon sweep (16 scenarios, ci_obs score): H 6 1.34, 10 1.37, 12 1.65, 15 0.87,
+  18 1.50, 20 2.01, 25 1.96 (line 1.81). Not smooth: H15 is an isolated dip, its neighbours are worse than H10** ->
+  the outcome is sensitive to optimizer details; the H15 full-grid win (1.45 vs 1.87) is not yet a robust optimum.
+  Running (cores 12-15): H12 / H18 on the full grid (`~/ci_mpc_runs/push_ci/hfull.sh`, log hfull.log, summary
+  full_summary_H.txt). Solve ms median: H12 599, H15 641, H18 399, H20 453, H25 549 (all > the 0.2 s period).
 - **2026-10-29 22:44 push CI-MPC overnight queue DONE: ci_obs beats the straight line offline; ci_true fails.**
   Full grid (405 scenarios: c 0.02/0.028/0.035, mu 0.2/0.3/0.5, f_max 0.3/0.5/1.0, yaw0 -10..10 deg, 3 look seeds),
   0 failures for line / ci_obs:
