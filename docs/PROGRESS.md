@@ -119,6 +119,7 @@ Read this before starting work (and before re-investigating something "new").
 - **2026-10-29 18:22, stage B running (user approved; slot cores 0-11, 1 Isaac):** item 1 dev check PID 40209
   (core 11, log `~/ci_mpc_runs/b2a3v3dev/dev_check.log`), item 2 `b2a3_log.sh` PID 40208 (CORES=0-10, domain 160,
   log `~/ci_mpc_runs/b2a3_log.log`; the shutdown's partial factory_4 moved to `~/ci_mpc_runs/b2a3_factory_4_partial_shutdown`).
+  **Items 1 and 3 done: dev check PASS; fresh scoring FAILS as registered (entry 18:45).** Item 4 still running.
   Item 3 after both; item 4 with CORES=0-11 only after item 2 exits (3 Isaac machine cap). If dead: rerun the
   commands below (b2a3_log.sh skips finished episodes; a half-written episode dir must be moved aside first).
   **18:30: item 2 done** (factory_4, dev_5, dev_6 all inserted, trace + peg_truth ok; b2a3 = 6 episodes).
@@ -396,6 +397,34 @@ Read this before starting work (and before re-investigating something "new").
   `cd ~/franka_ros2_ws/src/cartesian_impedance_control && git format-patch main..isaac-sim-pinocchio --stdout > ../ci_mpc/patches/cartesian_impedance_control_isaac-sim-pinocchio.patch`
 
 ## Log
+
+### 2026-10-29 18:45: CI-MPC stage B2a v3 on fresh insertions (b2a3, 4 factory + 2 dev): FAILS as registered
+- `b2a2_predict.py --implicit 1 ... --score ~/ci_mpc_runs/b2a3/*` (log `~/ci_mpc_runs/b2a3v3dev/score_v3.log`), once.
+
+  | fresh b2a3 | factory (trans n 105) | dev (trans n 202) |
+  |---|---|---|
+  | metric 1 vs no-contact (≤ 0.7×, 1- / 6-step) | 0.43 / 0.47 ✓ | 0.46 / 0.32 ✓ |
+  | metric 1 vs wrong 0.5 mm (≤ 0.7×) | 1.00 / 1.05 ✗ | 1.05 / 1.09 ✗ |
+  | metric 1 F6 vs wrong 0.5 mm (≤ 0.7×) | 0.85 ✗ | 0.98 ✗ |
+  | DM1 (≥ 0.75 and ≥ no-contact + 0.10) | 0.94 vs 0.68 ✓ | 0.75 vs 0.67 (+0.08) ✗ |
+  | DM2 (same) | 0.87 vs 0.91 ✗ | 0.87 vs 0.86 ✗ |
+  | proceed: vs wrong 2 mm (≤ 0.7×) | 0.20 / 0.64 ✓ | **0.96 / 1.00 ✗** |
+  | proceed: flat face SDF ≤ no-contact (1-step) | **1.562 vs 0.247 mm ✗** | 0.158 vs 0.303 ✓ |
+
+  (The script's "proceed parts" line omits the flat-face condition; applied by hand.) **The proceed rule fails, so the
+  model is not ready for B2b / B3.** Absolute: transitional 1-step 0.12–0.13 mm (no-contact 0.28), 6-step 0.46–0.67 mm.
+- **Mechanism, factory flat face (diagnostic only, no re-cut; scratchpad copy of the script with per-episode prints):**
+  in all 4 factory episodes the outliers are at t ≈ 4.3–6 s. The true geometry there puts the peg 11–28 mm *inside*
+  the fixture (all 169 points in contact), and the plant is thrown ~190 mm. Cause: `peg_truth.npz` starts only at
+  ≈ 5.6 s in these episodes, and `peg_geom` takes the nearest truth sample without a time limit. Samples at 3.5–5 s
+  therefore use a 0.6–2.1 s-old truth: the peg still in its fixture (z 0.200 m) before the grasp, with the pre-grasp
+  in-hand offset (−40.6 mm vs −47.7 mm once held). **A scoring-data bug (sample selection), not the implicit step.**
+  The old B2a episodes did not have it (the dev check passed).
+- **Independent of that bug, the model still fails:** dev's 2 mm guard (0.96 / 1.00: a hole 2 mm off predicts as
+  well as the true one, the dev frame anomaly again), the 0.5 mm guard on both sets, and DM2 (the SDF adds nothing to
+  the lateral sign).
+- **Not done (would be a re-cut):** rescoring without the pre-grasp samples. A fix belongs in a new pre-registration
+  (v4): require |t_truth − t| < 10 ms and the peg held (after the grasp), plus the dev frame anomaly first.
 
 ### 2026-10-29 18:31: CI-MPC stage B2a v3 development check PASSES (gate: flat-face position error, old B2a episodes)
 - `b2a2_predict.py --implicit 1` on `~/ci_mpc_runs/b2a/*` (log `~/ci_mpc_runs/b2a3v3dev/dev_check.log`). Flat face,
