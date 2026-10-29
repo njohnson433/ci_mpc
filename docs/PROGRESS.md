@@ -119,7 +119,8 @@ Read this before starting work (and before re-investigating something "new").
 - **2026-10-29 18:22, stage B running (user approved; slot cores 0-11, 1 Isaac):** item 1 dev check PID 40209
   (core 11, log `~/ci_mpc_runs/b2a3v3dev/dev_check.log`), item 2 `b2a3_log.sh` PID 40208 (CORES=0-10, domain 160,
   log `~/ci_mpc_runs/b2a3_log.log`; the shutdown's partial factory_4 moved to `~/ci_mpc_runs/b2a3_factory_4_partial_shutdown`).
-  **Items 1 and 3 done: dev check PASS; fresh scoring FAILS as registered (entry 18:45).** Item 4 still running.
+  **Items 1 and 3 done: dev check PASS; fresh scoring FAILS as registered (entry 18:45). Item 4 done 21:27:
+  push-stop 0.5 mm has no effect, keep 1.0 mm (entry 21:27).** Nothing of stage B running.
   Item 3 after both; item 4 with CORES=0-11 only after item 2 exits (3 Isaac machine cap). If dead: rerun the
   commands below (b2a3_log.sh skips finished episodes; a half-written episode dir must be moved aside first).
   **18:30: item 2 done** (factory_4, dev_5, dev_6 all inserted, trace + peg_truth ok; b2a3 = 6 episodes).
@@ -403,6 +404,23 @@ Read this before starting work (and before re-investigating something "new").
   `cd ~/franka_ros2_ws/src/cartesian_impedance_control && git format-patch main..isaac-sim-pinocchio --stdout > ../ci_mpc/patches/cartesian_impedance_control_isaac-sim-pinocchio.patch`
 
 ## Log
+
+### 2026-10-29 21:27: H1–H3 push-stop 1.0 vs 0.5 mm (velocity default, paired starts): no effect; keep 1.0 mm
+- `~/ci_mpc_runs/heldout_pushstop` (`heldout_summary.py`), resumed after the shutdown; 32 runs per arm.
+
+  | task | 1.0 mm (velnom) inserted / contact median | 0.5 mm (velnom_ps05) | wrist max (median) 1.0 / 0.5 | slip med 1.0 / 0.5 |
+  |---|---|---|---|---|
+  | H1 | 14/15, 9.7 s | 14/15, 12.5 s | 13.7 / 19.5 N | 0.42 / 0.43 mm |
+  | H2 (reported separately) | 3/5, 41.0 s | 3/5, 19.0 s | 9.7 / 14.8 N | 0.58 / 0.90 mm |
+  | H3 | 5/12, 27.8 s | 7/12, 46.8 s | 23.6 / 21.7 N | 0.35 / 0.81 mm (max 7.0) |
+
+- **H2, the target of the change:** the near-miss mechanism (stopped 1.03 / 1.09 mm short) did not occur. Every H2
+  failure is gross: 1.0 mm 19.0 / 21.5 mm short, 0.5 mm 8.5 / 21.5 mm short. The two arms swap one start each
+  ((0.77, −3.87) fails at 1.0 and inserts at 0.5; (−1.79, −1.40) the reverse): flips, not an effect.
+- H3 +2 at n 12 is within H3's run-to-run noise (7/36 flips with identical code). H1: equal success, 0.5 mm is
+  +2.8 s and +5.8 N wrist max. Slip roughly doubles on H2 / H3 with 0.5 mm (the longer final push).
+- **Decision (mine, to confirm with src-5a / the user): keep the 1.0 mm default.** No success gain on any task, and
+  higher force / slip. The flag stays available.
 
 ### 2026-10-29 18:45: CI-MPC stage B2a v3 on fresh insertions (b2a3, 4 factory + 2 dev): FAILS as registered
 - `b2a2_predict.py --implicit 1 ... --score ~/ci_mpc_runs/b2a3/*` (log `~/ci_mpc_runs/b2a3v3dev/score_v3.log`), once.
