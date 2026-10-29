@@ -5,6 +5,13 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+- **2026-10-29 18:15 real FR3: SECOND CUBE PUSH with the fixes (55471aa; push_1815, `push --push-iters 1
+  --push-height 0.025`, user ran it): moved 100.2 mm along +y (target 100), lateral 2.5 mm, yaw 1.7 deg.** TCP stayed on
+  the line (x 0.4271 -> 0.4270, min 0.4264; was 7.3 mm drift), TCP 25 mm above the table (user: no need to go lower;
+  contact on the upper half of the face, tipping needs mu h > a/2 = 83 mm). Push force F_ext y 1.8-1.9 N. Max cmd
+  gap 23.6 ms. The 2.5 mm lateral is at the camera chain's error (1.36 mm rms, 2.1 mm between the two home views).
+  Machine load 5.0 at the start (other sessions busy during the robot session). **Robot session 2026-10-29 ended**
+  (touch --reps 3 not run). Next (user): CI-MPC for this push (`ci_mpc_planner/push_ci_mpc.py`, offline first).
 - **2026-10-29 18:05 real FR3: FIRST CUBE PUSH (push_1805, `push --push-iters 1`, user ran it): cube moved 101.2 mm
   along +y (target 100), lateral -4.8 mm, yaw -0.2 deg** (corrected; printed 96.9 / 4.8 mm: after the push a side
   face is visible -> outline 57.7 x 52 mm, centre biased toward the camera; far-edge centre = edge away from the
