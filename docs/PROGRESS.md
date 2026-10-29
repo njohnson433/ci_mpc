@@ -121,6 +121,8 @@ Read this before starting work (and before re-investigating something "new").
   log `~/ci_mpc_runs/b2a3_log.log`; the shutdown's partial factory_4 moved to `~/ci_mpc_runs/b2a3_factory_4_partial_shutdown`).
   Item 3 after both; item 4 with CORES=0-11 only after item 2 exits (3 Isaac machine cap). If dead: rerun the
   commands below (b2a3_log.sh skips finished episodes; a half-written episode dir must be moved aside first).
+  **18:30: item 2 done** (factory_4, dev_5, dev_6 all inserted, trace + peg_truth ok; b2a3 = 6 episodes).
+  **Item 4 running:** queue PID 48159 (CORES=0-11, DOM0=180), resumed at velnom H3 00301. Item 1 still running.
 - **2026-10-29 16:40, machine shut down after the robot session; CI-MPC stage B (src-f1). Exact restart, from
   `~/franka_ros2_ws/src/ci_mpc`, only when no robot session is running:**
   1. *B2a v3 development check (implicit contact step; pre-registered, PROGRESS "B2a v3"):*
