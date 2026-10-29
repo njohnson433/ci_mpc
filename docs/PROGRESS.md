@@ -224,7 +224,28 @@ Read this before starting work (and before re-investigating something "new").
   artefact; (3) Isaac scene: real joint friction / armature j7 0.046; (4) J^T check of the
   Cartesian breakaway from the joint values; (5) contact fixture (NIST board) for real contact runs.
 
-- **2026-10-29 18:18, stage A RUNNING (launched after the coordinator's "robot session ended"; relaunched 18:20 after a bug, queue PIDs 36384 clean2 / 39924 heldout):**
+- **2026-10-29 22:23, CLEAN STAGE A DONE = the official baseline stage B must beat** (`~/ci_mpc_runs/stageA/clean2`,
+  TARE_FIX=1 = 10 mm / 1.5 N, NOISE_NAMES=hole, v3 likelihood, 1 repeat per seed):
+
+  | set | clean2 (official) | stage D ref (old 0 mm / 1 N, noise on all objects) | flips (D -> clean2) |
+  |---|---|---|---|
+  | D1 peg (20) | **19/20** | (old D1 v3: 19/20) | none (s3 fails in both) |
+  | H1 peg conditions (15) | **13/15** | 14/15 | friction 1.0 s1104 1->0 (push timeout 1.7 mm short) |
+  | H2 gear (5) | **1/5** | 1/5 | s1202 0->1, s1205 1->0 |
+  | H3 AutoMate (12) | **6/12** | 6/12 | none (same 6 assemblies) |
+  | H5 NIST (10) | **4/10** | 5/10 | s1502 1->0, s1503 1->0, s1507 0->1 |
+  | held-out H1-H5 | **24/42** | 26/42 | 3 up / 4 down |
+
+  - **Mechanism:** the tare fix does not act in sim (segment B descends ~52 mm before the ramp, so the at-rest tare is
+    kept); only the 1.5 N ramp threshold differs, and the ramp met contact only in gear s1203-1205 (tip +4.4-5.4 mm,
+    a real touch, also in the stage D ref). Every flip is a probe-search timeout or push timeout after the ramp, with
+    identical hole estimates per seed: one-repeat chaos (plus the different noise model), not the fix.
+  - Contact time on runs OK in both: H1 median -0.2 s, H3 -3.4 s (n 6), H5 -61 s (n 3, noise).
+  - **Caveat for comparing stage B:** n = 1 per seed; H5 swings +-1-2 / 10 between identical-detector arms. Compare
+    stage B per seed (paired) and on several repeats, not on the headline 24/42 alone.
+  - Weak spots: H5 small parts (nist_round_4mm 0/2: probes land within 0.1-0.9 mm but the 4 mm plug never drops in,
+    belief std does not shrink), gear (3/5 probe timeouts in both arms), H3 6 assemblies fail in both arms.
+- **2026-10-29 18:18-22:23, stage A runs (both finished) (launched after the coordinator's "robot session ended"; relaunched 18:20 after a bug, queue PIDs 36384 clean2 / 39924 heldout):**
   clean2 = `~/ci_mpc_runs/stageA/clean2` (TARE_FIX=1, NOISE_NAMES=hole, SETS "D1 H1 H2 H3 H5", CORES 16-23, domains 76);
   stage D resume = `~/ci_mpc_runs/stageA/heldout` (old values, SKIP_DONE=1, SETS "H1 H2 H3 H5", CORES 24-31, domains
   66, log queue2.out). Slots: stage B cores 0-11 + domains 160/180, src-0b cores 12-15; max 3 Isaac on the machine.
