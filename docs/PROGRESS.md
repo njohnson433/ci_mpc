@@ -5,6 +5,15 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+- **2026-10-29 18:05 real FR3: FIRST CUBE PUSH (push_1805, `push --push-iters 1`, user ran it): cube moved 101.2 mm
+  along +y (target 100), lateral -4.8 mm, yaw -0.2 deg** (corrected; printed 96.9 / 4.8 mm: after the push a side
+  face is visible -> outline 57.7 x 52 mm, centre biased toward the camera; far-edge centre = edge away from the
+  camera - a/2 fixes it, look 0 unchanged 0.9 mm). Gripper closed fine (first GRIPPER=1 use). Push force F_ext y
+  1.8-2.0 N, z 26 mm +-0.3, no abort / reflex, max cmd gap 29 ms. **Lateral mechanism:** the TCP drifted 7.3 mm in -x
+  during the push (0.4213 -> 0.4140) and dragged the cube: every solve restarts the plan from the measured (kinematic)
+  state incl. its lateral lag, so the command follows the arm's own tangential lag (positive feedback, nothing
+  anchors the line). Fix: lateral from the reference, only progress measured. Not CI-MPC: stage-2 LTV MPC (fixed
+  sticking mode, OSQP) reduced to a speed profile on a kinematic state. User: next = real CI-MPC for this push.
 - **2026-10-29 ~18:10 real FR3: first cube push prepared (user: red 5 cm cube under home, push 10 cm +y with the closed
   gripper), not run yet; `touch --reps 3` skipped for now (user switched to the cube).** Code a2fbee5:
   `mpc_free_space_session.sh push` (camera + GRIPPER=1, gripper closed via /franka_gripper/move) -> `arm_id_real.py
