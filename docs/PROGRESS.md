@@ -54,10 +54,10 @@ Read this before starting work (and before re-investigating something "new").
   4. *H1–H3 push-stop (velocity default, 1.0 vs 0.5 mm; frozen 0.5; resumable, partway into the 0.5 mm arm):*
      `ARMS="velnom velnom_ps05" PAR=1 DOM0=180 setsid nohup scripts/queue_heldout_realarm.sh ~/ci_mpc_runs/heldout_pushstop > ~/ci_mpc_runs/heldout_pushstop.log 2>&1 < /dev/null &`
      Then `python3 scripts/heldout_summary.py ~/ci_mpc_runs/heldout_pushstop`, H2 reported separately (src-5e).
-  5. *Real-FR3 arm model (new data from src-54):* `~/ci_mpc_runs/real/mpc_free/armid_1639/raw.npz` + `arm_id.json`.
-     Fit the coupled Λ(q) model with the measured K / D (integral off, hybrid comp 0.75 / 0.5, nullspace damping
-     2.0) on the steps; validate on the sines (gain / phase vs src-54's quick look); mask the six sender-stall
-     windows (cmd gap > 20 ms, ±0.2 s).
+  5. *Real-FR3 arm model: DONE 2026-10-29 18:15, fails as registered (entry "real-FR3 arm model").*
+     `scripts/real/arm_model_fit.py ~/ci_mpc_runs/real/mpc_free/armid_1639` (one thread, ~5 min; default = fit 2,
+     7 armatures). x / y pass gain / phase; sines one-step 0.107 / 0.115 / 0.150 mm vs < 0.1; z under-predicts the
+     3–5 Hz resonance. Decide (a) accept, (b) a fresh armid run with z chirps to validate on, or (c) the 7-DOF replica.
 
 - **Next real FR3 session, re-planned around stages A / B (2026-10-29, src-5e for the user).** Announce it to
   src-f1 / src-35 / src-5e first; all sim jobs stop, check the PC is quiet. Every session records robot_state.npz
@@ -304,6 +304,35 @@ Read this before starting work (and before re-investigating something "new").
     segment simulated open loop from its start);
   - rotation: reported only (no prior basis for a target).
 - Measured gains reproduce src-54's quick look (5 Hz: x 0.685, y 0.771, z 0.909; 0.3 Hz 0.99–1.00).
+- **Result (18:15; `~/ci_mpc_runs/real/mpc_free/armid_1639/arm_model/`): FAILS as registered** (both inertia forms).
+
+  | sines (validation) | fit 1: 2 Λ scales | **fit 2: 7 armatures** | target |
+  |---|---|---|---|
+  | translation one-step RMS x / y / z | 0.118 / 0.134 / 0.156 mm | **0.107 / 0.115 / 0.150 mm** | < 0.1 ✗ |
+  | 0.6 s RMS (hold-still 6.0–6.4 mm) | 0.205 / 0.150 / 0.168 | 0.187 / 0.130 / 0.169 | – |
+  | x, y gain / phase, 0.3–5 Hz | y 5 Hz 0.709 vs 0.771 ✗ | **all within ± 0.05 / ± 10° ✓** | |
+  | z gain 3 / 5 Hz (measured 1.075 / 0.909) | 1.035 / 0.819 ✗ | 0.998 / 0.783 ✗ | ± 0.05 |
+  | rotation one-step (hold 7.8–8.6 mrad) | 1.25 / 0.79 / 1.15 mrad | 1.16 / 0.75 / 0.89 mrad | report |
+  | steps (fit set) one-step | 0.047 / 0.060 / 0.060 mm | 0.034 / 0.051 / 0.048 mm | – |
+
+  - Fit 1's Λ scales came out 1.39 (translation) / 1.48 (rotation): the URDF arm is ~40 % too light. The URDF hand
+    (0.71 kg) vs the Desk load (0.88 kg) explains little; the rotor inertia, missing from crba, explains it. Hence
+    fit 2. Its armatures: 0.35 / 0.20 / 0.11 / 0.36 / 0.03 / 0.09 / 0.10 kg m² (j7 identified 0.046 on 2026-10-28).
+  - Fitted true joint Coulomb ≈ 0.8–1.0 × the identified F_c (j1 1.36), viscous 1.5×, ε 4 mrad/s. The 0.75
+    compensation therefore leaves ~0.1–0.25 F_c net. b = (0.23, 0.17, −0.38) N, the step shortfall.
+  - **Remaining miss: z at 3–5 Hz.** The real arm resonates in z (gain 1.075 at 3 Hz) and the model is too damped
+    there. The steps carry little 3–5 Hz content, so the fit cannot see it (mechanism not identified: damping /
+    Λ_z / a libfranka filter are candidates).
+- **Dev lever after the registered test (the sines are development data from here):** command transport delay
+  (fixed, armature model). 2 ms: one-step 0.115 / 0.113 / 0.152 mm; 5 ms: 0.114 / 0.146 / 0.161 (a1 to its 1.0
+  bound, c1 2.5). **Delay loses:** the armature already removed the phase lead (x 5 Hz −23.4° vs −25.6° measured).
+  Default stays 0 ms. (The gain/phase reference followed the shifted command in those two runs; fixed.)
+- Whole-segment open-loop replay of rx 5 Hz runs through a 151 ms stall (masked in the window scores, not in the
+  replay). In reality the controller held the pose during the stall, so ignore that row.
+- **Next options (stage B owner / src-5a):** (a) accept fit 2 for B2 (x / y pass, z 0.15 mm one-step, 0.17 mm at 0.6
+  s; that is 10× better than the quasi-static 0.6 mm); (b) refit on steps + sines and validate on a fresh armid run
+  at the next robot session (one more `mpc_free_space_session.sh armid`, ~5 min), adding z chirps 2–6 Hz;
+  (c) the 7-DOF joint-space replica (nullspace dynamics in the plant).
 
 ### 2026-10-29 17:00: real-arm approach false trigger: tare after >= 10 mm of descent (src-54's approach_1649, offline)
 - src-54 (real FR3, 4 cm free-air descents at 5 / 10 / 20 mm/s x 5, tare at the top after an upward move): the stage-A

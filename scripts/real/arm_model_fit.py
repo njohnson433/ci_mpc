@@ -100,6 +100,7 @@ u_p = raw["cmd_pose"][ci, :3]
 u_qwxyz = raw["cmd_pose"][ci, 3:]
 u_R = np.stack([pin.Quaternion(w, x, y, z).normalized().toRotationMatrix() for w, x, y, z in u_qwxyz])
 u_tw = raw["cmd_twist"][ci]
+c0 = np.clip(np.searchsorted(raw["cmd_t"], t, side="right") - 1, 0, len(raw["cmd_t"]) - 1)  # undelayed: gain reference
 # sender stalls (the controller holds the current pose after mpc_timeout 50 ms: not this model)
 gap = np.diff(raw["cmd_t"])
 stalls = [(raw["cmd_t"][i], raw["cmd_t"][i + 1]) for i in np.nonzero(gap > args.stall_gap)[0]]
@@ -333,7 +334,8 @@ for s in sines:
     tt = t[i0:i1][inner]
     y_meas = axis_disp(P[i0:i1], R[i0:i1], ax, i0)[inner]
     y_mod = axis_disp(ps, Rs, ax, i0)[inner]
-    y_cmd = axis_disp(u_p[i0:i1], u_R[i0:i1], ax, i0)[inner]
+    u_R0 = np.stack([pin.Quaternion(w, x, y, z).normalized().toRotationMatrix() for w, x, y, z in raw["cmd_pose"][c0[i0:i1], 3:]])
+    y_cmd = axis_disp(raw["cmd_pose"][c0[i0:i1], :3], u_R0, ax, i0)[inner]
     cm, cmo, cc = sinefit(tt, y_meas, f), sinefit(tt, y_mod, f), sinefit(tt, y_cmd, f)
     row = {"name": s["name"], "axis": ax, "freq": f, "masked_samples": nb,
            "gain_meas": abs(cm / cc), "phase_meas_deg": float(np.degrees(np.angle(cm / cc))),
