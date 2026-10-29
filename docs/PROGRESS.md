@@ -5,6 +5,30 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+- **2026-10-29 22:44 push CI-MPC overnight queue DONE: ci_obs beats the straight line offline; ci_true fails.**
+  Full grid (405 scenarios: c 0.02/0.028/0.035, mu 0.2/0.3/0.5, f_max 0.3/0.5/1.0, yaw0 -10..10 deg, 3 look seeds),
+  0 failures for line / ci_obs:
+
+  | controller | score | median abs along | median abs lat | p90 abs lat | median abs yaw |
+  |---|---|---|---|---|---|
+  | line (robot) | 2.09 | 0.28 mm | 1.81 mm | 3.70 mm | 0.13 deg |
+  | ci_obs base (H 10) | 1.87 | 0.38 | 1.49 | 3.48 | 0.11 |
+  | **ci_obs H 15** | **1.45** | 0.24 | **1.21** | **3.14** | 0.26 |
+  | ci_obs eps 1 mm | 2.59 | 0.82 | 1.77 | 4.27 | 0.31 |
+
+  H15 vs line per scenario: |lat| better in 67 %, worse in 18 %, median -0.37 mm. **The gain is all in the yawed
+  starts** (|lat| med at yaw0 -10 / -5 / 0 / 5 / 10 deg: 2.52 / 1.18 / 0.25 / 0.72 / 2.18 vs line 3.29 / 1.97 / 0.20 /
+  1.52 / 2.85): the plan uses the contact model to steer out the lateral drift that the flush-turning box causes;
+  at 0 deg the two are equal. Phase 1 (16 scenarios, one lever at a time, ci_obs score): H15 0.87 < eps1 1.34 = H6
+  1.34 < base 1.37 < nom0 1.42 < lm6 1.52 < sp01 1.60 < rate01 1.74 < th1 1.77 < speed1 1.90 < gap3 2.03 < nom1 = gap0
+  2.08 < eps2 3.14 (1 failure); line 1.81. Horizon is the lever (6 -> 10 -> 15 monotone so far: sweep 20 / 25 next,
+  non-monotone rule). **ci_true fails in 403-405 / 405** in every config (true state handed to a soft-contact
+  planner: inconsistent with its own model each solve; the observer keeps the planner self-consistent).
+  Unresolved; also the truth plant's box jumps under lateral sliding. Caveats: H15 solves take 630 ms median
+  (base ~150 ms), too slow for a 0.2 s replanning period on the robot without a separate process / fewer iterations;
+  observer error at the end 2.5 mm median (3.8 p90); truth = the same model family (sharp contact), not Isaac.
+  Next: H 20 / 25 + solve-time cut (warm-start / fewer LM iterations) offline; then an Isaac push check (ask src-5a
+  for a slot) before the real cube.
 - **2026-10-29 evening: pushing CI-MPC (stage-B style) offline, overnight ablation queue running (9278029).**
   `ci_mpc_planner/push_ci_mpc.py`: planar plant (box = rounded-square SDF, pusher = closed-finger outline points;
   softplus normal force + regularized friction, ellipsoidal limit surface ground friction, arm stiction band),
