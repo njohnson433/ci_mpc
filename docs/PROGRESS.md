@@ -5,6 +5,12 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+- **2026-10-30 push CI-MPC full-grid horizon check (405 scenarios, ci_obs): every horizon beats the line; H15's
+  extra gain is an isolated point.** Score / median abs lat / per-case abs lat vs line (better / worse, median diff):
+  H10 1.87 / 1.49 mm / 61 % / 8 %, -0.18 mm; H12 1.92 / 1.54 / 74 % / 7 %, -0.22; H15 1.45 / 1.21 / 67 % / 18 %, -0.37;
+  H18 2.01 / 1.57 / 61 % / 17 %, -0.18; line 2.09 / 1.81. Reading: the CI-MPC gain over the straight push is robust
+  across H 10-18 (0.18-0.22 mm median, rarely worse at H10 / H12); H15's 0.37 mm is not supported by its neighbours.
+  Default for the robot: H10 (~150 ms solves, the only horizon near the 0.2 s period). ci_true still fails.
 - **2026-10-29 ~23:15 push CI-MPC horizon sweep (16 scenarios, ci_obs score): H 6 1.34, 10 1.37, 12 1.65, 15 0.87,
   18 1.50, 20 2.01, 25 1.96 (line 1.81). Not smooth: H15 is an isolated dip, its neighbours are worse than H10** ->
   the outcome is sensitive to optimizer details; the H15 full-grid win (1.45 vs 1.87) is not yet a robust optimum.
