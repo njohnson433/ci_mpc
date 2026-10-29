@@ -198,7 +198,7 @@ Read this before starting work (and before re-investigating something "new").
   artefact; (3) Isaac scene: real joint friction / armature j7 0.046; (4) J^T check of the
   Cartesian breakaway from the joint values; (5) contact fixture (NIST board) for real contact runs.
 
-- **2026-10-29 18:18, stage A RUNNING (launched after the coordinator's "robot session ended"; relaunched 18:4x after a bug, queue PIDs 36384 clean2 / 36385 heldout):**
+- **2026-10-29 18:18, stage A RUNNING (launched after the coordinator's "robot session ended"; relaunched 18:20 after a bug, queue PIDs 36384 clean2 / 39924 heldout):**
   clean2 = `~/ci_mpc_runs/stageA/clean2` (TARE_FIX=1, NOISE_NAMES=hole, SETS "D1 H1 H2 H3 H5", CORES 16-23, domains 76);
   stage D resume = `~/ci_mpc_runs/stageA/heldout` (old values, SKIP_DONE=1, SETS "H1 H2 H3 H5", CORES 24-31, domains
   66, log queue2.out). Slots: stage B cores 0-11 + domains 160/180, src-0b cores 12-15; max 3 Isaac on the machine.
@@ -206,6 +206,11 @@ Read this before starting work (and before re-investigating something "new").
     the defaults too; res.json truncated). Fixed (Python bool), queues stopped by PID, the 3 affected runs moved to
     `~/ci_mpc_runs/stageA/_broken_boolbug_20261029/` (clean2 s1, s2; heldout H1 hole_elsewhere s1113), both queues
     restarted with SKIP_DONE=1.
+    Second heldout restart (18:21:56, PID 39924): killing the first queues' Isaac/ROS processes left the domain-66
+    ros2 CLI daemon broken (`ros2 control load_controller` -> `Fault: !rclpy.ok()`), so the restarted heldout queue
+    (36385) failed H1 hole_elsewhere s1113-1115 + H2 s1201 within seconds each. Stopped 36385 + children and the daemon
+    (exact PIDs), moved those 4 dirs to `_broken_boolbug_20261029/heldout_daemon/`, restarted. Lesson: after killing a
+    run, `ROS_DOMAIN_ID=<d> ros2 daemon stop` (or kill that domain's daemon) before relaunching on the same domain.
   - **Tare fix validated on hardware** (src-0b, approach_1718): in-motion tare after 10 mm + 1.5 N live detector,
     false triggers 0/15 O_F_ext_hat_K, 0/13 observer (was 15/15); worst 0.78 N at 20 mm/s = 1.9x margin (offline
     prediction 0.59 N / 2.5x: the margin is thinner than predicted but holds).
