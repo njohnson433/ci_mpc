@@ -5,7 +5,7 @@
 # learned likelihood LIK), H2 gear (5, seeds 1201-1205), H3 AutoMate (12 assemblies, seeds 1301-1312), H5 NIST (5 tasks
 # x 2, seeds 1501-1510); non-peg tasks use the hand belief (--geo, as queue_cross_task.sh). Wrist F/T on (true force).
 # This is the number the CI-MPC (stage B) must beat.
-#   LIK=ci_mpc_planner/models/probe_likelihood_v3_both.npz SETS="D1 H1 H2 H3 H5" NOISE_NAMES=hole DOMAIN_BASE=76 \
+#   LIK=ci_mpc_planner/models/probe_likelihood_v3_both.npz SETS="D1 H1 H2 H3 H5" NOISE_NAMES=hole TARE_FIX=1 DOMAIN_BASE=76 \
 #     setsid nohup scripts/queue_stage_a.sh OUT &
 HERE=$(cd "$(dirname "$0")" && pwd)
 OUT=$1
@@ -18,6 +18,9 @@ STAGEA=(--known-grasp --pos-noise 0.002 --pos-noise-z 0.0005 --prior-sigma 0.002
 # NOISE_NAMES=hole: the camera error on the hole only (the user's stage A; without it the peg detection noise also moves
 # the grasp, >2 mm in 37 % of seeds = the stage D condition)
 [ -n "$NOISE_NAMES" ] && STAGEA+=(--noise-names "$NOISE_NAMES")
+# TARE_FIX=1: the real-arm approach detector (tare after >= 10 mm of descent, 1.5 N; PROGRESS "real-arm approach false
+# trigger") for the clean stage A run; unset = the old 0 mm / 1 N (stage D reference queue)
+[ "$TARE_FIX" = 1 ] && STAGEA+=(--tare-after-mm 10 --contact-thresh 1.5)
 COMMON=(--timeout-contact 150 --max-probes 25 --track-height 5 --centering-bound 0.008 --stuck-dither 0.0008)
 log() { echo "$(date '+%F %T') $*" >> "$OUT/queue.log"; }
 bench() {  # bench OUT SEEDS env... -- options...

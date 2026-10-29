@@ -121,7 +121,12 @@ Read this before starting work (and before re-investigating something "new").
 
 - **2026-10-29 evening, src-35: STOPPED (computer shut down). Stage A baselines + the approach tare fix.** Nothing
   running. Agreed plan (src-5e / user), in order:
-  1. **Tare fix as explicit flags** in `scripts/peg_insert_demo.py` (not implemented yet): `--tare-after-mm` (the smooth
+  1. **DONE 2026-10-29 (after the reboot; queue + parser dry run, ramp logic emulated, no Isaac).** Descent counted from
+     Z_SAFE (segment B's straight-down leg + the ramp); reached before the ramp -> the old at-rest tare at its start,
+     else a 50 ms tare in motion with no detection before it. **In sim the flag is a no-op:** segment B already descends
+     ~52 mm (Z_SAFE 0.33, hole top 0.228, tip 40 mm, +10 mm), so clean2 differs from the old runs only by the 1.5 N
+     threshold. Caveat (real port): contact inside the untared window is folded into the tare. Original plan:
+     **Tare fix as explicit flags** in `scripts/peg_insert_demo.py`: `--tare-after-mm` (the smooth
      approach tares only after this much descent; real arm needs >= 10 mm, entry "real-arm approach false trigger")
      and `--contact-thresh` (observer contact threshold, now 1.0 N hard-coded). Defaults = today's behaviour; stage A
      values 10 mm / 1.5 N. Add them to `STAGEA=(...)` in `scripts/queue_stage_a.sh` only for the clean run (e.g. an

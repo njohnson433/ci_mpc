@@ -214,7 +214,9 @@ p.add_argument("--pos-noise", type=float, default=0.0)
 p.add_argument("--pos-noise-z", type=float, default=-1.0, help="detector z position noise std [m] (default: as --pos-noise)")
 p.add_argument("--noise-names", default="", help="detector: objects that get the estimation error (comma list, default all; e.g. hole)")
 p.add_argument("--prior-sigma", type=float, default=0.0, help="probe: Gaussian prior N(estimate, sigma) [m] on the hole belief\n               (stage A: the camera error, e.g. 0.002); 0 = uniform over the grid as before")
-p.add_argument("--smooth-approach", type=float, default=0.0, help="probe, stage A: first approach from above the hole as a\n               decelerating set-point ramp (speed gap / 0.15 s, capped at this value [m/s], at least 2 mm/s) to the hover\n               height instead of a jump; observer contact (Fz > 1 N) stops it; logs speed at contact and peak jerk")
+p.add_argument("--smooth-approach", type=float, default=0.0, help="probe, stage A: first approach from above the hole as a\n               decelerating set-point ramp (speed gap / 0.15 s, capped at this value [m/s], at least 2 mm/s) to the hover\n               height instead of a jump; observer contact (Fz > --contact-thresh) stops it; logs speed at contact and peak jerk")
+p.add_argument("--tare-after-mm", type=float, default=0.0, help="--smooth-approach: tare the observer only once the TCP has\n               descended this far since Z_SAFE (segment B's last leg + the ramp) [mm]; reached before the ramp: the at-rest\n               tare at its start (as 0), else a 50 ms tare in motion and no detection before it (real arm: joint friction\n               flips the estimate with the motion direction, plateau after 5-9 mm: >= 10)")
+p.add_argument("--contact-thresh", type=float, default=1.0, help="--smooth-approach: observer contact threshold of the ramp [N]\n               (real arm with --tare-after-mm 10: 1.5)")
 p.add_argument("--known-grasp", action="store_true", help="stage A: the controller gets the true in-hand pose of the part after the\n               grasp (sim truth: tip height and xy offset of the part bottom from the TCP) and skips the grasp-height calibration touch")
 p.add_argument("--size-noise", type=float, default=0.0)
 p.add_argument("--yaw-noise-deg", type=float, default=0.0)
@@ -861,18 +863,25 @@ elif args.strategy == "probe":
         if args.smooth_approach > 0 and first:
             # stage A: decelerating descent to the hover height (a camera z error can put the surface above it: the
             # observer, tared in free air at the start, stops the ramp at contact)
-            c["tare"] = force3(0.25, raw=True)
+            desc0 = Z_SAFE - above[2]  # descent before the ramp (segment B's last leg, straight down from Z_SAFE)
+            tared = desc0 * 1000 >= args.tare_after_mm
+            if tared:
+                c["tare"] = force3(0.25, raw=True)
             t_a, zc, hit = state["t"], x[2], False
             while zc > zh:
                 zc = max(zh, zc - min(args.smooth_approach, max(0.002, (zc - zh) / 0.15)) * 0.02)
                 cmd(x[:2], zc)
                 spin_sim(0.02)
-                if force3(0.05)[2] > 1.0:
+                if not tared:
+                    if (desc0 + x[2] - zc) * 1000 >= args.tare_after_mm:
+                        c["tare"], tared = force3(0.05, raw=True), True
+                    continue
+                if force3(0.05)[2] > args.contact_thresh:
                     hit = True
                     c["t_hit"] = state["t"]
                     cmd(x[:2], measure5()[2])
                     break
-            c["approach"].update({"t1": state["t"], "contact_in_ramp": hit})
+            c["approach"].update({"t1": state["t"], "contact_in_ramp": hit, "ramp_tared": tared})
             print(f"  smooth approach: {state['t'] - t_a:.2f} s"
                   + (f", contact during the ramp at tip {tip_z(measure5()) * 1000:+.2f} mm" if hit else ""), flush=True)
         else:
