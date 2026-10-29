@@ -224,6 +224,10 @@ Read this before starting work (and before re-investigating something "new").
   artefact; (3) Isaac scene: real joint friction / armature j7 0.046; (4) J^T check of the
   Cartesian breakaway from the joint values; (5) contact fixture (NIST board) for real contact runs.
 
+- **2026-10-29 22:24, clean stage A repeats RUNNING** (coordinator src-5a; sim is not deterministic, so same seeds still
+  sample the contact chaos): r2 = `~/ci_mpc_runs/stageA/clean2_r2` (queue PID 274539, CORES 16-23, domains 76), r3 =
+  `clean2_r3` (274542, CORES 24-31, domains 66); SETS "H1 H2 H3 H5", TARE_FIX=1, NOISE_NAMES=hole, v3 likelihood, no D1.
+  When done: the baseline = 3-repeat pooled per-seed table (clean2 + r2 + r3), not the single 24/42.
 - **2026-10-29 22:23, CLEAN STAGE A DONE = the official baseline stage B must beat** (`~/ci_mpc_runs/stageA/clean2`,
   TARE_FIX=1 = 10 mm / 1.5 N, NOISE_NAMES=hole, v3 likelihood, 1 repeat per seed):
 
