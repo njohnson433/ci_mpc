@@ -94,6 +94,11 @@ Read this before starting work (and before re-investigating something "new").
   closed-loop check, live detector stops the descent; 5cc9e9f) and `mpc_free_space_session.sh touch --reps 3` (book /
   box 3-5 cm under the fingertips: live detection, presses 0/1/2/3/0 N, first-touch peak; 902eaa8). Both smoke-tested
   on a fake robot only. Then the camera (step 4 below) and grasp items, which need hardware.
+- **2026-10-29 18:22, stage B running (user approved; slot cores 0-11, 1 Isaac):** item 1 dev check PID 40209
+  (core 11, log `~/ci_mpc_runs/b2a3v3dev/dev_check.log`), item 2 `b2a3_log.sh` PID 40208 (CORES=0-10, domain 160,
+  log `~/ci_mpc_runs/b2a3_log.log`; the shutdown's partial factory_4 moved to `~/ci_mpc_runs/b2a3_factory_4_partial_shutdown`).
+  Item 3 after both; item 4 with CORES=0-11 only after item 2 exits (3 Isaac machine cap). If dead: rerun the
+  commands below (b2a3_log.sh skips finished episodes; a half-written episode dir must be moved aside first).
 - **2026-10-29 16:40, machine shut down after the robot session; CI-MPC stage B (src-f1). Exact restart, from
   `~/franka_ros2_ws/src/ci_mpc`, only when no robot session is running:**
   1. *B2a v3 development check (implicit contact step; pre-registered, PROGRESS "B2a v3"):*
