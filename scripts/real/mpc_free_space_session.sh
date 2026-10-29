@@ -22,6 +22,7 @@
 #           push it --push-length along --push-dir with the stage-2 pushing MPC, look again (correction push)
 #   e.g. mpc_free_space_session.sh all --step 0.08 --path-speed 0.08
 #        mpc_free_space_session.sh armid --axes x,z --freqs 0.5,2
+#        mpc_free_space_session.sh armid --chirp-axes z   (+ a 2-6 Hz z chirp, 10 s; arm_model_fit.py scores it)
 # Env: ROBOT_IP (192.168.1.200), ROS_DOMAIN_ID (61), GRIPPER=1 (load the Franka Hand gripper node), CAM_FPS (30;
 #      10 if the camera is on USB 2: 1280x800 colour only at 10 fps there).
 # Results: ~/ci_mpc_runs/real/mpc_free/<preset>_<HHMM>/ (mpc_free_space.json, raw.npz, mpc_node.log), session logs next

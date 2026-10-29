@@ -5,6 +5,7 @@
 cd /home/njohnson/franka_ros2_ws/src/ci_mpc
 true
 export ROS_DOMAIN_ID=160
+CORES=${CORES:-0-11}  # stage B slot (src-5a, 2026-10-29: stage A 16-31, src-0b 12-15)
 OUT=$HOME/ci_mpc_runs/b2a3
 for spec in "factory:1:1.2,0.6" "factory:2:-0.6,-2.2" "factory:3:2.8,-1.0" "factory:4:-2.3,1.9" "dev:5:0.8,1.8" "dev:6:-2.2,0.6"; do
   IFS=: read -r kind seed off <<< "$spec"
@@ -14,10 +15,10 @@ for spec in "factory:1:1.2,0.6" "factory:2:-0.6,-2.2" "factory:3:2.8,-1.0" "fact
       /cartesian_impedance_controller/external_wrench ) > $D/bag.out 2>&1 &
   BAG=$!
   if [ $kind = factory ]; then
-    WRIST_FT=1 LOG=$D/isaac.log taskset -c 0-15 timeout 3600 scripts/demo_peg.sh --headless --offset "$off" --strategy probe \
+    WRIST_FT=1 LOG=$D/isaac.log taskset -c "$CORES" timeout 3600 scripts/demo_peg.sh --headless --offset "$off" --strategy probe \
       --timeout-contact 150 --max-probes 25 --track-height 5 --centering-bound 0.008 --stuck-dither 0.0008 --belief-model $PWD/ci_mpc_planner/models/probe_likelihood_v3_both.npz --log-dir $D --out $D/res.json > $D/run.out 2>&1
   else
-    AUTOMATE_ASSETS=$HOME/ci_mpc_assets/dev_nochamfer AUTOMATE=dev_round_8mm WRIST_FT=1 LOG=$D/isaac.log taskset -c 0-15 timeout 3600 \
+    AUTOMATE_ASSETS=$HOME/ci_mpc_assets/dev_nochamfer AUTOMATE=dev_round_8mm WRIST_FT=1 LOG=$D/isaac.log taskset -c "$CORES" timeout 3600 \
       scripts/demo_automate.sh --headless --offset "$off" --strategy probe --timeout-contact 150 --max-probes 25 --track-height 5 --centering-bound 0.008 --stuck-dither 0.0008 --tilt-probe 10 --tilt-axis x --push-wiggle 0.5 --tilt-engage 0.0005 --tilt-first-upright --tilt-thin-auto 0.003 \
       --log-dir $D --out $D/res.json > $D/run.out 2>&1
   fi

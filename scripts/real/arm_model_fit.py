@@ -182,6 +182,7 @@ print("controller reconstruction vs tau_J_d [Nm] per joint:\n"
 segs = [s for s in meta["segments"] if "axis" in s]
 steps_ = [s for s in segs if "_step" in s["name"]]
 sines = [s for s in segs if "_sin" in s["name"] and "settle" not in s["name"]]
+chirps = [s for s in segs if "_chirp" in s["name"] and "settle" not in s["name"]]  # arm_id_real.py --chirp-axes
 cum_bad = np.concatenate([[0], np.cumsum(bad)])
 
 
@@ -302,7 +303,12 @@ res["steps_long"] = score(fit_idx6, n6, th)
 res["sines_1step"] = score(sin_idx, n1, th)
 res["sines_long"] = score(sin_idx6, n6, th)
 res["sines_1step_theta0"] = score(sin_idx, n1, theta0)
-for k_ in ("steps_1step", "steps_long", "sines_1step", "sines_long", "sines_1step_theta0"):
+sets = ["steps_1step", "steps_long", "sines_1step", "sines_long", "sines_1step_theta0"]
+if chirps:
+    res["chirps_1step"] = score(windows(chirps, args.horizon)[0], n1, th)
+    res["chirps_long"] = score(windows(chirps, args.long)[0], n6, th)
+    sets += ["chirps_1step", "chirps_long"]
+for k_ in sets:
     s = res[k_]
     print(f"{k_:20s} n {s['n']:5d}  pos rms {s['pos_rms_mm']} mm (hold {s['hold_pos_rms_mm']}), "
           f"rot rms {s['rot_rms_mrad']} mrad (hold {s['hold_rot_rms_mrad']})", flush=True)

@@ -71,6 +71,10 @@ p.add_argument("--step", type=float, default=0.01, help="arm: translation step [
 p.add_argument("--rot-step", type=float, default=0.05, help="arm: rotation step [rad]")
 p.add_argument("--freqs", default="0.3,0.7,1.5,3,5", help="arm: sine frequencies [Hz]")
 p.add_argument("--cycles", type=float, default=4, help="arm: sine cycles per frequency (at least 3 s)")
+p.add_argument("--chirp-axes", default="", help="arm: after the sines, a linear chirp on these axes (e.g. z: armid_1639's\n"
+               "fit missed the z resonance at 3-5 Hz, arm_model_fit.py)")
+p.add_argument("--chirp-band", default="2,6", help="arm: chirp f0,f1 [Hz]")
+p.add_argument("--chirp-T", type=float, default=8.0, help="arm: chirp sweep time [s] (+ 0.5 s ramps)")
 p.add_argument("--amp", type=float, default=0.02, help="arm: max translation amplitude [m]")
 p.add_argument("--rot-amp", type=float, default=0.1, help="arm: max rotation amplitude [rad]")
 p.add_argument("--v-max", type=float, default=0.08, help="arm: amplitude cap from the peak speed [m/s]")
@@ -353,6 +357,34 @@ def sine(name, ax, amp, freq):
     run(name, T, f, axis=ax, amp=amp, freq=freq)
 
 
+def chirp(name, ax, amp, f0, f1, T_sw):
+    # linear sweep f0 -> f1 over T_sw, inside the same 0.5 s envelope as sine(); phase 2 pi (f0 s + (f1 - f0) s^2 / 2 T_sw)
+    T = T_sw + 1.0
+
+    def f(t):
+        env, denv = 1.0, 0.0
+        if t < 0.5:
+            env, denv = 0.5 - 0.5 * np.cos(np.pi * t / 0.5), 0.5 * np.pi / 0.5 * np.sin(np.pi * t / 0.5)
+        elif t > T - 0.5:
+            s_ = T - t
+            env, denv = 0.5 - 0.5 * np.cos(np.pi * s_ / 0.5), -0.5 * np.pi / 0.5 * np.sin(np.pi * s_ / 0.5)
+        s = t - 0.5  # sweep time: f0 during the ramp in, f1 during the ramp out
+        if s < 0:
+            fi, cyc = f0, f0 * s
+        elif s <= T_sw:
+            fi, cyc = f0 + (f1 - f0) * s / T_sw, f0 * s + 0.5 * (f1 - f0) * s * s / T_sw
+        else:
+            fi, cyc = f1, 0.5 * (f0 + f1) * T_sw + f1 * (s - T_sw)
+        ph = 2 * np.pi * cyc
+        d = np.zeros(6)
+        dd = np.zeros(6)
+        d[ax] = amp * env * np.sin(ph)
+        dd[ax] = amp * (denv * np.sin(ph) + env * 2 * np.pi * fi * np.cos(ph))
+        pos, R = offset(d)
+        return pos, R, dd[:3], dd[3:]
+    run(name, T, f, axis=ax, amp=amp, f0=f0, f1=f1, T_sweep=T_sw)
+
+
 if args.mode == "push":  # imported before streaming (110 ms import gap after hold_start in the smoke test)
     import cv2
     from ci_mpc_planner.pusher_slider import PusherSlider, PushingMpc, PushingMpcConfig, SliderParams, line_reference
@@ -408,6 +440,15 @@ if args.mode == "arm":
             amp = min(amp_max, vel_max / (2 * np.pi * fr))
             sine(f"{name}_sin{fr:g}", ax, amp, fr)
             hold(1.0, f"{name}_sin{fr:g}_settle")
+    if args.chirp_axes:
+        f0, f1 = (float(v) for v in args.chirp_band.split(","))
+        for name in args.chirp_axes.split(","):
+            ax = AXES[name]
+            amp_max, vel_max = (args.rot_amp, args.w_max) if ax >= 3 else (args.amp, args.v_max)
+            amp = min(amp_max, vel_max / (2 * np.pi * f1))
+            print(f"{name}: chirp {f0:g}-{f1:g} Hz over {args.chirp_T:g} s, amplitude {amp:.4g}", flush=True)
+            chirp(f"{name}_chirp{f0:g}-{f1:g}", ax, amp, f0, f1, args.chirp_T)
+            hold(1.0, f"{name}_chirp_settle")
     print("RESULT DONE", flush=True)
     finish(0)
 
