@@ -397,6 +397,16 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Log
 
+### 2026-10-29 18:31: CI-MPC stage B2a v3 development check PASSES (gate: flat-face position error, old B2a episodes)
+- `b2a2_predict.py --implicit 1` on `~/ci_mpc_runs/b2a/*` (log `~/ci_mpc_runs/b2a3v3dev/dev_check.log`). Flat face,
+  SDF vs no-contact 1-step / 6-step: factory (n 99) 0.157 / 0.806 vs 0.215 / 0.911 mm; dev (n 112) 0.137 / 0.582 vs
+  0.257 / 1.015 mm. **No blow-up: the implicit step fixes v2's flat-face divergence (v2: 1.89 vs 0.24 mm).**
+- Not part of the gate, recorded: flat-face F6 is worse with the SDF than with zero force (no-contact),
+  0.68 vs 0.53 N (factory), 0.75 vs 0.60 N (dev). The SDF over-predicts flat-face force. The "B2a v2" verdict lines
+  (old 0.5 mm guard on development data) fail as before. Transitional, development: factory 1-step 0.116 vs
+  no-contact 0.273 mm, wrong 2 mm 0.250; dev 0.171 vs 0.241, wrong 2 mm 0.156 (the dev frame anomaly persists).
+- Item 3 (one-time scoring on b2a3, PID 50058, core 11) started 18:31.
+
 ### 2026-10-29 17:40: CI-MPC stage B2, real-FR3 arm model (armid_1639), pre-registered: fit on the steps, validate on the sines
 - **Code:** `scripts/real/arm_model_fit.py <run>` (offline, one thread). Coupled 6D model
   S Λ(q) S v̇ = clip(−D (v − v_d) − K e) + J̄ᵀ (τ_ns + τ_fc − τ_f) + b, with the logged K / D (2500 ×3 / 130 / 130 / 45;
