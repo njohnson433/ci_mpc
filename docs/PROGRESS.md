@@ -241,8 +241,14 @@ Read this before starting work (and before re-investigating something "new").
     same failure (s3: probes exhausted, 7.2 mm xy, 159 s), contact median 15.4 vs 16.1 s (paired, 19 both-ok: median
     +1.8 s, mean +0.3 s), wrist peak median 9.7 vs 9.0 N, 0 ramp contacts in both. As expected from the sim no-op
     (only the 1.5 N threshold differs): the tare fix costs nothing in sim.
-  - Stage D reference so far: H1 14/15 (all 5 conditions), H2 gear 1/5 (3 probe timeouts, 1 seated 8.9 mm short;
-    in the 1-3/5 range of earlier gear runs).
+  - **Stage D reference DONE (21:36), old values (0 mm / 1 N): H1 14/15, H2 1/5, H3 6/12, H5 5/10 = 26/42.**
+    - H1: friction 0.5 3/3, friction 1.0 2/3, tilt 2 deg 3/3, grasp offset 3/3, hole elsewhere 3/3.
+    - H2 gear 1/5: 3 probe timeouts (4-8.5 mm xy), 1 found the hole but seated 8.9 mm short.
+    - H3 6/12: OK 00016 00021 00301 00499 00700 01041; FAIL 00028 00211 00319 00388 00638 00652. 00301 / 00700 /
+      01041 had failed in both arms of the earlier comparisons (one repeat each: flips are within noise).
+    - H5 NIST 5/10, every task 1/2: 3 probe timeouts at 25 probes + 1 at 20 (3.4-5.1 mm xy, all 9 mm short), and
+      nist_round_4mm s1501 **dropped the plug** in probe 0 (peg_slip_hand 53 mm, scored as xy 177 mm): a grasp loss of
+      the 4 mm plug, not a search failure.
   - **Tare fix validated on hardware** (src-0b, approach_1718): in-motion tare after 10 mm + 1.5 N live detector,
     false triggers 0/15 O_F_ext_hat_K, 0/13 observer (was 15/15); worst 0.78 N at 20 mm/s = 1.9x margin (offline
     prediction 0.59 N / 2.5x: the margin is thinner than predicted but holds).
