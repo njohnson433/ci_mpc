@@ -286,6 +286,25 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Log
 
+### 2026-10-29 17:40: CI-MPC stage B2, real-FR3 arm model (armid_1639), pre-registered: fit on the steps, validate on the sines
+- **Code:** `scripts/real/arm_model_fit.py <run>` (offline, one thread). Coupled 6D model
+  S Λ(q) S v̇ = clip(−D (v − v_d) − K e) + J̄ᵀ (τ_ns + τ_fc − τ_f) + b, with the logged K / D (2500 ×3 / 130 / 130 / 45;
+  337 / 214 / 231 / 6.4 / 11.2 / 6.7), the controller's own pose error (quaternion vec), clamps, nullspace damping
+  2.0, hybrid compensation 0.75 / 0.5 (real_robot_controllers.yaml). Λ, J, M from pinocchio (URDF + the Desk TCP) at
+  the logged q. Fitted (17): true joint Coulomb scale per joint c_i (× identified F_c), tanh ε, viscous scale, Λ scale
+  translation / rotation, 6 constant wrenches b. 1 kHz semi-implicit, damper implicit. Six sender stalls (23–151 ms)
+  ± 0.2 s and non-Move samples masked (1.0 %).
+- **Check (before any fit):** the reconstructed controller torque vs the logged tau_J_d: residual rms 0.05–0.22 Nm
+  per joint (signal 0.24–1.37 Nm), median 0.00. The controller law, frames and signs are reproduced.
+- **Fit:** one-step (0.1 s) pose error on the step segments (1158 windows, every 50 ms; 1 mrad weighted as 0.1 mm).
+- **Validation targets on the sines, fixed before the fitted model was scored on them** (a debug run had scored the
+  unfitted θ0 there: translation one-step 0.16 / 0.23 / 0.46 mm):
+  - translation one-step (0.1 s) RMS < 0.1 mm per axis (the B2a-0 target);
+  - translation sine gain within ± 0.05 and phase within ± 10° of the measured value at every frequency (whole
+    segment simulated open loop from its start);
+  - rotation: reported only (no prior basis for a target).
+- Measured gains reproduce src-54's quick look (5 Hz: x 0.685, y 0.771, z 0.909; 0.3 Hz 0.99–1.00).
+
 ### 2026-10-29 17:00: real-arm approach false trigger: tare after >= 10 mm of descent (src-54's approach_1649, offline)
 - src-54 (real FR3, 4 cm free-air descents at 5 / 10 / 20 mm/s x 5, tare at the top after an upward move): the stage-A
   contact detector (50 ms mean of -O_F_ext_z - tare > 1 N) false-triggers 15 / 15. Cause: a +-~1.7 N joint-friction
