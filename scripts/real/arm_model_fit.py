@@ -46,6 +46,8 @@ p.add_argument("--stall-gap", type=float, default=0.02, help="command gap counte
 p.add_argument("--stall-pad", type=float, default=0.2, help="mask +- this around a stall [s]")
 p.add_argument("--rot-weight", type=float, default=0.1, help="fit weight: 1 mrad counts as this many mm")
 p.add_argument("--max-nfev", type=int, default=60)
+p.add_argument("--frozen", default="", help="arm_model.json of an earlier fit: score its theta on this run, no refit\n"
+               "(re-validation of the armid_1639 model on fresh data)")
 p.add_argument("--cmd-delay", type=float, default=0.0,
                help="the controller applies a command this long after its logged send time [s] (transport delay)")
 p.add_argument("--inertia", default="armature", choices=["armature", "scale"],
@@ -277,11 +279,18 @@ def resid(theta):
 
 r0 = resid(theta0)
 print(f"theta0 cost {0.5 * (r0 ** 2).sum():.1f}", flush=True)
-sol = least_squares(resid, theta0, bounds=(lo, hi), x_scale=np.r_[np.full(7, 0.1), 0.005, 0.1, isc, [1.0] * 3, [0.1] * 3],
-                    max_nfev=args.max_nfev, verbose=1)
-th = sol.x
 names = ([f"c{i + 1}" for i in range(7)] + ["eps", "s_visc"]
          + ([f"a{i + 1}" for i in range(7)] if NI == 7 else ["s_lam_t", "s_lam_r"]) + ["bx", "by", "bz", "brx", "bry", "brz"])
+if args.frozen:
+    fz = json.load(open(args.frozen))
+    assert fz["inertia"] == args.inertia and fz.get("cmd_delay", 0.0) == args.cmd_delay, "frozen model: other settings"
+    th = np.array([fz["theta"][a] for a in names])
+    sol = type("Frozen", (), {"cost": 0.5 * float((resid(th) ** 2).sum())})()
+    print(f"frozen theta from {args.frozen} (no fit)", flush=True)
+else:
+    sol = least_squares(resid, theta0, bounds=(lo, hi), x_scale=np.r_[np.full(7, 0.1), 0.005, 0.1, isc, [1.0] * 3, [0.1] * 3],
+                        max_nfev=args.max_nfev, verbose=1)
+    th = sol.x
 print("fitted: " + ", ".join(f"{a} {v:.4g}" for a, v in zip(names, th)), flush=True)
 
 
@@ -292,7 +301,7 @@ def score(idx, n, theta):
             "hold_pos_rms_mm": rms(zp).round(4).tolist(), "hold_rot_rms_mrad": rms(zr).round(3).tolist()}
 
 
-res = {"run": args.run, "inertia": args.inertia, "cmd_delay": args.cmd_delay, "controller": os.path.abspath(args.controller_yaml), "check_tau_J_d": chk,
+res = {"run": args.run, "frozen": args.frozen, "inertia": args.inertia, "cmd_delay": args.cmd_delay, "controller": os.path.abspath(args.controller_yaml), "check_tau_J_d": chk,
        "stalls_ms": [round((b_ - a) * 1e3, 1) for a, b_ in stalls], "masked_frac": float(bad.mean()),
        "theta": dict(zip(names, map(float, th))), "fit_cost": float(sol.cost), "theta0_cost": float(0.5 * (r0 ** 2).sum())}
 sin_idx, _ = windows(sines, args.horizon)

@@ -112,13 +112,17 @@ Read this before starting work (and before re-investigating something "new").
   5. *Real-FR3 arm model: DONE 2026-10-29 18:15, fails as registered (entry "real-FR3 arm model").*
      `scripts/real/arm_model_fit.py ~/ci_mpc_runs/real/mpc_free/armid_1639` (one thread, ~5 min; default = fit 2,
      7 armatures). x / y pass gain / phase; sines one-step 0.107 / 0.115 / 0.150 mm vs < 0.1; z under-predicts the
-     3–5 Hz resonance. **Not accepted; decision pending with the user** (src-5a, 2026-10-29 evening). The next robot
-     session records `mpc_free_space_session.sh armid --chirp-axes z` (armid_1639's protocol + a 2–6 Hz z chirp,
-     2.1 mm at 0.08 m/s, 10 s; `arm_id_real.py --chirp-axes`, checked offline only) as fresh validation data;
-     `arm_model_fit.py` scores the chirp as its own set. No 7-DOF replica for now.
+     3–5 Hz resonance. **User decision (2026-10-29 evening, via src-5a): option (b), not accepted, no waiver of the
+     < 0.1 mm target.** The next robot session records `mpc_free_space_session.sh armid --chirp-axes z` (armid_1639's
+     protocol + a 2–6 Hz z chirp, 2.1 mm at 0.08 m/s, 10 s; smoke-tested on a fake robot). Then re-validate the
+     **frozen** fit-2 model, no refit:
+     `python3 scripts/real/arm_model_fit.py <new run> --frozen ~/ci_mpc_runs/real/mpc_free/armid_1639/arm_model/arm_model_fit2_arm.json`
+     (same targets on the sines; the chirp is reported as its own set). Pass → accept for B2; z still off at 3–5 Hz
+     → (c) the 7-DOF replica.
 
 - **Next real FR3 session, add (stage B, 2026-10-29 evening):** `mpc_free_space_session.sh armid --chirp-axes z`
-  (~5 min): fresh validation data for the arm model (armid_1639's fit missed the z 3–5 Hz resonance).
+  (~5 min): fresh validation data for the frozen arm model (armid_1639's fit missed the z 3–5 Hz resonance; user
+  decision (b), resume item 5 has the scoring command).
 - **Next real FR3 session, re-planned around stages A / B (2026-10-29, src-5e for the user).** Announce it to
   src-f1 / src-35 / src-5e first; all sim jobs stop, check the PC is quiet. Every session records robot_state.npz
   (200 Hz). Order:
