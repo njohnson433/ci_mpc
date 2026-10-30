@@ -8,6 +8,13 @@ Read this before starting work (and before re-investigating something "new").
 - **2026-10-30 LCS / C3 sandbox (learning tool, docs/lcs_sandbox_plan.md): 1D step done, checks 4/4 (+2 pending 2D).**
   Browser lessons: https://claude.ai/artifact/9RYrwH9cQ7WVimGTgGzz2W (`web/lcs_sandbox/`); Python GUI
   `~/ci_mpc_viz_venv/bin/python scripts/lcs_sandbox.py`. Waiting for the user before tipping (2D).
+- **2026-10-30 11:15 push CI-MPC ci_cam (external camera) on mid (16): too noisy to rank; gain 1 fails 16/16.**
+  score / |lat| med / p90 (base = 30 Hz, 0.1 s delay, 1 mm / 1 deg noise, 1 mm bias, gain 0.3): base 2.16 / 1.21 /
+  4.13; gain 0.1 0.82 / 0.38 / 2.67; noise 0.5 mm 0.92 / 0.14 / 1.76 (1 fail); delay 0.05 s 1.22 / 0.37; bias 0 1.22 /
+  0.39; bias 2 mm 1.36 / 0.43; 10 Hz 1.36 / 0.88; delay 0.2 s 1.81 / 0.99; noise 2 mm 1.93 / 1.12; skin 1.25 1.35 /
+  0.85; gain 1 (full innovation each frame) fails all 16. vs ci_obs 1.37 / 1.04, ci_true 1.02 / 0.41, line 1.81 /
+  1.53. Non-monotone in bias (0 / 1 / 2 mm: 0.39 / 1.21 / 0.43) = per-config random draws dominate at n 16, so
+  running the full grid (`~/ci_mpc_runs/push_ci/full_cam`, cam_full.log): base, gain 0.1, noise 0.5, delay 0.2, bias 2.
 - **2026-10-30 10:45 push CI-MPC ci_true full grid (405): |lat| median 0.45 mm vs line 1.81 (4x), but the tail
   barely moves (p90 2.81 vs 3.70 mm; the yawed starts).** score / fails / |along| / |lat| med / p90: base (skin 0.75)
   1.29 / 1 / 0.84 / 0.45 / 2.81; skin 1.25 1.39 / 0 / 0.48 / 0.91 / 3.35; skin 1.75 0.81 / 0 / 0.26 / 0.55 / 3.75; line
