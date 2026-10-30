@@ -7,6 +7,9 @@
 #   ci_obs   push_ci_mpc.PushCiMpc from first contact (creep in until the model gap < 1 mm), box state from the plant
 #            observer driven by the measured pusher (what the robot can do: the wrist camera cannot see the cube)
 #   ci_true  the same MPC on the true box state (upper bound: in-push tracking)
+#   ci_cam   ci_obs plus an external camera (ZED) during the push: frames at --cam-rate, --cam-delay old, per-frame noise
+#            and a per-run calibration bias (--cam-noise / --cam-bias); each frame corrects the observer's estimate at
+#            the capture time by --cam-gain x the innovation, carried to now
 # Metrics after the push: true box error to the target (look + 100 mm along +y): along, lateral, yaw.
 #   push_ci_offline.py --out runs.jsonl [--ctrl line,ci_obs,ci_true] [--grid small|full] [--shard i/n]
 import argparse
@@ -32,6 +35,11 @@ p.add_argument("--model", nargs="*", default=[], help="planner PushPlantParams o
 p.add_argument("--hold", type=float, default=3.0, help="time after the reference ends [s]")
 p.add_argument("--trace", default="", help="ctrl,c,mu,f_max,yaw,seed: run one case, print the states")
 p.add_argument("--look-noise", default="0.001,1.0", help="first look noise std: xy [m], yaw [deg]")
+p.add_argument("--cam-rate", type=float, default=30.0, help="ci_cam: external camera frame rate [Hz]")
+p.add_argument("--cam-delay", type=float, default=0.1, help="ci_cam: frame age when it arrives [s]")
+p.add_argument("--cam-noise", default="0.001,1.0", help="ci_cam: per-frame noise std: xy [m], yaw [deg]")
+p.add_argument("--cam-bias", type=float, default=0.001, help="ci_cam: per-run calibration bias std, xy [m]")
+p.add_argument("--cam-gain", type=float, default=0.3, help="ci_cam: fraction of the innovation applied per frame")
 args = p.parse_args()
 
 A = 0.05
@@ -67,6 +75,11 @@ def run(ctrl, c, mu, f_max, yaw_deg, seed):
         setattr(cfg, k, type(getattr(cfg, k))(float(v)))
     mpc = PushCiMpc(model, cfg)
     s_est = np.r_[look[:2], 0.0]  # the planner's box: looked centre, yaw 0 (the flat pusher turns it flush)
+    cxy, cth = (float(v) for v in args.cam_noise.split(","))
+    cam_bias = rng.normal(0, args.cam_bias, 2)
+    hist_true, hist_est = [], []  # per step, for the delayed camera frames
+    cam_every = max(1, int(round(1.0 / (args.cam_rate * args.dt))))
+    cam_lag = int(round(args.cam_delay / args.dt))
     t_mpc0, U, t_plan = None, None, -1.0
     solve_ms = []
     u = p.copy()
@@ -109,13 +122,21 @@ def run(ctrl, c, mu, f_max, yaw_deg, seed):
                   f"th {np.degrees(z[4]):.1f} est {np.round(s_est * 1e3, 1)} mpc {t_mpc0 is not None}")
         p_prev = z[:2].copy()
         z = truth.step(z, u)
-        if ctrl == "ci_obs" and t_mpc0 is not None:  # nothing touches the box before the first contact
+        if ctrl in ("ci_obs", "ci_cam") and t_mpc0 is not None:  # nothing touches the box before the first contact
             s_est = model.track(s_est, p_prev, z[:2])
+        hist_true.append(z[2:].copy())
+        hist_est.append(s_est.copy())
+        if ctrl == "ci_cam" and t_mpc0 is not None and i % cam_every == 0 and i >= cam_lag:
+            j = len(hist_true) - 1 - cam_lag  # capture step of the frame that arrives now
+            meas = hist_true[j] + np.r_[cam_bias + rng.normal(0, cxy, 2), np.radians(rng.normal(0, cth))]
+            inn = meas - hist_est[j]
+            inn[2] -= np.round(inn[2] / (np.pi / 2)) * np.pi / 2
+            s_est = s_est + args.cam_gain * inn
     e = z[2:4] - target
     return {"ctrl": ctrl, "c": c, "mu": mu, "f_max": f_max, "yaw0_deg": yaw_deg, "seed": seed,
             "along_mm": float(e @ D) * 1e3, "lat_mm": float(e @ np.array([-D[1], D[0]])) * 1e3,
             "yaw_deg": float(np.degrees(z[4])), "look_err_mm": float(np.linalg.norm(look[:2] - s_true[:2]) * 1e3),
-            "est_err_mm": float(np.linalg.norm(s_est[:2] - z[2:4]) * 1e3) if ctrl == "ci_obs" else None,
+            "est_err_mm": float(np.linalg.norm(s_est[:2] - z[2:4]) * 1e3) if ctrl in ("ci_obs", "ci_cam") else None,
             "solve_ms_med": float(np.median(solve_ms)) if solve_ms else None}
 
 
