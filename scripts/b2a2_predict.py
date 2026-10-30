@@ -33,9 +33,15 @@ p.add_argument("--held-tol", type=float, default=0.0, help="v4: drop samples whe
 p.add_argument("--guard-subset", type=int, default=0, help="v4: wrong-geometry guards (0.5 / 2 mm) only on samples whose wrong "
                "contact set differs from the true one (as B1 v3 M4); 2 = where the wrong geometry's contact force at the\n"
                "sample differs by > --guard-df; 0 = all samples (v3)")
+p.add_argument("--mu", type=float, default=0.0, help="v5: Coulomb friction in the contact (SdfPlant: 0.75); 0 = normal only (v2-v4)")
+p.add_argument("--mu-veps", type=float, default=2e-4, help="v5: friction regularization [m/s] (SdfPlant's 2e-5 m per 0.1 s step)")
+p.add_argument("--arm-veps", type=float, default=2e-3, help="arm friction tanh width [m/s] (2e-3 = v2-v5 dev; narrower = closer to\n"
+               "stiction: the stuck in-bore samples are held by the arm, not the contact)")
+p.add_argument("--buckets", type=int, default=1, help="print the transitional set split by tip depth (in bore > 1 mm, 0.1-1 mm, face,\n"
+               "above) and the in-bore stuck subset (> 1 mm deep, logged 6-step sink < 0.1 mm); report only")
 p.add_argument("--guard-df", type=float, default=1.0, help="v4 --guard-subset 2: contact force difference [N]")
 args = p.parse_args()
-V_EPS, STEP, H = 2e-3, 0.1, 6
+V_EPS, STEP, H = args.arm_veps, 0.1, 6
 HOLES = {"factory": HoleSpec(R=0.0045, depth=0.025, chamfer=0.001),
          "dev": HoleSpec(R=0.00405, depth=0.015, chamfer=0.0, block_half=0.015)}
 PEG = {"factory": (0.003993, 0.0005), "dev": (0.004, 0.0005)}
@@ -88,12 +94,16 @@ def peg_geom(E, i):
     return R, R.T @ Rp, R.T @ (E["pt"][j, 8:11] - E["pt"][j, 1:4])
 
 
-def contact(E, x, g, dxh):
+def contact(E, x, g, dxh, v=None):
     R, Rrel, off = g
     W = x + R @ off + peg_local(*PEG[E["kind"]]) @ (R @ Rrel).T
     phi, n = hole_sdf(W - (E["hole"] + [dxh, 0, 0]), HOLES[E["kind"]])
     fn = PRM.k_c * PRM.eps * np.logaddexp(0.0, -phi / PRM.eps)
-    return (fn[:, None] * n).sum(0), phi, n
+    f = fn[:, None] * n
+    if args.mu > 0 and v is not None:  # regularized Coulomb at each point (orientation held: point velocity = v), as SdfPlant
+        vt = v[None, :] - np.sum(v[None, :] * n, 1, keepdims=True) * n
+        f = f - args.mu * fn[:, None] * vt / np.sqrt(np.sum(vt * vt, 1, keepdims=True) + args.mu_veps ** 2)
+    return f.sum(0), phi, n
 
 
 def simulate(E, i, steps, Fs, b, contacts=True, dxh=0.0):
@@ -104,22 +114,26 @@ def simulate(E, i, steps, Fs, b, contacts=True, dxh=0.0):
         F = F + E["Ffc"][k] + b - Fs * np.tanh(v / V_EPS)
         if not args.implicit:  # explicit (B2a v2 as registered: unstable for stiff multi-point contact)
             if contacts:
-                F = F + contact(E, x, g, dxh)[0]
+                F = F + contact(E, x, g, dxh, v)[0]
             v = v + np.linalg.solve(E["Lam"][k], F) * dt
             x = x + v * dt
             continue
         # linearly implicit Euler on the stiff terms: (Lam - dt Jv - dt^2 Jx) dv = dt (F + dt Jx v)
         Jx = -np.diag(E["K"][k])
         Jv = -np.diag(E["D"][k])
+        if V_EPS < 2e-3:  # a narrow arm friction is stiff in v: implicit too (off at the v2-v5 default, so those scores reproduce)
+            Jv = Jv - np.diag(Fs / V_EPS / np.cosh(np.clip(v / V_EPS, -30, 30)) ** 2)
         if contacts:
-            Fc = contact(E, x, g, dxh)[0]
+            Fc = contact(E, x, g, dxh, v)[0]
             F = F + Fc
             h = 1e-6
-            Jx = Jx + np.stack([(contact(E, x + e, g, dxh)[0] - Fc) / h for e in np.eye(3) * h], 1)
+            Jx = Jx + np.stack([(contact(E, x + e, g, dxh, v)[0] - Fc) / h for e in np.eye(3) * h], 1)
+            if args.mu > 0:  # friction is stiff in v (mu f_n / v_eps ~ 1e4 N s/m): into the implicit velocity Jacobian
+                Jv = Jv + np.stack([(contact(E, x, g, dxh, v + e)[0] - Fc) / h for e in np.eye(3) * h], 1)
         A = E["Lam"][k] - dt * Jv - dt * dt * Jx
         v = v + np.linalg.solve(A, dt * (F + dt * Jx @ v))
         x = x + v * dt
-    return x, i + steps * E["n"]
+    return x, i + steps * E["n"], v
 
 
 def wrist_F(E, i):
@@ -179,17 +193,30 @@ for kind in ("factory", "dev"):
                 r[key] = (bool(((phw < 2e-4) != c).any()) if args.guard_subset != 2
                           else bool(np.linalg.norm(Fw_ - Fc0) > args.guard_df))
             for name, kw in (("sdf", {}), ("nocontact", {"contacts": False}), ("wrong05", {"dxh": 0.0005}), ("wrong2", {"dxh": 0.002})):
-                x1, i1 = simulate(E, i, 1, Fs, b, **kw)
-                x6, i6 = simulate(E, i, H, Fs, b, **kw)
-                F6 = contact(E, x6, peg_geom(E, i), kw.get("dxh", 0.0))[0] if kw.get("contacts", True) else np.zeros(3)
+                x1, i1, _ = simulate(E, i, 1, Fs, b, **kw)
+                x6, i6, v6 = simulate(E, i, H, Fs, b, **kw)
+                F6 = contact(E, x6, peg_geom(E, i), kw.get("dxh", 0.0), v6)[0] if kw.get("contacts", True) else np.zeros(3)
                 r[name] = (np.linalg.norm(x1 - E["x"][i1]) * 1000, np.linalg.norm(x6 - E["x"][i6]) * 1000, np.linalg.norm(F6 - wrist_F(E, i6)))
                 r[name + "_dx6"] = x6 - E["x"][i]   # predicted 6-step displacement (decision metrics)
             r["log_dx6"] = E["x"][i6] - E["x"][i]
+            g_ = peg_geom(E, i)
+            r["tipz"] = (E["x"][i] + g_[0] @ g_[2])[2] - E["hole"][2]
             rows[cls].append(r)
     for cls, rs in rows.items():
         if not rs:
             continue
-        names = [k for k in rs[0] if not k.endswith("_dx6") and k not in ("diff05", "diff2")]
+        names = [k for k in rs[0] if not k.endswith("_dx6") and k not in ("diff05", "diff2", "tipz")]
+        if args.buckets and cls == "trans":
+            tz = np.array([r["tipz"] for r in rs]) * 1e3
+            dz6 = np.array([r["log_dx6"][2] for r in rs]) * 1e3
+            for lab, m_ in (("in bore > 1 mm", tz < -1.0), ("  of which stuck (logged sink < 0.1 mm)", (tz < -1.0) & (dz6 > -0.1)),
+                            ("in bore 0.1-1 mm", (tz >= -1.0) & (tz < -0.1)), ("at the face +-0.1 mm", np.abs(tz) <= 0.1),
+                            ("above the face", tz > 0.1)):
+                if m_.any():
+                    q = [r for r, k_ in zip(rs, m_) if k_]
+                    md = {k: np.median([r[k] for r in q], 0) for k in ("sdf", "nocontact", "wrong2")}
+                    print(f"   bucket {lab}: n {m_.sum()}: sdf {md['sdf'][0]:.3f} / {md['sdf'][1]:.3f} mm | nocontact "
+                          f"{md['nocontact'][0]:.3f} / {md['nocontact'][1]:.3f} | wrong2 {md['wrong2'][0]:.3f} / {md['wrong2'][1]:.3f}")
         med = {k: np.nanmedian([r[k] for r in rs], 0) for k in names}
         print(f"{kind} {cls} (n {len(rs)}): " + " | ".join(f"{k}: 1-step {v_[0]:.3f} mm, 6-step {v_[1]:.3f} mm, F6 {v_[2]:.2f} N" for k, v_ in med.items()))
         # decision metrics: DM1 deeper (tip sinks > 0.1 mm over 6 steps) vs stall, balanced accuracy; DM2 lateral sign

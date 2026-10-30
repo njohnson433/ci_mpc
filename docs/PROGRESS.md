@@ -563,6 +563,46 @@ Read this before starting work (and before re-investigating something "new").
 - **Next:** the user works through the lessons; then add z / theta / table corners (tipping) to both the Python and
   the JS core, then the impedance variant.
 
+### 2026-10-30 (late morning): CI-MPC stage B2a v5 development: contact friction does not help, arm stiction does; width fails the physics check, NOT pre-registered
+- Development data only (b2a3 + b2a4; logs `~/ci_mpc_runs/b2a5dev/`), v4 truth filters on. New options in
+  `scripts/b2a2_predict.py`: `--mu` (regularized Coulomb per point, as SdfPlant, 2e-4 m/s ≙ its 2e-5 m per 0.1 s step;
+  friction in the implicit velocity Jacobian), `--arm-veps` (arm friction tanh width; implicit when < 2e-3, so v2–v4
+  scores reproduce), `--buckets` (depth buckets and the in-bore stuck subset, report only).
+- **(1) Contact friction μ 0.75 alone (approved lever):** b2a4 factory stuck in-bore subset (n 33) 6-step 1.319 →
+  1.263 mm (no-contact 1.390). It does not close the gap.
+- **Mechanism of the stuck samples:** tip 1.3 mm in the bore, 8 wall points, model contact force 0.17 N (wrist 0.3
+  N), setpoint 2 mm below. Logged sink −0.02 mm; SDF and no-contact both predict −1.3 mm. **The arm's static friction
+  holds the peg, not the contact.** The predictor's arm friction (tanh, 2 mm/s wide) creeps under ~1 N. Wall
+  compliance (approved step 2) targets another effect, so it was not added (user then approved v5 = arm stiction).
+- **Width sweep (rule fixed before the ±1-step runs: most proceed-rule parts over b2a3/b2a4 × factory/dev, tie → the
+  wider; μ kept only if it does not lose):**
+
+  | μ / width | proceed parts | SDF 6-step b2a3 f / d, b2a4 f / d [mm] | free-space RMS x/y/z [mm] | F_s x/y/z [N] |
+  |---|---|---|---|---|
+  | 0.75 / 2 mm/s (v4) | 9/12 | 0.66 / 0.39 / 0.96 / 0.47 | 0.132 / 0.122 / 0.171 | 7.5 / 2.6 / 3.4 |
+  | 0.75 / 1 | 9/12 | 0.49 / 0.26 / 0.66 / 0.36 | 0.122 / 0.107 / 0.170 | 7.3 / 2.4 / 3.4 |
+  | 0.75 / 0.5 | 10/12 | 0.47 / 0.20 / 0.49 / 0.21 | 0.120 / 0.102 / 0.172 | 7.2 / 2.3 / 3.3 |
+  | 0.75 / 0.2 | 10/12 | 0.46 / 0.17 / 0.37 / 0.16 | 0.121 / 0.100 / 0.173 | 6.7 / 2.3 / 3.2 |
+  | 0.75 / 0.1 | 11/12 | 0.75 / 0.20 / 0.34 / 0.23 | 0.170 / 0.100 / 0.189 | 4.3 / 1.9 / 2.4 |
+  | 0.75 / 0.05 | 10/12 | 0.92 / 0.32 / 0.90 / 0.46 | 0.292 / 0.144 / 0.212 | 2.4 / 1.2 / 2.0 |
+  | 0 / 0.5 | 9/12 | 0.42 / 0.20 / 0.48 / 0.27 | (same fits as μ 0.75) | |
+  | **0 / 0.2** | **11/12** | 0.36 / 0.15 / 0.31 / 0.16 | 0.121 / 0.100 / 0.173 | 6.7 / 2.3 / 3.2 |
+  | 0 / 0.1 | 12/12 | 0.53 / 0.21 / 0.31 / 0.23 | 0.170 / 0.100 / 0.189 | 4.3 / 1.9 / 2.4 |
+  | 0 / 0.05 | 8/12 | 1.33 / 0.45 / 1.56 / 0.68 | 0.292 / 0.144 / 0.212 | 2.4 / 1.2 / 2.0 |
+
+  Stuck subset 6-step (μ 0.75): 1.26 (2 mm/s) → 0.26 (0.5) → 0.20 mm (0.2).
+- **The rule picks 0.1 mm/s and drops μ** (μ 0: 12/12 vs 11/12 at that width; also 11 vs 10 at 0.2 mm/s).
+- **Physics check (user condition): 0.1 mm/s FAILS.** Equivalent displacement 0.01 mm per 0.1 s step, 1/20 of the push
+  plant's d_eps 0.2 mm (= 2 mm/s, the v4 width that creeps). Its own free-space data get worse at 0.1 mm/s (x RMS
+  +40 %, z +10 %, F_s −35 %), so the contact score buys it at the arm's expense. μ falling out at narrow widths fits
+  the same picture: the arm stiction absorbs contact friction. **0.2 mm/s is the narrowest width the free-space data
+  accept** (lowest RMS on every axis; 0.02 mm per step, 1/10 of the push plant's band: plausible, since PhysX joint
+  friction sticks and the push plant's band is a smoothing choice). Caveat at every width: F_s x 6.7–7.5 N is not
+  arm-like (real-FR3 breakaway ~0.9 N; these are Isaac episodes; x has absorbed unmodelled terms since B2a-0).
+- **Stopped before pre-registration (user condition 1).** Candidate for the user: μ 0, arm width 0.2 mm/s (11/12 on
+  development data, consistent with the free-space fit), credit shared between the arm and contact models, and the
+  no-contact baseline using the same arm model.
+
 ### 2026-10-30 09:45: CI-MPC stage B2a v4 on fresh insertions (b2a4, 6/6 inserted): FAILS as registered, both sets
 - Scored once with the pre-registered command (log `~/ci_mpc_runs/b2a4_score_v4.log`).
 
