@@ -91,5 +91,85 @@ def main():
               f"js {jl['viol_med']:.2g}   ms py {sp['solve_ms_med']:.1f} js {jl['solve_ms_med']:.1f}")
 
 
+PROJ_NODE = r"""
+const L = require(process.argv[1]);
+const spec = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+const p = Object.assign({}, L.DEFAULTS.params);
+const out = [];
+for (const cs of spec) {
+  const lcs = L.buildLCS(L.Push1D, cs.x, p);
+  const cfg = Object.assign({}, L.DEFAULTS.c3, cs.cfg);
+  const v = {x: Float64Array.from(cs.vx), u: Float64Array.from(cs.vu), l: Float64Array.from(cs.vl), e: Float64Array.from(cs.vl.map(() => 0))};
+  const d = L.PROJECTIONS[cs.proj](lcs, v, cs.fixed, cfg, 1.0, [null], 0);
+  out.push({x: Array.from(d.x), u: Array.from(d.u), l: Array.from(d.l)});
+}
+process.stdout.write(JSON.stringify(out));
+"""
+
+
+def check_projections(n_cases=40):
+    """MIQP / QP projections of the JS core against an independent Python solve (OSQP; MIQP by 2^nl binaries)."""
+    import itertools
+    import osqp
+    import scipy.sparse as sp
+    rng = np.random.default_rng(2)
+    p = Params()
+    model = Push1D()
+    cases = []
+    for c in range(n_cases):
+        xc = rng.uniform(-0.02, 0.05)
+        x = [xc, xc - p.w / 2 - rng.uniform(0, 0.01), rng.uniform(-0.2, 0.2), rng.uniform(-0.3, 0.3)]
+        cases.append({"x": x, "vx": (np.array(x) + rng.normal(0, [0.002, 0.002, 0.05, 0.05])).tolist(),
+                      "vu": [rng.uniform(-3, 3)], "vl": rng.uniform(-0.5, 1.5, 4).tolist(), "fixed": bool(c % 2),
+                      "proj": "miqp" if c < n_cases // 2 else "qp", "cfg": {"g_x": float(rng.choice([1, 100, 1e4]))}})
+    js = json.loads(subprocess.run(["node", "-e", PROJ_NODE, os.path.join(HERE, "lcs_core.js")], input=json.dumps(cases),
+                                   capture_output=True, text=True, check=True).stdout)
+
+    def qp(Pm, qv, Cm, lo, hi):
+        s = osqp.OSQP()
+        s.setup(sp.csc_matrix(np.triu(Pm)), qv, sp.csc_matrix(Cm), lo, hi, verbose=False, eps_abs=1e-10, eps_rel=1e-10,
+                polishing=True, max_iter=200000)
+        r = s.solve(raise_error=False)
+        return r.x, r.info.status_val, r.info.obj_val
+
+    worst = {"miqp": 0.0, "qp": 0.0}
+    for cs, jd in zip(cases, js):
+        L = build_lcs(model, np.array(cs["x"]), p)
+        fixed = cs["fixed"]
+        ox = 0 if fixed else 4
+        t = np.concatenate([[] if fixed else cs["vx"], cs["vu"], cs["vl"]])
+        W = np.concatenate([[cs["cfg"]["g_x"]] * ox, [1.0], [1.0] * 4])
+        G = np.hstack([L.E[:, :ox] if not fixed else np.zeros((4, 0)), L.H, L.F])
+        g0 = L.c + (L.E @ np.array(cs["vx"]) if fixed else 0)
+        ny = len(t)
+        il = np.arange(ox + 1, ny)
+        if cs["proj"] == "miqp":
+            best, bc = None, np.inf
+            for bits in itertools.product([0, 1], repeat=4):  # 0: lam_i = 0, gap >= 0; 1: gap_i = 0, lam_i >= 0
+                rows, lo, hi = [], [], []
+                for i, b in enumerate(bits):
+                    e = np.zeros(ny); e[il[i]] = 1
+                    rows += [e, G[i]]
+                    lo += [0.0, -g0[i]]
+                    hi += [0.0 if b == 0 else np.inf, np.inf if b == 0 else -g0[i]]
+                y, st, ob = qp(np.diag(2 * W), -2 * W * t, np.array(rows), np.array(lo), np.array(hi))
+                if st == 1 and ob < bc:
+                    bc, best = ob, y
+            ref = best
+        else:
+            Pm = np.diag(W)
+            Fs = 0.5 * (L.F + L.F.T)
+            Pm[np.ix_(il, il)] += 1.0 * Fs
+            Cm = np.vstack([np.eye(ny)[il], G])
+            ref, st, _ = qp(Pm + 1e-12 * np.eye(ny), -W * t, Cm, np.concatenate([np.zeros(4), -g0]), np.full(8, np.inf))
+        jy = np.concatenate([[] if fixed else jd["x"], jd["u"], jd["l"]])
+        worst[cs["proj"]] = max(worst[cs["proj"]], np.abs(jy - ref).max())
+    for k, v in worst.items():
+        print(f"projection {k}: {n_cases // 2} random cases, max |JS - Python reference| {v:.1e}  "
+              f"[{'PASS' if v < 1e-4 else 'FAIL'}]")
+
+
 if __name__ == "__main__":
-    main()
+    if "--proj-only" not in sys.argv:
+        main()
+    check_projections()

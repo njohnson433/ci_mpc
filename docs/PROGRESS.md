@@ -576,6 +576,39 @@ Read this before starting work (and before re-investigating something "new").
   cases. JS solves take ~30 ms in node (Python 5 ms).
 - **Next:** the user works through the lessons; then add z / theta / table corners (tipping) to both the Python and
   the JS core, then the impedance variant.
+- **Projection-solver lesson (user ask: stick pushes the cube, choose among 4 projection solvers, show the
+  consensus form, basic tunables and their effect).** DAIRLab/c3 `core/` (read on GitHub) has **3** projections:
+  C3MIQP (big-M + Gurobi, M 1000), C3QP (alpha-weighted lam'F lam, *no* complementarity constraint), C3Plus (closed
+  form per (lam, eta)). No `projection_type` option: the class is chosen. The 4th one here is sandbox-only, labelled
+  as such: a Lemke projection (keep x, u; lam = the LCP solution). `lcs_core.js` C3 is now the general consensus form:
+  consensus blocks per solver (C3+: lam, eta; MIQP / QP: x, u, lam with projection metric g_x on x, 1 on u and lam;
+  Lemke: lam). Our MIQP is exact by active-set enumeration (3^4 per plan step) instead of big-M. Our QP keeps the lam
+  weight and adds kappa/2 lam'F_sym lam. dairlib's version (lam weight replaced by alpha F) is unbounded here, because
+  the Stewart-Trinkle gamma column of F has a zero symmetric part.
+  Checks: the C3+ path is unchanged (validate.py identical to before). JS MIQP / QP projections vs independent
+  Python (OSQP over 2^4 binaries; OSQP QP), 20 random cases each: 3e-13 / 3e-6.
+  **Default push (100 mm, 4 s; node), each solver at its own defaults:**
+
+  | solver | final error | first touch | peak push | solve |
+  |---|---|---|---|---|
+  | C3+ (w_eta 1) | -0.4 mm | 0.04 s | 6.6 N | 39 ms |
+  | MIQP (g_x 1) | -0.6 mm | 0.32 s | 2.9 N | 136 ms |
+  | QP (g_x 100, kappa 0.01) | -35.6 mm | 0.12 s | 2.1 N | 69 ms |
+  | Lemke | -100 mm (cube never moves) | 0.54 s | 0.73 N | 116 ms |
+
+  Mechanisms:
+  - QP: the plan keeps full friction (mu m g = 0.785 N) while sliding (its last-round violation is exactly 0.785),
+    because nothing enforces "friction at its limit, or no slip". It underpushes. No tunable fixes it (best -32 mm).
+  - Lemke: lam only follows the QP's own (x, u). x and u are not in consensus, so ADMM has no lever to make the plan
+    reach a motion that is consistent with contact. The push settles just under the friction limit.
+  - MIQP g_x (0.1 / 1 / 10 / 100 / 1e4: -0.8 / -0.6 / -1.2 / -5.4 / -78 mm): a large g_x makes the projection
+    restore complementarity by cutting force instead of moving the planned stick into contact.
+  - C3+ w_eta 10: every pair zeroes lam, so there is no push.
+  - Shared knobs (the lesson texts give the numbers): MIQP is hurt by rho0 1 (-25 mm) and by 3 rounds (-7.7 mm);
+    C3+ overshoots with 20 rounds (+3.7 mm, 7.3 N peak).
+  Lesson 4 replaced ("Projection step": consensus form, solver picker, scoreboard, per-solver effect notes); the stick
+  is drawn as a horizontal rod and named "stick" in the page (contact label `stick.*` in JS; Python keeps
+  `finger.*`). Published to the same URL (v2).
 
 ### 2026-10-30 (late morning): CI-MPC stage B2a v5 development: contact friction does not help, arm stiction does; width fails the physics check, NOT pre-registered
 - Development data only (b2a3 + b2a4; logs `~/ci_mpc_runs/b2a5dev/`), v4 truth filters on. New options in

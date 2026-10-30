@@ -11,7 +11,8 @@
 
   const DEFAULTS = {
     params: { dt: 0.02, w: 0.05, m_cube: 0.2, m_finger: 0.5, g: 9.81, mu_table: 0.4, soft: 0.0, b_cube: 0.0, b_finger: 2.0 },
-    c3: { N: 15, rho0: 0.1, rho_growth: 1.6, admm_iters: 10, dual_rescale: true, w_eta: 1.0, eta_nonneg: true, u_max: 10.0 },
+    c3: { N: 15, rho0: 0.1, rho_growth: 1.6, admm_iters: 10, dual_rescale: true, w_eta: 1.0, eta_nonneg: true, u_max: 10.0,
+          projection: "c3plus", g_x: 100.0, g_u: 1.0, qp_kappa: 1.0 },
     cost: { goal: 0.10, q_x: 1000.0, q_v: 1.0, q_vf: 0.1, qf_scale: 10.0, r: 0.01, q_gap: 0.0 },
   };
 
@@ -135,7 +136,7 @@
     mass: (p) => [[p.m_cube, 0], [0, p.m_finger]],
     forces: (p) => ({ f0: [0, 0], Bd: [[p.b_cube, 0], [0, p.b_finger]], Bq: [[0], [1]] }),
     contacts: (q, p) => [
-      { name: "finger", phi: q[0] - p.w / 2 - q[1], Jn: [1, -1], Jt: null, mu: 0, load: 0 },
+      { name: "stick", phi: q[0] - p.w / 2 - q[1], Jn: [1, -1], Jt: null, mu: 0, load: 0 },
       { name: "table", phi: 0, Jn: null, Jt: [1, 0], mu: p.mu_table, load: p.m_cube * p.g },
     ],
     x0: (p, gap = 0.02) => [0, -p.w / 2 - gap, 0, 0],
@@ -343,48 +344,167 @@
     if (cfg.eta_nonneg) SeAll.forEach((r, i) => { C.push(Float64Array.from(r)); lo.push(-seAll[i]); hi.push(Infinity); });
     for (let k = 0; k < N; k++) for (let i = 0; i < nu; i++) { const r = vzeros(n); r[k * ns + i] = 1; C.push(r); lo.push(-cfg.u_max); hi.push(cfg.u_max); }
     const lo64 = Float64Array.from(lo), hi64 = Float64Array.from(hi);
+    // ADMM in consensus form: blocks per stage k in consensus depend on the projection (PROJ_BLOCKS)
+    const proj = cfg.projection || "c3plus", blocks = PROJ_BLOCKS[proj];
+    const gx = cfg.g_x, gu = cfg.g_u, gl = 1.0, ge = cfg.w_eta;
+    const Mc = zeros(n, n); // consensus metric in w
+    if (blocks.lam) for (const j of lamIdx) Mc[j][j] += gl;
+    if (blocks.eta) for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) Mc[i][j] += ge * SeTSe[i][j];
+    if (blocks.u) for (let k = 0; k < N; k++) for (let i = 0; i < nu; i++) Mc[k * ns + i][k * ns + i] += gu;
+    if (blocks.x) for (let k = 1; k < N; k++) { const S = Sx[k]; for (const r of S) for (let i = 0; i < n; i++) { const a = r[i] * gx; if (a === 0) continue; for (let j = 0; j < n; j++) Mc[i][j] += a * r[j]; } }
+    const blk = () => ({ x: Array.from({ length: N }, () => vzeros(nx)), u: Array.from({ length: N }, () => vzeros(nu)), l: Array.from({ length: N }, () => vzeros(nl)), e: Array.from({ length: N }, () => vzeros(nl)) });
+    let dl = blk(), om = blk();
     let rho = cfg.rho0;
-    const nsel = lamIdx.length; // lam entries; eta entries are the same count
-    let dLam = vzeros(nsel), dEta = vzeros(ne), oLam = vzeros(nsel), oEta = vzeros(ne);
-    let w = null, warm = null, lamV = null, etaV = null;
-    const violHist = [];
+    let w = null, warm = null, z = null;
+    const violHist = [], compHist = [];
     let qpIters = 0;
+    const projWarm = Array(N).fill(null);
     for (let it = 0; it < cfg.admm_iters; it++) {
-      const Pk = P.map((r) => Float64Array.from(r)), qk = Float64Array.from(q);
-      for (let a = 0; a < nsel; a++) { const j = lamIdx[a]; Pk[j][j] += rho; qk[j] -= rho * (dLam[a] - oLam[a]); }
-      const rw = rho * cfg.w_eta;
-      for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) Pk[i][j] += rw * SeTSe[i][j];
-      const tgt = vzeros(ne); for (let a = 0; a < ne; a++) tgt[a] = seAll[a] - (dEta[a] - oEta[a]);
-      const add = matTvec(SeAll, tgt, n); for (let i = 0; i < n; i++) qk[i] += rw * add[i];
+      const Pk = P.map((r, i) => Float64Array.from(r, (v, j) => v + rho * Mc[i][j])), qk = Float64Array.from(q);
+      for (let k = 0; k < N; k++) {
+        if (blocks.lam) for (let i = 0; i < nl; i++) qk[k * ns + nu + i] -= rho * gl * (dl.l[k][i] - om.l[k][i]);
+        if (blocks.u) for (let i = 0; i < nu; i++) qk[k * ns + i] -= rho * gu * (dl.u[k][i] - om.u[k][i]);
+        if (blocks.eta) { const t = se[k].map((v, i) => v - (dl.e[k][i] - om.e[k][i])); const a = matTvec(Se[k], t, n); for (let i = 0; i < n; i++) qk[i] += rho * ge * a[i]; }
+        if (blocks.x && k > 0) { const t = sx[k].map((v, i) => v - (dl.x[k][i] - om.x[k][i])); const a = matTvec(Sx[k], t, n); for (let i = 0; i < n; i++) qk[i] += rho * gx * a[i]; }
+      }
       const res = qpSolve(Pk, qk, C, lo64, hi64, warm);
       qpIters += res.iters;
       w = res.x; warm = { x: res.x, y: res.y };
-      lamV = lamIdx.map((j) => w[j]);
-      etaV = matvec(SeAll, w).map((v, a) => v + seAll[a]);
-      let viol = 0;
-      for (let a = 0; a < nsel; a++) {
-        const av = lamV[a] + oLam[a], bv = etaV[a] + oEta[a];
-        const costA = Math.min(av, 0) ** 2 + cfg.w_eta * bv * bv, costB = av * av + cfg.w_eta * Math.min(bv, 0) ** 2;
-        if (costA <= costB) { dLam[a] = Math.max(av, 0); dEta[a] = 0; } else { dLam[a] = 0; dEta[a] = Math.max(bv, 0); }
-        oLam[a] += lamV[a] - dLam[a]; oEta[a] += etaV[a] - dEta[a];
-        viol = Math.max(viol, Math.abs(lamV[a] - dLam[a]), Math.abs(etaV[a] - dEta[a]));
+      // z blocks of the QP solution
+      z = blk();
+      for (let k = 0; k < N; k++) {
+        z.x[k] = k === 0 ? Float64Array.from(x0) : Float64Array.from(mv(Sx[k], w).map((v, i) => v + sx[k][i]));
+        z.u[k] = Float64Array.from(w.slice(k * ns, k * ns + nu)); z.l[k] = Float64Array.from(w.slice(k * ns + nu, (k + 1) * ns));
+        z.e[k] = Float64Array.from(mv(Se[k], w).map((v, i) => v + se[k][i]));
       }
-      violHist.push(viol);
+      // projection of z + omega, stage by stage
+      let viol = 0, comp = 0;
+      for (let k = 0; k < N; k++) {
+        const v = { x: z.x[k].map((a, i) => a + om.x[k][i]), u: z.u[k].map((a, i) => a + om.u[k][i]), l: z.l[k].map((a, i) => a + om.l[k][i]), e: z.e[k].map((a, i) => a + om.e[k][i]) };
+        if (k === 0) v.x = Float64Array.from(x0);
+        const d = PROJECTIONS[proj](lcs, v, k === 0, cfg, gl, projWarm, k);
+        for (const b of ["x", "u", "l", "e"]) {
+          const inC = b === "x" ? blocks.x && k > 0 : b === "u" ? blocks.u : b === "l" ? blocks.lam : blocks.eta;
+          if (inC) for (let i = 0; i < d[b].length; i++) { om[b][k][i] += z[b][k][i] - d[b][i]; viol = Math.max(viol, Math.abs(z[b][k][i] - d[b][i])); }
+          dl[b][k] = Float64Array.from(d[b]);
+        }
+        for (let i = 0; i < nl; i++) comp = Math.max(comp, Math.min(Math.max(z.l[k][i], 0), Math.max(z.e[k][i], 0)), -Math.min(z.l[k][i], 0), -Math.min(z.e[k][i], 0));
+      }
+      violHist.push(viol); compHist.push(comp);
       rho *= cfg.rho_growth;
-      if (cfg.dual_rescale) { for (let a = 0; a < nsel; a++) oLam[a] /= cfg.rho_growth; for (let a = 0; a < ne; a++) oEta[a] /= cfg.rho_growth; }
+      if (cfg.dual_rescale) for (const b of ["x", "u", "l", "e"]) for (const a of om[b]) for (let i = 0; i < a.length; i++) a[i] /= cfg.rho_growth;
     }
     const X = Sx.map((S, k) => Array.from(mv(S, w).map((v, i) => v + sx[k][i])));
     const U = [], Lam = [], Eta = [], LamP = [];
     let comp = 0;
     for (let k = 0; k < N; k++) {
-      U.push(Array.from(w.slice(k * ns, k * ns + nu)));
-      Lam.push(lamV.slice(k * nl, (k + 1) * nl)); Eta.push(Array.from(etaV.slice(k * nl, (k + 1) * nl)));
-      LamP.push(Array.from(dLam.slice(k * nl, (k + 1) * nl)));
+      U.push(Array.from(z.u[k])); Lam.push(Array.from(z.l[k])); Eta.push(Array.from(z.e[k])); LamP.push(Array.from(dl.l[k]));
       for (let i = 0; i < nl; i++) comp = Math.max(comp, Math.abs(Lam[k][i] * Eta[k][i]));
     }
     const t1 = (typeof performance !== "undefined" ? performance : Date).now();
-    return { u0: U[0], X, U, Lam, Eta, LamProj: LamP, viol: violHist[violHist.length - 1], violHist, comp, time: (t1 - t0) / 1000, qpIters };
+    return { u0: U[0], X, U, Lam, Eta, LamProj: LamP, viol: violHist[violHist.length - 1], violHist, compHist, comp, time: (t1 - t0) / 1000, qpIters };
   }
+
+  // ---------------------------------------------------------------------------------------------- projections
+  /* Each takes the stage target v = z + omega = {x, u, l, e} and returns delta = {x, u, l, e} with e = the eta
+   * consistent with (x, u, l) where the method defines it. xFixed: stage 0 (x = x0 is not a decision). */
+  const PROJ_BLOCKS = {
+    c3plus: { lam: true, eta: true },          // dairlib C3Plus: x, u pass through
+    miqp: { x: true, u: true, lam: true },     // dairlib C3MIQP (exact; enumerated here instead of big-M + Gurobi)
+    qp: { x: true, u: true, lam: true },       // dairlib C3QP (convex relaxation, complementarity not enforced)
+    lemke: { lam: true },                      // sandbox only: physics forces for the planned x, u
+  };
+  const etaOf = (lcs, x, u, l) => lcs.c.map((c, i) => c + dot(lcs.E[i], x) + dot(lcs.H[i], u) + dot(lcs.F[i], l));
+  function projC3plus(lcs, v, xFixed, cfg, gl) {
+    const nl = v.l.length, l = vzeros(nl), e = vzeros(nl);
+    for (let i = 0; i < nl; i++) {
+      const a = v.l[i], b = v.e[i];
+      const costA = gl * Math.min(a, 0) ** 2 + cfg.w_eta * b * b, costB = gl * a * a + cfg.w_eta * Math.min(b, 0) ** 2;
+      if (costA <= costB) l[i] = Math.max(a, 0); else e[i] = Math.max(b, 0);
+    }
+    return { x: v.x, u: v.u, l, e };
+  }
+  function projLemke(lcs, v) {
+    const q = lcs.c.map((c, i) => c + dot(lcs.E[i], v.x) + dot(lcs.H[i], v.u));
+    const { z, ok } = lemke(lcs.F, q);
+    const l = ok ? z : Array.from(v.l, (a) => Math.max(a, 0));
+    return { x: v.x, u: v.u, l: Float64Array.from(l), e: Float64Array.from(etaOf(lcs, v.x, v.u, l)) };
+  }
+  // stage variables y = [x (if free), u, lam]; gap(y) = G y + g0
+  function stageVars(lcs, v, xFixed, cfg, gl) {
+    const nx = v.x.length, nu = v.u.length, nl = v.l.length, ox = xFixed ? 0 : nx, ny = ox + nu + nl;
+    const t = vzeros(ny), W = vzeros(ny);
+    for (let i = 0; i < ox; i++) { t[i] = v.x[i]; W[i] = cfg.g_x; }
+    for (let i = 0; i < nu; i++) { t[ox + i] = v.u[i]; W[ox + i] = cfg.g_u; }
+    for (let i = 0; i < nl; i++) { t[ox + nu + i] = v.l[i]; W[ox + nu + i] = gl; }
+    const G = lcs.E.map((r, i) => { const g = vzeros(ny); for (let j = 0; j < ox; j++) g[j] = r[j]; for (let j = 0; j < nu; j++) g[ox + j] = lcs.H[i][j]; for (let j = 0; j < nl; j++) g[ox + nu + j] = lcs.F[i][j]; return g; });
+    const g0 = lcs.c.map((c, i) => c + (xFixed ? dot(lcs.E[i], v.x) : 0));
+    const unpack = (y) => {
+      const x = xFixed ? Float64Array.from(v.x) : Float64Array.from(y.slice(0, nx));
+      const u = Float64Array.from(y.slice(ox, ox + nu)), l = Float64Array.from(y.slice(ox + nu));
+      return { x, u, l, e: Float64Array.from(etaOf(lcs, x, u, l)) };
+    };
+    return { ny, ox, nu, nl, t, W, G, g0, unpack };
+  }
+  function solveSmall(S, b) { // Gaussian elimination with partial pivoting; returns null if singular
+    const m = b.length, A = S.map((r, i) => [...r, b[i]]);
+    for (let c = 0; c < m; c++) {
+      let p = c; for (let r = c + 1; r < m; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r;
+      if (Math.abs(A[p][c]) < 1e-12) return null;
+      [A[c], A[p]] = [A[p], A[c]];
+      for (let r = c + 1; r < m; r++) { const f = A[r][c] / A[c][c]; if (f) for (let j = c; j <= m; j++) A[r][j] -= f * A[c][j]; }
+    }
+    const x = Array(m).fill(0);
+    for (let r = m - 1; r >= 0; r--) { let s = A[r][m]; for (let j = r + 1; j < m; j++) s -= A[r][j] * x[j]; x[r] = s / A[r][r]; }
+    return x;
+  }
+  /* MIQP projection: min sum W (y - t)^2 s.t. lam >= 0, gap >= 0, lam _|_ gap. Exact by active-set enumeration:
+   * per pair {lam_i = 0}, {gap_i = 0} or both; each pattern is an equality-constrained QP (closed form); the best
+   * pattern whose solution satisfies the remaining inequalities is the global optimum. */
+  function projMIQP(lcs, v, xFixed, cfg, gl) {
+    const S = stageVars(lcs, v, xFixed, cfg, gl), { ny, ox, nu, nl, t, W, G, g0 } = S;
+    let best = null, bestCost = Infinity;
+    const npat = 3 ** nl;
+    for (let pat = 0; pat < npat; pat++) {
+      const rows = [], rhs = [];
+      let code = pat; const mode = [];
+      for (let i = 0; i < nl; i++) { mode.push(code % 3); code = Math.floor(code / 3); }
+      for (let i = 0; i < nl; i++) {
+        if (mode[i] !== 1) { const r = vzeros(ny); r[ox + nu + i] = 1; rows.push(r); rhs.push(0); }
+        if (mode[i] !== 0) { rows.push(G[i]); rhs.push(-g0[i]); }
+      }
+      const m = rows.length;
+      const Smat = Array.from({ length: m }, (_, a) => Array.from({ length: m }, (_, b) => { let s = 0; for (let j = 0; j < ny; j++) s += rows[a][j] * rows[b][j] / W[j]; return s; }));
+      const bvec = rows.map((r, a) => rhs[a] - dot(r, t));
+      const mu = solveSmall(Smat, bvec);
+      if (!mu) continue;
+      const y = Float64Array.from(t);
+      for (let a = 0; a < m; a++) for (let j = 0; j < ny; j++) y[j] += rows[a][j] * mu[a] / W[j];
+      let ok = true;
+      for (let i = 0; i < nl && ok; i++) { if (y[ox + nu + i] < -1e-9) ok = false; if (dot(G[i], y) + g0[i] < -1e-9) ok = false; }
+      if (!ok) continue;
+      let cst = 0; for (let j = 0; j < ny; j++) cst += W[j] * (y[j] - t[j]) ** 2;
+      if (cst < bestCost) { bestCost = cst; best = y; }
+    }
+    return best ? S.unpack(best) : projLemke(lcs, v);
+  }
+  /* QP projection (after dairlib C3QP): min 1/2 sum W (y - t)^2 + kappa/2 lam' F lam  s.t. lam >= 0, gap >= 0.
+   * No complementarity constraint; lam' F lam is the part of lam' eta that depends on lam alone, so it discourages
+   * force where it would also open the gap. (dairlib replaces the lam weight by alpha F; with the Stewart-Trinkle
+   * slip variable gamma, whose F column has zero symmetric part, that QP is unbounded, so the lam weight stays.) */
+  function projQP(lcs, v, xFixed, cfg, gl, warmArr, k) {
+    const S = stageVars(lcs, v, xFixed, cfg, gl), { ny, ox, nu, nl, t, W, G, g0 } = S;
+    const P = zeros(ny, ny), q = vzeros(ny);
+    for (let j = 0; j < ny; j++) { P[j][j] = W[j]; q[j] = -W[j] * t[j]; }
+    for (let i = 0; i < nl; i++) for (let j = 0; j < nl; j++) P[ox + nu + i][ox + nu + j] += cfg.qp_kappa * 0.5 * (lcs.F[i][j] + lcs.F[j][i]);
+    const C = [], lo = [], hi = [];
+    for (let i = 0; i < nl; i++) { const r = vzeros(ny); r[ox + nu + i] = 1; C.push(r); lo.push(0); hi.push(Infinity); }
+    for (let i = 0; i < nl; i++) { C.push(Float64Array.from(G[i])); lo.push(-g0[i]); hi.push(Infinity); }
+    const res = qpSolve(P, q, C, Float64Array.from(lo), Float64Array.from(hi), warmArr[k], { epsAbs: 1e-8, epsRel: 1e-8 });
+    warmArr[k] = { x: res.x, y: res.y };
+    return S.unpack(res.x);
+  }
+  const PROJECTIONS = { c3plus: projC3plus, miqp: projMIQP, qp: projQP, lemke: projLemke };
 
   // ---------------------------------------------------------------------------------------------- modes
   function contactModes(lcs, lam, fTol = 1e-3, vTol = 1e-3) {
@@ -434,7 +554,7 @@
       const lcsP = buildLCS(this.model, this.x, pp);
       const r = plantStep(this.model, this.x, u, pp);
       this.hist.push({ t: this.t, x: this.x.slice(), u: u.slice(), lam: r.lam, forces: contactForces(lcsP, r.lam), modes: contactModes(lcsP, r.lam),
-        viol: info ? info.viol : NaN, comp: info ? info.comp : NaN, time: info ? info.time : NaN, lcsP });
+        viol: info ? info.viol : NaN, comp: info ? info.comp : NaN, compLast: info && info.compHist ? info.compHist[info.compHist.length - 1] : NaN, time: info ? info.time : NaN, lcsP });
       this.x = r.x; this.t += this.pModel.dt;
       if (uHand !== undefined) this.lcs = buildLCS(this.model, this.x, this.pModel);
       return info;
@@ -446,6 +566,6 @@
     }
   }
 
-  const api = { DEFAULTS, Push1D, buildLCS, lemke, lcpResidual, plantStep, c3Solve, qpSolve, contactModes, contactForces, Sandbox };
+  const api = { DEFAULTS, Push1D, buildLCS, lemke, lcpResidual, plantStep, c3Solve, qpSolve, contactModes, contactForces, Sandbox, PROJECTIONS, PROJ_BLOCKS };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.LCSCore = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

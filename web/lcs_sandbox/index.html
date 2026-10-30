@@ -95,6 +95,16 @@ table.mat td.sel { outline: 2px solid var(--accent); outline-offset: -2px; }
 .eq { font-family: var(--f-mono); font-size: 0.86rem; background: var(--soft); border-radius: 6px; padding: 8px 10px; margin: 0 0 10px; overflow-x: auto; white-space: pre; }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 0.8rem; color: var(--muted); }
 .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+.effect { font-size: 0.86rem; margin: 6px 0 0; padding: 6px 8px; background: var(--soft); border-radius: 6px; }
+.solvers { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 6px; margin: 0 0 8px; }
+.solver { text-align: left; border: 1px solid var(--line); background: var(--soft); color: var(--ink); border-radius: 6px; padding: 7px 9px; cursor: pointer; display: flex; flex-direction: column; gap: 2px; }
+.solver b { font-family: var(--f-display); font-size: 0.92rem; }
+.solver span { font-size: 0.76rem; color: var(--muted); }
+.solver[aria-checked="true"] { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); }
+.solver[aria-checked="true"] span { color: inherit; opacity: 0.85; }
+pre.consensus { font-family: var(--f-mono); font-size: 0.78rem; line-height: 1.45; background: var(--soft); border-radius: 6px; padding: 8px 10px; margin: 0 0 10px; overflow-x: auto; }
+pre.consensus mark { background: var(--hl); color: var(--ink); border-radius: 3px; }
+table.score tr.cur td { font-weight: 600; color: var(--accent); }
 .fixed { font-size: 0.82rem; color: var(--muted); margin-top: 12px; }
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto; } }
 </style>
@@ -102,7 +112,7 @@ table.mat td.sel { outline: 2px solid var(--accent); outline-offset: -2px; }
 <div class="wrap">
   <header>
     <h1>LCS Push Lab</h1>
-    <span class="sub">A finger pushes a 50 mm cube along a table. Learn the LCS and C3 one knob at a time.</span>
+    <span class="sub">A stick pushes a 50 mm cube along a table. Learn the LCS and C3 one knob at a time.</span>
   </header>
   <nav class="tabs" id="tabs" aria-label="Lessons"></nav>
 
@@ -115,19 +125,19 @@ table.mat td.sel { outline: 2px solid var(--accent); outline-offset: -2px; }
           <button class="btn" id="reset">Reset</button>
           <span class="readout" id="readout"></span>
         </div>
-        <canvas id="scene" width="1040" height="400" aria-label="Side view of the finger, cube and table"></canvas>
+        <canvas id="scene" width="1040" height="400" aria-label="Side view of the stick, cube and table"></canvas>
         <div class="legend" style="margin-top:6px">
           <span><i style="background:var(--open)"></i>open (no force)</span>
-          <span><i style="background:var(--stick)"></i>stick / touching</span>
-          <span><i style="background:var(--slide)"></i>slide</span>
+          <span><i style="background:var(--stick)"></i>sticking / touching</span>
+          <span><i style="background:var(--slide)"></i>sliding</span>
           <span id="legend-plan"><i style="background:var(--plan);opacity:.5"></i>C3 plan (future steps)</span>
         </div>
       </div>
       <div class="plots">
         <div class="panel plot"><p class="label">Positions</p><canvas id="p-pos" width="560" height="295"></canvas></div>
         <div class="panel plot"><p class="label">Contact forces (truth)</p><canvas id="p-force" width="560" height="295"></canvas></div>
-        <div class="panel plot" id="box-modes"><p class="label">Planned contact mode, next N steps</p><canvas id="p-modes" width="560" height="295"></canvas></div>
-        <div class="panel plot" id="box-admm"><p class="label">ADMM: distance from a valid mode, per round</p><canvas id="p-admm" width="560" height="295"></canvas></div>
+        <div class="panel plot" id="box-modes"><p class="label">Planned contact mode, next N steps (grey open, green touching / sticking, orange sliding)</p><canvas id="p-modes" width="560" height="295"></canvas></div>
+        <div class="panel plot" id="box-admm"><p class="label">ADMM rounds of the latest solve</p><canvas id="p-admm" width="560" height="295"></canvas></div>
       </div>
       <div class="panel">
         <p class="label">Contact pairs: in every row one side must be zero</p>
@@ -137,7 +147,7 @@ table.mat td.sel { outline: 2px solid var(--accent); outline-offset: -2px; }
         <p class="label">The LCS at the current state</p>
         <div class="eq">x⁺ = A x + B u + D λ + d          (what happens next, given the contact forces λ)
 0 ≤ λ  ⊥  η = E x + F λ + H u + c ≥ 0   (which forces are allowed)</div>
-        <div class="info" id="info">Hover or tap a cell to see what it means. x = [x_c, x_f, v_c, v_f] (cube and finger position, velocity), u = finger force, λ = contact variables, η = their partners.</div>
+        <div class="info" id="info">Hover or tap a cell to see what it means. x = [x_c, x_f, v_c, v_f] (cube and stick position, velocity), u = stick force, λ = contact variables, η = their partners.</div>
         <div class="mats" id="mats"></div>
       </div>
     </section>
@@ -154,9 +164,10 @@ const L = window.LCSCore, DEF = L.DEFAULTS;
 // ------------------------------------------------------------------------------------------- knobs
 // sec: "both" (model and plant), "model", "plant", "cost", "c3", "hand". scale: display multiplier.
 const KNOBS = {
-  u:        { sec: "hand", f: "u", name: "Finger push force", sym: "u", unit: "N", min: -2, max: 4, step: 0.05, def: 0.5,
-              what: "The force the robot puts on the finger. Positive pushes toward the cube.",
-              where: "Enters through <code>B</code> (finger speed) and <code>H</code> (how fast the gap closes)." },
+  proj:     { sec: "c3", f: "projection", hidden: true },
+  u:        { sec: "hand", f: "u", name: "Stick push force", sym: "u", unit: "N", min: -2, max: 4, step: 0.05, def: 0.5,
+              what: "The force the robot puts on the stick. Positive pushes toward the cube.",
+              where: "Enters through <code>B</code> (stick speed) and <code>H</code> (how fast the gap closes)." },
   mu:       { sec: "both", f: "mu_table", name: "Table friction", sym: "μ", unit: "", min: 0, max: 1.2, step: 0.05,
               what: "Coulomb friction between cube and table. The table can hold back at most μ·m·g of sideways force; beyond that the cube slides.",
               where: "The friction budget μ·m·g is the constant <code>c</code> of the <code>table.cone</code> row." },
@@ -167,8 +178,8 @@ const KNOBS = {
               what: "Length of one LCS step. Plant and planner use the same dt.",
               where: "Everywhere: dt and dt² in <code>A, B, D</code>, and 1/dt in the gap row of <code>E</code> and <code>c</code> (the gap is turned into a speed)." },
   soft:     { sec: "both", f: "soft", name: "Contact softness", sym: "ε", unit: "(m/s)/N", min: 0, max: 0.5, step: 0.01,
-              what: "0 is a rigid contact. Above 0 the finger may sink into the face in proportion to its force, like a stiff spring.",
-              where: "Added to the diagonal of <code>F</code> on the <code>finger.gap</code> row." },
+              what: "0 is a rigid contact. Above 0 the stick may sink into the face in proportion to its force, like a stiff spring.",
+              where: "Added to the diagonal of <code>F</code> on the <code>stick.gap</code> row." },
   goal:     { sec: "cost", f: "goal", name: "Goal position", sym: "x_goal", unit: "mm", scale: 1000, min: 0.02, max: 0.18, step: 0.005,
               what: "Where C3 should bring the cube's centre (blue line in the scene).",
               where: "The target <code>x_goal</code> in the cost." },
@@ -176,26 +187,47 @@ const KNOBS = {
               what: "Cost per step of the squared cube position error. Higher means C3 cares more about reaching the goal compared with saving effort.",
               where: "Diagonal of <code>Q</code> in the cost; the last step uses Q × terminal scale." },
   r:        { sec: "cost", f: "r", name: "Effort weight", sym: "R", unit: "1/N²", log: true, min: 1e-4, max: 1,
-              what: "Cost of the squared finger force per step. Higher means gentler pushes, and a push may stop being worth it at all.",
+              what: "Cost of the squared stick force per step. Higher means gentler pushes, and a push may stop being worth it at all.",
               where: "<code>R</code> in the cost." },
   N:        { sec: "c3", f: "N", name: "Horizon", sym: "N", unit: "steps", int: true, min: 2, max: 30, step: 1,
               what: "How many steps C3 plans ahead. Look-ahead time = N·dt (15 × 0.02 s = 0.3 s by default).",
               where: "Number of stages in the plan; each stage has its own copy of the LCS." },
   rho0:     { sec: "c3", f: "rho0", name: "Initial ρ", sym: "ρ₀", unit: "", log: true, min: 1e-3, max: 100,
               what: "How hard the first QP is pulled toward a valid contact mode. Small: start relaxed and let the QP find a good plan first. Large: lock in modes from the start.",
-              where: "Weight of the penalty ρ/2·|z − δ + ω|² in each QP." },
+              where: "Weight of the penalty ρ/2·|z − δ + ω|² in each QP.",
+              effect: { c3plus: "ρ₀ 0.01 / 0.1 / 1: −0.5 / −0.4 / +0.9 mm. Barely matters for this cube (it decides whether a 0.05 kg cube moves at all).",
+                        miqp: "ρ₀ 0.01 / 0.1 / 1: +0.3 / −0.6 / −25 mm. Large ρ₀ locks in the first projection's modes: touches at 0.60 s instead of 0.32 s and stops short.",
+                        qp: "ρ₀ 0.01 / 0.1 / 1: −89 / −36 / −75 mm. Worse in both directions.",
+                        lemke: "ρ₀ 0.01 / 0.1 / 1: −99 / −100 / −100 mm. No value makes it push." } },
   rho_growth: { sec: "c3", f: "rho_growth", name: "ρ growth", sym: "×", unit: "", min: 1, max: 4, step: 0.1,
               what: "ρ is multiplied by this after every round, so later rounds enforce the modes harder.",
-              where: "ρ ← ρ · growth after each projection." },
+              where: "ρ ← ρ · growth after each projection.",
+              effect: { c3plus: "growth 1.2 / 1.6 / 3: −0.6 / −0.4 / +1.8 mm; fast growth pushes harder (7.3 N peak) and overshoots slightly.",
+                        miqp: "growth 1.2 / 1.6 / 3: −0.5 / −0.6 / −7.1 mm; fast growth freezes the modes early.",
+                        qp: "growth 1.2 / 1.6 / 3: −32 / −36 / −43 mm.", lemke: "growth 1.2 / 1.6 / 3: −100 mm each." } },
   admm_iters: { sec: "c3", f: "admm_iters", name: "ADMM rounds", sym: "iters", unit: "", int: true, min: 1, max: 40, step: 1,
               what: "How many QP + projection rounds per solve. More rounds is not always better (try it).",
-              where: "Length of the curve in the ADMM chart." },
+              where: "Length of the curve in the ADMM chart.",
+              effect: { c3plus: "rounds 3 / 10 / 20: −4.9 / −0.4 / +3.7 mm at 34 / 39 / 114 ms. More rounds push harder (7.3 N) and overshoot.",
+                        miqp: "rounds 3 / 10 / 20: −7.7 / −0.6 / −0.7 mm at 48 / 136 / 264 ms. Converged by 10.",
+                        qp: "rounds 3 / 10 / 20: −39 / −36 / −36 mm at 24 / 69 / 119 ms. More rounds can't add the missing constraint.",
+                        lemke: "rounds 3 / 10 / 20: −99 / −100 / −100 mm." } },
   dual_rescale: { sec: "c3", f: "dual_rescale", bool: true, name: "Dual rescale", sym: "ω /= growth",
               what: "Correct bookkeeping for the scaled dual ω when ρ grows. Off reproduces the 2026-10-26 bug in our C3: the rounds stop converging cleanly.",
               where: "ω ← ω / growth whenever ρ grows." },
   w_eta:    { sec: "c3", f: "w_eta", name: "Projection weight η : λ", sym: "w_η", unit: "", log: true, min: 1e-3, max: 100,
               what: "When each pair (λ, η) is snapped to 'one of them is zero', how much moving η costs compared with moving λ. λ is in N and η in m/s, so this is a units choice that changes which side gets zeroed.",
-              where: "Weights in the projection and in the ρ penalty." },
+              where: "Weights in the projection and in the ρ penalty.",
+              effect: { c3plus: "w_η 0.1 / 1 / 10: −7.4 / −0.4 / −100 mm. At 10 every pair zeroes λ, so the plan has no force and never touches." } },
+  g_x:      { sec: "c3", f: "g_x", name: "State weight in the projection", sym: "g_x", unit: "", log: true, min: 0.01, max: 1e5,
+              what: "How expensive it is for the projection to move the planned state (positions and speeds) compared with moving a force. Large: the plan's states are kept and complementarity is restored by changing forces.",
+              where: "Weight on x in the projection metric U (and in the QP's consensus term).",
+              effect: { miqp: "g_x 0.1 / 1 / 10 / 100 / 10⁴: −0.8 / −0.6 / −1.2 / −5.4 / −78 mm. Large g_x makes the projection cut force (λ = 0) rather than move the planned stick into contact, so the plan underpushes.",
+                        qp: "g_x 10 / 100 / 1000 / 10⁴: −95 / −36 / −34 / −88 mm. Not monotone; it never fixes the missing complementarity." } },
+  qp_kappa: { sec: "c3", f: "qp_kappa", name: "Complementarity penalty", sym: "κ", unit: "", log: true, min: 1e-4, max: 100,
+              what: "Weight of λᵀFλ, the part of λᵀη that depends on λ alone. Larger κ makes force more expensive in the projection.",
+              where: "Quadratic term on λ in the QP projection.",
+              effect: { qp: "κ 0.01 / 0.1 / 1 / 10: −36 / −37 / −48 / −98 mm. More κ, less push; no value makes the plan respect friction." } },
   mu_model: { sec: "model", f: "mu_table", name: "Planner's table friction", sym: "μ model", unit: "", min: 0, max: 1.2, step: 0.05,
               what: "The friction coefficient C3 believes in when it builds its LCS.", where: "<code>c</code> of the planner's <code>table.cone</code> row." },
   mu_plant: { sec: "plant", f: "mu_table", name: "True table friction", sym: "μ plant", unit: "", min: 0, max: 1.2, step: 0.05,
@@ -206,32 +238,64 @@ const KNOBS = {
               what: "The mass the simulated cube actually has.", where: "Only the plant." },
   q_v:      { sec: "cost", f: "q_v", name: "Cube speed weight", sym: "Q_v", unit: "", log: true, min: 1e-3, max: 100,
               what: "Penalty on cube speed: asks C3 to arrive slowly rather than fly past.", where: "<code>Q</code> on v_c." },
-  q_vf:     { sec: "cost", f: "q_vf", name: "Finger speed weight", sym: "Q_vf", unit: "", log: true, min: 1e-3, max: 10,
-              what: "Penalty on finger speed: keeps the finger calm.", where: "<code>Q</code> on v_f." },
+  q_vf:     { sec: "cost", f: "q_vf", name: "Stick speed weight", sym: "Q_vf", unit: "", log: true, min: 1e-3, max: 10,
+              what: "Penalty on stick speed: keeps the stick calm.", where: "<code>Q</code> on v_f." },
   qf_scale: { sec: "cost", f: "qf_scale", name: "Terminal weight", sym: "Q_f/Q", unit: "", log: true, min: 1, max: 100,
               what: "How much more the last plan step counts than the others (stands in for what happens after the horizon).", where: "Q_f = scale × Q." },
   q_gap:    { sec: "cost", f: "q_gap", name: "Stay-close weight", sym: "Q_gap", unit: "1/m²", min: 0, max: 5000, step: 50,
-              what: "Penalty on the finger–cube gap: rewards keeping the finger on the face.", where: "Extra cost term (x_c − w/2 − x_f)²." },
-  m_finger: { sec: "both", f: "m_finger", name: "Finger mass", sym: "m_f", unit: "kg", min: 0.05, max: 3, step: 0.05,
+              what: "Penalty on the stick–cube gap: rewards keeping the stick on the face.", where: "Extra cost term (x_c − w/2 − x_f)²." },
+  m_finger: { sec: "both", f: "m_finger", name: "Stick mass", sym: "m_f", unit: "kg", min: 0.05, max: 3, step: 0.05,
               what: "Effective mass the force has to accelerate (the robot's end effector).", where: "<code>B</code>, <code>D</code>, <code>F</code> as dt/m_f." },
-  b_finger: { sec: "both", f: "b_finger", name: "Finger damping", sym: "b_f", unit: "N·s/m", min: 0, max: 20, step: 0.5,
-              what: "Viscous drag on the finger; bleeds its speed each step.", where: "<code>A</code> (v_f row: 1 − dt·b_f/m_f) and the gap row of <code>E</code>." },
+  b_finger: { sec: "both", f: "b_finger", name: "Stick damping", sym: "b_f", unit: "N·s/m", min: 0, max: 20, step: 0.5,
+              what: "Viscous drag on the stick; bleeds its speed each step.", where: "<code>A</code> (v_f row: 1 − dt·b_f/m_f) and the gap row of <code>E</code>." },
   u_max:    { sec: "c3", f: "u_max", name: "Force limit", sym: "u_max", unit: "N", min: 0.5, max: 30, step: 0.5,
-              what: "Largest finger force C3 may command.", where: "Bound |u| ≤ u_max in the QP." },
+              what: "Largest stick force C3 may command.", where: "Bound |u| ≤ u_max in the QP." },
   eta_nonneg: { sec: "c3", f: "eta_nonneg", bool: true, name: "Keep η ≥ 0 in the QP", sym: "η ≥ 0",
               what: "Adds η ≥ 0 as a hard constraint in each QP (λ ≥ 0 always is). Off leaves it to the projection.", where: "Inequality rows of the QP." },
 };
 
+// ------------------------------------------------------------------------------------------- solvers
+// Scoreboard: measured with lcs_core.js in node, default push (100 mm goal, 4 s), each solver at its own defaults.
+const SOLVERS = {
+  c3plus: { name: "C3+", long: "C3+ closed form", origin: "dairlib C3Plus; our default", consensus: "λ and η (x, u pass through)", knobs: ["w_eta"], defaults: { w_eta: 1 },
+    proj: `per pair (a, b) = (λ + ω_λ, η + ω_η):
+  keep λ, η = 0  if min(a,0)² + w_η·b²
+                    ≤ a² + w_η·min(b,0)²
+  else λ = 0, keep η;  clip both at 0`,
+    how: "No solver, one comparison per pair.", score: ["−0.4 mm", "0.04 s", "6.6 N", "39 ms"] },
+  miqp: { name: "MIQP", long: "MIQP, exact", origin: "dairlib C3MIQP (the original C3)", consensus: "x, u and λ", knobs: ["g_x"], defaults: { g_x: 1 },
+    proj: `δ = argmin g_x‖x − x̄‖² + ‖u − ū‖² + ‖λ − λ̄‖²
+  s.t. λ ≥ 0,  η = Ex + Fλ + Hu + c ≥ 0,
+       λᵢ = 0 or ηᵢ = 0  for every pair i
+  (x̄, ū, λ̄) = z + ω`,
+    how: "dairlib uses Gurobi with big-M binaries (M = 1000). Here it is solved exactly by trying all 3⁴ = 81 active sets per plan step.",
+    score: ["−0.6 mm", "0.32 s", "2.9 N", "136 ms"] },
+  qp: { name: "QP", long: "QP relaxation", origin: "after dairlib C3QP", consensus: "x, u and λ", knobs: ["g_x", "qp_kappa"], defaults: { g_x: 100, qp_kappa: 0.01 },
+    proj: `δ = argmin ½(g_x‖x − x̄‖² + ‖u − ū‖² + ‖λ − λ̄‖²)
+           + κ/2 · λᵀFλ
+  s.t. λ ≥ 0,  η = Ex + Fλ + Hu + c ≥ 0
+  no "λᵢ = 0 or ηᵢ = 0": only discouraged`,
+    how: "One small convex QP per plan step. dairlib replaces the λ weight by αF (α = 0.01); with our slip variable γ that QP is unbounded, so here the λ weight stays and κ scales λᵀFλ.",
+    score: ["−35.6 mm", "0.12 s", "2.1 N", "69 ms"] },
+  lemke: { name: "Lemke", long: "Physics (Lemke)", origin: "sandbox only, not in dairlib", consensus: "λ only", knobs: [], defaults: {},
+    proj: `keep x and u from the QP;
+λ ← LCP solution (Lemke) of
+    0 ≤ λ ⊥ Ex + Fλ + Hu + c ≥ 0`,
+    how: "One small LCP per plan step: the forces the physics would produce for the planned state and input.",
+    score: ["−100 mm (no motion)", "0.54 s", "0.73 N", "116 ms"] },
+};
+const SOLVER_ORDER = ["c3plus", "miqp", "qp", "lemke"];
+
 // ------------------------------------------------------------------------------------------- lessons
 const LESSONS = [
   { id: "hand", title: "Push by hand", hand: true, gap: 0.005, autorun: true, knobs: ["u", "mu", "m"],
-    intro: `<p>The red finger sits 5 mm from a 50 mm cube on a table. You set the force on the finger; nothing is planned yet.</p>
+    intro: `<p>The red stick sits 5 mm from a 50 mm cube on a table. You set the force on the stick; nothing is planned yet.</p>
 <p>At every step the simulator finds the contact forces by solving a <b>complementarity problem</b>: each contact variable is paired with a partner, both must be ≥ 0, and at least one of the two must be zero. A push force can only exist where the gap is zero; friction below its limit only where the cube is not slipping.</p>`,
     watch: "Watch the friction arrow at the cube's base and the contact-pairs table: in every row one side stays at zero.",
     tries: [
       { b: "Push 0.5 N", s: "Below μ·m·g = 0.78 N: the cube sticks and table friction matches your push exactly.", set: { u: 0.5 } },
       { b: "Push 1.0 N", s: "Above μ·m·g: the cube slides, friction stays at its limit, slip speed γ > 0.", set: { u: 1.0 } },
-      { b: "Pull −1 N", s: "The finger backs off: the gap opens and the push force drops to zero.", set: { u: -1.0 } },
+      { b: "Pull −1 N", s: "The stick backs off: the gap opens and the push force drops to zero.", set: { u: -1.0 } },
       { b: "1.0 N on ice (μ = 0.1)", s: "The friction limit falls to 0.2 N, so even a light push slides.", set: { u: 1.0, mu: 0.1 } },
     ] },
   { id: "lcs", title: "One step of the LCS", hand: true, gap: 0.01, autorun: false, knobs: ["u", "dt", "soft"], showLCS: true,
@@ -239,44 +303,43 @@ const LESSONS = [
 <p>Press <b>Step</b> to advance one dt and watch the numbers change. Hover any matrix cell for what it means.</p>`,
     watch: "Rows of E, F, H, c are the η side of each contact pair; columns of D and F are the λ side.",
     tries: [
-      { b: "Step until touching", s: "Push 0.5 N and press Step a few times: finger.gap in c shrinks to 0, then the push force appears.", set: { u: 0.5 } },
+      { b: "Step until touching", s: "Push 0.5 N and press Step a few times: stick.gap in c shrinks to 0, then the push force appears.", set: { u: 0.5 } },
       { b: "Halve the time step", s: "dt = 0.01 s: the 1/dt entries in E and c double, the dt entries in A, B, D halve.", set: { dt: 0.01, u: 0.5 } },
-      { b: "Soft contact", s: "ε = 0.2 with a 0.6 N push: the finger tip settles about 2 mm inside the face (ε·force·dt per step). Watch F[finger.gap, finger.n].", set: { soft: 0.2, u: 0.6 } },
+      { b: "Soft contact", s: "ε = 0.2 with a 0.6 N push: the stick tip settles about 2 mm inside the face (ε·force·dt per step). Watch F[stick.gap, stick.n].", set: { soft: 0.2, u: 0.6 } },
     ] },
   { id: "c3", title: "Let C3 push", knobs: ["goal", "q_x", "r", "N"], showPlan: true, autorun: true,
-    intro: `<p>Now <b>C3</b> chooses the finger force. At every step it builds the LCS at the current state, plans N steps ahead (faint outlines), applies the first force of that plan, and starts over. The plan includes the contact modes, so C3 decides by itself when to touch, push and stop.</p>
-<p>The cost it minimises: squared distance of the cube to the goal (weight Q_x) plus squared finger force (weight R), summed over the plan.</p>`,
-    watch: "Watch the planned-mode strip: green on the finger row is where C3 intends to touch the cube.",
+    intro: `<p>Now <b>C3</b> chooses the stick force. At every step it builds the LCS at the current state, plans N steps ahead (faint outlines), applies the first force of that plan, and starts over. The plan includes the contact modes, so C3 decides by itself when to touch, push and stop.</p>
+<p>The cost it minimises: squared distance of the cube to the goal (weight Q_x) plus squared stick force (weight R), summed over the plan.</p>`,
+    watch: "Watch the planned-mode strip: green on the stick row is where C3 intends to touch the cube.",
     tries: [
       { b: "Weak position weight", s: "Q_x = 100: near the goal the gain no longer pays for breaking friction, and C3 stops 8 mm short.", set: { q_x: 100 } },
       { b: "Short horizon", s: "N = 3 (0.06 s look-ahead): it can't see the stop coming, pushes too hard and overshoots by 38 mm.", set: { N: 3 } },
       { b: "Expensive effort", s: "R = 1: C3 pushes with 0.38 N, below the 0.78 N friction limit, so the cube never moves.", set: { r: 1 } },
       { b: "Far goal", s: "Goal at 160 mm: reached within 0.5 mm.", set: { goal: 0.16 } },
     ] },
-  { id: "admm", title: "Inside C3's solver", knobs: ["rho0", "rho_growth", "admm_iters", "dual_rescale", "w_eta"], showPlan: true, showADMM: true, autorun: true,
-    intro: `<p>C3 can't try every combination of contact modes. Each solve runs a few <b>ADMM rounds</b>:</p>
-<p>1. a QP that plans with the LCS but ignores "one side must be zero", pulled toward the last valid guess with strength ρ;<br>
-2. a projection that snaps each pair (λ, η) to the nearest point where one side is zero;<br>
-3. a running correction ω for the leftover mismatch. Then ρ grows and the next round starts.</p>
-<p>The ADMM chart shows, for the latest solve, how far the QP's answer still is from a valid set of modes after each round.</p>`,
-    watch: "A healthy solve: the ADMM curve falls round after round. A bad one: spikes or a plateau.",
+  { id: "proj", title: "Projection step", solverPicker: true, showPlan: true, showADMM: true, autorun: true,
+    knobs: ["rho0", "rho_growth", "admm_iters"],
+    intro: `<p>C3 cannot try every combination of contact modes. It splits the problem in two and lets the halves agree (the <b>consensus form</b>): a QP that plans with the dynamics but ignores "one side must be zero", and a <b>projection</b> that snaps the plan onto the complementarity set. The projection is where the four solvers differ.</p>`,
+    watch: "Pick a solver and press Run. Watch the stick: when does it touch, how hard does it push, does the cube reach the blue line? The ADMM chart shows how far each round's plan still violates λ ⊥ η.",
     tries: [
-      { b: "Dual rescale off", s: "The bug we had on 2026-10-26: the curve spikes and plateaus instead of falling.", set: { dual_rescale: false } },
-      { b: "Light cube, ρ₀ = 1", s: "m = 0.05 kg: the cube never moves. Its forces are tiny, so the first QP cheats with friction it isn't entitled to, and strong ρ locks that in.", set: { m: 0.05, rho0: 1 } },
-      { b: "Light cube, ρ₀ = 0.1", s: "Same cube with the default ρ₀: it reaches the goal.", set: { m: 0.05, rho0: 0.1 } },
-      { b: "One round only", s: "admm_iters = 1: the plan is a plain QP that ignores complementarity, projected once. Ends 4.6 mm short.", set: { admm_iters: 1 } },
+      { b: "C3+", s: "Closed form per pair: touches at 0.04 s, pushes hard (6.6 N peak), ends 0.4 mm short.", set: { proj: "c3plus" } },
+      { b: "MIQP", s: "Exact nearest valid point: touches later (0.32 s), pushes gently (2.9 N), ends 0.6 mm short; 3× slower.", set: { proj: "miqp" } },
+      { b: "QP relaxation", s: "No complementarity constraint: the plan keeps full friction while sliding, so it underpushes and stops 36 mm short.", set: { proj: "qp" } },
+      { b: "Physics (Lemke)", s: "Forces only where the planned state already allows them: pushes 0.73 N, just under the 0.78 N friction limit; the cube never moves.", set: { proj: "lemke" } },
+      { b: "MIQP, state locked", s: "g_x = 10⁴: the projection may not move the planned state, so it cuts force instead. Stops 78 mm short.", set: { proj: "miqp", g_x: 1e4 } },
+      { b: "C3+, w_η = 10", s: "Zeroing λ becomes the cheap choice in every pair: the plan never touches the cube.", set: { proj: "c3plus", w_eta: 10 } },
     ] },
   { id: "mismatch", title: "Wrong model", knobs: ["mu_model", "mu_plant", "m_model", "m_plant"], showPlan: true, autorun: true,
     intro: `<p>On the robot, the planner's model is never exact. Here the truth simulator (plant) and C3's model have their own friction and mass. C3 only sees the measured state, and replans every step.</p>`,
     watch: "Compare the plan ghosts with what the cube actually does.",
     tries: [
       { b: "Planner μ 0.3, truth 0.5", s: "More friction than expected: C3 underpushes, sees the cube lag, and keeps pushing. Ends 1.8 mm short.", set: { mu_model: 0.3, mu_plant: 0.5 } },
-      { b: "Planner μ 0.5, truth 0.3", s: "Less friction than expected: the cube slides 31 mm past the goal, and the finger can't pull it back.", set: { mu_model: 0.5, mu_plant: 0.3 } },
+      { b: "Planner μ 0.5, truth 0.3", s: "Less friction than expected: the cube slides 31 mm past the goal, and the stick can't pull it back.", set: { mu_model: 0.5, mu_plant: 0.3 } },
       { b: "Planner thinks 2× heavier", s: "m model 0.4 kg, truth 0.2 kg: barely matters here (0.5 mm), because C3 replans every step.", set: { m_model: 0.4, m_plant: 0.2 } },
     ] },
-  { id: "all", title: "All knobs", showPlan: true, showADMM: true, showLCS: true, autorun: false,
+  { id: "all", title: "All knobs", solverPicker: true, showPlan: true, showADMM: true, showLCS: true, autorun: false,
     knobs: ["mu_model", "mu_plant", "m_model", "m_plant", "dt", "soft", "m_finger", "b_finger", "goal", "q_x", "q_v", "q_vf", "qf_scale", "r", "q_gap",
-            "N", "rho0", "rho_growth", "admm_iters", "dual_rescale", "w_eta", "u_max", "eta_nonneg"],
+            "N", "rho0", "rho_growth", "admm_iters", "dual_rescale", "w_eta", "g_x", "qp_kappa", "u_max", "eta_nonneg"],
     intro: `<p>Every knob at once, for free experiments. Settings start at the defaults; Run to watch C3 push.</p>`,
     watch: "Change one knob at a time; while paused, every change re-plans at the current state so the plan shows the effect.",
     tries: [] },
@@ -285,6 +348,7 @@ const LESSONS = [
 // ------------------------------------------------------------------------------------------- state
 let lesson = LESSONS[0], sb = null, uHand = 0.5, running = false, activeTry = null;
 const $ = (id) => document.getElementById(id);
+const MODE_WORD = { open: "open", stick: "sticking", slide: "sliding", contact: "touching" };
 
 function freshSandbox() {
   sb = new L.Sandbox();
@@ -300,6 +364,7 @@ function getKnob(k) {
 function setKnob(k, v) {
   const K = KNOBS[k];
   if (K.sec === "hand") uHand = v;
+  else if (k === "proj") { sb.c3.projection = v; Object.assign(sb.c3, SOLVERS[v].defaults); }
   else if (K.sec === "both") { sb.pModel[K.f] = v; sb.pPlant[K.f] = v; }
   else if (K.sec === "model") sb.pModel[K.f] = v;
   else if (K.sec === "plant") sb.pPlant[K.f] = v;
@@ -339,27 +404,50 @@ function renderTabs() {
 function renderLesson() {
   const el = $("lesson");
   const idx = LESSONS.indexOf(lesson) + 1;
-  let h = `<p class="label">Lesson ${idx} of ${LESSONS.length}</p><h2>${lesson.title}</h2>${lesson.intro}<p class="watch">${lesson.watch}</p>`;
+  let h = `<p class="label">Lesson ${idx} of ${LESSONS.length}</p><h2>${lesson.title}</h2>${lesson.intro}`;
+  const cur = sb.c3.projection, SV = SOLVERS[cur];
+  if (lesson.solverPicker) {
+    if (lesson.id === "proj") h += `<p class="label">Consensus form</p><pre class="consensus">minimize  Σₖ cost(xₖ, uₖ)   over z = (x, u, λ, η)
+s.t.  z ∈ 𝒟   x⁺ = Ax + Bu + Dλ + d
+              η = Ex + Fλ + Hu + c
+              λ ≥ 0, η ≥ 0, |u| ≤ u_max
+      δ ∈ 𝒞   0 ≤ λ ⊥ η ≥ 0  (every step)
+      z = δ   on: <b>${SV.consensus}</b>
+
+each ADMM round:
+ 1. QP    z ← argmin_{z∈𝒟} cost + ρ/2‖z − δ + ω‖²
+ <mark>2. proj  δ ← Π_𝒞(z + ω)   ${SV.long}</mark>
+ 3. dual  ω ← ω + z − δ
+ 4.       ρ ← ρ·growth,  ω ← ω / growth
+then apply u₀ of the last QP</pre>`;
+    h += `<p class="label">Projection solver</p><div class="solvers" role="radiogroup">` + SOLVER_ORDER.map((k) =>
+      `<button class="solver" role="radio" aria-checked="${k === cur}" data-solver="${k}"><b>${SOLVERS[k].name}</b><span>${SOLVERS[k].origin}</span></button>`).join("") + `</div>`;
+    h += `<pre class="consensus">${SV.proj}</pre><p class="where" style="margin:0 0 10px">${SV.how}</p>`;
+    if (lesson.id === "proj") h += `<div class="scroll"><table class="pairs score"><tr><th>solver</th><th>final error</th><th>first touch</th><th>peak push</th><th>solve</th></tr>` +
+      SOLVER_ORDER.map((k) => `<tr class="${k === cur ? "cur" : ""}"><td>${SOLVERS[k].name}</td>` + SOLVERS[k].score.map((v) => `<td class="num">${v}</td>`).join("") + `</tr>`).join("") +
+      `</table></div><p class="where" style="margin:4px 0 10px">Default push to 100 mm, 4 s, each solver at its own defaults; solve time measured in node (the browser is similar).</p>`;
+  }
+  h += `<p class="watch">${lesson.watch}</p>`;
   if (lesson.tries.length) {
     h += `<p class="label">Try this</p><div class="tries">` + lesson.tries.map((t, i) =>
       `<button class="try${activeTry === i ? " active" : ""}" data-try="${i}"><b>${t.b}</b><span>${t.s}</span></button>`).join("") + `</div>`;
     h += `<div class="note" id="try-note" hidden></div>`;
   }
   h += `<p class="label" style="margin-top:14px">Knobs in this lesson</p><div class="knobs">`;
-  for (const k of lesson.knobs) {
+  for (const k of lessonKnobs()) {
     const K = KNOBS[k], v = getKnob(k);
     let input;
     if (K.bool) input = `<label class="toggle"><input type="checkbox" id="k-${k}" ${v ? "checked" : ""}> ${K.name}</label>`;
     else if (K.log) input = `<input type="range" id="k-${k}" min="${Math.log10(K.min)}" max="${Math.log10(K.max)}" step="0.01" value="${Math.log10(v)}">`;
     else input = `<input type="range" id="k-${k}" min="${K.min}" max="${K.max}" step="${K.step}" value="${v}">`;
     h += `<div class="knob"><div class="top">${K.bool ? "" : `<span class="name">${K.name}</span>`}<span class="sym">${K.sym}</span><span class="val" id="v-${k}">${knobDisplay(k, v)}</span></div>
-      ${K.bool ? input : input}<p class="what">${K.what}</p><p class="where">${K.where}</p></div>`;
+      ${input}<p class="what">${K.what}</p><p class="where">${K.where}</p>${K.effect && K.effect[cur] ? `<p class="effect"><b>Seen with ${SV.name}:</b> ${K.effect[cur]}</p>` : ""}</div>`;
   }
   h += `</div>`;
   const shown = new Set(lesson.knobs);
   if (lesson.id !== "all") h += `<p class="fixed">Everything else stays at its default; lesson 6 has every knob.</p>`;
   el.innerHTML = h;
-  for (const k of lesson.knobs) {
+  for (const k of lessonKnobs()) {
     const K = KNOBS[k], inp = $("k-" + k);
     inp.addEventListener("input", () => {
       let v = K.bool ? inp.checked : K.log ? 10 ** Number(inp.value) : Number(inp.value);
@@ -369,11 +457,18 @@ function renderLesson() {
       onKnobChange();
     });
   }
+  el.querySelectorAll("[data-solver]").forEach((b) => b.addEventListener("click", () => {
+    setKnob("proj", b.dataset.solver); activeTry = null; renderLesson(); resetSim(); setRunning(!!lesson.autorun);
+  }));
   el.querySelectorAll("[data-try]").forEach((b) => b.addEventListener("click", () => applyTry(Number(b.dataset.try))));
   void shown;
 }
+function lessonKnobs() {
+  if (lesson.id === "proj") return [...SOLVERS[sb.c3.projection].knobs, ...lesson.knobs];
+  return lesson.knobs;
+}
 function syncKnobs() {
-  for (const k of lesson.knobs) {
+  for (const k of lessonKnobs()) {
     const K = KNOBS[k], inp = $("k-" + k), v = getKnob(k);
     if (!inp) continue;
     if (K.bool) inp.checked = v; else inp.value = K.log ? Math.log10(v) : v;
@@ -490,22 +585,24 @@ function drawScene() {
   ctx.fillRect(X(xc - w / 2), Z(w), w * sx, w * sx); ctx.strokeRect(X(xc - w / 2), Z(w), w * sx, w * sx);
   ctx.fillStyle = css("--cube-edge"); ctx.font = "13px 'IBM Plex Mono', monospace"; ctx.textAlign = "center";
   ctx.fillText(`${fmt(sb.pPlant.m_cube)} kg`, X(xc), Z(w / 2) + 5);
-  // finger: rod from above + tip
+  // stick: rod from above + tip
   const fc = css("--finger");
-  ctx.strokeStyle = fc; ctx.lineWidth = 6; ctx.lineCap = "round";
-  ctx.beginPath(); ctx.moveTo(X(xf), Z(w / 2) - 7); ctx.lineTo(X(xf), 0); ctx.stroke(); ctx.lineCap = "butt";
-  ctx.fillStyle = fc; ctx.beginPath(); ctx.arc(X(xf), Z(w / 2), 7, 0, 7); ctx.fill();
+  ctx.strokeStyle = fc; ctx.lineWidth = 9; ctx.lineCap = "butt";
+  ctx.beginPath(); ctx.moveTo(0, Z(w / 2)); ctx.lineTo(X(xf) - 5, Z(w / 2)); ctx.stroke();
+  ctx.fillStyle = fc; ctx.beginPath(); ctx.arc(X(xf) - 5, Z(w / 2), 5.5, -Math.PI / 2, Math.PI / 2); ctx.fill();
+  ctx.fillStyle = css("--muted"); ctx.font = "600 12px Archivo, sans-serif"; ctx.textAlign = "left";
+  if (X(xf) > 60) ctx.fillText("stick", 8, Z(w / 2) - 10);
   // forces (last plant step)
   const FS = 22; // px per N
   if (last) {
     const col = (m) => css("--" + (m === "contact" ? "stick" : m));
-    const fF = last.forces.finger, fT = last.forces.table;
-    const mF = last.modes.finger, mT = last.modes.table;
+    const fF = last.forces.stick, fT = last.forces.table;
+    const mF = last.modes.stick, mT = last.modes.table;
     if (fF.n > 1e-4) arrow(ctx, X(xc - w / 2) - fF.n * FS, Z(w / 2), X(xc - w / 2), Z(w / 2), col(mF));
     if (Math.abs(fT.t) > 1e-4) arrow(ctx, X(xc), Z(0) - 4, X(xc) + fT.t * FS, Z(0) - 4, col(mT));
     ctx.font = "600 13px Archivo, sans-serif"; ctx.textAlign = "right";
-    ctx.fillStyle = col(mF); ctx.fillText(`finger: ${mF === "contact" ? "touching" : "open"}  ${fmt(fF.n)} N`, W - 10, 20);
-    ctx.fillStyle = col(mT); ctx.fillText(`table: ${mT}  friction ${fmt(fT.t)} N  (limit ±${fmt(sb.pPlant.mu_table * sb.pPlant.m_cube * sb.pPlant.g)} N)`, W - 10, 38);
+    ctx.fillStyle = col(mF); ctx.fillText(`stick: ${mF === "contact" ? "touching" : "apart"}  ${fmt(fF.n)} N`, W - 10, 20);
+    ctx.fillStyle = col(mT); ctx.fillText(`table: ${MODE_WORD[mT]}  friction ${fmt(fT.t)} N  (limit ±${fmt(sb.pPlant.mu_table * sb.pPlant.m_cube * sb.pPlant.g)} N)`, W - 10, 38);
   }
   if (xc > 0.25) { ctx.fillStyle = muted; ctx.textAlign = "right"; ctx.font = "600 14px Archivo, sans-serif"; ctx.fillText("cube left the view: Reset", W - 10, 58); }
 }
@@ -551,22 +648,23 @@ function plotLines(cv, series, opt) {
 function drawPlots() {
   const h = sb.hist, t = h.map((e) => e.t);
   const plan = css("--plan"), fc = css("--finger"), stick = css("--stick"), slide = css("--slide"), muted = css("--muted");
-  const pos = [{ name: "cube x", x: t, y: h.map((e) => e.x[0] * 1000), c: plan }, { name: "finger x", x: t, y: h.map((e) => e.x[1] * 1000), c: fc }];
+  const pos = [{ name: "cube x", x: t, y: h.map((e) => e.x[0] * 1000), c: plan }, { name: "stick x", x: t, y: h.map((e) => e.x[1] * 1000), c: fc }];
   plotLines($("p-pos"), pos, { xlabel: "time [s]  ·  mm", xmin: 0, hlines: lesson.hand ? [] : [{ y: sb.cost.goal * 1000, c: plan }] });
   const lim = sb.pPlant.mu_table * sb.pPlant.m_cube * sb.pPlant.g;
-  plotLines($("p-force"), [{ name: "finger push", x: t, y: h.map((e) => e.forces.finger.n), c: fc },
+  plotLines($("p-force"), [{ name: "stick push", x: t, y: h.map((e) => e.forces.stick.n), c: fc },
     { name: "table friction", x: t, y: h.map((e) => e.forces.table.t), c: slide }],
     { xlabel: "time [s]  ·  N  (dashed: ±μ·m·g)", xmin: 0, hlines: [{ y: lim, c: muted }, { y: -lim, c: muted }] });
   if (lesson.showADMM && sb.last) {
-    const vh = sb.last.violHist;
-    plotLines($("p-admm"), [{ name: "max |QP − valid mode|", x: vh.map((_, i) => i + 1), y: vh, c: plan, dots: true }],
+    const vh = sb.last.violHist, ch = sb.last.compHist;
+    plotLines($("p-admm"), [{ name: "plan breaks λ ⊥ η by", x: ch.map((_, i) => i + 1), y: ch, c: plan, dots: true },
+      { name: "|z − δ|", x: vh.map((_, i) => i + 1), y: vh, c: muted, dots: true }],
       { log: true, xlabel: "ADMM round  ·  log scale", xmin: 1, xmax: Math.max(vh.length, 2) });
   }
   if (lesson.showPlan && sb.last && sb.last.planModes) drawModes();
 }
 function drawModes() {
   const [ctx, W, H] = prep($("p-modes"));
-  const pm = sb.last.planModes, names = ["finger", "table"], padL = 64, padT = 12, padB = 34;
+  const pm = sb.last.planModes, names = ["stick", "table"], padL = 64, padT = 12, padB = 34;
   const cw = (W - padL - 10) / pm.length, rh = (H - padT - padB) / names.length;
   const col = { open: css("--open"), stick: css("--stick"), contact: css("--stick"), slide: css("--slide") };
   ctx.font = "600 13px Archivo, sans-serif"; ctx.textAlign = "right"; ctx.fillStyle = css("--muted");
@@ -581,7 +679,7 @@ function drawModes() {
 
 // contact pairs table
 const PAIR_TEXT = {
-  "finger.n": ["finger push force", "N", "finger.gap", "gap ÷ dt at the next step", "m/s"],
+  "stick.n": ["stick push force", "N", "stick.gap", "gap ÷ dt at the next step", "m/s"],
   "table.t+": ["friction toward +x", "N", "table.slip+", "γ + cube speed", "m/s"],
   "table.t-": ["friction toward −x", "N", "table.slip-", "γ − cube speed", "m/s"],
   "table.gam": ["slip speed γ", "m/s", "table.cone", "μ·m·g − friction used", "N"],
@@ -595,7 +693,7 @@ function drawPairs() {
   lcs.lamLabels.forEach((lbl, i) => {
     const T = PAIR_TEXT[lbl], ct = lbl.split(".")[0], mode = last.modes[ct];
     const lz = Math.abs(lam[i]) < 1e-6, ez = Math.abs(eta[i]) < 1e-6;
-    const mtxt = ct === "finger" ? (mode === "contact" ? "touching" : "apart") : mode;
+    const mtxt = ct === "stick" ? (mode === "contact" ? "touching" : "apart") : MODE_WORD[mode];
     rows += `<tr><td><code>${lbl}</code><br><span style="color:var(--muted)">${T[0]}</span></td><td class="num ${lz ? "zero" : ""}">${fmt(lam[i])} ${T[1]}</td>
       <td><code>${T[2]}</code><br><span style="color:var(--muted)">${T[3]}</span></td><td class="num ${ez ? "zero" : ""}">${fmt(eta[i])} ${T[4]}</td>
       <td><span class="chip ${mode}">${mtxt}</span></td></tr>`;
@@ -604,9 +702,9 @@ function drawPairs() {
 }
 
 // LCS matrices with explanations
-const XN = { x_c: "cube position", x_f: "finger position", v_c: "cube speed", v_f: "finger speed" };
-const LN = { "finger.n": "finger push force", "table.t+": "table friction toward +x", "table.t-": "table friction toward −x", "table.gam": "slip speed γ" };
-const EN = { "finger.gap": "the finger gap row (gap at the next step ÷ dt)", "table.slip+": "the slip+ row (γ + cube speed)", "table.slip-": "the slip− row (γ − cube speed)", "table.cone": "the friction-budget row (μ·m·g − friction used)" };
+const XN = { x_c: "cube position", x_f: "stick position", v_c: "cube speed", v_f: "stick speed" };
+const LN = { "stick.n": "stick push force", "table.t+": "table friction toward +x", "table.t-": "table friction toward −x", "table.gam": "slip speed γ" };
+const EN = { "stick.gap": "the stick gap row (gap at the next step ÷ dt)", "table.slip+": "the slip+ row (γ + cube speed)", "table.slip-": "the slip− row (γ − cube speed)", "table.cone": "the friction-budget row (μ·m·g − friction used)" };
 function explain(M, r, c, v, lcs) {
   const p = sb.pModel, V = fmt(v);
   const rl = { A: lcs.xLabels, B: lcs.xLabels, D: lcs.xLabels, d: lcs.xLabels, E: lcs.etaLabels, F: lcs.etaLabels, H: lcs.etaLabels, c: lcs.etaLabels }[M][r];
@@ -617,21 +715,21 @@ function explain(M, r, c, v, lcs) {
       if (rl === cl && rl.startsWith("x")) return `<b>A[${rl}, ${cl}] = 1</b>: the ${XN[rl]} carries over to the next step.`;
       if (rl.startsWith("x")) return `<b>A[${rl}, ${cl}] = ${V}</b>: position grows by dt × speed (dt = ${p.dt} s), with this step's damping already applied.`;
       return `<b>A[${rl}, ${cl}] = ${V}</b>: the ${XN[rl]} carries over, minus damping: 1 − dt·b/m.`;
-    case "B": return `<b>B[${rl}, u] = ${V}</b>: 1 N of finger force for one step changes the ${XN[rl]} by ${V} ${rl.startsWith("x") ? "m (dt²/m_f)" : "m/s (dt/m_f)"}.`;
-    case "D": return `<b>D[${rl}, ${cl}] = ${V}</b>: 1 N of ${LN[cl]} for one step changes the ${XN[rl]} by ${V} ${rl.startsWith("x") ? "m" : "m/s"}. ${cl === "finger.n" ? "The push moves the cube forward and the finger back." : ""}`;
+    case "B": return `<b>B[${rl}, u] = ${V}</b>: 1 N of stick force for one step changes the ${XN[rl]} by ${V} ${rl.startsWith("x") ? "m (dt²/m_f)" : "m/s (dt/m_f)"}.`;
+    case "D": return `<b>D[${rl}, ${cl}] = ${V}</b>: 1 N of ${LN[cl]} for one step changes the ${XN[rl]} by ${V} ${rl.startsWith("x") ? "m" : "m/s"}. ${cl === "stick.n" ? "The push moves the cube forward and the stick back." : ""}`;
     case "d": return `<b>d[${rl}] = ${V}</b>: constant drift. Zero here: gravity is vertical and the table carries it.`;
     case "E":
-      if (rl === "finger.gap" && cl.startsWith("x")) return `<b>E[${rl}, ${cl}] = ${V}</b>: the gap x_c − w/2 − x_f, divided by dt = ${p.dt} s so that this row is a speed. Moving the ${XN[cl]} by 1 mm changes it by ${fmt(v / 1000)} m/s.`;
+      if (rl === "stick.gap" && cl.startsWith("x")) return `<b>E[${rl}, ${cl}] = ${V}</b>: the gap x_c − w/2 − x_f, divided by dt = ${p.dt} s so that this row is a speed. Moving the ${XN[cl]} by 1 mm changes it by ${fmt(v / 1000)} m/s.`;
       return `<b>E[${rl}, ${cl}] = ${V}</b>: how the current ${XN[cl]} enters ${EN[rl]} (through next step's speed, after damping).`;
     case "F":
-      if (rl === "finger.gap" && cl === "finger.n") return `<b>F[finger.gap, finger.n] = ${V}</b>: pushing 1 N harder opens the gap faster by ${V} m/s: cube and finger are pushed apart (dt/m_c + dt/m_f${p.soft ? " + softness ε" : ""}). Positive, so the force can stop the gap from closing.`;
-      if (rl === "finger.gap") return `<b>F[finger.gap, ${cl}] = ${V}</b>: ${LN[cl]} moves the cube and so changes the gap.`;
+      if (rl === "stick.gap" && cl === "stick.n") return `<b>F[stick.gap, stick.n] = ${V}</b>: pushing 1 N harder opens the gap faster by ${V} m/s: cube and stick are pushed apart (dt/m_c + dt/m_f${p.soft ? " + softness ε" : ""}). Positive, so the force can stop the gap from closing.`;
+      if (rl === "stick.gap") return `<b>F[stick.gap, ${cl}] = ${V}</b>: ${LN[cl]} moves the cube and so changes the gap.`;
       if (rl === "table.cone") return `<b>F[table.cone, ${cl}] = ${V}</b>: every newton of friction used comes out of the budget μ·m·g.`;
       if (cl === "table.gam") return `<b>F[${rl}, table.gam] = 1</b>: the slip speed γ adds to the slip rows; while sliding, γ equals the cube's speed.`;
       return `<b>F[${rl}, ${cl}] = ${V}</b>: ${LN[cl]} changes the cube speed and so ${EN[rl]}.`;
-    case "H": return `<b>H[${rl}, u] = ${V}</b>: 1 N of finger force changes ${EN[rl]} by ${V}. ${rl === "finger.gap" ? "Pushing closes the gap." : ""}`;
+    case "H": return `<b>H[${rl}, u] = ${V}</b>: 1 N of stick force changes ${EN[rl]} by ${V}. ${rl === "stick.gap" ? "Pushing closes the gap." : ""}`;
     case "c":
-      if (rl === "finger.gap") return `<b>c[finger.gap] = ${V}</b>: the constant part of the gap row: −(w/2)/dt, the cube's half-width (gap = x_c − w/2 − x_f).`;
+      if (rl === "stick.gap") return `<b>c[stick.gap] = ${V}</b>: the constant part of the gap row: −(w/2)/dt, the cube's half-width (gap = x_c − w/2 − x_f).`;
       if (rl === "table.cone") return `<b>c[table.cone] = ${V}</b>: the friction budget μ·m·g = ${fmt(p.mu_table)} × ${fmt(p.m_cube)} × 9.81 N.`;
       return `<b>c[${rl}] = ${V}</b>: constant offset.`;
   }
@@ -640,7 +738,7 @@ function explain(M, r, c, v, lcs) {
 function drawMats() {
   if (!lesson.showLCS) return;
   const lcs = sb.lcs || L.buildLCS(sb.model, sb.x, sb.pModel);
-  const short = (s) => s.replace("table.", "t.").replace("finger.", "f.");
+  const short = (s) => s.replace("table.", "t.").replace("stick.", "f.");
   const mats = [
     ["A", lcs.A, lcs.xLabels, lcs.xLabels, "state → next state"], ["B", lcs.B, lcs.xLabels, lcs.uLabels, "force → next state"],
     ["D", lcs.D, lcs.xLabels, lcs.lamLabels, "contact → next state"], ["d", lcs.d.map((v) => [v]), lcs.xLabels, ["const"], "constant"],
