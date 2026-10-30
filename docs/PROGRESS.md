@@ -8,6 +8,14 @@ Read this before starting work (and before re-investigating something "new").
 - **2026-10-30 LCS / C3 sandbox (learning tool, docs/lcs_sandbox_plan.md): 1D step done, checks 4/4 (+2 pending 2D).**
   Browser lessons: https://claude.ai/artifact/9RYrwH9cQ7WVimGTgGzz2W (`web/lcs_sandbox/`); Python GUI
   `~/ci_mpc_viz_venv/bin/python scripts/lcs_sandbox.py`. Waiting for the user before tipping (2D).
+- **2026-10-30 19:30 push CI-MPC solve 2x faster (9ccd010: 180 -> 91 ms at H 10, no np.r_ in the plant inner loop
+  + batched finite-difference Jacobians, residual_b = residual to 6e-15); full grid identical to the old solver
+  (ci_obs lat 0: 1.88 / 1.49 / 3.33 both). Latency / rate-limit ablation, one lever at a time (ci_obs, 405, |lat| med /
+  p90): latency 0 1.49 / 3.33; 0.1 s 1.35 / 3.14 (vs line better 83 % / worse 5 %, -0.37 mm); 0.2 s 1.66 / 3.38; 0.3 s
+  1.51 / 4.12; --v-max 0.05 changes nothing at 0 / 0.1 / 0.2 s (never binds in the offline plant).** Latency is not
+  monotone in the median (0.1 s best, a point, not a trend; same pattern as the horizon sweep); the tail only
+  degrades at 0.3 s. Robot: the faster solver should land near 0.1 s (fake-robot solves were 194 ms with the old one);
+  keep --ci-v-max as a safety limit only. Earlier "0.2 s halves the gain" stands for 0.2 s, not as a trend.
 - **2026-10-30 17:25 push CI-MPC on the robot: `arm_id_real.py push --push-ctrl ci` ready (2350d79, fake-robot
   smoke test only); with the robot's solve latency the camera-once version is ~ the line offline (score 2.03-2.11 vs
   2.09).** Robot side: push_ci_server.py (CI-MPC + plant observer in a serial solver process, length-prefixed
