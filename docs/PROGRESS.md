@@ -528,6 +528,31 @@ Read this before starting work (and before re-investigating something "new").
   error +2.7 vs -0.5 mm; this reproduces the 2026-10-26 bug.
 - **Next:** shown to the user; after their OK, add z / theta / table corners (tipping), then the impedance variant.
 
+### 2026-10-30 09:45: CI-MPC stage B2a v4 on fresh insertions (b2a4, 6/6 inserted): FAILS as registered, both sets
+- Scored once with the pre-registered command (log `~/ci_mpc_runs/b2a4/score_v4.log`).
+
+  | fresh b2a4 | factory (trans n 106) | dev (trans n 80) |
+  |---|---|---|
+  | metric 1 vs no-contact (≤ 0.7×, 1- / 6-step) | 0.57 / **0.84 ✗** | 0.62 / 0.49 ✓ |
+  | metric 1 vs wrong 0.5 mm; F6 | 0.52 / 1.16 ✗; 0.94 ✗ | 0.88 / 1.27 ✗; 1.25 ✗ |
+  | DM1 / DM2 (SDF vs no-contact) | 0.69 vs 0.63 ✗ / 0.93 vs 0.94 ✗ | 0.63 vs 0.66 ✗ / 0.90 vs 0.86 ✗ |
+  | proceed: 2 mm guard (≤ 0.7×) | 0.10 / **0.92 ✗** | 0.67 / **1.17 ✗** |
+  | proceed: flat face SDF ≤ no-contact | 0.066 vs 0.223 ✓ | 0.234 vs 0.266 ✓ |
+
+- **Against the written prediction:** dev fails the 2 mm guard ✓ (predicted). **Factory fails, predicted to pass ✗.**
+  The truth lookup fix holds on fresh data (flat face 0.066 vs 0.223 mm; v3's blow-up gone).
+- **Mechanism (diagnostic only, per-depth buckets, no re-cut):** the fresh factory set has 56 / 106 (53 %) samples
+  with the tip > 1 mm in the bore (b2a3: 22 / 95, 23 %). There the peg is stuck: logged 6-step sink −0.04 mm
+  (b2a3's in-bore samples slid in, −10.3 mm). The frictionless SDF lets it slide, so 6-step SDF 1.33 vs no-contact
+  1.77 mm (0.75×). At the face the SDF is excellent (0.28 vs 1.28 mm) but there the hole xy barely matters (2 mm
+  wrong 0.30 mm). So the per-set verdict follows the sample mix. **The common failure on both sets is the in-bore
+  contact model: no friction (it cannot hold a jammed peg) and stiff walls at tight clearance (dev: worse than no
+  contact).** The pass on b2a3 factory was the mix, not the model.
+- **Stage B2a status: the contact model is not ready (v2, v3, v4 failed as registered).** Next is the model, not
+  the scoring: (1) Coulomb friction in the forward predictor's contact (the MPC plant `SdfPlant` already has μ 0.75
+  regularized friction; `b2a2_predict.py`'s `contact()` is normal-only); (2) wall compliance / clearance handling for
+  tight holes; then a new pre-registration (v5) on fresh data. b2a4 becomes development data.
+
 ### 2026-10-30: CI-MPC stage B2a v4, pre-registered (before any v4 data; user approved via src-5a)
 - **Development (b2a3 + b2a are development data now; logs `~/ci_mpc_runs/b2a4dev/`):**
   - *Truth lookup fix:* `--truth-dt 0.01` (drop samples whose nearest peg_truth row is > 10 ms away) and
