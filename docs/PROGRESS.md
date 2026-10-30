@@ -259,8 +259,22 @@ Read this before starting work (and before re-investigating something "new").
   artefact; (3) Isaac scene: real joint friction / armature j7 0.046; (4) J^T check of the
   Cartesian breakaway from the joint values; (5) contact fixture (NIST board) for real contact runs.
 
-- **2026-10-29 22:24, clean stage A repeats RUNNING** (coordinator src-5a; sim is not deterministic, so same seeds still
-  sample the contact chaos): r2 = `~/ci_mpc_runs/stageA/clean2_r2` (queue PID 274539, CORES 16-23, domains 76), r3 =
+- **2026-10-30 01:33, OFFICIAL STAGE A BASELINE (3 repeats pooled; replaces the single 24/42): held-out 72/126 = 57.1 %**
+  (per repeat 24 / 25 / 23 of 42; clean2 + `clean2_r2` + `clean2_r3`, same seeds and flags; D1 19/20 single repeat).
+
+  | set | pooled | per condition / assembly (3 repeats each seed) |
+  |---|---|---|
+  | H1 peg (15 seeds) | **41/45 = 91 %** | friction 0.5 9/9, **friction 1.0 5/9** (s1104 0/3 push timeouts, s1105 2/3), tilt 9/9, grasp offset 9/9, hole elsewhere 9/9 |
+  | H2 gear (5) | **3/15 = 20 %** | s1202 3/3, s1201 / 1203 / 1204 / 1205 0/3 |
+  | H3 AutoMate (12) | **15/36 = 42 %** | 3/3: 00016 00021 00499 00700; 1/3: 00301 00638 01041; 0/3: 00028 00211 00319 00388 00652 |
+  | H5 NIST (10) | **13/30 = 43 %** | rect 8 mm 5/6, round 12 mm 4/6, rect 12 mm 3/6 (s1509 3/3, s1510 0/3), round 4 mm 1/6, **round 8 mm 0/6** |
+
+  - Per-seed tiers for stage B (42 seeds): **21 always OK** (stage B must not lose these), **14 never** (where stage B
+    can gain: gear 4, H3 5, NIST 4, H1 s1104), **7 mixed** (00301, 00638, 01041, s1105, s1505, s1502, s1507: a
+    one-repeat flip there is noise). Compare stage B per seed over >= 3 repeats: repeat-to-repeat spread is +-1 / 42.
+  - Approach ramp contact in 9 / 126 (gear only, real touches); all res.json valid.
+- **2026-10-29 22:24-01:33, clean stage A repeats (done)** (coordinator src-5a; sim is not deterministic, so same seeds
+  still sample the contact chaos): r2 = `~/ci_mpc_runs/stageA/clean2_r2` (queue PID 274539, CORES 16-23, domains 76), r3 =
   `clean2_r3` (274542, CORES 24-31, domains 66); SETS "H1 H2 H3 H5", TARE_FIX=1, NOISE_NAMES=hole, v3 likelihood, no D1.
   When done: the baseline = 3-repeat pooled per-seed table (clean2 + r2 + r3), not the single 24/42.
 - **2026-10-29 22:23, CLEAN STAGE A DONE = the official baseline stage B must beat** (`~/ci_mpc_runs/stageA/clean2`,
