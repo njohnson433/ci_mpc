@@ -26,6 +26,14 @@ p.add_argument("--fit", nargs="+", required=True)
 p.add_argument("--score", nargs="+", required=True)
 p.add_argument("--implicit", type=int, default=1, help="linearly implicit contact / spring / damper step (1; B2a v2 as "
                "registered used explicit = 0, unstable for stiff multi-point contact)")
+p.add_argument("--truth-dt", type=float, default=0.0, help="v4: drop samples whose nearest peg_truth row is further than this "
+               "[s] (0 = off, v3; v3's factory flat face used 0.6-2.1 s-old pre-grasp truth)")
+p.add_argument("--held-tol", type=float, default=0.0, help="v4: drop samples where |peg - TCP| (truth) is further than this "
+               "[m] from its episode median, i.e. the peg is not held yet (0 = off)")
+p.add_argument("--guard-subset", type=int, default=0, help="v4: wrong-geometry guards (0.5 / 2 mm) only on samples whose wrong "
+               "contact set differs from the true one (as B1 v3 M4); 2 = where the wrong geometry's contact force at the\n"
+               "sample differs by > --guard-df; 0 = all samples (v3)")
+p.add_argument("--guard-df", type=float, default=1.0, help="v4 --guard-subset 2: contact force difference [N]")
 args = p.parse_args()
 V_EPS, STEP, H = 2e-3, 0.1, 6
 HOLES = {"factory": HoleSpec(R=0.0045, depth=0.025, chamfer=0.001),
@@ -137,10 +145,14 @@ print(f"arm fit on {len(starts)} free windows: F_s {np.round(Fs, 2)} N, b {np.ro
       f"{np.round(np.sqrt((sol.fun.reshape(-1, 3) ** 2).mean(0)), 3)} mm")
 
 # --- score
+proceed = {}
 for kind in ("factory", "dev"):
     eps_ = [load(ep) for ep in args.score if ("dev" in os.path.basename(ep)) == (kind == "dev")]
     rows = {"trans": [], "flat": []}
+    meds = {}
     for E in eps_:
+        dpt = np.linalg.norm(E["pt"][:, 8:11] - E["pt"][:, 1:4], axis=1)
+        E["held_d"] = np.median(dpt)
         air = []  # tare: the wrist force while the geometry puts the peg > 3 mm from every surface
         for i in range(0, len(E["t"]), 24):
             _, phi, _ = contact(E, E["x"][i], peg_geom(E, i), 0.0)
@@ -155,7 +167,17 @@ for kind in ("factory", "dev"):
             if not c.any():
                 continue
             cls = "trans" if (np.abs(n[c, 2]) < 0.9).any() else "flat"
+            j = np.argmin(abs(E["pt"][:, 0] - E["t"][i]))
+            if args.truth_dt > 0 and abs(E["pt"][j, 0] - E["t"][i]) > args.truth_dt:
+                continue
+            if args.held_tol > 0 and abs(np.linalg.norm(E["pt"][j, 8:11] - E["pt"][j, 1:4]) - E["held_d"]) > args.held_tol:
+                continue
             r = {}
+            Fc0 = contact(E, E["x"][i], peg_geom(E, i), 0.0)[0]
+            for dxh_, key in ((0.0005, "diff05"), (0.002, "diff2")):  # does the wrong hole change the contacts here?
+                Fw_, phw, _ = contact(E, E["x"][i], peg_geom(E, i), dxh_)
+                r[key] = (bool(((phw < 2e-4) != c).any()) if args.guard_subset != 2
+                          else bool(np.linalg.norm(Fw_ - Fc0) > args.guard_df))
             for name, kw in (("sdf", {}), ("nocontact", {"contacts": False}), ("wrong05", {"dxh": 0.0005}), ("wrong2", {"dxh": 0.002})):
                 x1, i1 = simulate(E, i, 1, Fs, b, **kw)
                 x6, i6 = simulate(E, i, H, Fs, b, **kw)
@@ -167,7 +189,7 @@ for kind in ("factory", "dev"):
     for cls, rs in rows.items():
         if not rs:
             continue
-        names = [k for k in rs[0] if not k.endswith("_dx6")]
+        names = [k for k in rs[0] if not k.endswith("_dx6") and k not in ("diff05", "diff2")]
         med = {k: np.nanmedian([r[k] for r in rs], 0) for k in names}
         print(f"{kind} {cls} (n {len(rs)}): " + " | ".join(f"{k}: 1-step {v_[0]:.3f} mm, 6-step {v_[1]:.3f} mm, F6 {v_[2]:.2f} N" for k, v_ in med.items()))
         # decision metrics: DM1 deeper (tip sinks > 0.1 mm over 6 steps) vs stall, balanced accuracy; DM2 lateral sign
@@ -185,14 +207,35 @@ for kind in ("factory", "dev"):
             dm[k] = (np.nanmean([tpr, tnr]), agree)
         print(f"   decision (deeper {deep.sum()} / stall {(~deep).sum()}, lateral n {lat.sum()}): " +
               " | ".join(f"{k}: DM1 {v_[0]:.2f}, DM2 {v_[1]:.2f}" for k, v_ in dm.items()))
+        meds[cls] = med
         if cls == "trans":
             s_, a_, w_ = med["sdf"], med["nocontact"], med["wrong05"]
             w2 = med["wrong2"]
+            if args.guard_subset:  # the wrong-geometry ratios on the samples where that geometry's contacts differ
+                for key, wk in (("diff05", "wrong05"), ("diff2", "wrong2")):
+                    sub = [r for r in rs if r[key]]
+                    ms = np.nanmedian([r["sdf"] for r in sub], 0) if sub else np.full(3, np.nan)
+                    mw = np.nanmedian([r[wk] for r in sub], 0) if sub else np.full(3, np.nan)
+                    print(f"   guard subset {wk} (contacts differ, n {len(sub)} of {len(rs)}): sdf {ms[0]:.3f} / {ms[1]:.3f} mm, "
+                          f"F6 {ms[2]:.2f} N vs {wk} {mw[0]:.3f} / {mw[1]:.3f} mm, F6 {mw[2]:.2f} N")
+                    if wk == "wrong05":
+                        s05, w_ = ms, mw
+                    else:
+                        s2, w2 = ms, mw
+            else:
+                s05 = s2 = s_
             dms, dma = dm["sdf"], dm["nocontact"]
             print(f"   DM targets: DM1 {'PASS' if dms[0] >= 0.75 and dms[0] >= dma[0] + 0.10 else 'FAIL'}, DM2 "
                   f"{'PASS' if dms[1] >= 0.75 and dms[1] >= dma[1] + 0.10 else 'FAIL'} | proceed parts: vs no-contact "
-                  f"{s_[0] <= 0.7 * a_[0] and s_[1] <= 0.7 * a_[1]}, vs wrong 2 mm {s_[0] <= 0.7 * w2[0] and s_[1] <= 0.7 * w2[1]}")
-            ok = (len(rs) >= 50 and s_[0] <= 0.7 * a_[0] and s_[0] <= 0.7 * w_[0] and s_[1] <= 0.7 * a_[1]
-                  and s_[1] <= 0.7 * w_[1] and s_[2] <= 0.7 * w_[2])
+                  f"{s_[0] <= 0.7 * a_[0] and s_[1] <= 0.7 * a_[1]}, vs wrong 2 mm {s2[0] <= 0.7 * w2[0] and s2[1] <= 0.7 * w2[1]} "
+                  "(+ the flat face: see 'proceed rule' below)")
+            ok = (len(rs) >= 50 and s_[0] <= 0.7 * a_[0] and s05[0] <= 0.7 * w_[0] and s_[1] <= 0.7 * a_[1]
+                  and s05[1] <= 0.7 * w_[1] and s05[2] <= 0.7 * w_[2])
+            proceed[kind] = (s_[0] <= 0.7 * a_[0] and s_[1] <= 0.7 * a_[1] and s2[0] <= 0.7 * w2[0] and s2[1] <= 0.7 * w2[1])
             print(f"   -> B2a v2 {kind}: {'PASS' if ok else ('UNTESTABLE' if len(rs) < 50 else 'FAIL')} (vs no-contact "
-                  f"{s_[0] / a_[0]:.2f} / {s_[1] / a_[1]:.2f}; vs wrong 0.5 mm {s_[0] / w_[0]:.2f} / {s_[1] / w_[1]:.2f}, F6 {s_[2] / w_[2]:.2f})")
+                  f"{s_[0] / a_[0]:.2f} / {s_[1] / a_[1]:.2f}; vs wrong 0.5 mm {s05[0] / w_[0]:.2f} / {s05[1] / w_[1]:.2f}, F6 {s05[2] / w_[2]:.2f})")
+    if "trans" in meds and "flat" in meds:  # the proceed rule's flat-face part (v3's line omitted it)
+        fl = meds["flat"]["sdf"][0] <= meds["flat"]["nocontact"][0]
+        print(f"   proceed rule {kind}: trans vs no-contact and 2 mm guard {proceed.get(kind)}, flat face SDF <= no-contact "
+              f"{fl} ({meds['flat']['sdf'][0]:.3f} vs {meds['flat']['nocontact'][0]:.3f} mm) -> "
+              f"{'PASS' if proceed.get(kind) and fl else 'FAIL'}")

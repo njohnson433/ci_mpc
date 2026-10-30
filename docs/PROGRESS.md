@@ -500,6 +500,36 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Log
 
+### 2026-10-30: CI-MPC stage B2a v4, pre-registered (before any v4 data; user approved via src-5a)
+- **Development (b2a3 + b2a are development data now; logs `~/ci_mpc_runs/b2a4dev/`):**
+  - *Truth lookup fix:* `--truth-dt 0.01` (drop samples whose nearest peg_truth row is > 10 ms away) and
+    `--held-tol 0.002` (drop samples where the truth |peg − TCP| is > 2 mm off its episode median: the peg is not held
+    yet). On b2a3, factory flat 1-step goes 1.562 → **0.076 mm** (no-contact 0.259), and the factory proceed rule
+    PASSES. The v3 defaults reproduce the v3 scores exactly (regression run).
+  - *Proceed line fix:* the script now prints the full rule per set, flat-face condition included.
+  - **The "dev frame anomaly" is not a frame error:** seated pegs sit within 0.05 mm of the logged hole xy on every
+    dev episode. Mechanism, from per-sample diagnostics on b2a3 dev: 161 of 202 transitional samples are a flat-ended
+    peg on the chamferless top face / rim (tip at the face ± 0.1 mm or above, 1–2 rim points). There the force is
+    vertical and the hole's xy barely matters, so a 2 mm shift predicts the same (0.088 vs 0.094 mm). In the bore
+    (> 1 mm deep, n 21) the 2 mm hole is 4× worse (2.31 vs 0.59 mm), but **the SDF is worse than no contact there**
+    (0.59 vs 0.37 mm): at 0.05 mm radial clearance, tilt / pose errors of tens of µm put points into the wall and the
+    stiff frictionless penalty model produces wall forces that are not there. A model limitation; no fix in v4.
+  - *Tried and rejected as a scoring change:* wrong-geometry guards only on samples where the wrong contacts differ.
+    "Contact set differs" holds on 92–99 % of samples, so nothing changes. "Contact force differs > 0.5 / 1 / 2 N" passes
+    dev b2a3 only at 2 N, fails old b2a dev at 1 N (0.199 / 0.655 vs wrong 0.182 / 0.548 mm), and on that subset the SDF's
+    6-step error exceeds the 0.5 mm-wrong geometry's (factory 1.48 vs 1.06 mm). Choosing the threshold that passes
+    would be fitting the test. `--guard-subset` stays in the script as a diagnostic, **not scored**.
+- **v4 = v3 + the truth lookup fix + the full proceed line. Metric 1, DM1, DM2 and the proceed rule unchanged from
+  v3; guards on all transitional samples.** Score command (once, after logging):
+  `~/IsaacLab/.venv/bin/python scripts/b2a2_predict.py --implicit 1 --truth-dt 0.01 --held-tol 0.002 --fit ~/ci_mpc_runs/b1v2/factory_7001 ~/ci_mpc_runs/b1v2/factory_7002 --score ~/ci_mpc_runs/b2a4/*`
+- **Data:** 6 fresh insertions, `scripts/b2a4_log.sh` (same settings as b2a3, `~/ci_mpc_runs/b2a4/`). Factory
+  offsets (1.6, −1.1), (−2.6, 0.4), (0.3, 2.7), (−1.2, −2.9) mm; dev round 8 (1.9, −0.9), (−0.5, −2.4) mm. An
+  episode that fails to insert stays in the set.
+- **Prediction from development data, stated now:** factory passes the proceed rule (b2a3: 0.44 / 0.42 vs
+  no-contact, 2 mm guard 0.33 / 0.62, flat 0.076 vs 0.259 mm). **Dev fails the 2 mm guard** (b2a3: 0.98 / 0.96),
+  for the mechanism above. If so, the model is not ready on chamferless tight holes. The next step is then the contact
+  model (friction, softer wall contact or a compliant in-hand pose), not the scoring.
+
 ### 2026-10-29 21:27: H1–H3 push-stop 1.0 vs 0.5 mm (velocity default, paired starts): no effect; keep 1.0 mm
 - `~/ci_mpc_runs/heldout_pushstop` (`heldout_summary.py`), resumed after the shutdown; 32 runs per arm.
 
