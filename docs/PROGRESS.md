@@ -5,6 +5,8 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+- **2026-10-30 LCS / C3 sandbox (learning tool, docs/lcs_sandbox_plan.md): 1D step done, checks 4/4 (+2 pending 2D).**
+  `~/ci_mpc_viz_venv/bin/python scripts/lcs_sandbox.py`. Waiting for the user's look at the GUI before tipping (2D).
 - **2026-10-30 ~09:25 push CI-MPC: "ci_true fails" was a harness bug (mine), retracted. With it fixed, CI-MPC on
   the true box state is ~10x better laterally than the line.** `push_ci_offline.py` handed `ci_true` the box's
   *initial* pose (`s_true`, never updated) every solve, so it planned against a frozen box at the start; the
@@ -499,6 +501,32 @@ Read this before starting work (and before re-investigating something "new").
   `cd ~/franka_ros2_ws/src/cartesian_impedance_control && git format-patch main..isaac-sim-pinocchio --stdout > ../ci_mpc/patches/cartesian_impedance_control_isaac-sim-pinocchio.patch`
 
 ## Log
+
+### 2026-10-30: LCS / C3 sandbox, step 1 (1D) done (docs/lcs_sandbox_plan.md)
+- **Files:** `ci_mpc_planner/ci_mpc_planner/lcs_toy.py` (generic `build_lcs(model, x, params)` from a contact list,
+  returns A..c plus the row / column labels; Lemke; independent impulse-unit plant with an Anitescu QP fallback; general
+  C3+ ADMM with a weighted projection lam : eta = 1 : `w_eta`; `Sandbox` closed loop), `scripts/lcs_sandbox.py` (GUI,
+  `--sweep`, `--screenshot`), `scripts/test_lcs_toy.py` (section 6 checks). Run with `~/ci_mpc_viz_venv/bin/python`.
+- **1D model:** q = [x_c, x_f], u = finger force; contacts finger-face (normal only) and cube-table (friction only,
+  fixed load m g, so mu m g sits in c). lam = [finger.n, table.t+, table.t-, table.gam], 4 pairs.
+- **Checks: 4/4 pass, 2 pending (need 2D).** (1) LCS = plant, one step: 4e-16 over 200 random states; Anitescu
+  fallback = Lemke 2e-12. (2) Coulomb onset within 0.05 % for 3 (mu, m). (5) C3 reaches the 100 mm goal at -0.48 mm,
+  5.2 ms median solve. (3) tipping and (4) finger slip wait for the 2D model.
+- **Defaults changed from the plan's first guesses, and why:**
+  - `q_x` 100 -> 1000: at 100 the closed loop stalls 20 mm short. Mechanism: the friction deadband. At 20 mm error
+    the cost saved over the horizon does not pay for breaking stiction (0.78 N), so C3 settles on "finger open,
+    table stick".
+  - `rho0` 1 -> 0.1: grid m {0.05, 0.2, 0.5, 1} x mu {0.2, 0.4, 0.8}, 3 s runs: rho0 1 gets 3/12 within 5 mm,
+    rho0 0.1 gets 8/12. More ADMM iterations (20: 2/12) or a larger rho (3: 2/12) are *worse*. Mechanism: the light
+    cube (m 0.05) never moved at rho0 1. Its forces are small (mu m g = 0.2 N), so the relaxed QP drives the cube with
+    friction it isn't entitled to (lam_t+ = mu m g together with slip > 0) and with force at a distance. ADMM then
+    stays at viol = 0.196 = mu m g, and u0 = 0 forever. A strong rho locks this "no push" mode early. Remaining failures
+    are heavy cubes with high mu (friction 3.9-7.8 N against u_max 10 N and the finger mass).
+  - Overshoot when mu is low or model mu > plant mu (mu 0.1: +35 mm; model 0.5 / plant 0.3: +41 mm) is physical: the
+    finger cannot pull, so a cube that slides too far can't be brought back.
+- **First experiment for free:** dual rescale off -> median viol 0.36 vs 0.0067 (54x), solve 12.8 vs 5.2 ms, final
+  error +2.7 vs -0.5 mm; this reproduces the 2026-10-26 bug.
+- **Next:** shown to the user; after their OK, add z / theta / table corners (tipping), then the impedance variant.
 
 ### 2026-10-30: CI-MPC stage B2a v4, pre-registered (before any v4 data; user approved via src-5a)
 - **Development (b2a3 + b2a are development data now; logs `~/ci_mpc_runs/b2a4dev/`):**
