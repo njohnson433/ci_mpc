@@ -107,7 +107,7 @@ def run(ctrl, c, mu, f_max, yaw_deg, seed):
                 if pending is not None and tp >= pending[0] - 1e-9:
                     _, t_plan, U, p_plan = pending
                     pending = None
-                if tp - t_solve >= args.solve_period - 1e-9:
+                if tp - t_solve >= args.solve_period - 1e-9 and pending is None:  # one solver (robot: serial process)
                     t_solve = tp
                     s_plan = z[2:].copy() if ctrl == "ci_true" else s_est
                     # reference from the looked start, moving toward the target at the push speed

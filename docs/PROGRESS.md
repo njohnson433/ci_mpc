@@ -8,6 +8,24 @@ Read this before starting work (and before re-investigating something "new").
 - **2026-10-30 LCS / C3 sandbox (learning tool, docs/lcs_sandbox_plan.md): 1D step done, checks 4/4 (+2 pending 2D).**
   Browser lessons: https://claude.ai/artifact/9RYrwH9cQ7WVimGTgGzz2W (`web/lcs_sandbox/`); Python GUI
   `~/ci_mpc_viz_venv/bin/python scripts/lcs_sandbox.py`. Waiting for the user before tipping (2D).
+- **2026-10-30 17:25 push CI-MPC on the robot: `arm_id_real.py push --push-ctrl ci` ready (2350d79, fake-robot
+  smoke test only); with the robot's solve latency the camera-once version is ~ the line offline (score 2.03-2.11 vs
+  2.09).** Robot side: push_ci_server.py (CI-MPC + plant observer in a serial solver process, length-prefixed
+  pickles on stdin/stdout; the sender has no `__main__` guard, so no multiprocessing), 50 Hz TCP samples in, a plan
+  out every 0.2 s; creep until model gap < 1 mm; set-point rate limit --ci-v-max 0.05 m/s; aborts: set-point > 15 mm
+  off the push line, plan > 1 s old, no plan 1 s after contact, solver died. Smoke-test bugs (fake robot + fake
+  camera, cores 12-15): (1) the solver's multi-threaded BLAS on shared cores cut the sender to 170 Hz (gaps 80-100 ms)
+  -> BLAS 1 thread + `--ci-cores` pinning (sender on 12, solver on 13: 500 Hz, max gap 3.1 ms; stage2 under the
+  same load 9.97 ms); (2) set-point held while waiting for the late first plan, then a 12 mm time-indexed jump ->
+  creep until the first plan + the rate limit. Solves on the box: median 194 ms, max 380. Offline twin got
+  `--solve-latency` / `--v-max` (a295a01; two of my harness bugs on the way: pending plan overwritten by the next
+  solve when latency >= period, fixed by a serial solver). Full grid (405), ci_obs |lat| med / p90, per-case vs line
+  better / worse: latency 0 1.49 / 3.33, 63 % / 7 %; **0.2 s + 0.05 m/s 1.66 / 3.38, 58 % / 17 %**; 0.3 s 1.51 / 4.12
+  (along 0.61, tail worse than the line); line 1.81 / 3.70. Reading: the camera-once CI-MPC gain (0.3 mm at best)
+  halves at the robot's latency and its tail degrades past 0.2 s; a real-cube run of it is a function test, not a
+  precision test (camera chain 1.36 mm rms). The gain needs in-push tracking (ci_true 0.45 mm; ZED ci_cam ≤ 0.7 mm
+  with a calibrated bias). Robot command (user runs it): `scripts/real/mpc_free_space_session.sh push --push-ctrl ci
+  --ci-cores 3 --push-iters 1 --push-height 0.025`; watch the "solve ms" line (> 300 ms = past the tested latency).
 - **2026-10-30 14:35 push CI-MPC ci_cam full grid (405): an external camera (ZED) recovers the in-push-tracking
   gain only if its calibration bias vs the wrist camera is well under 1 mm; the bias is the floor, not noise / rate.**
   |lat| med / p90 / fails: true 0.45 / 2.81 / 1; **cam bias 0, noise 0.5 mm 0.58 / 2.97 / 0; cam bias 0 (1 mm noise)
