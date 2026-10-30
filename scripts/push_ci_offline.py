@@ -77,7 +77,7 @@ def run(ctrl, c, mu, f_max, yaw_deg, seed):
             u[0] = look[0]
         else:
             if t_mpc0 is None:  # creep in at the push speed until the model sees contact (gap < 1 mm)
-                s_plan = s_true if ctrl == "ci_true" else s_est
+                s_plan = z[2:].copy() if ctrl == "ci_true" else s_est
                 gap = model.box_sdf(z[:2] + model.P, s_plan)[0].min()
                 if gap < 0.001:
                     t_mpc0 = t
@@ -87,7 +87,7 @@ def run(ctrl, c, mu, f_max, yaw_deg, seed):
             if t_mpc0 is not None:
                 tp = t - t_mpc0
                 if tp - t_plan >= args.solve_period - 1e-9:
-                    s_plan = s_true if ctrl == "ci_true" else s_est
+                    s_plan = z[2:].copy() if ctrl == "ci_true" else s_est
                     # reference from the looked start, moving toward the target at the push speed
                     S_ref = line_ref(np.r_[s_start[:2], 0.0], D, args.speed,
                                      max(0.0, (target - s_start[:2]) @ D), tp, mpc.cfg.H, mpc.cfg.dt)
@@ -95,6 +95,11 @@ def run(ctrl, c, mu, f_max, yaw_deg, seed):
                     U, info = mpc.solve(np.r_[z[:2], s_plan], S_ref)
                     solve_ms.append((time.perf_counter() - t0) * 1e3)
                     t_plan = tp
+                    if args.trace:
+                        print(f"  solve t {t:.2f} cost {info['cost0']:.3g} -> {info['cost']:.3g} "
+                              f"U0-p {np.round((U[0] - z[:2]) * 1e3, 2)} U-p {np.round((U[-1] - z[:2]) * 1e3, 1)} "
+                              f"box-ref {np.round((s_plan[:2] - S_ref[0, :2]) * 1e3, 2)} "
+                              f"Zbox1 {np.round((info['Z'][0][2:4] - s_plan[:2]) * 1e3, 2)}")
                 k = min(int((tp - t_plan) / mpc.cfg.dt), mpc.cfg.H - 1)
                 a = (tp - t_plan - k * mpc.cfg.dt) / mpc.cfg.dt
                 u_prev = z[:2] if k == 0 else U[k - 1]

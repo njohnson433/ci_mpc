@@ -5,6 +5,21 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+- **2026-10-30 ~09:25 push CI-MPC: "ci_true fails" was a harness bug (mine), retracted. With it fixed, CI-MPC on
+  the true box state is ~10x better laterally than the line.** `push_ci_offline.py` handed `ci_true` the box's
+  *initial* pose (`s_true`, never updated) every solve, so it planned against a frozen box at the start; the
+  "inconsistent soft-contact model" explanation of 22:44 was wrong. Now `z[2:]` (truth state). Mid grid (16
+  scenarios), ci_true: base (eps 0.5 / skin 0.75 mm) 1.02 score, |lat| med 0.41 mm, p90 2.80; H15 0.94 / 0.22 / 0.67;
+  skin 1.25 mm 0.45 / 0.17 / 0.80; skin 1.75 mm 0.39 / 0.16 / 3.40; line 1.81 / 1.53 / 2.98; 0 failures each.
+  Side finding, the contact skin: at a steady truth push (f_max 0.5 N) the planner model with skin 0.75 mm reads
+  3.5 N of contact force (7x) and predicts the box 1 mm ahead per 0.1 s; skin 1.75 mm matches the truth force
+  (bisection; 1.73-1.79 mm for f_max 0.3-1.0; eps 1 mm needs 4.4 mm) and the open-loop prediction is then exact
+  (2.00 / 4.00 mm vs truth 2.01 / 4.02). The skin helps ci_true but **hurts ci_obs** (mid: 1.75 mm 2.39, 1.25 mm 2.69
+  vs base 1.37): the observer keeps the planner self-consistent whatever the skin; then the skin only changes the
+  stand-off the plan keeps. So the robot's camera-once ci_obs keeps skin 0.75 mm; skin 1.25-1.75 mm goes with in-push
+  tracking. **Meaning for the robot:** the big gain needs the box tracked during the push (an external camera; the
+  wrist camera cannot see it), ~0.2 vs ~1.5 mm lateral; camera-once ci_obs gives only ~0.2 mm over the line. Running:
+  ci_true base / skin 1.75 / skin 1.25 on the full grid (`~/ci_mpc_runs/push_ci/full_true`, log true_full.log).
 - **2026-10-30 push CI-MPC full-grid horizon check (405 scenarios, ci_obs): every horizon beats the line; H15's
   extra gain is an isolated point.** Score / median abs lat / per-case abs lat vs line (better / worse, median diff):
   H10 1.87 / 1.49 mm / 61 % / 8 %, -0.18 mm; H12 1.92 / 1.54 / 74 % / 7 %, -0.22; H15 1.45 / 1.21 / 67 % / 18 %, -0.37;
