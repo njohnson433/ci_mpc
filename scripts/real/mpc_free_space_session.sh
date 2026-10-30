@@ -19,7 +19,8 @@
 #   handeye no MPC: arm_id_real.py handeye: also starts the Orbbec driver (~/orbbec_ws, Gemini 305 colour 1280x800,
 #           no depth); 22 poses around home over the checkerboard, image + q each; then handeye_calib.py   ~3 min
 #   push    no MPC node: arm_id_real.py push: camera + gripper (closed before the push); look at the red cube from home,
-#           push it --push-length along --push-dir with the stage-2 pushing MPC, look again (correction push)
+#           push it --push-length along --push-dir with the stage-2 pushing MPC, look again (correction push);
+#           --push-ctrl ci --ci-cores N: the pushing CI-MPC (solver process pinned to core N)
 #   e.g. mpc_free_space_session.sh all --step 0.08 --path-speed 0.08
 #        mpc_free_space_session.sh armid --axes x,z --freqs 0.5,2
 #        mpc_free_space_session.sh armid --chirp-axes z   (+ a 2-6 Hz z chirp, 10 s; arm_model_fit.py scores it)

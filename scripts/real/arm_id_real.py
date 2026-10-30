@@ -32,6 +32,11 @@
 #             the flat finger face sticks, cube = finger face + a/2, yaw = the first look. Retreat, back home, look
 #             again; another push for the rest if the error along the push is above --push-tol (--push-iters).
 #             Safety: workspace box instead of --box, |F_ext| (50 ms, minus the tare at the start) > --force-abort.
+#             --push-ctrl ci: CI-MPC instead (push_ci_mpc.PushCiMpc H 10 + plant observer from the measured TCP,
+#             offline twin push_ci_offline.py ci_obs) in a solver process (push_ci_server.py, ~150-250 ms solves,
+#             replans every 0.2 s); creeps until the model sees contact; set-point rate-limited to --ci-v-max, abort if it
+#             leaves the push line by --ci-max-lat or a plan is 1 s old. Pin the solver off the sender's core
+#             (--ci-cores): sharing a core cut the sender to 170 Hz in the fake-robot smoke test.
 # Needs: franka_hardware + cartesian_impedance_controller active, arm at the libfranka home pose; session script
 # mpc_free_space_session.sh armid | approach.
 # Results: <out>/arm_id.json (segments with start/end times, approach trigger counts) and raw.npz:
@@ -103,6 +108,14 @@ p.add_argument("--pusher-half", type=float, default=0.010, help="push: TCP to th
 p.add_argument("--pre-contact", type=float, default=0.02, help="push: start this far behind the face [m]")
 p.add_argument("--push-tol", type=float, default=0.003, help="push: push again if the error along the push is larger")
 p.add_argument("--push-iters", type=int, default=2, help="push: max pushes")
+p.add_argument("--push-ctrl", default="stage2", choices=["stage2", "ci"],
+               help="push: stage2 = pusher_slider.PushingMpc on the kinematic state (push_1815); ci = push_ci_mpc.PushCiMpc\n"
+                    "+ plant observer in its own process (push_ci_server.py; offline ci_obs, H 10)")
+p.add_argument("--ci-H", type=int, default=10, help="push ci: MPC horizon (0.1 s steps)")
+p.add_argument("--ci-max-lat", type=float, default=0.015, help="push ci: abort if the set-point leaves the push line by more [m]")
+p.add_argument("--ci-cores", default="", help="push ci: pin the solver process to these cores (e.g. 3; keep it off the\n"
+               "sender's core: sharing cut the sender to 170 Hz in the smoke test)")
+p.add_argument("--ci-v-max", type=float, default=0.05, help="push ci: set-point speed limit [m/s] (no jumps at replans)")
 p.add_argument("--integral", type=int, default=-1, help="integral_enabled (default: 0 for arm, 1 for approach)")
 p.add_argument("--rate", type=float, default=500.0, help="command rate [Hz]")
 p.add_argument("--abort-speed", type=float, default=0.2, help="[m/s]")
@@ -204,6 +217,8 @@ signal.signal(signal.SIGINT, lambda *_: flags.__setitem__("sigint", True))
 
 def finish(code):
     flags["done"] = True  # stop publishing: the controller holds the current pose after mpc_timeout
+    if ci_srv.get("proc") is not None:
+        ci_srv["proc"].kill()
     os.makedirs(args.out, exist_ok=True)
     out["segments"] = [{"name": n, "t0": t0, "t1": t1, **x} for n, t0, t1, x in seg]
     a = np.array(sent) if sent else np.zeros((0, 21))
@@ -266,6 +281,7 @@ def publish(pos, R, v, w):
 
 watch = {"prev": None}
 guard = {"tare": None}  # push: O_F_ext force at the start (50 ms mean)
+ci_srv = {}  # push ci: solver process, latest plan (reader thread)
 
 
 def check(x_cmd):
@@ -388,6 +404,37 @@ def chirp(name, ax, amp, f0, f1, T_sw):
 if args.mode == "push":  # imported before streaming (110 ms import gap after hold_start in the smoke test)
     import cv2
     from ci_mpc_planner.pusher_slider import PusherSlider, PushingMpc, PushingMpcConfig, SliderParams, line_reference
+    if args.push_ctrl == "ci":
+        import subprocess
+        import threading
+        from ci_mpc_planner.push_ci_mpc import PushPlant, PushPlantParams
+        from ci_mpc_planner.push_ci_server import recv_msg, send_msg
+        # planner model as in the offline eval (scripts/queue_push_ci.sh BASE): eps 0.5 mm, skin 0.75 mm
+        ci_srv["plant_kw"] = dict(a=args.cube_size, pusher_half=(args.pusher_half, args.pusher_half), eps=5e-4, skin=7.5e-4)
+        ci_cores = {int(c) for c in args.ci_cores.split(",")} if args.ci_cores else None
+        ci_srv["proc"] = subprocess.Popen([sys.executable, "-m", "ci_mpc_planner.push_ci_server"], stdin=subprocess.PIPE,
+                                          preexec_fn=(lambda: os.sched_setaffinity(0, ci_cores)) if ci_cores else None,
+                                          stdout=subprocess.PIPE,
+                                          # one BLAS thread: a multi-threaded solve starved the 500 Hz sender (smoke test,
+                                          # 80-100 ms command gaps)
+                                          env={**os.environ, "PYTHONPATH": os.pathsep.join(sys.path), "OMP_NUM_THREADS": "1",
+                                               "OPENBLAS_NUM_THREADS": "1", "MKL_NUM_THREADS": "1"})
+        ci_srv["plan"] = None
+        send_msg(ci_srv["proc"].stdin.fileno(), ("init", ci_srv["plant_kw"],
+                                                 dict(H=args.ci_H, push_dir=tuple(float(v) for v in args.push_dir.split(",")))))
+        if recv_msg(ci_srv["proc"].stdout.fileno(), timeout=20.0) != ("ready",):
+            print("push ci: solver process did not start")
+            ci_srv["proc"].kill()
+            sys.exit(1)
+
+        def ci_reader():
+            fd = ci_srv["proc"].stdout.fileno()
+            try:
+                while True:
+                    ci_srv["plan"] = recv_msg(fd)
+            except EOFError:
+                ci_srv["dead"] = True
+        threading.Thread(target=ci_reader, daemon=True).start()
 
 # --- start
 # no cyclic garbage here; the collector's full passes over the growing logs stalled the sender 23 -> 151 ms every ~37 s
@@ -540,6 +587,8 @@ if args.mode == "push":
         # the cube's yaw (line contact), and the kinematic state cannot see a rotation, so v_t is pinned to ~0 and the
         # pusher keeps the first-look yaw: the MPC sets the push speed along the path (smoke test with the point-contact
         # v_t free: the predicted rotation fed back as 14 mm lateral drift).
+        if args.push_ctrl == "ci":
+            return push_ci(k, s0, length, pre, n_, off, heading)
         sp = SliderParams(a=a, c=0.56 * a, mu_p=0.3, f_max=0.5)  # c / a as fitted in Isaac (0.045 / 0.08)
         slider = PusherSlider(sp)
         cfg = PushingMpcConfig(v_n_max=0.04, v_t_max=1e-4, horizon=30)  # 30: 20-28 ms solves at 50
@@ -581,6 +630,78 @@ if args.mode == "push":
         goto(f"p{k}_back", np.array([*(end[:2] - n_ * args.pre_contact), z_push]), speed=0.02)
         goto(f"p{k}_up", np.array([*(end[:2] - n_ * args.pre_contact), z_push + 0.08]))
         goto(f"p{k}_home", P_HOME, speed=0.08)
+        return np.array(log)
+
+    def push_ci(k, s0, length, pre, n_, off, heading):
+        """one CI-MPC push (offline twin: push_ci_offline.py ci_obs): creep along n_ at the push speed until the planner
+        model sees contact (gap < 1 mm to the looked box), then the solver process tracks the box from the measured TCP
+        (plant observer, 50 Hz samples) and replans every 0.2 s; the set-point follows the latest plan."""
+        model = PushPlant(PushPlantParams(**ci_srv["plant_kw"]))
+        th0 = heading - np.round(heading / (np.pi / 2)) * np.pi / 2  # box faces along / across the push (flush turn)
+        s_est0 = np.array([*s0[:2], th0])
+        target = s0[:2] + n_ * length
+        perp = np.array([-n_[1], n_[0]])
+        line0 = s0[:2] - n_ * off  # TCP line while pushing
+        fd_in = ci_srv["proc"].stdin.fileno()
+        dt_m, H = 0.1, args.ci_H
+        t_max_creep = (args.pre_contact + 0.01) / args.push_speed
+        st = {"t_c": None, "t_s": -1.0, "u": pre.copy(), "done": False}
+        ci_srv["plan"] = None
+        log = []
+
+        def f(t):
+            if st["t_c"] is None:
+                tcp = fk(state["q"])[0][:2]
+                if model.box_sdf(tcp + model.P, s_est0)[0].min() < 0.001:
+                    st["t_c"] = t
+                    send_msg(fd_in, ("start", s_est0, s_est0, target, args.push_speed))
+                    send_msg(fd_in, ("p", 0.0, *tcp))
+                    st["t_s"] = 0.0
+                    print(f"push {k}: contact (model gap < 1 mm) at t {t:.2f} s", flush=True)
+                elif t > t_max_creep:
+                    abort(f"push ci: no contact after {t_max_creep:.1f} s of creep (cube not where it was looked?)")
+                else:
+                    st["u"] = pre + n_ * args.push_speed * t
+                    return np.array([*st["u"], z_push]), R_HOME, np.r_[n_ * args.push_speed, 0.0], np.zeros(3)
+            tp = t - st["t_c"]
+            if tp - st["t_s"] >= 0.02:
+                send_msg(fd_in, ("p", tp, *fk(state["q"])[0][:2]))
+                st["t_s"] = tp
+            if ci_srv.get("dead"):
+                abort("push ci: solver process died")
+            pl = ci_srv["plan"]
+            if pl is None:  # first plan ~0.15 s after contact: keep creeping (a held set-point made the time-indexed
+                if tp > 1.0:  # first plan jump 12 mm in the smoke test)
+                    abort("push ci: no plan 1 s after contact")
+                st["u"] = pre + n_ * args.push_speed * t
+                return np.array([*st["u"], z_push]), R_HOME, np.r_[n_ * args.push_speed, 0.0], np.zeros(3)
+            _, t_pl, p_pl, U, s_est, c0, c1, ms = pl
+            if not log or log[-1][1] != t_pl:
+                log.append([tp, t_pl, *s_est, *U[0], c0, c1, ms])
+            if tp - t_pl > 1.0:
+                abort(f"push ci: plan {tp - t_pl:.2f} s old")
+            kk = min(int((tp - t_pl) / dt_m), H - 1)
+            al = min((tp - t_pl - kk * dt_m) / dt_m, 1.0)
+            a0 = p_pl if kk == 0 else U[kk - 1]
+            du = a0 + al * (U[kk] - a0) - st["u"]
+            du_max = args.ci_v_max / args.rate
+            st["u"] = st["u"] + (du if np.linalg.norm(du) <= du_max else du * du_max / np.linalg.norm(du))
+            if abs((st["u"] - line0) @ perp) > args.ci_max_lat:
+                abort(f"push ci: set-point {abs((st['u'] - line0) @ perp) * 1000:.1f} mm off the push line")
+            st["done"] = tp > length / args.push_speed + 2.0
+            v = (U[kk] - a0) / dt_m if al < 1.0 else np.zeros(2)  # the plan's slope (differencing spikes at replans)
+            return np.array([*st["u"], z_push]), R_HOME, np.r_[v, 0.0], np.zeros(3)
+        run(f"p{k}_push", t_max_creep + length / args.push_speed + 3.0, f, until=lambda: st["done"], length=length,
+            ctrl="ci")
+        end = np.array(sent[-1][1:4])
+        guard["tare"] = None
+        goto(f"p{k}_back", np.array([*(end[:2] - n_ * args.pre_contact), z_push]), speed=0.02)
+        goto(f"p{k}_up", np.array([*(end[:2] - n_ * args.pre_contact), z_push + 0.08]))
+        goto(f"p{k}_home", P_HOME, speed=0.08)
+        if log:
+            ms = np.array(log)[:, -1]
+            print(f"push {k}: {len(log)} plans, solve ms median {np.median(ms):.0f} max {ms.max():.0f}; last box estimate "
+                  f"({log[-1][2]:.4f}, {log[-1][3]:.4f}, {np.degrees(log[-1][4]):.1f} deg)", flush=True)
         return np.array(log)
 
     s_first = look("0")
