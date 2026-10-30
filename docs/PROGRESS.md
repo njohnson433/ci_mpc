@@ -6,7 +6,8 @@ Read this before starting work (and before re-investigating something "new").
 ## Where to resume
 
 - **2026-10-30 LCS / C3 sandbox (learning tool, docs/lcs_sandbox_plan.md): 1D step done, checks 4/4 (+2 pending 2D).**
-  `~/ci_mpc_viz_venv/bin/python scripts/lcs_sandbox.py`. Waiting for the user's look at the GUI before tipping (2D).
+  Browser lessons: https://claude.ai/artifact/9RYrwH9cQ7WVimGTgGzz2W (`web/lcs_sandbox/`); Python GUI
+  `~/ci_mpc_viz_venv/bin/python scripts/lcs_sandbox.py`. Waiting for the user before tipping (2D).
 - **2026-10-30 ~09:25 push CI-MPC: "ci_true fails" was a harness bug (mine), retracted. With it fixed, CI-MPC on
   the true box state is ~10x better laterally than the line.** `push_ci_offline.py` handed `ci_true` the box's
   *initial* pose (`s_true`, never updated) every solve, so it planned against a frozen box at the start; the
@@ -524,9 +525,25 @@ Read this before starting work (and before re-investigating something "new").
     are heavy cubes with high mu (friction 3.9-7.8 N against u_max 10 N and the finger mass).
   - Overshoot when mu is low or model mu > plant mu (mu 0.1: +35 mm; model 0.5 / plant 0.3: +41 mm) is physical: the
     finger cannot pull, so a cube that slides too far can't be brought back.
-- **First experiment for free:** dual rescale off -> median viol 0.36 vs 0.0067 (54x), solve 12.8 vs 5.2 ms, final
-  error +2.7 vs -0.5 mm; this reproduces the 2026-10-26 bug.
-- **Next:** shown to the user; after their OK, add z / theta / table corners (tipping), then the impedance variant.
+- **First experiment for free:** dual rescale off reproduces the 2026-10-26 bug: final error +2.7 vs -0.5 mm, solve
+  12.8 vs 5.2 ms, and the per-round violation spikes (up to 8.1) and plateaus instead of falling. Median per solve of
+  the max over the last 3 rounds: 0.355 vs 0.0089. *Correction (same day):* the "54x" I first quoted used the last
+  round only. With rescale off that value jumps, and the JS port (identical through round 9) gets 0.013 there. Read
+  the curve over the rounds, not the last value.
+- *Correction:* the "q_x 100 stalls 20 mm short" above was measured with rho0 1. With the new default rho0 0.1, q_x
+  100 stalls 8.2 mm short (same mechanism).
+- **Browser lessons (user feedback: "too many parameters, I don't understand what each one does"):**
+  `web/lcs_sandbox/` (`index.html` + `lcs_core.js`), published as https://claude.ai/artifact/9RYrwH9cQ7WVimGTgGzz2W.
+  Six lessons, each starting from the defaults with 3-5 knobs and a what / where-in-the-LCS text per knob:
+  (1) push by hand, with a live complementarity-pairs table; (2) the LCS matrices, with an explanation on hover per
+  cell; (3) C3 with goal / Q_x / R / N; (4) ADMM with rho0 / growth / rounds / dual rescale / w_eta and the
+  per-round violation chart; (5) model != plant; (6) every knob. "Try this" presets quote measured outcomes.
+  `lcs_core.js` is a JS port: the QP is condensed (x and eta eliminated), solved by a dense OSQP-style ADMM.
+  `web/lcs_sandbox/validate.py` checks it against `lcs_toy.py`: LCS matrices and an 80-step plant run are identical
+  (0 diff), the first C3 u0 is identical at 3 states, and closed-loop final errors are within 0.11 mm on 7 lesson
+  cases. JS solves take ~30 ms in node (Python 5 ms).
+- **Next:** the user works through the lessons; then add z / theta / table corners (tipping) to both the Python and
+  the JS core, then the impedance variant.
 
 ### 2026-10-30 09:45: CI-MPC stage B2a v4 on fresh insertions (b2a4, 6/6 inserted): FAILS as registered, both sets
 - Scored once with the pre-registered command (log `~/ci_mpc_runs/b2a4/score_v4.log`).

@@ -1,0 +1,682 @@
+<title>LCS Push Lab</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap">
+<style>
+/* Layout: lesson tabs on top; lab bench (scene + plots) on the left, the lesson card with its knobs on the right;
+   stacks to one column on phones. */
+:root {
+  --bg: #f4f6f9; --panel: #ffffff; --ink: #18202c; --muted: #5a6475; --line: #d6dce5; --soft: #eaeef4;
+  --accent: #2c56c9; --accent-ink: #ffffff;
+  --open: #8b94a4; --stick: #2b8a57; --slide: #d17a22; --cube: #c7d4e8; --cube-edge: #34445c; --finger: #c8382f;
+  --plan: #2c56c9; --hl: #ffe08a;
+  --f-display: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --f-body: "Source Serif 4", Georgia, "Times New Roman", serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #11151c; --panel: #181e27; --ink: #e2e7ee; --muted: #9aa4b3; --line: #2b3441; --soft: #1f2732;
+  --accent: #7d9cff; --accent-ink: #0e1420;
+  --open: #7f899a; --stick: #4cc28a; --slide: #f0a050; --cube: #34445c; --cube-edge: #a9bad3; --finger: #ff6b5e;
+  --plan: #7d9cff; --hl: #5a4a12; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #11151c; --panel: #181e27; --ink: #e2e7ee; --muted: #9aa4b3; --line: #2b3441; --soft: #1f2732;
+  --accent: #7d9cff; --accent-ink: #0e1420;
+  --open: #7f899a; --stick: #4cc28a; --slide: #f0a050; --cube: #34445c; --cube-edge: #a9bad3; --finger: #ff6b5e;
+  --plan: #7d9cff; --hl: #5a4a12; color-scheme: dark; }
+body { background: var(--bg); color: var(--ink); font-family: var(--f-body); font-size: 15px; line-height: 1.5; }
+.wrap { max-width: 1320px; margin: 0 auto; padding-block: 18px 40px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 18px; }
+h1 { font-family: var(--f-display); font-weight: 700; font-size: 1.55rem; margin: 0; letter-spacing: -0.01em; }
+.sub { color: var(--muted); font-size: 0.95rem; }
+nav.tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 14px 0 16px; }
+nav.tabs button { font-family: var(--f-display); font-weight: 600; font-size: 0.9rem; border: 1px solid var(--line);
+  background: var(--panel); color: var(--ink); padding: 7px 12px; border-radius: 6px; cursor: pointer; }
+nav.tabs button .n { color: var(--muted); margin-right: 6px; font-variant-numeric: tabular-nums; }
+nav.tabs button[aria-selected="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+nav.tabs button[aria-selected="true"] .n { color: inherit; opacity: 0.8; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.grid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 900px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px; min-width: 0; }
+.bench { display: flex; flex-direction: column; gap: 12px; }
+canvas { display: block; width: 100%; }
+#scene { aspect-ratio: 2.6 / 1; max-width: 100%; }
+.plots { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+@media (max-width: 600px) { .plots { grid-template-columns: minmax(0, 1fr); } }
+.plot canvas { aspect-ratio: 1.9 / 1; max-width: 100%; }
+.label { font-family: var(--f-display); font-weight: 600; font-size: 0.72rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin: 0 0 6px; }
+.controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.btn { font-family: var(--f-display); font-weight: 600; font-size: 0.88rem; border: 1px solid var(--line); background: var(--soft);
+  color: var(--ink); border-radius: 6px; padding: 6px 12px; cursor: pointer; }
+.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.readout { font-family: var(--f-mono); font-size: 0.82rem; color: var(--muted); font-variant-numeric: tabular-nums; margin-left: auto; }
+.lesson h2 { font-family: var(--f-display); font-weight: 700; font-size: 1.2rem; margin: 0 0 6px; text-wrap: balance; }
+.lesson p { margin: 0 0 10px; max-width: 65ch; }
+.watch { border-left: 3px solid var(--accent); padding: 4px 0 4px 10px; margin: 8px 0 12px; color: var(--ink); }
+.knobs { display: flex; flex-direction: column; gap: 12px; margin-top: 6px; }
+.knob { border-top: 1px solid var(--line); padding-top: 10px; }
+.knob .top { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.knob .name { font-family: var(--f-display); font-weight: 600; font-size: 0.95rem; }
+.knob .sym { font-family: var(--f-mono); font-size: 0.82rem; color: var(--muted); }
+.knob .val { margin-left: auto; font-family: var(--f-mono); font-size: 0.88rem; font-variant-numeric: tabular-nums; }
+.knob input[type="range"] { width: 100%; accent-color: var(--accent); margin: 4px 0 2px; }
+.knob .what { font-size: 0.9rem; margin: 2px 0 0; }
+.knob .where { font-size: 0.82rem; color: var(--muted); margin: 2px 0 0; }
+.knob .where code, .lesson code, .info code { font-family: var(--f-mono); font-size: 0.85em; }
+.toggle { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.tries { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 6px; }
+.try { text-align: left; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; align-items: baseline;
+  border: 1px solid var(--line); background: var(--soft); color: var(--ink); border-radius: 6px; padding: 7px 10px; cursor: pointer; font-family: var(--f-body); font-size: 0.9rem; }
+.try b { font-family: var(--f-display); font-weight: 600; font-size: 0.88rem; }
+.try span { color: var(--muted); }
+.try.active { border-color: var(--accent); }
+.note { font-size: 0.88rem; color: var(--ink); background: var(--soft); border-radius: 6px; padding: 8px 10px; margin: 6px 0 0; }
+table.pairs { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
+table.pairs th { font-family: var(--f-display); font-weight: 600; font-size: 0.72rem; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--line); }
+table.pairs td { padding: 5px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+table.pairs td.num { font-family: var(--f-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.pairs td.zero { color: var(--muted); opacity: 0.6; }
+th .nc { text-transform: none; font-family: var(--f-mono); }
+.chip { display: inline-block; font-family: var(--f-display); font-weight: 600; font-size: 0.74rem; padding: 1px 8px; border-radius: 999px; color: #fff; white-space: nowrap; }
+.chip.open { background: var(--open); } .chip.stick, .chip.contact { background: var(--stick); } .chip.slide { background: var(--slide); }
+.scroll { overflow-x: auto; }
+.mats { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 14px; }
+table.mat { border-collapse: collapse; font-family: var(--f-mono); font-size: 0.74rem; font-variant-numeric: tabular-nums; }
+table.mat th { font-weight: 500; color: var(--muted); padding: 2px 5px; text-align: right; white-space: nowrap; }
+table.mat thead th { text-align: center; }
+table.mat td { padding: 3px 6px; text-align: right; border: 1px solid var(--line); min-width: 44px; cursor: help; }
+table.mat td.z { color: var(--muted); opacity: 0.45; }
+table.mat td.sel { outline: 2px solid var(--accent); outline-offset: -2px; }
+.mat-title { font-family: var(--f-display); font-weight: 600; font-size: 0.9rem; margin: 0 0 4px; }
+.mat-title span { font-family: var(--f-body); font-weight: 400; color: var(--muted); font-size: 0.85rem; }
+.info { min-height: 3.2em; font-size: 0.92rem; background: var(--soft); border-radius: 6px; padding: 8px 10px; margin: 0 0 12px; }
+.eq { font-family: var(--f-mono); font-size: 0.86rem; background: var(--soft); border-radius: 6px; padding: 8px 10px; margin: 0 0 10px; overflow-x: auto; white-space: pre; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 0.8rem; color: var(--muted); }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+.fixed { font-size: 0.82rem; color: var(--muted); margin-top: 12px; }
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto; } }
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>LCS Push Lab</h1>
+    <span class="sub">A finger pushes a 50 mm cube along a table. Learn the LCS and C3 one knob at a time.</span>
+  </header>
+  <nav class="tabs" id="tabs" aria-label="Lessons"></nav>
+
+  <div class="grid">
+    <section class="bench">
+      <div class="panel">
+        <div class="controls" style="margin-bottom:8px">
+          <button class="btn primary" id="run">Run</button>
+          <button class="btn" id="step">Step</button>
+          <button class="btn" id="reset">Reset</button>
+          <span class="readout" id="readout"></span>
+        </div>
+        <canvas id="scene" width="1040" height="400" aria-label="Side view of the finger, cube and table"></canvas>
+        <div class="legend" style="margin-top:6px">
+          <span><i style="background:var(--open)"></i>open (no force)</span>
+          <span><i style="background:var(--stick)"></i>stick / touching</span>
+          <span><i style="background:var(--slide)"></i>slide</span>
+          <span id="legend-plan"><i style="background:var(--plan);opacity:.5"></i>C3 plan (future steps)</span>
+        </div>
+      </div>
+      <div class="plots">
+        <div class="panel plot"><p class="label">Positions</p><canvas id="p-pos" width="560" height="295"></canvas></div>
+        <div class="panel plot"><p class="label">Contact forces (truth)</p><canvas id="p-force" width="560" height="295"></canvas></div>
+        <div class="panel plot" id="box-modes"><p class="label">Planned contact mode, next N steps</p><canvas id="p-modes" width="560" height="295"></canvas></div>
+        <div class="panel plot" id="box-admm"><p class="label">ADMM: distance from a valid mode, per round</p><canvas id="p-admm" width="560" height="295"></canvas></div>
+      </div>
+      <div class="panel">
+        <p class="label">Contact pairs: in every row one side must be zero</p>
+        <div class="scroll"><table class="pairs" id="pairs"></table></div>
+      </div>
+      <div class="panel" id="box-lcs">
+        <p class="label">The LCS at the current state</p>
+        <div class="eq">x⁺ = A x + B u + D λ + d          (what happens next, given the contact forces λ)
+0 ≤ λ  ⊥  η = E x + F λ + H u + c ≥ 0   (which forces are allowed)</div>
+        <div class="info" id="info">Hover or tap a cell to see what it means. x = [x_c, x_f, v_c, v_f] (cube and finger position, velocity), u = finger force, λ = contact variables, η = their partners.</div>
+        <div class="mats" id="mats"></div>
+      </div>
+    </section>
+
+    <aside class="panel lesson" id="lesson"></aside>
+  </div>
+</div>
+
+<script src="lcs_core.js"></script>
+<script>
+"use strict";
+const L = window.LCSCore, DEF = L.DEFAULTS;
+
+// ------------------------------------------------------------------------------------------- knobs
+// sec: "both" (model and plant), "model", "plant", "cost", "c3", "hand". scale: display multiplier.
+const KNOBS = {
+  u:        { sec: "hand", f: "u", name: "Finger push force", sym: "u", unit: "N", min: -2, max: 4, step: 0.05, def: 0.5,
+              what: "The force the robot puts on the finger. Positive pushes toward the cube.",
+              where: "Enters through <code>B</code> (finger speed) and <code>H</code> (how fast the gap closes)." },
+  mu:       { sec: "both", f: "mu_table", name: "Table friction", sym: "μ", unit: "", min: 0, max: 1.2, step: 0.05,
+              what: "Coulomb friction between cube and table. The table can hold back at most μ·m·g of sideways force; beyond that the cube slides.",
+              where: "The friction budget μ·m·g is the constant <code>c</code> of the <code>table.cone</code> row." },
+  m:        { sec: "both", f: "m_cube", name: "Cube mass", sym: "m", unit: "kg", min: 0.05, max: 1.0, step: 0.05,
+              what: "A heavier cube needs more push to break friction (μ·m·g grows) and speeds up less per newton.",
+              where: "In <code>D</code> and <code>F</code> as dt/m, and in the friction budget in <code>c</code>." },
+  dt:       { sec: "both", f: "dt", name: "Time step", sym: "dt", unit: "s", min: 0.005, max: 0.05, step: 0.005,
+              what: "Length of one LCS step. Plant and planner use the same dt.",
+              where: "Everywhere: dt and dt² in <code>A, B, D</code>, and 1/dt in the gap row of <code>E</code> and <code>c</code> (the gap is turned into a speed)." },
+  soft:     { sec: "both", f: "soft", name: "Contact softness", sym: "ε", unit: "(m/s)/N", min: 0, max: 0.5, step: 0.01,
+              what: "0 is a rigid contact. Above 0 the finger may sink into the face in proportion to its force, like a stiff spring.",
+              where: "Added to the diagonal of <code>F</code> on the <code>finger.gap</code> row." },
+  goal:     { sec: "cost", f: "goal", name: "Goal position", sym: "x_goal", unit: "mm", scale: 1000, min: 0.02, max: 0.18, step: 0.005,
+              what: "Where C3 should bring the cube's centre (blue line in the scene).",
+              where: "The target <code>x_goal</code> in the cost." },
+  q_x:      { sec: "cost", f: "q_x", name: "Position weight", sym: "Q_x", unit: "1/m²", log: true, min: 10, max: 1e5,
+              what: "Cost per step of the squared cube position error. Higher means C3 cares more about reaching the goal compared with saving effort.",
+              where: "Diagonal of <code>Q</code> in the cost; the last step uses Q × terminal scale." },
+  r:        { sec: "cost", f: "r", name: "Effort weight", sym: "R", unit: "1/N²", log: true, min: 1e-4, max: 1,
+              what: "Cost of the squared finger force per step. Higher means gentler pushes, and a push may stop being worth it at all.",
+              where: "<code>R</code> in the cost." },
+  N:        { sec: "c3", f: "N", name: "Horizon", sym: "N", unit: "steps", int: true, min: 2, max: 30, step: 1,
+              what: "How many steps C3 plans ahead. Look-ahead time = N·dt (15 × 0.02 s = 0.3 s by default).",
+              where: "Number of stages in the plan; each stage has its own copy of the LCS." },
+  rho0:     { sec: "c3", f: "rho0", name: "Initial ρ", sym: "ρ₀", unit: "", log: true, min: 1e-3, max: 100,
+              what: "How hard the first QP is pulled toward a valid contact mode. Small: start relaxed and let the QP find a good plan first. Large: lock in modes from the start.",
+              where: "Weight of the penalty ρ/2·|z − δ + ω|² in each QP." },
+  rho_growth: { sec: "c3", f: "rho_growth", name: "ρ growth", sym: "×", unit: "", min: 1, max: 4, step: 0.1,
+              what: "ρ is multiplied by this after every round, so later rounds enforce the modes harder.",
+              where: "ρ ← ρ · growth after each projection." },
+  admm_iters: { sec: "c3", f: "admm_iters", name: "ADMM rounds", sym: "iters", unit: "", int: true, min: 1, max: 40, step: 1,
+              what: "How many QP + projection rounds per solve. More rounds is not always better (try it).",
+              where: "Length of the curve in the ADMM chart." },
+  dual_rescale: { sec: "c3", f: "dual_rescale", bool: true, name: "Dual rescale", sym: "ω /= growth",
+              what: "Correct bookkeeping for the scaled dual ω when ρ grows. Off reproduces the 2026-10-26 bug in our C3: the rounds stop converging cleanly.",
+              where: "ω ← ω / growth whenever ρ grows." },
+  w_eta:    { sec: "c3", f: "w_eta", name: "Projection weight η : λ", sym: "w_η", unit: "", log: true, min: 1e-3, max: 100,
+              what: "When each pair (λ, η) is snapped to 'one of them is zero', how much moving η costs compared with moving λ. λ is in N and η in m/s, so this is a units choice that changes which side gets zeroed.",
+              where: "Weights in the projection and in the ρ penalty." },
+  mu_model: { sec: "model", f: "mu_table", name: "Planner's table friction", sym: "μ model", unit: "", min: 0, max: 1.2, step: 0.05,
+              what: "The friction coefficient C3 believes in when it builds its LCS.", where: "<code>c</code> of the planner's <code>table.cone</code> row." },
+  mu_plant: { sec: "plant", f: "mu_table", name: "True table friction", sym: "μ plant", unit: "", min: 0, max: 1.2, step: 0.05,
+              what: "The friction the simulated world actually has.", where: "Only the plant (truth simulator); C3 never sees it." },
+  m_model:  { sec: "model", f: "m_cube", name: "Planner's cube mass", sym: "m model", unit: "kg", min: 0.05, max: 1.0, step: 0.05,
+              what: "The cube mass C3 believes in.", where: "The planner's <code>D</code>, <code>F</code> and friction budget." },
+  m_plant:  { sec: "plant", f: "m_cube", name: "True cube mass", sym: "m plant", unit: "kg", min: 0.05, max: 1.0, step: 0.05,
+              what: "The mass the simulated cube actually has.", where: "Only the plant." },
+  q_v:      { sec: "cost", f: "q_v", name: "Cube speed weight", sym: "Q_v", unit: "", log: true, min: 1e-3, max: 100,
+              what: "Penalty on cube speed: asks C3 to arrive slowly rather than fly past.", where: "<code>Q</code> on v_c." },
+  q_vf:     { sec: "cost", f: "q_vf", name: "Finger speed weight", sym: "Q_vf", unit: "", log: true, min: 1e-3, max: 10,
+              what: "Penalty on finger speed: keeps the finger calm.", where: "<code>Q</code> on v_f." },
+  qf_scale: { sec: "cost", f: "qf_scale", name: "Terminal weight", sym: "Q_f/Q", unit: "", log: true, min: 1, max: 100,
+              what: "How much more the last plan step counts than the others (stands in for what happens after the horizon).", where: "Q_f = scale × Q." },
+  q_gap:    { sec: "cost", f: "q_gap", name: "Stay-close weight", sym: "Q_gap", unit: "1/m²", min: 0, max: 5000, step: 50,
+              what: "Penalty on the finger–cube gap: rewards keeping the finger on the face.", where: "Extra cost term (x_c − w/2 − x_f)²." },
+  m_finger: { sec: "both", f: "m_finger", name: "Finger mass", sym: "m_f", unit: "kg", min: 0.05, max: 3, step: 0.05,
+              what: "Effective mass the force has to accelerate (the robot's end effector).", where: "<code>B</code>, <code>D</code>, <code>F</code> as dt/m_f." },
+  b_finger: { sec: "both", f: "b_finger", name: "Finger damping", sym: "b_f", unit: "N·s/m", min: 0, max: 20, step: 0.5,
+              what: "Viscous drag on the finger; bleeds its speed each step.", where: "<code>A</code> (v_f row: 1 − dt·b_f/m_f) and the gap row of <code>E</code>." },
+  u_max:    { sec: "c3", f: "u_max", name: "Force limit", sym: "u_max", unit: "N", min: 0.5, max: 30, step: 0.5,
+              what: "Largest finger force C3 may command.", where: "Bound |u| ≤ u_max in the QP." },
+  eta_nonneg: { sec: "c3", f: "eta_nonneg", bool: true, name: "Keep η ≥ 0 in the QP", sym: "η ≥ 0",
+              what: "Adds η ≥ 0 as a hard constraint in each QP (λ ≥ 0 always is). Off leaves it to the projection.", where: "Inequality rows of the QP." },
+};
+
+// ------------------------------------------------------------------------------------------- lessons
+const LESSONS = [
+  { id: "hand", title: "Push by hand", hand: true, gap: 0.005, autorun: true, knobs: ["u", "mu", "m"],
+    intro: `<p>The red finger sits 5 mm from a 50 mm cube on a table. You set the force on the finger; nothing is planned yet.</p>
+<p>At every step the simulator finds the contact forces by solving a <b>complementarity problem</b>: each contact variable is paired with a partner, both must be ≥ 0, and at least one of the two must be zero. A push force can only exist where the gap is zero; friction below its limit only where the cube is not slipping.</p>`,
+    watch: "Watch the friction arrow at the cube's base and the contact-pairs table: in every row one side stays at zero.",
+    tries: [
+      { b: "Push 0.5 N", s: "Below μ·m·g = 0.78 N: the cube sticks and table friction matches your push exactly.", set: { u: 0.5 } },
+      { b: "Push 1.0 N", s: "Above μ·m·g: the cube slides, friction stays at its limit, slip speed γ > 0.", set: { u: 1.0 } },
+      { b: "Pull −1 N", s: "The finger backs off: the gap opens and the push force drops to zero.", set: { u: -1.0 } },
+      { b: "1.0 N on ice (μ = 0.1)", s: "The friction limit falls to 0.2 N, so even a light push slides.", set: { u: 1.0, mu: 0.1 } },
+    ] },
+  { id: "lcs", title: "One step of the LCS", hand: true, gap: 0.01, autorun: false, knobs: ["u", "dt", "soft"], showLCS: true,
+    intro: `<p>Everything in lesson 1 comes from eight matrices, rebuilt at the current state before each step. The first equation says what happens next for given forces λ; the second says which λ are allowed.</p>
+<p>Press <b>Step</b> to advance one dt and watch the numbers change. Hover any matrix cell for what it means.</p>`,
+    watch: "Rows of E, F, H, c are the η side of each contact pair; columns of D and F are the λ side.",
+    tries: [
+      { b: "Step until touching", s: "Push 0.5 N and press Step a few times: finger.gap in c shrinks to 0, then the push force appears.", set: { u: 0.5 } },
+      { b: "Halve the time step", s: "dt = 0.01 s: the 1/dt entries in E and c double, the dt entries in A, B, D halve.", set: { dt: 0.01, u: 0.5 } },
+      { b: "Soft contact", s: "ε = 0.2 with a 0.6 N push: the finger tip settles about 2 mm inside the face (ε·force·dt per step). Watch F[finger.gap, finger.n].", set: { soft: 0.2, u: 0.6 } },
+    ] },
+  { id: "c3", title: "Let C3 push", knobs: ["goal", "q_x", "r", "N"], showPlan: true, autorun: true,
+    intro: `<p>Now <b>C3</b> chooses the finger force. At every step it builds the LCS at the current state, plans N steps ahead (faint outlines), applies the first force of that plan, and starts over. The plan includes the contact modes, so C3 decides by itself when to touch, push and stop.</p>
+<p>The cost it minimises: squared distance of the cube to the goal (weight Q_x) plus squared finger force (weight R), summed over the plan.</p>`,
+    watch: "Watch the planned-mode strip: green on the finger row is where C3 intends to touch the cube.",
+    tries: [
+      { b: "Weak position weight", s: "Q_x = 100: near the goal the gain no longer pays for breaking friction, and C3 stops 8 mm short.", set: { q_x: 100 } },
+      { b: "Short horizon", s: "N = 3 (0.06 s look-ahead): it can't see the stop coming, pushes too hard and overshoots by 38 mm.", set: { N: 3 } },
+      { b: "Expensive effort", s: "R = 1: C3 pushes with 0.38 N, below the 0.78 N friction limit, so the cube never moves.", set: { r: 1 } },
+      { b: "Far goal", s: "Goal at 160 mm: reached within 0.5 mm.", set: { goal: 0.16 } },
+    ] },
+  { id: "admm", title: "Inside C3's solver", knobs: ["rho0", "rho_growth", "admm_iters", "dual_rescale", "w_eta"], showPlan: true, showADMM: true, autorun: true,
+    intro: `<p>C3 can't try every combination of contact modes. Each solve runs a few <b>ADMM rounds</b>:</p>
+<p>1. a QP that plans with the LCS but ignores "one side must be zero", pulled toward the last valid guess with strength ρ;<br>
+2. a projection that snaps each pair (λ, η) to the nearest point where one side is zero;<br>
+3. a running correction ω for the leftover mismatch. Then ρ grows and the next round starts.</p>
+<p>The ADMM chart shows, for the latest solve, how far the QP's answer still is from a valid set of modes after each round.</p>`,
+    watch: "A healthy solve: the ADMM curve falls round after round. A bad one: spikes or a plateau.",
+    tries: [
+      { b: "Dual rescale off", s: "The bug we had on 2026-10-26: the curve spikes and plateaus instead of falling.", set: { dual_rescale: false } },
+      { b: "Light cube, ρ₀ = 1", s: "m = 0.05 kg: the cube never moves. Its forces are tiny, so the first QP cheats with friction it isn't entitled to, and strong ρ locks that in.", set: { m: 0.05, rho0: 1 } },
+      { b: "Light cube, ρ₀ = 0.1", s: "Same cube with the default ρ₀: it reaches the goal.", set: { m: 0.05, rho0: 0.1 } },
+      { b: "One round only", s: "admm_iters = 1: the plan is a plain QP that ignores complementarity, projected once. Ends 4.6 mm short.", set: { admm_iters: 1 } },
+    ] },
+  { id: "mismatch", title: "Wrong model", knobs: ["mu_model", "mu_plant", "m_model", "m_plant"], showPlan: true, autorun: true,
+    intro: `<p>On the robot, the planner's model is never exact. Here the truth simulator (plant) and C3's model have their own friction and mass. C3 only sees the measured state, and replans every step.</p>`,
+    watch: "Compare the plan ghosts with what the cube actually does.",
+    tries: [
+      { b: "Planner μ 0.3, truth 0.5", s: "More friction than expected: C3 underpushes, sees the cube lag, and keeps pushing. Ends 1.8 mm short.", set: { mu_model: 0.3, mu_plant: 0.5 } },
+      { b: "Planner μ 0.5, truth 0.3", s: "Less friction than expected: the cube slides 31 mm past the goal, and the finger can't pull it back.", set: { mu_model: 0.5, mu_plant: 0.3 } },
+      { b: "Planner thinks 2× heavier", s: "m model 0.4 kg, truth 0.2 kg: barely matters here (0.5 mm), because C3 replans every step.", set: { m_model: 0.4, m_plant: 0.2 } },
+    ] },
+  { id: "all", title: "All knobs", showPlan: true, showADMM: true, showLCS: true, autorun: false,
+    knobs: ["mu_model", "mu_plant", "m_model", "m_plant", "dt", "soft", "m_finger", "b_finger", "goal", "q_x", "q_v", "q_vf", "qf_scale", "r", "q_gap",
+            "N", "rho0", "rho_growth", "admm_iters", "dual_rescale", "w_eta", "u_max", "eta_nonneg"],
+    intro: `<p>Every knob at once, for free experiments. Settings start at the defaults; Run to watch C3 push.</p>`,
+    watch: "Change one knob at a time; while paused, every change re-plans at the current state so the plan shows the effect.",
+    tries: [] },
+];
+
+// ------------------------------------------------------------------------------------------- state
+let lesson = LESSONS[0], sb = null, uHand = 0.5, running = false, activeTry = null;
+const $ = (id) => document.getElementById(id);
+
+function freshSandbox() {
+  sb = new L.Sandbox();
+  uHand = KNOBS.u.def;
+}
+function getKnob(k) {
+  const K = KNOBS[k];
+  if (K.sec === "hand") return uHand;
+  if (K.sec === "both" || K.sec === "model") return sb.pModel[K.f];
+  if (K.sec === "plant") return sb.pPlant[K.f];
+  return (K.sec === "cost" ? sb.cost : sb.c3)[K.f];
+}
+function setKnob(k, v) {
+  const K = KNOBS[k];
+  if (K.sec === "hand") uHand = v;
+  else if (K.sec === "both") { sb.pModel[K.f] = v; sb.pPlant[K.f] = v; }
+  else if (K.sec === "model") sb.pModel[K.f] = v;
+  else if (K.sec === "plant") sb.pPlant[K.f] = v;
+  else (K.sec === "cost" ? sb.cost : sb.c3)[K.f] = v;
+}
+function fmt(v, d = 3) {
+  if (Math.abs(v) < 1e-9) return "0";
+  const a = Math.abs(v);
+  if (a >= 1e4 || a < 1e-3) return v.toExponential(1);
+  return Number(v.toPrecision(d)).toString();
+}
+function knobDisplay(k, v) {
+  const K = KNOBS[k];
+  if (K.bool) return v ? "on" : "off";
+  const s = K.scale || 1;
+  return `${fmt(v * s)}${K.unit ? " " + K.unit : ""}`;
+}
+
+function resetSim() {
+  const x0 = lesson.hand ? sb.model.x0(sb.pPlant, lesson.gap) : sb.model.x0(sb.pPlant);
+  sb.reset(x0);
+  if (lesson.hand) sb.lcs = L.buildLCS(sb.model, sb.x, sb.pModel); else sb.solve();
+  draw();
+}
+
+// ------------------------------------------------------------------------------------------- lesson UI
+function renderTabs() {
+  $("tabs").innerHTML = "";
+  LESSONS.forEach((ls, i) => {
+    const b = document.createElement("button");
+    b.innerHTML = `<span class="n">${i + 1}</span>${ls.title}`;
+    b.setAttribute("aria-selected", ls === lesson ? "true" : "false");
+    b.onclick = () => enterLesson(ls);
+    $("tabs").appendChild(b);
+  });
+}
+function renderLesson() {
+  const el = $("lesson");
+  const idx = LESSONS.indexOf(lesson) + 1;
+  let h = `<p class="label">Lesson ${idx} of ${LESSONS.length}</p><h2>${lesson.title}</h2>${lesson.intro}<p class="watch">${lesson.watch}</p>`;
+  if (lesson.tries.length) {
+    h += `<p class="label">Try this</p><div class="tries">` + lesson.tries.map((t, i) =>
+      `<button class="try${activeTry === i ? " active" : ""}" data-try="${i}"><b>${t.b}</b><span>${t.s}</span></button>`).join("") + `</div>`;
+    h += `<div class="note" id="try-note" hidden></div>`;
+  }
+  h += `<p class="label" style="margin-top:14px">Knobs in this lesson</p><div class="knobs">`;
+  for (const k of lesson.knobs) {
+    const K = KNOBS[k], v = getKnob(k);
+    let input;
+    if (K.bool) input = `<label class="toggle"><input type="checkbox" id="k-${k}" ${v ? "checked" : ""}> ${K.name}</label>`;
+    else if (K.log) input = `<input type="range" id="k-${k}" min="${Math.log10(K.min)}" max="${Math.log10(K.max)}" step="0.01" value="${Math.log10(v)}">`;
+    else input = `<input type="range" id="k-${k}" min="${K.min}" max="${K.max}" step="${K.step}" value="${v}">`;
+    h += `<div class="knob"><div class="top">${K.bool ? "" : `<span class="name">${K.name}</span>`}<span class="sym">${K.sym}</span><span class="val" id="v-${k}">${knobDisplay(k, v)}</span></div>
+      ${K.bool ? input : input}<p class="what">${K.what}</p><p class="where">${K.where}</p></div>`;
+  }
+  h += `</div>`;
+  const shown = new Set(lesson.knobs);
+  if (lesson.id !== "all") h += `<p class="fixed">Everything else stays at its default; lesson 6 has every knob.</p>`;
+  el.innerHTML = h;
+  for (const k of lesson.knobs) {
+    const K = KNOBS[k], inp = $("k-" + k);
+    inp.addEventListener("input", () => {
+      let v = K.bool ? inp.checked : K.log ? 10 ** Number(inp.value) : Number(inp.value);
+      if (K.int) v = Math.round(v);
+      setKnob(k, v);
+      $("v-" + k).textContent = knobDisplay(k, v);
+      onKnobChange();
+    });
+  }
+  el.querySelectorAll("[data-try]").forEach((b) => b.addEventListener("click", () => applyTry(Number(b.dataset.try))));
+  void shown;
+}
+function syncKnobs() {
+  for (const k of lesson.knobs) {
+    const K = KNOBS[k], inp = $("k-" + k), v = getKnob(k);
+    if (!inp) continue;
+    if (K.bool) inp.checked = v; else inp.value = K.log ? Math.log10(v) : v;
+    $("v-" + k).textContent = knobDisplay(k, v);
+  }
+}
+function applyTry(i) {
+  const t = lesson.tries[i];
+  freshSandbox();
+  for (const [k, v] of Object.entries(t.set)) setKnob(k, v);
+  activeTry = i;
+  renderLesson();
+  resetSim();
+  setRunning(true);
+}
+function enterLesson(ls) {
+  lesson = ls; activeTry = null;
+  freshSandbox();
+  renderTabs(); renderLesson();
+  $("box-modes").hidden = !ls.showPlan; $("box-admm").hidden = !ls.showADMM; $("box-lcs").hidden = !ls.showLCS;
+  $("legend-plan").hidden = !ls.showPlan;
+  resetSim();
+  setRunning(!!ls.autorun);
+}
+function onKnobChange() {
+  if (!running) {
+    if (lesson.hand) sb.lcs = L.buildLCS(sb.model, sb.x, sb.pModel); else sb.solve();
+    draw();
+  }
+}
+
+// ------------------------------------------------------------------------------------------- loop
+const T_MAX = 4.0;
+function setRunning(r) { running = r; $("run").textContent = r ? "Pause" : "Run"; }
+function advance() {
+  if (lesson.hand) sb.step(uHand); else sb.step();
+  const xc = sb.x[0];
+  if (xc > 0.27 || xc < -0.12) { setRunning(false); }
+  if (!lesson.hand && sb.t >= T_MAX) { setRunning(false); }
+  if (!lesson.hand) sb.solve(); // show the plan from the new state
+}
+let lastFrame = 0;
+function frame(ts) {
+  if (running && ts - lastFrame > 15) {
+    lastFrame = ts;
+    const n = lesson.hand ? 2 : 1;
+    for (let i = 0; i < n && running; i++) advance();
+    draw();
+  }
+  requestAnimationFrame(frame);
+}
+$("run").onclick = () => { if (!running && !lesson.hand && sb.t >= T_MAX) resetSim(); setRunning(!running); };
+$("step").onclick = () => { setRunning(false); advance(); if (lesson.hand) sb.lcs = L.buildLCS(sb.model, sb.x, sb.pModel); draw(); };
+$("reset").onclick = () => { setRunning(false); resetSim(); };
+
+// ------------------------------------------------------------------------------------------- drawing
+function css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+function prep(cv) { // draw in CSS pixels at the device resolution
+  const dpr = window.devicePixelRatio || 1, W = cv.clientWidth || cv.width, H = cv.clientHeight || cv.height;
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  const ctx = cv.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  return [ctx, W, H];
+}
+function arrow(ctx, x0, y0, x1, y1, col, wdt = 3) {
+  const dx = x1 - x0, dy = y1 - y0, Lh = Math.hypot(dx, dy);
+  if (Lh < 2) return;
+  const ux = dx / Lh, uy = dy / Lh, hl = Math.min(12, Lh * 0.6);
+  ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = wdt;
+  ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1 - ux * hl, y1 - uy * hl); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x1 - ux * hl - uy * hl * 0.5, y1 - uy * hl + ux * hl * 0.5);
+  ctx.lineTo(x1 - ux * hl + uy * hl * 0.5, y1 - uy * hl - ux * hl * 0.5); ctx.closePath(); ctx.fill();
+}
+function drawScene() {
+  const [ctx, W, H] = prep($("scene"));
+  const ink = css("--ink"), muted = css("--muted"), line = css("--line");
+  const xmin = -0.11, xmax = 0.27, sx = W / (xmax - xmin), groundY = H * 0.72;
+  const X = (x) => (x - xmin) * sx, Z = (z) => groundY - z * sx;
+  const w = sb.pPlant.w, last = sb.hist[sb.hist.length - 1];
+  // table + hatch + ruler
+  ctx.strokeStyle = ink; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(0, groundY); ctx.lineTo(W, groundY); ctx.stroke();
+  ctx.strokeStyle = line; ctx.lineWidth = 1;
+  for (let x = -20; x < W + 20; x += 14) { ctx.beginPath(); ctx.moveTo(x, groundY + 2); ctx.lineTo(x - 12, groundY + 16); ctx.stroke(); }
+  ctx.fillStyle = muted; ctx.font = "13px 'IBM Plex Mono', monospace"; ctx.textAlign = "center";
+  for (let mm = -100; mm <= 260; mm += 10) {
+    const big = mm % 50 === 0;
+    ctx.strokeStyle = muted; ctx.beginPath(); ctx.moveTo(X(mm / 1000), groundY + 18); ctx.lineTo(X(mm / 1000), groundY + (big ? 30 : 24)); ctx.stroke();
+    if (big) ctx.fillText(`${mm}`, X(mm / 1000), groundY + 46);
+  }
+  ctx.textAlign = "left"; ctx.fillText("mm", X(0.255), groundY + 46);
+  // goal
+  if (!lesson.hand) {
+    const plan = css("--plan");
+    ctx.strokeStyle = plan; ctx.setLineDash([6, 5]); ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(X(sb.cost.goal), Z(0)); ctx.lineTo(X(sb.cost.goal), Z(w * 1.9)); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = plan; ctx.textAlign = "center"; ctx.font = "600 14px Archivo, sans-serif";
+    ctx.fillText("goal", X(sb.cost.goal), Z(w * 1.9) - 6);
+  }
+  // plan ghosts
+  if (lesson.showPlan && sb.last && sb.last.X) {
+    const P = sb.last.X, plan = css("--plan");
+    for (let k = 1; k < P.length; k++) {
+      ctx.globalAlpha = 0.45 * (1 - k / P.length) + 0.08;
+      ctx.strokeStyle = plan; ctx.lineWidth = 1.2;
+      ctx.strokeRect(X(P[k][0] - w / 2), Z(w), w * sx, w * sx);
+      ctx.fillStyle = plan; ctx.beginPath(); ctx.arc(X(P[k][1]), Z(w / 2), 4, 0, 7); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+  // cube
+  const xc = sb.x[0], xf = sb.x[1];
+  ctx.fillStyle = css("--cube"); ctx.strokeStyle = css("--cube-edge"); ctx.lineWidth = 2;
+  ctx.fillRect(X(xc - w / 2), Z(w), w * sx, w * sx); ctx.strokeRect(X(xc - w / 2), Z(w), w * sx, w * sx);
+  ctx.fillStyle = css("--cube-edge"); ctx.font = "13px 'IBM Plex Mono', monospace"; ctx.textAlign = "center";
+  ctx.fillText(`${fmt(sb.pPlant.m_cube)} kg`, X(xc), Z(w / 2) + 5);
+  // finger: rod from above + tip
+  const fc = css("--finger");
+  ctx.strokeStyle = fc; ctx.lineWidth = 6; ctx.lineCap = "round";
+  ctx.beginPath(); ctx.moveTo(X(xf), Z(w / 2) - 7); ctx.lineTo(X(xf), 0); ctx.stroke(); ctx.lineCap = "butt";
+  ctx.fillStyle = fc; ctx.beginPath(); ctx.arc(X(xf), Z(w / 2), 7, 0, 7); ctx.fill();
+  // forces (last plant step)
+  const FS = 22; // px per N
+  if (last) {
+    const col = (m) => css("--" + (m === "contact" ? "stick" : m));
+    const fF = last.forces.finger, fT = last.forces.table;
+    const mF = last.modes.finger, mT = last.modes.table;
+    if (fF.n > 1e-4) arrow(ctx, X(xc - w / 2) - fF.n * FS, Z(w / 2), X(xc - w / 2), Z(w / 2), col(mF));
+    if (Math.abs(fT.t) > 1e-4) arrow(ctx, X(xc), Z(0) - 4, X(xc) + fT.t * FS, Z(0) - 4, col(mT));
+    ctx.font = "600 13px Archivo, sans-serif"; ctx.textAlign = "right";
+    ctx.fillStyle = col(mF); ctx.fillText(`finger: ${mF === "contact" ? "touching" : "open"}  ${fmt(fF.n)} N`, W - 10, 20);
+    ctx.fillStyle = col(mT); ctx.fillText(`table: ${mT}  friction ${fmt(fT.t)} N  (limit ±${fmt(sb.pPlant.mu_table * sb.pPlant.m_cube * sb.pPlant.g)} N)`, W - 10, 38);
+  }
+  if (xc > 0.25) { ctx.fillStyle = muted; ctx.textAlign = "right"; ctx.font = "600 14px Archivo, sans-serif"; ctx.fillText("cube left the view: Reset", W - 10, 58); }
+}
+
+function plotLines(cv, series, opt) {
+  const [ctx, W, H] = prep(cv);
+  const ink = css("--muted"), line = css("--line");
+  const padL = 52, padR = 10, padT = 10, padB = 34;
+  let xs = [], ys = [];
+  for (const s of series) { xs = xs.concat(s.x); ys = ys.concat(s.y.filter((v) => isFinite(v))); }
+  for (const h of opt.hlines || []) ys.push(h.y);
+  let x0 = opt.xmin ?? Math.min(...xs, 0), x1 = opt.xmax ?? Math.max(...xs, x0 + 1e-9);
+  let y0 = Math.min(...ys), y1 = Math.max(...ys);
+  if (!isFinite(y0)) { y0 = 0; y1 = 1; }
+  if (opt.log) { y0 = Math.log10(Math.max(y0, 1e-6)); y1 = Math.log10(Math.max(y1, 1e-6)); }
+  if (y1 - y0 < 1e-9) { y0 -= 1; y1 += 1; }
+  const pad = (y1 - y0) * 0.08; y0 -= pad; y1 += pad;
+  if (x1 - x0 < 1e-9) x1 = x0 + 1;
+  const PX = (x) => padL + (x - x0) / (x1 - x0) * (W - padL - padR);
+  const PY = (y) => padT + (1 - ((opt.log ? Math.log10(Math.max(y, 1e-6)) : y) - y0) / (y1 - y0)) * (H - padT - padB);
+  ctx.font = "12px 'IBM Plex Mono', monospace"; ctx.fillStyle = ink; ctx.strokeStyle = line; ctx.lineWidth = 1;
+  // y ticks
+  const nt = 4;
+  for (let i = 0; i <= nt; i++) {
+    const yv = y0 + (y1 - y0) * i / nt, py = padT + (1 - i / nt) * (H - padT - padB);
+    ctx.beginPath(); ctx.moveTo(padL, py); ctx.lineTo(W - padR, py); ctx.stroke();
+    ctx.textAlign = "right"; ctx.fillText(opt.log ? `1e${yv.toFixed(1)}` : fmt(yv, 2), padL - 6, py + 4);
+  }
+  ctx.textAlign = "center";
+  for (let i = 0; i <= 4; i++) { const xv = x0 + (x1 - x0) * i / 4; ctx.fillText(fmt(xv, 2), PX(xv), H - padB + 16); }
+  if (opt.xlabel) ctx.fillText(opt.xlabel, (padL + W - padR) / 2, H - 4);
+  for (const h of opt.hlines || []) { ctx.strokeStyle = h.c; ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.moveTo(padL, PY(h.y)); ctx.lineTo(W - padR, PY(h.y)); ctx.stroke(); ctx.setLineDash([]); }
+  let lx = padL + 8;
+  for (const s of series) {
+    ctx.strokeStyle = s.c; ctx.lineWidth = 2.2; ctx.beginPath();
+    s.x.forEach((xv, i) => { const px = PX(xv), py = PY(s.y[i]); i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); });
+    ctx.stroke();
+    if (s.dots) { ctx.fillStyle = s.c; s.x.forEach((xv, i) => { ctx.beginPath(); ctx.arc(PX(xv), PY(s.y[i]), 3.5, 0, 7); ctx.fill(); }); }
+    ctx.fillStyle = s.c; ctx.textAlign = "left"; ctx.font = "600 12px Archivo, sans-serif";
+    ctx.fillText(s.name, lx, padT + 14); lx += ctx.measureText(s.name).width + 16;
+  }
+}
+function drawPlots() {
+  const h = sb.hist, t = h.map((e) => e.t);
+  const plan = css("--plan"), fc = css("--finger"), stick = css("--stick"), slide = css("--slide"), muted = css("--muted");
+  const pos = [{ name: "cube x", x: t, y: h.map((e) => e.x[0] * 1000), c: plan }, { name: "finger x", x: t, y: h.map((e) => e.x[1] * 1000), c: fc }];
+  plotLines($("p-pos"), pos, { xlabel: "time [s]  ·  mm", xmin: 0, hlines: lesson.hand ? [] : [{ y: sb.cost.goal * 1000, c: plan }] });
+  const lim = sb.pPlant.mu_table * sb.pPlant.m_cube * sb.pPlant.g;
+  plotLines($("p-force"), [{ name: "finger push", x: t, y: h.map((e) => e.forces.finger.n), c: fc },
+    { name: "table friction", x: t, y: h.map((e) => e.forces.table.t), c: slide }],
+    { xlabel: "time [s]  ·  N  (dashed: ±μ·m·g)", xmin: 0, hlines: [{ y: lim, c: muted }, { y: -lim, c: muted }] });
+  if (lesson.showADMM && sb.last) {
+    const vh = sb.last.violHist;
+    plotLines($("p-admm"), [{ name: "max |QP − valid mode|", x: vh.map((_, i) => i + 1), y: vh, c: plan, dots: true }],
+      { log: true, xlabel: "ADMM round  ·  log scale", xmin: 1, xmax: Math.max(vh.length, 2) });
+  }
+  if (lesson.showPlan && sb.last && sb.last.planModes) drawModes();
+}
+function drawModes() {
+  const [ctx, W, H] = prep($("p-modes"));
+  const pm = sb.last.planModes, names = ["finger", "table"], padL = 64, padT = 12, padB = 34;
+  const cw = (W - padL - 10) / pm.length, rh = (H - padT - padB) / names.length;
+  const col = { open: css("--open"), stick: css("--stick"), contact: css("--stick"), slide: css("--slide") };
+  ctx.font = "600 13px Archivo, sans-serif"; ctx.textAlign = "right"; ctx.fillStyle = css("--muted");
+  names.forEach((nm, r) => {
+    ctx.fillStyle = css("--muted"); ctx.fillText(nm, padL - 8, padT + r * rh + rh / 2 + 4);
+    pm.forEach((m, k) => { ctx.fillStyle = col[m[nm]]; ctx.fillRect(padL + k * cw + 1, padT + r * rh + 2, cw - 2, rh - 4); });
+  });
+  ctx.fillStyle = css("--muted"); ctx.font = "12px 'IBM Plex Mono', monospace"; ctx.textAlign = "center";
+  pm.forEach((_, k) => { if (k % Math.ceil(pm.length / 10) === 0) ctx.fillText(`${k}`, padL + k * cw + cw / 2, H - padB + 16); });
+  ctx.fillText(`plan step k  (×${sb.pModel.dt} s)`, (padL + W) / 2, H - 4);
+}
+
+// contact pairs table
+const PAIR_TEXT = {
+  "finger.n": ["finger push force", "N", "finger.gap", "gap ÷ dt at the next step", "m/s"],
+  "table.t+": ["friction toward +x", "N", "table.slip+", "γ + cube speed", "m/s"],
+  "table.t-": ["friction toward −x", "N", "table.slip-", "γ − cube speed", "m/s"],
+  "table.gam": ["slip speed γ", "m/s", "table.cone", "μ·m·g − friction used", "N"],
+};
+function drawPairs() {
+  const last = sb.hist[sb.hist.length - 1];
+  let rows = `<tr><th>contact variable <span class="nc">λ</span></th><th>value</th><th>partner <span class="nc">η</span></th><th>value</th><th>mode</th></tr>`;
+  if (!last) { $("pairs").innerHTML = rows + `<tr><td colspan="5">Run or Step to see the values.</td></tr>`; return; }
+  const lcs = last.lcsP, lam = last.lam;
+  const eta = lcs.E.map((r, i) => r.reduce((s, v, j) => s + v * last.x[j], 0) + lcs.F[i].reduce((s, v, j) => s + v * lam[j], 0) + lcs.H[i][0] * last.u[0] + lcs.c[i]);
+  lcs.lamLabels.forEach((lbl, i) => {
+    const T = PAIR_TEXT[lbl], ct = lbl.split(".")[0], mode = last.modes[ct];
+    const lz = Math.abs(lam[i]) < 1e-6, ez = Math.abs(eta[i]) < 1e-6;
+    const mtxt = ct === "finger" ? (mode === "contact" ? "touching" : "apart") : mode;
+    rows += `<tr><td><code>${lbl}</code><br><span style="color:var(--muted)">${T[0]}</span></td><td class="num ${lz ? "zero" : ""}">${fmt(lam[i])} ${T[1]}</td>
+      <td><code>${T[2]}</code><br><span style="color:var(--muted)">${T[3]}</span></td><td class="num ${ez ? "zero" : ""}">${fmt(eta[i])} ${T[4]}</td>
+      <td><span class="chip ${mode}">${mtxt}</span></td></tr>`;
+  });
+  $("pairs").innerHTML = rows;
+}
+
+// LCS matrices with explanations
+const XN = { x_c: "cube position", x_f: "finger position", v_c: "cube speed", v_f: "finger speed" };
+const LN = { "finger.n": "finger push force", "table.t+": "table friction toward +x", "table.t-": "table friction toward −x", "table.gam": "slip speed γ" };
+const EN = { "finger.gap": "the finger gap row (gap at the next step ÷ dt)", "table.slip+": "the slip+ row (γ + cube speed)", "table.slip-": "the slip− row (γ − cube speed)", "table.cone": "the friction-budget row (μ·m·g − friction used)" };
+function explain(M, r, c, v, lcs) {
+  const p = sb.pModel, V = fmt(v);
+  const rl = { A: lcs.xLabels, B: lcs.xLabels, D: lcs.xLabels, d: lcs.xLabels, E: lcs.etaLabels, F: lcs.etaLabels, H: lcs.etaLabels, c: lcs.etaLabels }[M][r];
+  const cl = { A: lcs.xLabels, B: lcs.uLabels, D: lcs.lamLabels, d: ["const"], E: lcs.xLabels, F: lcs.lamLabels, H: lcs.uLabels, c: ["const"] }[M][c];
+  if (v === 0 && M !== "d") return `<b>${M}[${rl}, ${cl}] = 0</b>: ${cl === "table.gam" && M === "D" ? "γ is bookkeeping (a slip speed); it applies no force." : "no direct effect."}`;
+  switch (M) {
+    case "A":
+      if (rl === cl && rl.startsWith("x")) return `<b>A[${rl}, ${cl}] = 1</b>: the ${XN[rl]} carries over to the next step.`;
+      if (rl.startsWith("x")) return `<b>A[${rl}, ${cl}] = ${V}</b>: position grows by dt × speed (dt = ${p.dt} s), with this step's damping already applied.`;
+      return `<b>A[${rl}, ${cl}] = ${V}</b>: the ${XN[rl]} carries over, minus damping: 1 − dt·b/m.`;
+    case "B": return `<b>B[${rl}, u] = ${V}</b>: 1 N of finger force for one step changes the ${XN[rl]} by ${V} ${rl.startsWith("x") ? "m (dt²/m_f)" : "m/s (dt/m_f)"}.`;
+    case "D": return `<b>D[${rl}, ${cl}] = ${V}</b>: 1 N of ${LN[cl]} for one step changes the ${XN[rl]} by ${V} ${rl.startsWith("x") ? "m" : "m/s"}. ${cl === "finger.n" ? "The push moves the cube forward and the finger back." : ""}`;
+    case "d": return `<b>d[${rl}] = ${V}</b>: constant drift. Zero here: gravity is vertical and the table carries it.`;
+    case "E":
+      if (rl === "finger.gap" && cl.startsWith("x")) return `<b>E[${rl}, ${cl}] = ${V}</b>: the gap x_c − w/2 − x_f, divided by dt = ${p.dt} s so that this row is a speed. Moving the ${XN[cl]} by 1 mm changes it by ${fmt(v / 1000)} m/s.`;
+      return `<b>E[${rl}, ${cl}] = ${V}</b>: how the current ${XN[cl]} enters ${EN[rl]} (through next step's speed, after damping).`;
+    case "F":
+      if (rl === "finger.gap" && cl === "finger.n") return `<b>F[finger.gap, finger.n] = ${V}</b>: pushing 1 N harder opens the gap faster by ${V} m/s: cube and finger are pushed apart (dt/m_c + dt/m_f${p.soft ? " + softness ε" : ""}). Positive, so the force can stop the gap from closing.`;
+      if (rl === "finger.gap") return `<b>F[finger.gap, ${cl}] = ${V}</b>: ${LN[cl]} moves the cube and so changes the gap.`;
+      if (rl === "table.cone") return `<b>F[table.cone, ${cl}] = ${V}</b>: every newton of friction used comes out of the budget μ·m·g.`;
+      if (cl === "table.gam") return `<b>F[${rl}, table.gam] = 1</b>: the slip speed γ adds to the slip rows; while sliding, γ equals the cube's speed.`;
+      return `<b>F[${rl}, ${cl}] = ${V}</b>: ${LN[cl]} changes the cube speed and so ${EN[rl]}.`;
+    case "H": return `<b>H[${rl}, u] = ${V}</b>: 1 N of finger force changes ${EN[rl]} by ${V}. ${rl === "finger.gap" ? "Pushing closes the gap." : ""}`;
+    case "c":
+      if (rl === "finger.gap") return `<b>c[finger.gap] = ${V}</b>: the constant part of the gap row: −(w/2)/dt, the cube's half-width (gap = x_c − w/2 − x_f).`;
+      if (rl === "table.cone") return `<b>c[table.cone] = ${V}</b>: the friction budget μ·m·g = ${fmt(p.mu_table)} × ${fmt(p.m_cube)} × 9.81 N.`;
+      return `<b>c[${rl}] = ${V}</b>: constant offset.`;
+  }
+  return "";
+}
+function drawMats() {
+  if (!lesson.showLCS) return;
+  const lcs = sb.lcs || L.buildLCS(sb.model, sb.x, sb.pModel);
+  const short = (s) => s.replace("table.", "t.").replace("finger.", "f.");
+  const mats = [
+    ["A", lcs.A, lcs.xLabels, lcs.xLabels, "state → next state"], ["B", lcs.B, lcs.xLabels, lcs.uLabels, "force → next state"],
+    ["D", lcs.D, lcs.xLabels, lcs.lamLabels, "contact → next state"], ["d", lcs.d.map((v) => [v]), lcs.xLabels, ["const"], "constant"],
+    ["E", lcs.E, lcs.etaLabels, lcs.xLabels, "state → η"], ["F", lcs.F, lcs.etaLabels, lcs.lamLabels, "contact → η"],
+    ["H", lcs.H, lcs.etaLabels, lcs.uLabels, "force → η"], ["c", lcs.c.map((v) => [v]), lcs.etaLabels, ["const"], "constant"],
+  ];
+  $("mats").innerHTML = mats.map(([nm, M, rl, cl, desc]) => {
+    let t = `<div><p class="mat-title">${nm} <span>${desc}</span></p><div class="scroll"><table class="mat"><thead><tr><th></th>${cl.map((c) => `<th>${short(c)}</th>`).join("")}</tr></thead><tbody>`;
+    M.forEach((row, i) => { t += `<tr><th>${short(rl[i])}</th>` + Array.from(row).map((v, j) => `<td class="${v === 0 ? "z" : ""}" data-m="${nm}" data-r="${i}" data-c="${j}" tabindex="0">${fmt(v)}</td>`).join("") + `</tr>`; });
+    return t + `</tbody></table></div></div>`;
+  }).join("");
+  const show = (td) => {
+    $("mats").querySelectorAll("td.sel").forEach((e) => e.classList.remove("sel"));
+    td.classList.add("sel");
+    const M = td.dataset.m, r = +td.dataset.r, c = +td.dataset.c;
+    const src = { A: lcs.A, B: lcs.B, D: lcs.D, d: lcs.d.map((v) => [v]), E: lcs.E, F: lcs.F, H: lcs.H, c: lcs.c.map((v) => [v]) }[M];
+    $("info").innerHTML = explain(M, r, c, src[r][c], lcs);
+  };
+  $("mats").querySelectorAll("td").forEach((td) => { td.addEventListener("mouseenter", () => show(td)); td.addEventListener("focus", () => show(td)); td.addEventListener("click", () => show(td)); });
+}
+
+function draw() {
+  drawScene(); drawPlots(); drawPairs();
+  if (!running) drawMats(); else if (lesson.showLCS && sb.hist.length % 10 === 0) drawMats();
+  const info = sb.last;
+  const err = (sb.x[0] - sb.cost.goal) * 1000;
+  $("readout").textContent = lesson.hand
+    ? `t ${sb.t.toFixed(2)} s · cube ${(sb.x[0] * 1000).toFixed(1)} mm · u ${fmt(uHand)} N`
+    : `t ${sb.t.toFixed(2)} s · error ${err >= 0 ? "+" : ""}${err.toFixed(1)} mm · u ${info ? fmt(info.u0[0]) : "–"} N · solve ${info ? (info.time * 1000).toFixed(0) : "–"} ms`;
+}
+
+// redraw canvases when the theme changes
+window.addEventListener("resize", () => draw());
+window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => draw());
+new MutationObserver(() => draw()).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+
+enterLesson(LESSONS[0]);
+requestAnimationFrame(frame);
+</script>
