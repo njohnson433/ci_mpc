@@ -8,6 +8,20 @@ Read this before starting work (and before re-investigating something "new").
 - **2026-10-30 LCS / C3 sandbox (learning tool, docs/lcs_sandbox_plan.md): 1D step done, checks 4/4 (+2 pending 2D).**
   Browser lessons: https://claude.ai/artifact/9RYrwH9cQ7WVimGTgGzz2W (`web/lcs_sandbox/`); Python GUI
   `~/ci_mpc_viz_venv/bin/python scripts/lcs_sandbox.py`. Waiting for the user before tipping (2D).
+- **2026-10-30 14:35 push CI-MPC ci_cam full grid (405): an external camera (ZED) recovers the in-push-tracking
+  gain only if its calibration bias vs the wrist camera is well under 1 mm; the bias is the floor, not noise / rate.**
+  |lat| med / p90 / fails: true 0.45 / 2.81 / 1; **cam bias 0, noise 0.5 mm 0.58 / 2.97 / 0; cam bias 0 (1 mm noise)
+  0.70 / 2.71 / 1**; cam base (1 mm bias std) 1.19 / 2.82 / 1; gain 0.1 1.19 / 3.17; noise 0.5 mm (1 mm bias) 1.36 /
+  3.17 / 3; bias 2 mm 1.29 / 3.26 / **87**; delay 0.2 s 1.81 / 4.48 / 2 (= line); ci_obs 1.49 / 3.48; line 1.81 / 3.70.
+  Mechanism: the bias is drawn per look seed (3 draws, x/y per 1 mm std: s0 0.1/-0.5, s1 -1.3/0.9, s2 -2.4/1.8);
+  the final lateral error tracks the x bias (cam base |lat| per seed 0.72 / 1.35 / 1.41; gain 0.1 0.47 / 1.23 /
+  1.84; with bias 0 flat 0.75 / 0.56 / 0.77): a tracked box offset by the bias is steered to a target offset by it.
+  Large bias breaks the loop: all 87 bias-2 failures are seed 2 (bias -4.9 / +3.6 mm), +11 mm along overshoot,
+  estimate 7.5 mm off (observer contact model vs camera fight). Delay 0.2 s loses everything at every seed: keep
+  the ZED pipeline <= 0.1 s (SDK direct, not via ROS). Robot implications: calibrate the ZED against the wrist
+  camera's own cube look right before each push (removes the relative bias directly), not only through the
+  checkerboard + hand-eye chain (1.36 mm rms); add a camera-vs-observer gate so a biased camera cannot drag the
+  estimate into the box. Note: the `obs_base ci_true` row in full_cam's summary is the stale pre-fix ci_true data.
 - **2026-10-30 11:15 push CI-MPC ci_cam (external camera) on mid (16): too noisy to rank; gain 1 fails 16/16.**
   score / |lat| med / p90 (base = 30 Hz, 0.1 s delay, 1 mm / 1 deg noise, 1 mm bias, gain 0.3): base 2.16 / 1.21 /
   4.13; gain 0.1 0.82 / 0.38 / 2.67; noise 0.5 mm 0.92 / 0.14 / 1.76 (1 fail); delay 0.05 s 1.22 / 0.37; bias 0 1.22 /
