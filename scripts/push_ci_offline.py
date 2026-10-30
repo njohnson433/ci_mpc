@@ -33,6 +33,8 @@ p.add_argument("--solve-period", type=float, default=0.2)
 p.add_argument("--solve-latency", type=float, default=0.0,
                help="a plan is used this long after its state (robot: ~0.2 s solves, arm_id_real push --push-ctrl ci); "
                     "until then the previous plan runs")
+p.add_argument("--delay-comp", type=int, default=0,
+               help="1: plan from the state predicted --solve-latency ahead (planner model, the running plan's set-point)")
 p.add_argument("--v-max", type=float, default=0.0, help="set-point speed limit [m/s] (robot --ci-v-max 0.05; 0 = none)")
 p.add_argument("--set", nargs="*", default=[], help="PushMpcConfig overrides name=value")
 p.add_argument("--model", nargs="*", default=[], help="planner PushPlantParams overrides name=value")
@@ -86,6 +88,12 @@ def run(ctrl, c, mu, f_max, yaw_deg, seed):
     cam_every = max(1, int(round(1.0 / (args.cam_rate * args.dt))))
     cam_lag = int(round(args.cam_delay / args.dt))
     t_mpc0, U, t_plan = None, None, -1.0
+
+    def plan_u(tq):  # set-point of the running plan at time tq (since contact)
+        k = min(max(int((tq - t_plan) / mpc.cfg.dt), 0), mpc.cfg.H - 1)
+        a = min(max((tq - t_plan - k * mpc.cfg.dt) / mpc.cfg.dt, 0.0), 1.0)
+        u_prev = p_plan if k == 0 else U[k - 1]
+        return u_prev + a * (U[k] - u_prev)
     pending, t_solve, p_plan = None, -1.0, None
     solve_ms = []
     u = p.copy()
@@ -111,13 +119,17 @@ def run(ctrl, c, mu, f_max, yaw_deg, seed):
                 if tp - t_solve >= args.solve_period - 1e-9 and pending is None:  # one solver (robot: serial process)
                     t_solve = tp
                     s_plan = z[2:].copy() if ctrl == "ci_true" else s_est
+                    z0, t_ref = np.r_[z[:2], s_plan], tp
+                    if args.delay_comp and args.solve_latency > 0:  # where the running plan will have taken it
+                        t_ref = tp + args.solve_latency
+                        z0 = model.step(z0, plan_u(t_ref) if U is not None else u + D * args.speed * args.solve_latency)
                     # reference from the looked start, moving toward the target at the push speed
                     S_ref = line_ref(np.r_[s_start[:2], 0.0], D, args.speed,
-                                     max(0.0, (target - s_start[:2]) @ D), tp, mpc.cfg.H, mpc.cfg.dt)
+                                     max(0.0, (target - s_start[:2]) @ D), t_ref, mpc.cfg.H, mpc.cfg.dt)
                     t0 = time.perf_counter()
-                    U_new, info = mpc.solve(np.r_[z[:2], s_plan], S_ref)
+                    U_new, info = mpc.solve(z0, S_ref)
                     solve_ms.append((time.perf_counter() - t0) * 1e3)
-                    pending = (tp + args.solve_latency, tp, U_new.copy(), z[:2].copy())
+                    pending = (tp + args.solve_latency, t_ref, U_new.copy(), z0[:2].copy())
                     if args.solve_latency <= 0:
                         _, t_plan, U, p_plan = pending
                         pending = None
@@ -129,11 +141,7 @@ def run(ctrl, c, mu, f_max, yaw_deg, seed):
                 if U is None:  # first plan not there yet: keep creeping (robot)
                     u = u + D * args.speed * args.dt
                 else:
-                    k = min(int((tp - t_plan) / mpc.cfg.dt), mpc.cfg.H - 1)
-                    a = min((tp - t_plan - k * mpc.cfg.dt) / mpc.cfg.dt, 1.0)
-                    u_prev = p_plan if k == 0 else U[k - 1]
-                    u_new = u_prev + a * (U[k] - u_prev)
-                    du = u_new - u
+                    du = plan_u(tp) - u
                     lim = args.v_max * args.dt
                     u = u + (du if args.v_max <= 0 or np.linalg.norm(du) <= lim else du * lim / np.linalg.norm(du))
         if args.trace and i % 10 == 0:
