@@ -8,8 +8,19 @@ Read this before starting work (and before re-investigating something "new").
 - **2026-10-30 LCS / C3 sandbox (learning tool, docs/lcs_sandbox_plan.md): 1D step done, checks 4/4 (+2 pending 2D).**
   Browser lessons: https://claude.ai/artifact/9RYrwH9cQ7WVimGTgGzz2W (`web/lcs_sandbox/`); Python GUI
   `~/ci_mpc_viz_venv/bin/python scripts/lcs_sandbox.py`. Waiting for the user before tipping (2D).
+- **2026-10-30 10:45 push CI-MPC ci_true full grid (405): |lat| median 0.45 mm vs line 1.81 (4x), but the tail
+  barely moves (p90 2.81 vs 3.70 mm; the yawed starts).** score / fails / |along| / |lat| med / p90: base (skin 0.75)
+  1.29 / 1 / 0.84 / 0.45 / 2.81; skin 1.25 1.39 / 0 / 0.48 / 0.91 / 3.35; skin 1.75 0.81 / 0 / 0.26 / 0.55 / 3.75; line
+  2.09 / 0 / 0.28 / 1.81 / 3.70. The mid grid's 10x (0.16 mm) did not hold. Skin is non-monotone in |lat| (0.45 /
+  0.91 / 0.55) and the force-matched 1.75 mm loses at mu 0.5 (|lat| 1.17 vs 0.34 base): keep skin 0.75 mm. By yaw0
+  (-10 / -5 / 0 / 5 / 10 deg) base |lat| med 0.38 / 0.51 / 0.16 / 1.19 / 0.64 vs line 3.29 / 1.97 / 0.20 / 1.52 / 2.85.
+  Next running (cores 12-15): `ci_cam` (new, 1f1bab8: external camera e.g. ZED during the push; rate / delay / noise /
+  calibration bias / gain) one lever at a time on mid (`~/ci_mpc_runs/push_ci/mid_cam`, log cam.log). Robot plan
+  (user, 2026-10-30): wrist Gemini (look + final measurement + calibrate the ZED from the shared checkerboard) +
+  fixed external ZED tracking the cube in the push. ZED SDK libs are missing on this PC (pyzed present, no
+  libsl_zed.so); model / mount pending from the user.
 - **2026-10-30 ~09:25 push CI-MPC: "ci_true fails" was a harness bug (mine), retracted. With it fixed, CI-MPC on
-  the true box state is ~10x better laterally than the line.** `push_ci_offline.py` handed `ci_true` the box's
+  the true box state is far better laterally than the line (mid grid; full grid above: 4x in the median).** `push_ci_offline.py` handed `ci_true` the box's
   *initial* pose (`s_true`, never updated) every solve, so it planned against a frozen box at the start; the
   "inconsistent soft-contact model" explanation of 22:44 was wrong. Now `z[2:]` (truth state). Mid grid (16
   scenarios), ci_true: base (eps 0.5 / skin 0.75 mm) 1.02 score, |lat| med 0.41 mm, p90 2.80; H15 0.94 / 0.22 / 0.67;
@@ -546,7 +557,7 @@ Read this before starting work (and before re-investigating something "new").
   the JS core, then the impedance variant.
 
 ### 2026-10-30 09:45: CI-MPC stage B2a v4 on fresh insertions (b2a4, 6/6 inserted): FAILS as registered, both sets
-- Scored once with the pre-registered command (log `~/ci_mpc_runs/b2a4/score_v4.log`).
+- Scored once with the pre-registered command (log `~/ci_mpc_runs/b2a4_score_v4.log`).
 
   | fresh b2a4 | factory (trans n 106) | dev (trans n 80) |
   |---|---|---|
