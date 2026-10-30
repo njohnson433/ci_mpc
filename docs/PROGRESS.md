@@ -8,6 +8,17 @@ Read this before starting work (and before re-investigating something "new").
 - **2026-10-30 LCS / C3 sandbox (learning tool, docs/lcs_sandbox_plan.md): 1D step done, checks 4/4 (+2 pending 2D).**
   Browser lessons: https://claude.ai/artifact/9RYrwH9cQ7WVimGTgGzz2W (`web/lcs_sandbox/`); Python GUI
   `~/ci_mpc_viz_venv/bin/python scripts/lcs_sandbox.py`. Waiting for the user before tipping (2D).
+- **2026-10-30 22:00 push CI-MPC at the robot's ~0.1 s solve latency (full grid, 405, after the robustness fixes
+  c767db1): ZED tracking needs a calibration bias <= ~0.5 mm vs the wrist camera to beat looking once.** |lat| med /
+  p90 / fails: ci_cam bias 0 0.82 / 2.89 / 0; bias 0.5 mm 1.02 / 2.68 / 0; bias 1 mm 1.38 / 3.12 / 0 (= ci_obs 1.35 /
+  3.14); ci_true 0.95 / 3.03 / 1 (0.45 at latency 0: latency hurts tracked control most; the camera's smoothed,
+  model-consistent estimate beats the raw true state here); line 1.81 / 3.70. Before the fixes ci_cam had 4-7 / 405
+  divergences: the observer's Newton (track) ran off to 1e12 m after a 10 mm / 0.2 s catch-up move and the plan
+  followed it (truth blew up once). Fixes: track falls back to sticking (box += pusher displacement) when it moves the
+  box more than the pusher + 1 mm or turns > 0.1 rad or goes non-finite (the robot's solver process gets it too); ci_cam
+  frame gate 5 mm / 10 deg and no correction into the pusher; yaw mod 90 in the cost and the estimate (a square box;
+  correct but not the cause: I misread the trace's mrad as deg). Next: delay compensation (plan from the state
+  predicted 0.1 s ahead with the running plan) for the tracked versions.
 - **2026-10-30 19:30 push CI-MPC solve 2x faster (9ccd010: 180 -> 91 ms at H 10, no np.r_ in the plant inner loop
   + batched finite-difference Jacobians, residual_b = residual to 6e-15); full grid identical to the old solver
   (ci_obs lat 0: 1.88 / 1.49 / 3.33 both). Latency / rate-limit ablation, one lever at a time (ci_obs, 405, |lat| med /
