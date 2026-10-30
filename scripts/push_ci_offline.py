@@ -43,6 +43,7 @@ p.add_argument("--cam-rate", type=float, default=30.0, help="ci_cam: external ca
 p.add_argument("--cam-delay", type=float, default=0.1, help="ci_cam: frame age when it arrives [s]")
 p.add_argument("--cam-noise", default="0.001,1.0", help="ci_cam: per-frame noise std: xy [m], yaw [deg]")
 p.add_argument("--cam-bias", type=float, default=0.001, help="ci_cam: per-run calibration bias std, xy [m]")
+p.add_argument("--cam-gate", type=float, default=0.005, help="ci_cam: drop a frame whose xy innovation is larger [m]")
 p.add_argument("--cam-gain", type=float, default=0.3, help="ci_cam: fraction of the innovation applied per frame")
 args = p.parse_args()
 
@@ -149,7 +150,15 @@ def run(ctrl, c, mu, f_max, yaw_deg, seed):
             meas = hist_true[j] + np.r_[cam_bias + rng.normal(0, cxy, 2), np.radians(rng.normal(0, cth))]
             inn = meas - hist_est[j]
             inn[2] -= np.round(inn[2] / (np.pi / 2)) * np.pi / 2
-            s_est = s_est + args.cam_gain * inn
+            # gate (an outlier frame) + no correction into the pusher: a corrected box overlapping the finger made the
+            # observer's contact solve diverge (0.1 s latency grid: 7 / 405 estimates metres off, truth blew up once)
+            if np.linalg.norm(inn[:2]) < args.cam_gate and abs(inn[2]) < np.radians(10):
+                s_est = s_est + args.cam_gain * inn
+                phi, nrm = model.box_sdf(z[:2] + model.P, s_est)
+                i_min = int(np.argmin(phi))
+                if phi[i_min] < -model.prm.skin:  # deeper than the model's contact skin: move the box out along -n
+                    s_est[:2] = s_est[:2] + nrm[i_min] * (phi[i_min] + model.prm.skin)
+                s_est[2] -= np.round(s_est[2] / (np.pi / 2)) * np.pi / 2
     e = z[2:4] - target
     return {"ctrl": ctrl, "c": c, "mu": mu, "f_max": f_max, "yaw0_deg": yaw_deg, "seed": seed,
             "along_mm": float(e @ D) * 1e3, "lat_mm": float(e @ np.array([-D[1], D[0]])) * 1e3,

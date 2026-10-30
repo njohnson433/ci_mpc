@@ -220,6 +220,11 @@ class PushPlant:
             while a > 1e-4 and np.linalg.norm(f(sn + a * ds)) >= np.linalg.norm(r):
                 a *= 0.5
             sn = sn + a * ds
+        dp = p_now - p_prev
+        if not np.all(np.isfinite(sn)) or np.linalg.norm(sn[:2] - s[:2]) > np.linalg.norm(dp) + 1e-3 or \
+                abs(sn[2] - s[2]) > 0.1:  # Newton ran off (offline ci_cam, latency 0.1 s: estimate 1e12 m after a
+            sn = np.r_[s[:2] + dp, s[2]]   # 10 mm / 0.2 s catch-up); quasi-static box cannot outrun the pusher: stick
+        sn[2] -= np.round(sn[2] / (np.pi / 2)) * np.pi / 2  # square box: keep the estimate's yaw in [-45, 45) deg
         return sn
 
 
@@ -274,6 +279,8 @@ class PushCiMpc:
         cfg, prm = self.cfg, self.plant.prm
         w = np.sqrt(cfg.w_term if k == cfg.H - 1 else 1.0)
         e = z[2:] - S_ref[k + 1]
+        e[2] -= np.round(e[2] / (np.pi / 2)) * np.pi / 2  # square box: yaw mod 90 deg (80 deg = -10 deg; unwrapped,
+        # the plan tried to turn an estimate at 80 deg back by 80 deg: offline ci_cam, latency 0.1 s, diverged)
         F = np.linalg.norm(prm.K * (u - z[:2]))
         perp = np.array([-cfg.push_dir[1], cfg.push_dir[0]])
         d = np.array(cfg.push_dir)
