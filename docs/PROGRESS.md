@@ -8,6 +8,12 @@ Read this before starting work (and before re-investigating something "new").
 - **2026-10-30 LCS / C3 sandbox (learning tool, docs/lcs_sandbox_plan.md): 1D step done, checks 4/4 (+2 pending 2D).**
   Browser lessons: https://claude.ai/artifact/9RYrwH9cQ7WVimGTgGzz2W (`web/lcs_sandbox/`); Python GUI
   `~/ci_mpc_viz_venv/bin/python scripts/lcs_sandbox.py`. Waiting for the user before tipping (2D).
+- **2026-10-30 23:05 push CI-MPC delay compensation (--delay-comp 1, 0.1 s latency, full grid): LOSES everywhere,
+  stays off.** |lat| med / p90 / fails, off -> on: ci_true 0.95 / 3.03 / 1 -> 1.51 / 4.62 / 16; ci_cam bias 0 0.82 /
+  2.89 / 0 -> 1.32 / 4.22 / 6; ci_obs 1.35 / 3.14 / 0 -> 1.69 / 3.73 / 0. Mechanism (likely, not isolated): the
+  prediction is one quasi-static planner-model step under the running plan's set-point, so the planner's own model
+  error (c, mu, smoothing vs the truth) enters the start state, and the plan starts from the predicted pusher
+  position rather than the measured one (offset at k = 0). Latency is better left uncompensated at 0.1 s.
 - **2026-10-30 22:00 push CI-MPC at the robot's ~0.1 s solve latency (full grid, 405, after the robustness fixes
   c767db1): ZED tracking needs a calibration bias <= ~0.5 mm vs the wrist camera to beat looking once.** |lat| med /
   p90 / fails: ci_cam bias 0 0.82 / 2.89 / 0; bias 0.5 mm 1.02 / 2.68 / 0; bias 1 mm 1.38 / 3.12 / 0 (= ci_obs 1.35 /
@@ -17,8 +23,7 @@ Read this before starting work (and before re-investigating something "new").
   followed it (truth blew up once). Fixes: track falls back to sticking (box += pusher displacement) when it moves the
   box more than the pusher + 1 mm or turns > 0.1 rad or goes non-finite (the robot's solver process gets it too); ci_cam
   frame gate 5 mm / 10 deg and no correction into the pusher; yaw mod 90 in the cost and the estimate (a square box;
-  correct but not the cause: I misread the trace's mrad as deg). Next: delay compensation (plan from the state
-  predicted 0.1 s ahead with the running plan) for the tracked versions.
+  correct but not the cause: I misread the trace's mrad as deg). Delay compensation: tried, loses (entry 23:05).
 - **2026-10-30 19:30 push CI-MPC solve 2x faster (9ccd010: 180 -> 91 ms at H 10, no np.r_ in the plant inner loop
   + batched finite-difference Jacobians, residual_b = residual to 6e-15); full grid identical to the old solver
   (ci_obs lat 0: 1.88 / 1.49 / 3.33 both). Latency / rate-limit ablation, one lever at a time (ci_obs, 405, |lat| med /
