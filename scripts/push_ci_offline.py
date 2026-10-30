@@ -30,6 +30,10 @@ p.add_argument("--speed", type=float, default=0.02)
 p.add_argument("--length", type=float, default=0.10)
 p.add_argument("--dt", type=float, default=0.02, help="truth / control step [s]")
 p.add_argument("--solve-period", type=float, default=0.2)
+p.add_argument("--solve-latency", type=float, default=0.0,
+               help="a plan is used this long after its state (robot: ~0.2 s solves, arm_id_real push --push-ctrl ci); "
+                    "until then the previous plan runs")
+p.add_argument("--v-max", type=float, default=0.0, help="set-point speed limit [m/s] (robot --ci-v-max 0.05; 0 = none)")
 p.add_argument("--set", nargs="*", default=[], help="PushMpcConfig overrides name=value")
 p.add_argument("--model", nargs="*", default=[], help="planner PushPlantParams overrides name=value")
 p.add_argument("--hold", type=float, default=3.0, help="time after the reference ends [s]")
@@ -81,6 +85,7 @@ def run(ctrl, c, mu, f_max, yaw_deg, seed):
     cam_every = max(1, int(round(1.0 / (args.cam_rate * args.dt))))
     cam_lag = int(round(args.cam_delay / args.dt))
     t_mpc0, U, t_plan = None, None, -1.0
+    pending, t_solve, p_plan = None, -1.0, None
     solve_ms = []
     u = p.copy()
     for i in range(n_steps):
@@ -99,24 +104,37 @@ def run(ctrl, c, mu, f_max, yaw_deg, seed):
                     u = u + D * args.speed * args.dt
             if t_mpc0 is not None:
                 tp = t - t_mpc0
-                if tp - t_plan >= args.solve_period - 1e-9:
+                if pending is not None and tp >= pending[0] - 1e-9:
+                    _, t_plan, U, p_plan = pending
+                    pending = None
+                if tp - t_solve >= args.solve_period - 1e-9:
+                    t_solve = tp
                     s_plan = z[2:].copy() if ctrl == "ci_true" else s_est
                     # reference from the looked start, moving toward the target at the push speed
                     S_ref = line_ref(np.r_[s_start[:2], 0.0], D, args.speed,
                                      max(0.0, (target - s_start[:2]) @ D), tp, mpc.cfg.H, mpc.cfg.dt)
                     t0 = time.perf_counter()
-                    U, info = mpc.solve(np.r_[z[:2], s_plan], S_ref)
+                    U_new, info = mpc.solve(np.r_[z[:2], s_plan], S_ref)
                     solve_ms.append((time.perf_counter() - t0) * 1e3)
-                    t_plan = tp
+                    pending = (tp + args.solve_latency, tp, U_new.copy(), z[:2].copy())
+                    if args.solve_latency <= 0:
+                        _, t_plan, U, p_plan = pending
+                        pending = None
                     if args.trace:
                         print(f"  solve t {t:.2f} cost {info['cost0']:.3g} -> {info['cost']:.3g} "
-                              f"U0-p {np.round((U[0] - z[:2]) * 1e3, 2)} U-p {np.round((U[-1] - z[:2]) * 1e3, 1)} "
+                              f"U0-p {np.round((U_new[0] - z[:2]) * 1e3, 2)} U-p {np.round((U_new[-1] - z[:2]) * 1e3, 1)} "
                               f"box-ref {np.round((s_plan[:2] - S_ref[0, :2]) * 1e3, 2)} "
                               f"Zbox1 {np.round((info['Z'][0][2:4] - s_plan[:2]) * 1e3, 2)}")
-                k = min(int((tp - t_plan) / mpc.cfg.dt), mpc.cfg.H - 1)
-                a = (tp - t_plan - k * mpc.cfg.dt) / mpc.cfg.dt
-                u_prev = z[:2] if k == 0 else U[k - 1]
-                u = u_prev + min(a, 1.0) * (U[k] - u_prev) if k == 0 else U[k - 1] + a * (U[k] - U[k - 1])
+                if U is None:  # first plan not there yet: keep creeping (robot)
+                    u = u + D * args.speed * args.dt
+                else:
+                    k = min(int((tp - t_plan) / mpc.cfg.dt), mpc.cfg.H - 1)
+                    a = min((tp - t_plan - k * mpc.cfg.dt) / mpc.cfg.dt, 1.0)
+                    u_prev = p_plan if k == 0 else U[k - 1]
+                    u_new = u_prev + a * (U[k] - u_prev)
+                    du = u_new - u
+                    lim = args.v_max * args.dt
+                    u = u + (du if args.v_max <= 0 or np.linalg.norm(du) <= lim else du * lim / np.linalg.norm(du))
         if args.trace and i % 10 == 0:
             print(f"t {t:.1f} u {np.round(u * 1e3, 1)} p {np.round(z[:2] * 1e3, 1)} box {np.round(z[2:4] * 1e3, 1)} "
                   f"th {np.degrees(z[4]):.1f} est {np.round(s_est * 1e3, 1)} mpc {t_mpc0 is not None}")
