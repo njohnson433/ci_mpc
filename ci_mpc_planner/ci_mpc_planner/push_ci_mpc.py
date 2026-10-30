@@ -96,13 +96,13 @@ class PushPlant:
         F_p = f.sum(0)
         F_b = -F_p
         m_b = -(r[:, 0] * f[:, 1] - r[:, 1] * f[:, 0]).sum()
-        return F_p, np.r_[F_b, m_b], fn
+        return F_p, np.array([F_b[0], F_b[1], m_b]), fn  # np.r_ was a third of the solve time
 
     def ground(self, ds):
         prm = self.prm
-        v = np.r_[ds[:2], prm.c * ds[2]]
+        v = np.array([ds[0], ds[1], prm.c * ds[2]])
         nrm = np.sqrt(v @ v + prm.v_g ** 2)
-        return -prm.f_max * np.r_[ds[:2], prm.c ** 2 * ds[2]] / nrm
+        return -prm.f_max * np.array([ds[0], ds[1], prm.c ** 2 * ds[2]]) / nrm
 
     def residual(self, zn, z, u):
         prm = self.prm
@@ -110,7 +110,56 @@ class PushPlant:
         dp = zn[:2] - z[:2]
         r_p = prm.K * (u - zn[:2]) - prm.F_s * np.tanh(dp / prm.d_eps) + F_p
         r_b = W_b + self.ground(zn[2:] - z[2:])
-        return np.r_[r_p / prm.K, r_b[:2] / prm.f_max, r_b[2] / (prm.c * prm.f_max) * 1e-3] * np.r_[1, 1, 1e-3, 1e-3, 1]
+        rp = r_p / prm.K
+        return np.array([rp[0], rp[1], r_b[0] / prm.f_max * 1e-3, r_b[1] / prm.f_max * 1e-3,
+                         r_b[2] / (prm.c * prm.f_max) * 1e-3])
+
+    def residual_b(self, ZN, Z, U):
+        """residual for a batch (B x 5, B x 5, B x 2): one vectorized call for the finite-difference Jacobians
+        (6 sequential residual calls per Jacobian were ~85 % of the solve)."""
+        prm = self.prm
+        p, sb, pp, sp = ZN[:, :2], ZN[:, 2:], Z[:, :2], Z[:, 2:]
+        c, s_ = np.cos(sb[:, 2]), np.sin(sb[:, 2])
+        R = np.stack([np.stack([c, -s_], -1), np.stack([s_, c], -1)], -2)  # B x 2 x 2
+        W = p[:, None] + self.P[None]
+        r = W - sb[:, None, :2]
+        L = np.einsum("bni,bij->bnj", r, R)
+        h = prm.a / 2 - prm.rho
+        q = np.abs(L) - h
+        qp = np.maximum(q, 0.0)
+        out = np.sqrt((qp ** 2).sum(-1) + 1e-14)
+        qm = q.max(-1)
+        phi = out + np.minimum(qm, 0.0) - prm.rho
+        nl = np.where((qm > 0)[..., None], qp / out[..., None], (q == qm[..., None]).astype(float))
+        nl *= np.sign(L) + (L == 0)
+        n = np.einsum("bnj,bij->bni", nl, R)
+        fn = prm.k_c * prm.eps * np.logaddexp(0.0, -(phi + prm.skin) / prm.eps)
+        dth = sp[:, 2] - sb[:, 2]
+        cd, sd = np.cos(dth), np.sin(dth)
+        Rd = np.stack([np.stack([cd, -sd], -1), np.stack([sd, cd], -1)], -2)
+        r_prev = np.einsum("bij,bnj->bni", Rd, r)
+        dW = (W - (pp[:, None] + self.P[None])) - ((sb[:, None, :2] + r) - (sp[:, None, :2] + r_prev))
+        vt = dW - (dW * n).sum(-1, keepdims=True) * n
+        ft = -prm.mu * fn[..., None] * vt / np.sqrt((vt * vt).sum(-1, keepdims=True) + prm.v_eps ** 2)
+        fc = fn[..., None] * n + ft
+        F_p = fc.sum(1)
+        m_b = -(r[..., 0] * fc[..., 1] - r[..., 1] * fc[..., 0]).sum(1)
+        ds = sb - sp
+        nrm = np.sqrt(ds[:, 0] ** 2 + ds[:, 1] ** 2 + (prm.c * ds[:, 2]) ** 2 + prm.v_g ** 2)
+        g = -prm.f_max * np.stack([ds[:, 0], ds[:, 1], prm.c ** 2 * ds[:, 2]], -1) / nrm[:, None]
+        r_p = prm.K * (U - p) - prm.F_s * np.tanh((p - pp) / prm.d_eps) + F_p
+        r_b = np.stack([-F_p[:, 0], -F_p[:, 1], m_b], -1) + g
+        return np.stack([r_p[:, 0] / prm.K[0], r_p[:, 1] / prm.K[1], r_b[:, 0] / prm.f_max * 1e-3,
+                         r_b[:, 1] / prm.f_max * 1e-3, r_b[:, 2] / (prm.c * prm.f_max) * 1e-3], -1)
+
+    def _jac_b(self, zn, z, u, h, wrt):
+        """finite-difference Jacobian of residual(zn, z, u) wrt "zn" | "z" | "u", in one batched call."""
+        x = {"zn": zn, "z": z, "u": u}[wrt]
+        X = np.vstack([x, x + np.diag(h)])
+        args = {k: np.broadcast_to(v, (len(X), len(v))) for k, v in (("zn", zn), ("z", z), ("u", u))}
+        args[wrt] = X
+        Rb = self.residual_b(args["zn"], args["z"], args["u"])
+        return ((Rb[1:] - Rb[0]) / h[:, None]).T
 
     def _jac(self, f, x, h):
         r0 = f(x)
@@ -139,7 +188,7 @@ class PushPlant:
         for _ in range(iters):
             if np.linalg.norm(r) < tol:
                 break
-            J = self._jac(f, zn, h)
+            J = self._jac_b(zn, z, u, h, "zn")
             dz = np.linalg.lstsq(J, -r, rcond=None)[0]
             a, n0 = 1.0, np.linalg.norm(r)
             while a > 1e-4:
@@ -150,9 +199,9 @@ class PushPlant:
             zn, r = zn + a * dz, rn
         if not grads:
             return zn
-        Jn = self._jac(f, zn, h)
-        Jz = self._jac(lambda x: self.residual(zn, x, u), z, h)
-        Ju = self._jac(lambda x: self.residual(zn, z, x), u, h[:2])
+        Jn = self._jac_b(zn, z, u, h, "zn")
+        Jz = self._jac_b(zn, z, u, h, "z")
+        Ju = self._jac_b(zn, z, u, h[:2], "u")
         Jinv = np.linalg.pinv(Jn)
         return zn, -Jinv @ Jz, -Jinv @ Ju
 
