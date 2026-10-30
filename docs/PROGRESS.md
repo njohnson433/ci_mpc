@@ -499,7 +499,7 @@ Read this before starting work (and before re-investigating something "new").
   ((0.77, −3.87) fails at 1.0 and inserts at 0.5; (−1.79, −1.40) the reverse): flips, not an effect.
 - H3 +2 at n 12 is within H3's run-to-run noise (7/36 flips with identical code). H1: equal success, 0.5 mm is
   +2.8 s and +5.8 N wrist max. Slip roughly doubles on H2 / H3 with 0.5 mm (the longer final push).
-- **Decision (mine, to confirm with src-5a / the user): keep the 1.0 mm default.** No success gain on any task, and
+- **Decision: keep the 1.0 mm default (user-confirmed via src-5a, 2026-10-30).** No success gain on any task, and
   higher force / slip. The flag stays available.
 
 ### 2026-10-29 18:45: CI-MPC stage B2a v3 on fresh insertions (b2a3, 4 factory + 2 dev): FAILS as registered
