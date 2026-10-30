@@ -609,6 +609,14 @@ Read this before starting work (and before re-investigating something "new").
   Lesson 4 replaced ("Projection step": consensus form, solver picker, scoreboard, per-solver effect notes); the stick
   is drawn as a horizontal rod and named "stick" in the page (contact label `stick.*` in JS; Python keeps
   `finger.*`). Published to the same URL (v2).
+- *Correction (same day, from `docs/research/c3.pdf` section V-B.3):* the C3 paper defines **four** projections:
+  (a) MIQP, (b) LCP (U with no lam weight; delta_x, delta_u = z + w; lam = LCP(E dx + H du + c, F)), (c) ADMM (nested
+  QCQP; "fared poorly"), (d) convex projection (alpha/2 ||lam - lam_d||_F + (1-alpha)/2 ||lam||_F; **requires F PSD,
+  i.e. the Anitescu LCS**). C3+ is none of the four: it is from the later Push Anything paper
+  (`push_anything_ci_mpc.pdf`), which adds eta as a slack and projects each (lam, eta) pair in closed form. So the
+  sandbox's "Lemke" is the paper's (b), not a sandbox invention, and its "QP" is (d) run on a Stewart-Trinkle LCS
+  (F not PSD). That is outside the method's assumptions, and it explains the unbounded QP I took for a dairlib quirk.
+  (c) is not implemented. Page labels corrected (v3).
 
 ### 2026-10-30 (late morning): CI-MPC stage B2a v5 development: contact friction does not help, arm stiction does; width fails the physics check, NOT pre-registered
 - Development data only (b2a3 + b2a4; logs `~/ci_mpc_runs/b2a5dev/`), v4 truth filters on. New options in

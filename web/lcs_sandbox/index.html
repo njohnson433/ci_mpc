@@ -257,31 +257,31 @@ const KNOBS = {
 // ------------------------------------------------------------------------------------------- solvers
 // Scoreboard: measured with lcs_core.js in node, default push (100 mm goal, 4 s), each solver at its own defaults.
 const SOLVERS = {
-  c3plus: { name: "C3+", long: "C3+ closed form", origin: "dairlib C3Plus; our default", consensus: "λ and η (x, u pass through)", knobs: ["w_eta"], defaults: { w_eta: 1 },
+  c3plus: { name: "C3+", long: "C3+ closed form", origin: "C3+ paper (Push Anything); our default", consensus: "λ and η (x, u pass through)", knobs: ["w_eta"], defaults: { w_eta: 1 },
     proj: `per pair (a, b) = (λ + ω_λ, η + ω_η):
   keep λ, η = 0  if min(a,0)² + w_η·b²
                     ≤ a² + w_η·min(b,0)²
   else λ = 0, keep η;  clip both at 0`,
     how: "No solver, one comparison per pair.", score: ["−0.4 mm", "0.04 s", "6.6 N", "39 ms"] },
-  miqp: { name: "MIQP", long: "MIQP, exact", origin: "dairlib C3MIQP (the original C3)", consensus: "x, u and λ", knobs: ["g_x"], defaults: { g_x: 1 },
+  miqp: { name: "MIQP", long: "MIQP, exact", origin: "C3 paper (a), exact", consensus: "x, u and λ", knobs: ["g_x"], defaults: { g_x: 1 },
     proj: `δ = argmin g_x‖x − x̄‖² + ‖u − ū‖² + ‖λ − λ̄‖²
   s.t. λ ≥ 0,  η = Ex + Fλ + Hu + c ≥ 0,
        λᵢ = 0 or ηᵢ = 0  for every pair i
   (x̄, ū, λ̄) = z + ω`,
     how: "dairlib uses Gurobi with big-M binaries (M = 1000). Here it is solved exactly by trying all 3⁴ = 81 active sets per plan step.",
     score: ["−0.6 mm", "0.32 s", "2.9 N", "136 ms"] },
-  qp: { name: "QP", long: "QP relaxation", origin: "after dairlib C3QP", consensus: "x, u and λ", knobs: ["g_x", "qp_kappa"], defaults: { g_x: 100, qp_kappa: 0.01 },
+  qp: { name: "QP", long: "Convex projection", origin: "C3 paper (d), needs F ⪰ 0", consensus: "x, u and λ", knobs: ["g_x", "qp_kappa"], defaults: { g_x: 100, qp_kappa: 0.01 },
     proj: `δ = argmin ½(g_x‖x − x̄‖² + ‖u − ū‖² + ‖λ − λ̄‖²)
            + κ/2 · λᵀFλ
   s.t. λ ≥ 0,  η = Ex + Fλ + Hu + c ≥ 0
   no "λᵢ = 0 or ηᵢ = 0": only discouraged`,
-    how: "One small convex QP per plan step. dairlib replaces the λ weight by αF (α = 0.01); with our slip variable γ that QP is unbounded, so here the λ weight stays and κ scales λᵀFλ.",
+    how: "One small convex QP per plan step. The C3 paper writes the λ terms as α/2‖λ − λ̄‖²_F + (1−α)/2‖λ‖²_F and requires F ⪰ 0, i.e. the Anitescu LCS. Our LCS is Stewart–Trinkle (F not PSD; the slip variable γ makes that QP unbounded), so this version keeps a λ weight and κ scales λᵀFλ. It runs outside the method's assumptions; the Anitescu LCS is not in the sandbox yet.",
     score: ["−35.6 mm", "0.12 s", "2.1 N", "69 ms"] },
-  lemke: { name: "Lemke", long: "Physics (Lemke)", origin: "sandbox only, not in dairlib", consensus: "λ only", knobs: [], defaults: {},
+  lemke: { name: "Lemke", long: "LCP projection (Lemke)", origin: "C3 paper (b)", consensus: "λ only", knobs: [], defaults: {},
     proj: `keep x and u from the QP;
 λ ← LCP solution (Lemke) of
     0 ≤ λ ⊥ Ex + Fλ + Hu + c ≥ 0`,
-    how: "One small LCP per plan step: the forces the physics would produce for the planned state and input.",
+    how: "One small LCP per plan step: the forces the physics would produce for the planned state and input (the paper's limit of U with no weight on λ). The paper's (c) ADMM projection is not in the sandbox.",
     score: ["−100 mm (no motion)", "0.54 s", "0.73 N", "116 ms"] },
 };
 const SOLVER_ORDER = ["c3plus", "miqp", "qp", "lemke"];
@@ -325,7 +325,7 @@ const LESSONS = [
       { b: "C3+", s: "Closed form per pair: touches at 0.04 s, pushes hard (6.6 N peak), ends 0.4 mm short.", set: { proj: "c3plus" } },
       { b: "MIQP", s: "Exact nearest valid point: touches later (0.32 s), pushes gently (2.9 N), ends 0.6 mm short; 3× slower.", set: { proj: "miqp" } },
       { b: "QP relaxation", s: "No complementarity constraint: the plan keeps full friction while sliding, so it underpushes and stops 36 mm short.", set: { proj: "qp" } },
-      { b: "Physics (Lemke)", s: "Forces only where the planned state already allows them: pushes 0.73 N, just under the 0.78 N friction limit; the cube never moves.", set: { proj: "lemke" } },
+      { b: "LCP projection", s: "Forces only where the planned state already allows them: pushes 0.73 N, just under the 0.78 N friction limit; the cube never moves.", set: { proj: "lemke" } },
       { b: "MIQP, state locked", s: "g_x = 10⁴: the projection may not move the planned state, so it cuts force instead. Stops 78 mm short.", set: { proj: "miqp", g_x: 1e4 } },
       { b: "C3+, w_η = 10", s: "Zeroing λ becomes the cheap choice in every pair: the plan never touches the cube.", set: { proj: "c3plus", w_eta: 10 } },
     ] },
