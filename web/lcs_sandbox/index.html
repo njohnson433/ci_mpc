@@ -223,7 +223,16 @@ const KNOBS = {
               what: "How expensive it is for the projection to move the planned state (positions and speeds) compared with moving a force. Large: the plan's states are kept and complementarity is restored by changing forces.",
               where: "Weight on x in the projection metric U (and in the QP's consensus term).",
               effect: { miqp: "g_x 0.1 / 1 / 10 / 100 / 10⁴: −0.8 / −0.6 / −1.2 / −5.4 / −78 mm. Large g_x makes the projection cut force (λ = 0) rather than move the planned stick into contact, so the plan underpushes.",
-                        qp: "g_x 10 / 100 / 1000 / 10⁴: −95 / −36 / −34 / −88 mm. Not monotone; it never fixes the missing complementarity." } },
+                        qp: "g_x 10 / 100 / 1000 / 10⁴: −95 / −36 / −34 / −88 mm. Not monotone; it never fixes the missing complementarity.",
+                        admm: "g_x 1 / 100 (ρ_in 10): −2.4 / −10 mm; as with MIQP, a stiff state makes the projection cut force." } },
+  admm_in_rho: { sec: "c3", f: "admm_in_rho", name: "Inner ADMM penalty", sym: "ρ_in", unit: "", log: true, min: 0.01, max: 1000,
+              what: "Penalty of the ADMM that runs inside the projection. Larger: its copies agree faster, so the result is closer to complementary.",
+              where: "Inner ADMM of the projection (not the outer ρ).",
+              effect: { admm: "ρ_in 1 / 10 / 100: −4.9 / −2.4 / −2.8 mm; the plan's last-round violation 0.12 / 0.06 / 0.07." } },
+  admm_in_iters: { sec: "c3", f: "admm_in_iters", name: "Inner ADMM rounds", sym: "inner", unit: "", int: true, min: 5, max: 400, step: 5,
+              what: "Rounds of the inner ADMM per projection. More: closer to a valid point, proportionally slower.",
+              where: "Inner ADMM of the projection.",
+              effect: { admm: "30 / 100 / 300 rounds: −4.1 / −2.4 / −1.7 mm at ~275 / 870 / 1600 ms per solve." } },
   qp_kappa: { sec: "c3", f: "qp_kappa", name: "Complementarity penalty", sym: "κ", unit: "", log: true, min: 1e-4, max: 100,
               what: "Weight of λᵀFλ, the part of λᵀη that depends on λ alone. Larger κ makes force more expensive in the projection.",
               where: "Quadratic term on λ in the QP projection.",
@@ -270,13 +279,21 @@ const SOLVERS = {
   (x̄, ū, λ̄) = z + ω`,
     how: "dairlib uses Gurobi with big-M binaries (M = 1000). Here it is solved exactly by trying all 3⁴ = 81 active sets per plan step.",
     score: ["−0.6 mm", "0.32 s", "2.9 N", "136 ms"] },
-  qp: { name: "QP", long: "Convex projection", origin: "C3 paper (d), needs F ⪰ 0", consensus: "x, u and λ", knobs: ["g_x", "qp_kappa"], defaults: { g_x: 100, qp_kappa: 0.01 },
+  qp: { name: "Convex", long: "Convex projection", origin: "C3 paper (d), needs F ⪰ 0", consensus: "x, u and λ", knobs: ["g_x", "qp_kappa"], defaults: { g_x: 100, qp_kappa: 0.01 },
     proj: `δ = argmin ½(g_x‖x − x̄‖² + ‖u − ū‖² + ‖λ − λ̄‖²)
            + κ/2 · λᵀFλ
   s.t. λ ≥ 0,  η = Ex + Fλ + Hu + c ≥ 0
   no "λᵢ = 0 or ηᵢ = 0": only discouraged`,
     how: "One small convex QP per plan step. The C3 paper writes the λ terms as α/2‖λ − λ̄‖²_F + (1−α)/2‖λ‖²_F and requires F ⪰ 0, i.e. the Anitescu LCS. Our LCS is Stewart–Trinkle (F not PSD; the slip variable γ makes that QP unbounded), so this version keeps a λ weight and κ scales λᵀFλ. It runs outside the method's assumptions; the Anitescu LCS is not in the sandbox yet.",
     score: ["−35.6 mm", "0.12 s", "2.1 N", "69 ms"] },
+  admm: { name: "ADMM", long: "ADMM projection", origin: "C3 paper (c), heuristic", consensus: "x, u and λ", knobs: ["g_x", "admm_in_rho", "admm_in_iters"], defaults: { g_x: 1, admm_in_rho: 10, admm_in_iters: 100 },
+    proj: `the MIQP problem as a QCQP:
+  min g_x‖x − x̄‖² + ‖u − ū‖² + ‖λ − λ̄‖²
+  s.t. λ ≥ 0,  gapᵢ ≥ 0,  λᵀ·gap ≤ 0
+inner ADMM, one copy per constraint;
+the quadratic one projected exactly`,
+    how: "After Park & Boyd (2017), as the C3 paper cites. No guarantee that the result is complementary or even feasible; the paper reports it rarely satisfied complementarity. Slow here: 100 inner rounds per plan step.",
+    score: ["−2.4 mm", "0.30 s", "2.9 N", "~870 ms*"] },
   lemke: { name: "Lemke", long: "LCP projection (Lemke)", origin: "C3 paper (b)", consensus: "λ only", knobs: [], defaults: {},
     proj: `keep x and u from the QP;
 λ ← LCP solution (Lemke) of
@@ -284,7 +301,7 @@ const SOLVERS = {
     how: "One small LCP per plan step: the forces the physics would produce for the planned state and input (the paper's limit of U with no weight on λ). The paper's (c) ADMM projection is not in the sandbox.",
     score: ["−100 mm (no motion)", "0.54 s", "0.73 N", "116 ms"] },
 };
-const SOLVER_ORDER = ["c3plus", "miqp", "qp", "lemke"];
+const SOLVER_ORDER = ["c3plus", "miqp", "lemke", "admm", "qp"];
 
 // ------------------------------------------------------------------------------------------- lessons
 const LESSONS = [
@@ -319,12 +336,13 @@ const LESSONS = [
     ] },
   { id: "proj", title: "Projection step", solverPicker: true, showPlan: true, showADMM: true, autorun: true,
     knobs: ["rho0", "rho_growth", "admm_iters"],
-    intro: `<p>C3 cannot try every combination of contact modes. It splits the problem in two and lets the halves agree (the <b>consensus form</b>): a QP that plans with the dynamics but ignores "one side must be zero", and a <b>projection</b> that snaps the plan onto the complementarity set. The projection is where the four solvers differ.</p>`,
+    intro: `<p>C3 cannot try every combination of contact modes. It splits the problem in two and lets the halves agree (the <b>consensus form</b>): a QP that plans with the dynamics but ignores "one side must be zero", and a <b>projection</b> that snaps the plan onto the complementarity set. The projection is where the five solvers differ: the C3 paper's four projections (MIQP, LCP, ADMM, convex) and the later C3+.</p>`,
     watch: "Pick a solver and press Run. Watch the stick: when does it touch, how hard does it push, does the cube reach the blue line? The ADMM chart shows how far each round's plan still violates λ ⊥ η.",
     tries: [
       { b: "C3+", s: "Closed form per pair: touches at 0.04 s, pushes hard (6.6 N peak), ends 0.4 mm short.", set: { proj: "c3plus" } },
       { b: "MIQP", s: "Exact nearest valid point: touches later (0.32 s), pushes gently (2.9 N), ends 0.6 mm short; 3× slower.", set: { proj: "miqp" } },
-      { b: "QP relaxation", s: "No complementarity constraint: the plan keeps full friction while sliding, so it underpushes and stops 36 mm short.", set: { proj: "qp" } },
+      { b: "ADMM projection", s: "Heuristic QCQP solve: gets close (2.4 mm short) but its projections are not exactly complementary, and it is the slowest here.", set: { proj: "admm" } },
+      { b: "Convex projection", s: "No complementarity constraint: the plan keeps full friction while sliding, so it underpushes and stops 36 mm short.", set: { proj: "qp" } },
       { b: "LCP projection", s: "Forces only where the planned state already allows them: pushes 0.73 N, just under the 0.78 N friction limit; the cube never moves.", set: { proj: "lemke" } },
       { b: "MIQP, state locked", s: "g_x = 10⁴: the projection may not move the planned state, so it cuts force instead. Stops 78 mm short.", set: { proj: "miqp", g_x: 1e4 } },
       { b: "C3+, w_η = 10", s: "Zeroing λ becomes the cheap choice in every pair: the plan never touches the cube.", set: { proj: "c3plus", w_eta: 10 } },
@@ -339,7 +357,7 @@ const LESSONS = [
     ] },
   { id: "all", title: "All knobs", solverPicker: true, showPlan: true, showADMM: true, showLCS: true, autorun: false,
     knobs: ["mu_model", "mu_plant", "m_model", "m_plant", "dt", "soft", "m_finger", "b_finger", "goal", "q_x", "q_v", "q_vf", "qf_scale", "r", "q_gap",
-            "N", "rho0", "rho_growth", "admm_iters", "dual_rescale", "w_eta", "g_x", "qp_kappa", "u_max", "eta_nonneg"],
+            "N", "rho0", "rho_growth", "admm_iters", "dual_rescale", "w_eta", "g_x", "qp_kappa", "admm_in_rho", "admm_in_iters", "u_max", "eta_nonneg"],
     intro: `<p>Every knob at once, for free experiments. Settings start at the defaults; Run to watch C3 push.</p>`,
     watch: "Change one knob at a time; while paused, every change re-plans at the current state so the plan shows the effect.",
     tries: [] },
@@ -425,7 +443,7 @@ then apply u₀ of the last QP</pre>`;
     h += `<pre class="consensus">${SV.proj}</pre><p class="where" style="margin:0 0 10px">${SV.how}</p>`;
     if (lesson.id === "proj") h += `<div class="scroll"><table class="pairs score"><tr><th>solver</th><th>final error</th><th>first touch</th><th>peak push</th><th>solve</th></tr>` +
       SOLVER_ORDER.map((k) => `<tr class="${k === cur ? "cur" : ""}"><td>${SOLVERS[k].name}</td>` + SOLVERS[k].score.map((v) => `<td class="num">${v}</td>`).join("") + `</tr>`).join("") +
-      `</table></div><p class="where" style="margin:4px 0 10px">Default push to 100 mm, 4 s, each solver at its own defaults; solve time measured in node (the browser is similar).</p>`;
+      `</table></div><p class="where" style="margin:4px 0 10px">Default push to 100 mm, 4 s, each solver at its own defaults; solve time measured in node (the browser is similar). *ADMM timed with 9 runs in parallel, which inflates times about 1.5×.</p>`;
   }
   h += `<p class="watch">${lesson.watch}</p>`;
   if (lesson.tries.length) {

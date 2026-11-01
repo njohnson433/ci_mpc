@@ -659,6 +659,27 @@ Read this before starting work (and before re-investigating something "new").
   sandbox's "Lemke" is the paper's (b), not a sandbox invention, and its "QP" is (d) run on a Stewart-Trinkle LCS
   (F not PSD). That is outside the method's assumptions, and it explains the unbounded QP I took for a dairlib quirk.
   (c) is not implemented. Page labels corrected (v3).
+- **2026-11-01: (c) ADMM projection added, so all five are in (the paper's four + C3+), plus a peg-insertion model
+  (core only; the lesson is not built).**
+  - (c) follows Park & Boyd sec. 4.4, as the paper cites: the projection as a QCQP (lam >= 0, gap >= 0,
+    lam' gap <= 0), with an inner ADMM keeping one copy per constraint. Box and half-spaces are projected in closed
+    form, the quadratic constraint exactly (Jacobi eigendecomposition + bisection).
+    - Vs the exact MIQP, 60 random push cases: it reaches 0.6-0.9 x the exact cost, but only by violating
+      complementarity (median 0.05-0.2) and feasibility (max 0.5-2.5). The paper reports the same.
+    - Push closed loop: best g_x 1, rho_in 10, 100 inner rounds -> -2.4 mm at ~870 ms per solve (9 runs in parallel
+      inflate this ~1.5x). Inner rounds 30 / 100 / 300: -4.1 / -2.4 / -1.7 mm. g_x 100: -10 mm. Defaults set to these;
+      the page has five solvers (v4).
+  - MIQP now switches to branch-and-bound above 4 pairs (incumbent from the LCP projection; most-violated-pair
+    branching). It matches enumeration in cost to 1e-9 relative (push, and peg with up to 12 pairs); the minimisers
+    differ where the optimum is not unique (flat gamma directions).
+  - `PegInsert` model (JS): upright translating peg (r 4 mm) and hole (H 5 mm, 45-degree chamfer 1.5 mm, depth 15 mm),
+    contacts corner/top, corner/chamfer, side/wall, tip/bottom, pruned to gap < 4 mm.
+    - Checks: LCS = plant one step 1e-16. Pressing down from 2 mm off slides down the chamfer to the bottom; from 3 mm
+      off the corner stays on the top.
+    - **Finding: with the hole position known exactly, every solver inserts without touching anything** (3 mm start:
+      peak force 0.0 N for C3+ and Lemke; the planner moves sideways in the air, then drops). An upright peg with exact
+      geometry needs no contact, so the solvers cannot differ. Making contact necessary needs a design choice (hole
+      position error, a tilted peg, or limited lateral motion). Asked the user.
 
 ### 2026-11-01: CI-MPC stage B2a v5, pre-registered (before any v5 data; user approved option (a) via src-5a)
 - **Model under test = arm model + contact model together (shared credit).** v4 + the arm friction tanh width

@@ -12,7 +12,7 @@
   const DEFAULTS = {
     params: { dt: 0.02, w: 0.05, m_cube: 0.2, m_finger: 0.5, g: 9.81, mu_table: 0.4, soft: 0.0, b_cube: 0.0, b_finger: 2.0 },
     c3: { N: 15, rho0: 0.1, rho_growth: 1.6, admm_iters: 10, dual_rescale: true, w_eta: 1.0, eta_nonneg: true, u_max: 10.0,
-          projection: "c3plus", g_x: 100.0, g_u: 1.0, qp_kappa: 1.0 },
+          projection: "c3plus", g_x: 100.0, g_u: 1.0, qp_kappa: 1.0, admm_in_iters: 100, admm_in_rho: 1.0 },
     cost: { goal: 0.10, q_x: 1000.0, q_v: 1.0, q_vf: 0.1, qf_scale: 10.0, r: 0.01, q_gap: 0.0 },
   };
 
@@ -139,7 +139,7 @@
       { name: "stick", phi: q[0] - p.w / 2 - q[1], Jn: [1, -1], Jt: null, mu: 0, load: 0 },
       { name: "table", phi: 0, Jn: null, Jt: [1, 0], mu: p.mu_table, load: p.m_cube * p.g },
     ],
-    x0: (p, gap = 0.02) => [0, -p.w / 2 - gap, 0, 0],
+    x0: (p, gap) => [0, -p.w / 2 - (typeof gap === "number" ? gap : 0.02), 0, 0],
     cost(cc, p) {
       const Q = [[cc.q_x, 0, 0, 0], [0, 0, 0, 0], [0, 0, cc.q_v, 0], [0, 0, 0, cc.q_vf]];
       const Qf = Q.map((r) => r.map((v) => v * cc.qf_scale));
@@ -147,6 +147,52 @@
       return { Q, Qf, xg: [cc.goal, 0, 0, 0], R: [[cc.r]], lin };
     },
   };
+
+  /* Pin insertion, side view, translation only (the robot holds the peg upright). q = [x, z]: peg tip centre;
+   * u = force on the peg [N] (robot gravity-compensated). Hole centred at x = 0: half-width H, 45-degree chamfer of
+   * size ch at the entrance, depth D. Peg half-width r. Contacts (only those with gap < rc enter the LCS, so the LCS
+   * only knows the features near the current state): each bottom corner on the top surface or on the chamfer,
+   * the peg sides on the hole walls and the tip on the bottom once the peg is in the straight part. */
+  const PegInsert = {
+    name: "peg", nq: 2, nu: 2,
+    xLabels: ["x", "z", "v_x", "v_z"], uLabels: ["u_x", "u_z"],
+    defaults: {
+      params: { dt: 0.02, m: 0.5, mu: 0.3, soft: 0.0, b: 20.0, r: 0.004, H: 0.005, ch: 0.0015, D: 0.015, rc: 0.004, g: 9.81 },
+      cost: { gx: 0.0, gz: -0.015, q_x: 1e4, q_z: 1e4, q_v: 1.0, qf_scale: 10.0, r: 1e-3 },
+      c3: { N: 10, u_max: 20.0 },
+      x0: { offset: -0.002, height: 0.002 },
+    },
+    mass: (p) => [[p.m, 0], [0, p.m]],
+    forces: (p) => ({ f0: [0, 0], Bd: [[p.b, 0], [0, p.b]], Bq: [[1, 0], [0, 1]] }),
+    contacts(q, p) {
+      const [x, z] = q, { r, H, ch, D } = p, s2 = Math.SQRT1_2, out = [];
+      const add = (name, phi, n, pt) => { if (phi < p.rc) out.push({ name, phi, Jn: n, Jt: [n[1], -n[0]], mu: p.mu, load: 0, point: pt, normal: n, tangent: [n[1], -n[0]] }); };
+      for (const side of [-1, 1]) {
+        const cx = x + side * r, ax = Math.abs(cx), sg = cx >= 0 ? 1 : -1, nm = side < 0 ? "L" : "R";
+        if (ax >= H + ch) add(`${nm} corner/top`, z, [0, 1], [cx, 0]);
+        else if (ax > H && z > -ch) { const n = [-sg * s2, s2]; add(`${nm} corner/chamfer`, n[0] * (cx - sg * (H + ch)) + n[1] * z, n, [cx, -(H + ch - ax)]); }
+      }
+      if (z <= -ch) {
+        add("L side/wall", x - r + H, [1, 0], [-H, Math.max(z, -D)]);
+        add("R side/wall", H - x - r, [-1, 0], [H, Math.max(z, -D)]);
+        add("tip/bottom", z + D, [0, 1], [x, -D]);
+      }
+      return out;
+    },
+    x0: (p, o) => [o.offset, o.height, 0, 0],
+    cost(cc) {
+      const Q = [[cc.q_x, 0, 0, 0], [0, cc.q_z, 0, 0], [0, 0, cc.q_v, 0], [0, 0, 0, cc.q_v]];
+      return { Q, Qf: Q.map((rw) => rw.map((v) => v * cc.qf_scale)), xg: [cc.gx, cc.gz, 0, 0], R: [[cc.r, 0], [0, cc.r]], lin: [] };
+    },
+    summary(sb) {
+      const p = sb.pPlant, zs = sb.hist.map((h) => h.x[1]);
+      const tIn = sb.hist.find((h) => h.x[1] < -p.D + 0.0005);
+      const peak = Math.max(0, ...sb.hist.map((h) => Math.hypot(h.wrench[0], h.wrench[1])));
+      return { depth_mm: -1000 * Math.min(...zs, sb.x[1]), inserted: sb.x[1] < -p.D + 0.0005, t_bottom: tIn ? tIn.t : NaN,
+        x_err_mm: 1000 * sb.x[0], peak_N: peak };
+    },
+  };
+  const MODELS = { "1D": Push1D, peg: PegInsert };
 
   // ---------------------------------------------------------------------------------------------- LCS
   const ETA_NAME = { n: "gap", "t+": "slip+", "t-": "slip-", gam: "cone" };
@@ -412,7 +458,8 @@
     c3plus: { lam: true, eta: true },          // dairlib C3Plus: x, u pass through
     miqp: { x: true, u: true, lam: true },     // dairlib C3MIQP (exact; enumerated here instead of big-M + Gurobi)
     qp: { x: true, u: true, lam: true },       // dairlib C3QP (convex relaxation, complementarity not enforced)
-    lemke: { lam: true },                      // sandbox only: physics forces for the planned x, u
+    lemke: { lam: true },                      // C3 paper (b): LCP projection, physics forces for the planned x, u
+    admm: { x: true, u: true, lam: true },     // C3 paper (c): ADMM on the QCQP form (heuristic)
   };
   const etaOf = (lcs, x, u, l) => lcs.c.map((c, i) => c + dot(lcs.E[i], x) + dot(lcs.H[i], u) + dot(lcs.F[i], l));
   function projC3plus(lcs, v, xFixed, cfg, gl) {
@@ -428,7 +475,7 @@
     const q = lcs.c.map((c, i) => c + dot(lcs.E[i], v.x) + dot(lcs.H[i], v.u));
     const { z, ok } = lemke(lcs.F, q);
     const l = ok ? z : Array.from(v.l, (a) => Math.max(a, 0));
-    return { x: v.x, u: v.u, l: Float64Array.from(l), e: Float64Array.from(etaOf(lcs, v.x, v.u, l)) };
+    return { x: v.x, u: v.u, l: Float64Array.from(l), e: Float64Array.from(etaOf(lcs, v.x, v.u, l)), ok };
   }
   // stage variables y = [x (if free), u, lam]; gap(y) = G y + g0
   function stageVars(lcs, v, xFixed, cfg, gl) {
@@ -463,6 +510,7 @@
    * pattern whose solution satisfies the remaining inequalities is the global optimum. */
   function projMIQP(lcs, v, xFixed, cfg, gl) {
     const S = stageVars(lcs, v, xFixed, cfg, gl), { ny, ox, nu, nl, t, W, G, g0 } = S;
+    if (nl > (cfg.miqp_enum_max ?? 4)) return projMIQPbb(lcs, v, S);
     let best = null, bestCost = Infinity;
     const npat = 3 ** nl;
     for (let pat = 0; pat < npat; pat++) {
@@ -488,6 +536,48 @@
     }
     return best ? S.unpack(best) : projLemke(lcs, v);
   }
+  /* Same MIQP by branch-and-bound (exact, for more pairs than enumeration can afford). Node = convex QP with some
+   * pairs fixed (lam_i = 0 or gap_i = 0) and the rest relaxed to lam, gap >= 0; branch on the most violated pair;
+   * prune by the incumbent, which starts from the LCP projection (always a feasible point). */
+  let bbStats = { nodes: 0, calls: 0, capped: 0 };
+  function projMIQPbb(lcs, v, S, maxNodes = 400) {
+    const { ny, ox, nu, nl, t, W, G, g0 } = S;
+    const costOf = (y) => { let c = 0; for (let j = 0; j < ny; j++) c += W[j] * (y[j] - t[j]) ** 2; return c; };
+    let best = null, bestCost = Infinity;
+    const lk = projLemke(lcs, v);
+    if (lk.ok) { const y = Float64Array.from(t); for (let i = 0; i < nl; i++) y[ox + nu + i] = lk.l[i]; best = y; bestCost = costOf(y); }
+    const P = zeros(ny, ny), q = vzeros(ny);
+    for (let j = 0; j < ny; j++) { P[j][j] = W[j]; q[j] = -W[j] * t[j]; }
+    const stack = [{ fl: [], fe: [] }];
+    let nodes = 0;
+    bbStats.calls++;
+    while (stack.length && nodes < maxNodes) {
+      const nd = stack.pop(); nodes++;
+      const C = [], lo = [], hi = [];
+      for (let i = 0; i < nl; i++) { const r = vzeros(ny); r[ox + nu + i] = 1; C.push(r); lo.push(0); hi.push(nd.fl.includes(i) ? 0 : Infinity); }
+      for (let i = 0; i < nl; i++) { C.push(Float64Array.from(G[i])); lo.push(-g0[i]); hi.push(nd.fe.includes(i) ? -g0[i] : Infinity); }
+      const res = qpSolve(P, q, C, Float64Array.from(lo), Float64Array.from(hi), null, { epsAbs: 1e-9, epsRel: 1e-9, maxIter: 20000 });
+      const y = res.x;
+      let feasErr = 0;
+      for (let i = 0; i < C.length; i++) { const a = dot(C[i], y); feasErr = Math.max(feasErr, lo[i] - a, a - hi[i]); }
+      if (feasErr > 1e-6) continue;                       // infeasible node
+      const cst = costOf(y);
+      if (cst >= bestCost - 1e-12) continue;              // bound
+      let worst = -1, wv = 1e-7;
+      for (let i = 0; i < nl; i++) {
+        if (nd.fl.includes(i) || nd.fe.includes(i)) continue;
+        const m = Math.min(y[ox + nu + i], dot(G[i], y) + g0[i]);
+        if (m > wv) { wv = m; worst = i; }
+      }
+      if (worst < 0) { best = y; bestCost = cst; continue; } // complementary: new incumbent
+      const lamSmaller = y[ox + nu + worst] < dot(G[worst], y) + g0[worst];
+      const a = { fl: [...nd.fl, worst], fe: nd.fe }, b = { fl: nd.fl, fe: [...nd.fe, worst] };
+      if (lamSmaller) stack.push(b, a); else stack.push(a, b);    // explore the cheaper side first
+    }
+    bbStats.nodes += nodes;
+    if (stack.length) bbStats.capped++;
+    return best ? S.unpack(best) : projLemke(lcs, v);
+  }
   /* QP projection (after dairlib C3QP): min 1/2 sum W (y - t)^2 + kappa/2 lam' F lam  s.t. lam >= 0, gap >= 0.
    * No complementarity constraint; lam' F lam is the part of lam' eta that depends on lam alone, so it discourages
    * force where it would also open the gap. (dairlib replaces the lam weight by alpha F; with the Stewart-Trinkle
@@ -504,7 +594,68 @@
     warmArr[k] = { x: res.x, y: res.y };
     return S.unpack(res.x);
   }
-  const PROJECTIONS = { c3plus: projC3plus, miqp: projMIQP, qp: projQP, lemke: projLemke };
+  /* ADMM projection (C3 paper (c), after Park & Boyd, "General heuristics for nonconvex QCQPs", sec. 4.4): the MIQP
+   * projection written as a QCQP, min ||y - t||^2_W s.t. lam >= 0, gap_i(y) >= 0, lam' gap(y) <= 0 (with the first
+   * two this forces complementarity), solved by an inner ADMM with one copy per constraint: the box and each
+   * half-space are projected in closed form, the single quadratic constraint exactly (eigendecomposition + bisection
+   * on its multiplier). A heuristic: the result need not be complementary or feasible. */
+  function jacobiEig(Ain) { // symmetric eigendecomposition: A = V diag(d) V'
+    const n = Ain.length, A = Ain.map((r) => Float64Array.from(r)), V = zeros(n, n);
+    for (let i = 0; i < n; i++) V[i][i] = 1;
+    for (let sweep = 0; sweep < 60; sweep++) {
+      let off = 0; for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) off += A[i][j] * A[i][j];
+      if (off < 1e-22) break;
+      for (let p_ = 0; p_ < n; p_++) for (let q_ = p_ + 1; q_ < n; q_++) {
+        if (Math.abs(A[p_][q_]) < 1e-300) continue;
+        const th = (A[q_][q_] - A[p_][p_]) / (2 * A[p_][q_]);
+        const t_ = Math.sign(th || 1) / (Math.abs(th) + Math.sqrt(th * th + 1)), c = 1 / Math.sqrt(t_ * t_ + 1), sn = t_ * c;
+        for (let k = 0; k < n; k++) { const akp = A[k][p_], akq = A[k][q_]; A[k][p_] = c * akp - sn * akq; A[k][q_] = sn * akp + c * akq; }
+        for (let k = 0; k < n; k++) { const apk = A[p_][k], aqk = A[q_][k]; A[p_][k] = c * apk - sn * aqk; A[q_][k] = sn * apk + c * aqk; }
+        for (let k = 0; k < n; k++) { const vkp = V[k][p_], vkq = V[k][q_]; V[k][p_] = c * vkp - sn * vkq; V[k][q_] = sn * vkp + c * vkq; }
+      }
+    }
+    return { d: A.map((r, i) => r[i]), V };
+  }
+  function projQuad(v, eig, bh) { // Euclidean projection onto {y : y'My + b'y <= 0}, M = V diag(d) V', bh = V'b
+    const n = v.length, { d, V } = eig;
+    const vh = vzeros(n); for (let i = 0; i < n; i++) { let s = 0; for (let k = 0; k < n; k++) s += V[k][i] * v[k]; vh[i] = s; }
+    const f = (yh) => { let s = 0; for (let i = 0; i < n; i++) s += d[i] * yh[i] * yh[i] + bh[i] * yh[i]; return s; };
+    if (f(vh) <= 0) return Float64Array.from(v);
+    const yOf = (mu) => vh.map((a, i) => (a - mu * bh[i]) / (1 + 2 * mu * d[i]));
+    const dmin = Math.min(...d);
+    let lo = 0, hi = dmin < 0 ? -0.5 / dmin * (1 - 1e-9) : 1;
+    if (dmin >= 0) while (f(yOf(hi)) > 0 && hi < 1e12) hi *= 2;
+    for (let it = 0; it < 80; it++) { const mid = 0.5 * (lo + hi); if (f(yOf(mid)) > 0) lo = mid; else hi = mid; }
+    const yh = yOf(hi), y = vzeros(n);
+    for (let k = 0; k < n; k++) { let s = 0; for (let i = 0; i < n; i++) s += V[k][i] * yh[i]; y[k] = s; }
+    return y;
+  }
+  function projADMM(lcs, v, xFixed, cfg, gl) {
+    const S = stageVars(lcs, v, xFixed, cfg, gl), { ny, ox, nu, nl, t, W, G, g0 } = S;
+    const sw = W.map(Math.sqrt);                       // y' = sqrt(W) y: the metric becomes Euclidean
+    const tp = t.map((a, j) => a * sw[j]);
+    const A = G.map((r) => r.map((a, j) => a / sw[j])); // half-spaces A_i y' + g0_i >= 0
+    const An2 = A.map((r) => r.reduce((s, a) => s + a * a, 0));
+    const M = zeros(ny, ny), b = vzeros(ny);            // lam' gap = y'M y' + b'y'
+    for (let i = 0; i < nl; i++) { const li = ox + nu + i; b[li] += g0[i] / sw[li]; for (let j = 0; j < ny; j++) { M[li][j] += 0.5 * A[i][j] / sw[li]; M[j][li] += 0.5 * A[i][j] / sw[li]; } }
+    const eig = jacobiEig(M), bh = vzeros(ny);
+    for (let i = 0; i < ny; i++) { let s = 0; for (let k = 0; k < ny; k++) s += eig.V[k][i] * b[k]; bh[i] = s; }
+    const m = nl + 2, rho = cfg.admm_in_rho;
+    const z = Array.from({ length: m }, () => Float64Array.from(tp)), w = Array.from({ length: m }, () => vzeros(ny));
+    let y = Float64Array.from(tp);
+    for (let it = 0; it < cfg.admm_in_iters; it++) {
+      for (let j = 0; j < ny; j++) { let s = 2 * tp[j]; for (let c = 0; c < m; c++) s += rho * (z[c][j] - w[c][j]); y[j] = s / (2 + m * rho); }
+      for (let c = 0; c < m; c++) {
+        const a = y.map((yj, j) => yj + w[c][j]);
+        if (c === 0) { for (let i = 0; i < nl; i++) a[ox + nu + i] = Math.max(a[ox + nu + i], 0); z[c] = a; }
+        else if (c <= nl) { const i = c - 1, g = A[i].reduce((s, aj, j) => s + aj * a[j], 0) + g0[i]; if (g < 0 && An2[i] > 0) for (let j = 0; j < ny; j++) a[j] -= g * A[i][j] / An2[i]; z[c] = a; }
+        else z[c] = projQuad(a, eig, bh);
+        for (let j = 0; j < ny; j++) w[c][j] += y[j] - z[c][j];
+      }
+    }
+    return S.unpack(y.map((a, j) => a / sw[j]));
+  }
+  const PROJECTIONS = { c3plus: projC3plus, miqp: projMIQP, qp: projQP, lemke: projLemke, admm: projADMM };
 
   // ---------------------------------------------------------------------------------------------- modes
   function contactModes(lcs, lam, fTol = 1e-3, vTol = 1e-3) {
@@ -528,15 +679,17 @@
   // ---------------------------------------------------------------------------------------------- closed loop
   class Sandbox {
     constructor(opts = {}) {
-      this.model = Push1D;
-      this.pModel = Object.assign({}, DEFAULTS.params, opts.pModel);
-      this.pPlant = Object.assign({}, DEFAULTS.params, opts.pPlant);
-      this.c3 = Object.assign({}, DEFAULTS.c3, opts.c3);
-      this.cost = Object.assign({}, DEFAULTS.cost, opts.cost);
+      this.model = MODELS[opts.model || "1D"];
+      const md = this.model.defaults || { params: DEFAULTS.params, cost: DEFAULTS.cost };
+      this.pModel = Object.assign({}, md.params, opts.pModel);
+      this.pPlant = Object.assign({}, md.params, opts.pPlant);
+      this.c3 = Object.assign({}, DEFAULTS.c3, md.c3, opts.c3);
+      this.cost = Object.assign({}, md.cost, opts.cost);
+      this.x0opt = Object.assign({}, md.x0, opts.x0);
       this.reset();
     }
     reset(x0) {
-      this.x = x0 ? x0.slice() : this.model.x0(this.pPlant);
+      this.x = x0 ? x0.slice() : this.model.x0(this.pPlant, this.x0opt);
       this.t = 0; this.hist = []; this.last = null; this.lcs = null;
     }
     solve() {
@@ -553,19 +706,25 @@
       const pp = Object.assign({}, this.pPlant, { dt: this.pModel.dt });
       const lcsP = buildLCS(this.model, this.x, pp);
       const r = plantStep(this.model, this.x, u, pp);
-      this.hist.push({ t: this.t, x: this.x.slice(), u: u.slice(), lam: r.lam, forces: contactForces(lcsP, r.lam), modes: contactModes(lcsP, r.lam),
+      const forces = contactForces(lcsP, r.lam), wrench = [0, 0];
+      lcsP.contacts.forEach((ct) => { if (ct.normal) { const f = forces[ct.name]; for (let i = 0; i < 2; i++) wrench[i] += f.n * ct.normal[i] + (ct.tangent ? f.t * ct.tangent[i] : 0); } });
+      this.hist.push({ t: this.t, x: this.x.slice(), u: u.slice(), lam: r.lam, forces, wrench, modes: contactModes(lcsP, r.lam),
         viol: info ? info.viol : NaN, comp: info ? info.comp : NaN, compLast: info && info.compHist ? info.compHist[info.compHist.length - 1] : NaN, time: info ? info.time : NaN, lcsP });
       this.x = r.x; this.t += this.pModel.dt;
       if (uHand !== undefined) this.lcs = buildLCS(this.model, this.x, this.pModel);
       return info;
     }
     summary() {
+      if (this.model.summary) {
+        const t = this.hist.map((h) => h.time).filter((v) => !isNaN(v)).sort((a, b) => a - b);
+        return Object.assign(this.model.summary(this), { solve_ms_med: t.length ? 1000 * t[Math.floor(t.length / 2)] : 0 });
+      }
       const xs = this.hist.map((h) => h.x[0]); const times = this.hist.map((h) => h.time).filter((v) => !isNaN(v)).sort((a, b) => a - b);
       return { x_err_mm: 1000 * (this.x[0] - this.cost.goal), x_c_max_mm: 1000 * Math.max(...xs, this.x[0]), solve_ms_med: times.length ? 1000 * times[Math.floor(times.length / 2)] : 0,
         viol_med: (() => { const v = this.hist.map((h) => h.viol).filter((a) => !isNaN(a)).sort((a, b) => a - b); return v.length ? v[Math.floor(v.length / 2)] : NaN; })() };
     }
   }
 
-  const api = { DEFAULTS, Push1D, buildLCS, lemke, lcpResidual, plantStep, c3Solve, qpSolve, contactModes, contactForces, Sandbox, PROJECTIONS, PROJ_BLOCKS };
+  const api = { DEFAULTS, Push1D, PegInsert, MODELS, buildLCS, lemke, lcpResidual, plantStep, c3Solve, qpSolve, contactModes, contactForces, Sandbox, PROJECTIONS, PROJ_BLOCKS, getBBStats: () => bbStats, resetBBStats: () => { bbStats = { nodes: 0, calls: 0, capped: 0 }; } };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.LCSCore = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);
