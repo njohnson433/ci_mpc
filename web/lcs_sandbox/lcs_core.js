@@ -12,7 +12,8 @@
   const DEFAULTS = {
     params: { dt: 0.02, w: 0.05, m_cube: 0.2, m_finger: 0.5, g: 9.81, mu_table: 0.4, soft: 0.0, b_cube: 0.0, b_finger: 2.0 },
     c3: { N: 15, rho0: 0.1, rho_growth: 1.6, admm_iters: 10, dual_rescale: true, w_eta: 1.0, eta_nonneg: true, u_max: 10.0,
-          projection: "c3plus", g_x: 100.0, g_u: 1.0, qp_kappa: 1.0, admm_in_iters: 100, admm_in_rho: 1.0 },
+          projection: "c3plus", g_x: 100.0, g_u: 1.0, qp_kappa: 1.0, admm_in_iters: 100, admm_in_rho: 1.0,
+          passthrough_xu: false, final_weight: 1.0, final_contacts: "all" },
     cost: { goal: 0.10, q_x: 1000.0, q_v: 1.0, q_vf: 0.1, qf_scale: 10.0, r: 0.01, q_gap: 0.0 },
   };
 
@@ -157,7 +158,7 @@
     name: "peg", nq: 2, nu: 2,
     xLabels: ["x", "z", "v_x", "v_z"], uLabels: ["u_x", "u_z"],
     defaults: {
-      params: { dt: 0.02, m: 0.5, mu: 0.3, soft: 0.0, b: 20.0, r: 0.004, H: 0.005, ch: 0.0015, D: 0.015, rc: 0.004, g: 9.81 },
+      params: { dt: 0.02, m: 0.5, mu: 0.3, soft: 0.0, b: 20.0, r: 0.004, H: 0.005, ch: 0.0015, D: 0.015, rc: 0.004, g: 9.81, hx: 0.0, formulation: "stewart", eps_c: 1e-3 },
       cost: { gx: 0.0, gz: -0.015, q_x: 1e4, q_z: 1e4, q_v: 1.0, qf_scale: 10.0, r: 1e-3 },
       c3: { N: 10, u_max: 20.0 },
       x0: { offset: -0.002, height: 0.002 },
@@ -165,17 +166,17 @@
     mass: (p) => [[p.m, 0], [0, p.m]],
     forces: (p) => ({ f0: [0, 0], Bd: [[p.b, 0], [0, p.b]], Bq: [[1, 0], [0, 1]] }),
     contacts(q, p) {
-      const [x, z] = q, { r, H, ch, D } = p, s2 = Math.SQRT1_2, out = [];
+      const hx = p.hx || 0, x = q[0] - hx, z = q[1], { r, H, ch, D } = p, s2 = Math.SQRT1_2, out = [];
       const add = (name, phi, n, pt) => { if (phi < p.rc) out.push({ name, phi, Jn: n, Jt: [n[1], -n[0]], mu: p.mu, load: 0, point: pt, normal: n, tangent: [n[1], -n[0]] }); };
       for (const side of [-1, 1]) {
         const cx = x + side * r, ax = Math.abs(cx), sg = cx >= 0 ? 1 : -1, nm = side < 0 ? "L" : "R";
-        if (ax >= H + ch) add(`${nm} corner/top`, z, [0, 1], [cx, 0]);
-        else if (ax > H && z > -ch) { const n = [-sg * s2, s2]; add(`${nm} corner/chamfer`, n[0] * (cx - sg * (H + ch)) + n[1] * z, n, [cx, -(H + ch - ax)]); }
+        if (ax >= H + ch) add(`${nm} corner/top`, z, [0, 1], [cx + hx, 0]);
+        else if (ax > H && z > -ch) { const n = [-sg * s2, s2]; add(`${nm} corner/chamfer`, n[0] * (cx - sg * (H + ch)) + n[1] * z, n, [cx + hx, -(H + ch - ax)]); }
       }
       if (z <= -ch) {
-        add("L side/wall", x - r + H, [1, 0], [-H, Math.max(z, -D)]);
-        add("R side/wall", H - x - r, [-1, 0], [H, Math.max(z, -D)]);
-        add("tip/bottom", z + D, [0, 1], [x, -D]);
+        add("L side/wall", x - r + H, [1, 0], [hx - H, Math.max(z, -D)]);
+        add("R side/wall", H - x - r, [-1, 0], [hx + H, Math.max(z, -D)]);
+        add("tip/bottom", z + D, [0, 1], [x + hx, -D]);
       }
       return out;
     },
@@ -189,18 +190,26 @@
       const tIn = sb.hist.find((h) => h.x[1] < -p.D + 0.0005);
       const peak = Math.max(0, ...sb.hist.map((h) => Math.hypot(h.wrench[0], h.wrench[1])));
       return { depth_mm: -1000 * Math.min(...zs, sb.x[1]), inserted: sb.x[1] < -p.D + 0.0005, t_bottom: tIn ? tIn.t : NaN,
-        x_err_mm: 1000 * sb.x[0], peak_N: peak };
+        x_err_mm: 1000 * (sb.x[0] - (p.hx || 0)), peak_N: peak };
     },
   };
   const MODELS = { "1D": Push1D, peg: PegInsert };
 
   // ---------------------------------------------------------------------------------------------- LCS
-  const ETA_NAME = { n: "gap", "t+": "slip+", "t-": "slip-", gam: "cone" };
-  function lamLayout(cts) {
+  const ETA_NAME = { n: "gap", "t+": "slip+", "t-": "slip-", gam: "cone", "e+": "gap+", "e-": "gap-" };
+  /* lam layout: Stewart-Trinkle n, t+, t-, gam per contact; Anitescu (anit): one force per friction-cone edge
+   * e+- = along Jn +- mu Jt (no slip variable; F is PSD, and eps_c I makes it PD). A fixed-load contact (no Jn) keeps
+   * the Stewart-Trinkle rows. */
+  function lamLayout(cts, anit = false) {
     const lay = [];
-    cts.forEach((ct, i) => { if (ct.Jn) lay.push([i, "n"]); if (ct.Jt) lay.push([i, "t+"], [i, "t-"], [i, "gam"]); });
+    cts.forEach((ct, i) => {
+      if (anit && ct.Jn && ct.Jt) { lay.push([i, "e+"], [i, "e-"]); return; }
+      if (ct.Jn) lay.push([i, "n"]);
+      if (ct.Jt) lay.push([i, "t+"], [i, "t-"], [i, "gam"]);
+    });
     return lay;
   }
+  const edgeDir = (ct, k) => ct.Jn.map((a, r) => a + (k === "e+" ? 1 : -1) * ct.mu * ct.Jt[r]);
   function inv2(M) { // small dense inverse (Gauss-Jordan)
     const n = M.length, A = M.map((r, i) => [...r, ...Array.from({ length: n }, (_, j) => (i === j ? 1 : 0))]);
     for (let c = 0; c < n; c++) {
@@ -219,9 +228,9 @@
     const q = x.slice(0, nq);
     const Minv = inv2(model.mass(p));
     const { f0, Bd, Bq } = model.forces(p);
-    const cts = model.contacts(q, p), lay = lamLayout(cts), nl = lay.length;
+    const cts = model.contacts(q, p), lay = lamLayout(cts, p.formulation === "anitescu"), nl = lay.length;
     const J = Array.from({ length: nq }, () => Array(nl).fill(0));
-    lay.forEach(([i, k], j) => { const ct = cts[i]; for (let r = 0; r < nq; r++) J[r][j] = k === "n" ? ct.Jn[r] : k === "t+" ? ct.Jt[r] : k === "t-" ? -ct.Jt[r] : 0; });
+    lay.forEach(([i, k], j) => { const ct = cts[i], g = k[0] === "e" ? edgeDir(ct, k) : null; for (let r = 0; r < nq; r++) J[r][j] = g ? g[r] : k === "n" ? ct.Jn[r] : k === "t+" ? ct.Jt[r] : k === "t-" ? -ct.Jt[r] : 0; });
     const MB = Minv.map((r) => Bd[0].map((_, j) => dot(r, Bd.map((b) => b[j]))));
     const Av = Array.from({ length: nq }, (_, i) => Array.from({ length: nq }, (_, j) => (i === j ? 1 : 0) - dt * MB[i][j]));
     const Bv = Minv.map((r) => Array.from({ length: nu }, (_, j) => dt * dot(r, Bq.map((b) => b[j]))));
@@ -241,7 +250,13 @@
     const rowT = (Jv, M) => M[0].map((_, j) => dot(Jv, M.map((r) => r[j]))); // Jv^T M
     lay.forEach(([i, k], j) => {
       const ct = cts[i];
-      if (k === "n") {
+      if (k === "e+" || k === "e-") {   // Anitescu: gap / dt + (Jn +- mu Jt) v+ + eps_c lam >= 0
+        const g = edgeDir(ct, k), GA = rowT(g, Av);
+        for (let r = 0; r < nq; r++) { E[j][r] = ct.Jn[r] / dt; E[j][nq + r] = GA[r]; }
+        F[j] = rowT(g, Dv); F[j][j] += (p.eps_c || 0) + p.soft;
+        H[j] = rowT(g, Bv);
+        c[j] = (ct.phi - dot(ct.Jn, q)) / dt + dot(g, dv);
+      } else if (k === "n") {
         const JA = rowT(ct.Jn, Av);
         for (let r = 0; r < nq; r++) { E[j][r] = ct.Jn[r] / dt; E[j][nq + r] = JA[r]; }
         F[j] = rowT(ct.Jn, Dv); F[j][j] += p.soft;
@@ -391,8 +406,14 @@
     for (let k = 0; k < N; k++) for (let i = 0; i < nu; i++) { const r = vzeros(n); r[k * ns + i] = 1; C.push(r); lo.push(-cfg.u_max); hi.push(cfg.u_max); }
     const lo64 = Float64Array.from(lo), hi64 = Float64Array.from(hi);
     // ADMM in consensus form: blocks per stage k in consensus depend on the projection (PROJ_BLOCKS)
-    const proj = cfg.projection || "c3plus", blocks = PROJ_BLOCKS[proj];
-    const gx = cfg.g_x, gu = cfg.g_u, gl = 1.0, ge = cfg.w_eta;
+    const proj = cfg.projection || "c3plus", blocks = Object.assign({}, PROJ_BLOCKS[proj]);
+    // Push Anything C3+: x and u are in consensus too and pass through the projection (a proximal term in the QP)
+    if (proj === "c3plus" && cfg.passthrough_xu) { blocks.x = true; blocks.u = true; }
+    // Push Anything C3+: the last QP weights the chosen contacts' lam and eta consensus terms by final_weight (1000)
+    const fw = cfg.final_weight || 1;
+    const rowMult = lcs.lamLabels.map((l) => (fw !== 1 && (cfg.final_contacts === "all" || (cfg.final_contacts || []).includes(l.split(".")[0])) ? fw : 1));
+    // G (QP consensus) weights: lam 1, eta g_eta_qp (default: the projection weight w_eta, as before)
+    const gx = cfg.g_x, gu = cfg.g_u, gl = 1.0, ge = cfg.g_eta_qp ?? cfg.w_eta;
     const Mc = zeros(n, n); // consensus metric in w
     if (blocks.lam) for (const j of lamIdx) Mc[j][j] += gl;
     if (blocks.eta) for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) Mc[i][j] += ge * SeTSe[i][j];
@@ -406,11 +427,17 @@
     let qpIters = 0;
     const projWarm = Array(N).fill(null);
     for (let it = 0; it < cfg.admm_iters; it++) {
+      const lastIt = it === cfg.admm_iters - 1, mult = lastIt ? rowMult : null;
       const Pk = P.map((r, i) => Float64Array.from(r, (v, j) => v + rho * Mc[i][j])), qk = Float64Array.from(q);
+      if (mult) for (let k = 0; k < N; k++) for (let i = 0; i < nl; i++) {   // extra weight (mult - 1) on the chosen rows
+        const ex = mult[i] - 1; if (!ex) continue;
+        if (blocks.lam) Pk[k * ns + nu + i][k * ns + nu + i] += rho * gl * ex;
+        if (blocks.eta) { const r = Se[k][i]; for (let a = 0; a < n; a++) { const ra = r[a]; if (!ra) continue; for (let b = 0; b < n; b++) Pk[a][b] += rho * ge * ex * ra * r[b]; } }
+      }
       for (let k = 0; k < N; k++) {
-        if (blocks.lam) for (let i = 0; i < nl; i++) qk[k * ns + nu + i] -= rho * gl * (dl.l[k][i] - om.l[k][i]);
+        if (blocks.lam) for (let i = 0; i < nl; i++) qk[k * ns + nu + i] -= rho * gl * (mult ? mult[i] : 1) * (dl.l[k][i] - om.l[k][i]);
         if (blocks.u) for (let i = 0; i < nu; i++) qk[k * ns + i] -= rho * gu * (dl.u[k][i] - om.u[k][i]);
-        if (blocks.eta) { const t = se[k].map((v, i) => v - (dl.e[k][i] - om.e[k][i])); const a = matTvec(Se[k], t, n); for (let i = 0; i < n; i++) qk[i] += rho * ge * a[i]; }
+        if (blocks.eta) { const t = se[k].map((v, i) => (mult ? mult[i] : 1) * (v - (dl.e[k][i] - om.e[k][i]))); const a = matTvec(Se[k], t, n); for (let i = 0; i < n; i++) qk[i] += rho * ge * a[i]; }
         if (blocks.x && k > 0) { const t = sx[k].map((v, i) => v - (dl.x[k][i] - om.x[k][i])); const a = matTvec(Sx[k], t, n); for (let i = 0; i < n; i++) qk[i] += rho * gx * a[i]; }
       }
       const res = qpSolve(Pk, qk, C, lo64, hi64, warm);
@@ -662,6 +689,11 @@
     const out = {};
     lcs.contacts.forEach((ct) => {
       const k = {}; lcs.contactIdx[ct.name].forEach((j) => { k[lcs.lamLabels[j].split(".")[1]] = j; });
+      if ("e+" in k) {
+        const a = lam[k["e+"]], b = lam[k["e-"]];
+        out[ct.name] = a + b < fTol ? "open" : Math.min(a, b) < 1e-3 * (a + b) ? "slide" : "stick";
+        return;
+      }
       const fn = "n" in k ? lam[k.n] : ct.load;
       out[ct.name] = fn < fTol ? "open" : !("gam" in k) ? "contact" : lam[k.gam] > vTol ? "slide" : "stick";
     });
@@ -671,9 +703,81 @@
     const out = {};
     lcs.contacts.forEach((ct) => {
       const k = {}; lcs.contactIdx[ct.name].forEach((j) => { k[lcs.lamLabels[j].split(".")[1]] = j; });
+      if ("e+" in k) { const a = lam[k["e+"]], b = lam[k["e-"]]; out[ct.name] = { n: a + b, t: ct.mu * (a - b) }; return; }
       out[ct.name] = { n: "n" in k ? lam[k.n] : ct.load, t: "t+" in k ? lam[k["t+"]] - lam[k["t-"]] : 0 };
     });
     return out;
+  }
+
+  // ---------------------------------------------------------------------------------------------- adaptation
+  /* Online residual learning of the complementarity rows (Huang, Aydinoglu, Jin & Posa, "Adaptive Contact-Implicit
+   * MPC with Online Residual Learning", docs/research/adaptive_CI_MPC.pdf): the planner's LCS becomes
+   *   0 <= lam _|_ E x + F lam + H u + c + r_comp >= 0,
+   * r_comp is a constant per complementarity row (keyed by its label, so rows that appear later start at 0), learned
+   * from a buffer of the last nb transitions (x, u, x+, LCS at x) by Adam on the implicit loss (their eq. after (12)):
+   *   l(r) = min_{lam, eta >= 0} 1/2 (D lam + z)' Qd (D lam + z) + (1/eps) [ lam'eta + 1/(2 gam) |s + F lam - eta|^2 ],
+   *   z = A x + B u + d - x+,  s = E x + H u + c + r.
+   * The 1/eps grouping is our reading of the extracted text, chosen because it gives the paper's convexity condition
+   * gam < sigma_min(F + F'), which needs the Anitescu LCS (F PSD + eps_c I). Gradient (envelope theorem):
+   *   dl/dr = (s + F lam* - eta*) / (eps gam). */
+  class ResidualLearner {
+    constructor(cfg) {
+      this.cfg = Object.assign({ nb: 10, eps: 1.0, gammaFrac: 0.5, qd: null, lr: 2e-3, every: 2, b1: 0.9, b2: 0.999 }, cfg);
+      this.r = {}; this.m = {}; this.v = {}; this.k = 0; this.buf = []; this.lossHist = []; this.n = 0;
+    }
+    apply(lcs) { lcs.c = lcs.c.map((c, i) => c + (this.r[lcs.lamLabels[i]] || 0)); return lcs; }
+    record(x, u, xn, lcs) {
+      if (!lcs.lamLabels.length) return;
+      this.buf.push({ x, u, xn, lcs }); if (this.buf.length > this.cfg.nb) this.buf.shift();
+      if (++this.n % this.cfg.every === 0) this.update();
+    }
+    update() {
+      const cfg = this.cfg, grads = {}, cnt = {};
+      let loss = 0;
+      for (const dp of this.buf) {
+        const { A, B, D, d, E, F, H, c, lamLabels } = dp.lcs, nl = lamLabels.length, nx = A.length;
+        const qd = cfg.qd || Array(nx).fill(1);
+        const z = A.map((row, i) => dot(row, dp.x) + dot(B[i], dp.u) + d[i] - dp.xn[i]);
+        const sv = E.map((row, i) => dot(row, dp.x) + dot(H[i], dp.u) + c[i] + (this.r[lamLabels[i]] || 0));
+        const Fs = F.map((row, i) => row.map((a, j) => a + F[j][i]));
+        const smin = Math.min(...jacobiEig(Fs).d);
+        if (!(smin > 0)) continue;                         // needs F + F' PD (Anitescu + eps_c)
+        const g = cfg.gammaFrac * smin, w = 1 / (cfg.eps * g), n2 = 2 * nl;
+        const P = zeros(n2, n2), q = vzeros(n2);
+        for (let i = 0; i < nl; i++) for (let j = 0; j < nl; j++) {
+          let dqd = 0; for (let r = 0; r < nx; r++) dqd += D[r][i] * qd[r] * D[r][j];
+          let ff = 0; for (let r = 0; r < nl; r++) ff += F[r][i] * F[r][j];
+          P[i][j] = dqd + w * ff;
+          const off = (i === j ? 1 / cfg.eps : 0) - w * F[j][i];   // lam-eta block: I/eps - F'/(eps gam)
+          P[i][nl + j] = off; P[nl + j][i] = off;
+          P[nl + i][nl + j] = i === j ? w : 0;
+        }
+        for (let i = 0; i < nl; i++) {
+          let a = 0; for (let r = 0; r < nx; r++) a += D[r][i] * qd[r] * z[r];
+          let b = 0; for (let r = 0; r < nl; r++) b += F[r][i] * sv[r];
+          q[i] = a + w * b; q[nl + i] = -w * sv[i];
+        }
+        const C = Array.from({ length: n2 }, (_, i) => { const r = vzeros(n2); r[i] = 1; return r; });
+        const res = qpSolve(P, q, C, vzeros(n2), Float64Array.from({ length: n2 }, () => Infinity), null, { epsAbs: 1e-9, epsRel: 1e-9, maxIter: 20000 });
+        const lam = res.x.slice(0, nl), eta = res.x.slice(nl);
+        for (let i = 0; i < nl; i++) {
+          const gi = w * (sv[i] + dot(F[i], lam) - eta[i]);
+          grads[lamLabels[i]] = (grads[lamLabels[i]] || 0) + gi; cnt[lamLabels[i]] = (cnt[lamLabels[i]] || 0) + 1;
+        }
+        let zq = 0; for (let r = 0; r < nx; r++) { let dz = z[r]; for (let i = 0; i < nl; i++) dz += D[r][i] * lam[i]; zq += 0.5 * qd[r] * dz * dz; }
+        let cp = 0; for (let i = 0; i < nl; i++) cp += lam[i] * eta[i] + 0.5 / g * (sv[i] + dot(F[i], lam) - eta[i]) ** 2;
+        loss += zq + cp / cfg.eps;
+      }
+      this.k++;
+      for (const key of Object.keys(grads)) {               // Adam (Algorithm 1, line 3)
+        const gk = grads[key] / cnt[key];
+        this.m[key] = cfg.b1 * (this.m[key] || 0) + (1 - cfg.b1) * gk;
+        this.v[key] = cfg.b2 * (this.v[key] || 0) + (1 - cfg.b2) * gk * gk;
+        const mh = this.m[key] / (1 - cfg.b1 ** this.k), vh = this.v[key] / (1 - cfg.b2 ** this.k);
+        this.r[key] = (this.r[key] || 0) - cfg.lr * mh / (Math.sqrt(vh) + 1e-12);
+      }
+      this.lossHist.push(loss);
+    }
   }
 
   // ---------------------------------------------------------------------------------------------- closed loop
@@ -686,14 +790,17 @@
       this.c3 = Object.assign({}, DEFAULTS.c3, md.c3, opts.c3);
       this.cost = Object.assign({}, md.cost, opts.cost);
       this.x0opt = Object.assign({}, md.x0, opts.x0);
+      this.adaptCfg = opts.adapt || null;
       this.reset();
     }
     reset(x0) {
       this.x = x0 ? x0.slice() : this.model.x0(this.pPlant, this.x0opt);
       this.t = 0; this.hist = []; this.last = null; this.lcs = null;
+      this.learner = this.adaptCfg ? new ResidualLearner(this.adaptCfg) : null;
     }
     solve() {
       this.lcs = buildLCS(this.model, this.x, this.pModel);
+      if (this.learner) this.learner.apply(this.lcs);
       const info = c3Solve(this.lcs, this.x, this.model.cost(this.cost, this.pModel), this.c3);
       info.planModes = info.LamProj.map((l) => contactModes(this.lcs, l));
       this.last = info;
@@ -702,14 +809,15 @@
     /* One control period. u given: hand control (no C3); else C3 chooses u. */
     step(uHand) {
       const info = uHand === undefined ? this.solve() : null;
-      const u = uHand === undefined ? info.u0 : [uHand];
+      const u = uHand === undefined ? info.u0 : (Array.isArray(uHand) ? uHand : [uHand]);
       const pp = Object.assign({}, this.pPlant, { dt: this.pModel.dt });
       const lcsP = buildLCS(this.model, this.x, pp);
       const r = plantStep(this.model, this.x, u, pp);
       const forces = contactForces(lcsP, r.lam), wrench = [0, 0];
       lcsP.contacts.forEach((ct) => { if (ct.normal) { const f = forces[ct.name]; for (let i = 0; i < 2; i++) wrench[i] += f.n * ct.normal[i] + (ct.tangent ? f.t * ct.tangent[i] : 0); } });
-      this.hist.push({ t: this.t, x: this.x.slice(), u: u.slice(), lam: r.lam, forces, wrench, modes: contactModes(lcsP, r.lam),
+      this.hist.push({ t: this.t, x: this.x.slice(), u: u.slice(), lam: r.lam, forces, wrench, modes: contactModes(lcsP, r.lam), rSnap: this.learner ? Object.assign({}, this.learner.r) : null,
         viol: info ? info.viol : NaN, comp: info ? info.comp : NaN, compLast: info && info.compHist ? info.compHist[info.compHist.length - 1] : NaN, time: info ? info.time : NaN, lcsP });
+      if (this.learner) this.learner.record(this.x.slice(), u.slice(), r.x.slice(), buildLCS(this.model, this.x, this.pModel));
       this.x = r.x; this.t += this.pModel.dt;
       if (uHand !== undefined) this.lcs = buildLCS(this.model, this.x, this.pModel);
       return info;
@@ -725,6 +833,6 @@
     }
   }
 
-  const api = { DEFAULTS, Push1D, PegInsert, MODELS, buildLCS, lemke, lcpResidual, plantStep, c3Solve, qpSolve, contactModes, contactForces, Sandbox, PROJECTIONS, PROJ_BLOCKS, getBBStats: () => bbStats, resetBBStats: () => { bbStats = { nodes: 0, calls: 0, capped: 0 }; } };
+  const api = { DEFAULTS, Push1D, PegInsert, MODELS, buildLCS, lemke, lcpResidual, plantStep, c3Solve, qpSolve, contactModes, contactForces, Sandbox, ResidualLearner, PROJECTIONS, PROJ_BLOCKS, getBBStats: () => bbStats, resetBBStats: () => { bbStats = { nodes: 0, calls: 0, capped: 0 }; } };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.LCSCore = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

@@ -684,6 +684,49 @@ Read this before starting work (and before re-investigating something "new").
       peak force 0.0 N for C3+ and Lemke; the planner moves sideways in the air, then drops). An upright peg with exact
       geometry needs no contact, so the solvers cannot differ. Making contact necessary needs a design choice (hole
       position error, a tilted peg, or limited lateral motion). Asked the user.
+- **2026-11-01 (later): pin insertion with a hole-position error; C3+ to the Push Anything code; online residual
+  learning (all JS, `web/lcs_sandbox/`; page v5, lesson 5 "Pin insertion").**
+  - **C3+ now follows the Push Anything code** (`DAIRLab/dairlib` branch `push_anything_dev`,
+    `examples/sampling_c3/anything/parameters/sampling_c3plus_options.yaml`, sparse-cloned to the scratchpad):
+    - admm_iter 3 + final QP, rho_scale 3, Anitescu contacts with 2 friction directions on planar contacts.
+    - g_x = g_u = 0 (x and u are not in consensus; my paper-based guess of a pass-through was wrong).
+    - G weights lam 0.4 / eta 0.2; projection weights u_lam 1000 / u_eta 1 (the projection keeps eta only if
+      eta > 31.6 lam).
+    - Final-QP weight 1000 on the end-effector-object contact (indices 0-3); N 7, dt 0.075.
+    - The projection rule (paper eq. 12) equals ours. Their `scale_lcs` is not reproduced, so the weights carry over
+      approximately.
+    - JS options added: `passthrough_xu`, `final_weight` / `final_contacts`, `g_eta_qp` (G eta weight, separate from
+      the projection's `w_eta`).
+    - Push: code settings -3.1 mm at 36 ms (our earlier C3+ -0.4 mm at 38 ms). Variants: rho0 0.13 / 1.2: +1.5 / -6.0;
+      w_eta 1e-4 / 1e-2 / 1: -3.5 / -1.4 / +0.6; growth 1.6: +1.1; 5+1 rounds: -4.8; no final weight: -5.7 mm.
+    - Earlier paper-based guess (pass-through, x10, rho0 0.1): +0.6 mm, but without the final weight -11.5 mm.
+    - Both C3+ variants are in the solver picker ("Push Anything" and "our settings").
+  - **Anitescu LCS option** (`formulation: "anitescu"`, `eps_c`): one force per friction-cone edge, F PSD (+ eps_c I).
+    Used by the peg planner; the push lessons keep Stewart-Trinkle. The truth plant stays Stewart-Trinkle.
+  - **Online residual learning (r_comp)** after Huang, Aydinoglu, Jin & Posa (`docs/research/adaptive_CI_MPC.pdf`):
+    buffer of 10, implicit loss, Adam every 2 steps.
+    - The loss grouping (1/eps)[lam'eta + 1/(2 gamma)|...|^2] is my reading of the extracted text, chosen because
+      it gives the paper's convexity condition gamma < sigma_min(F + F').
+    - Known-error test: the planner's hole 1 mm too deep -> the bottom rows learn -0.051 m/s (exact -0.050) within
+      ~1 s.
+    - Side effect: never-touched wall rows drift (up to 0.12 m/s), because a vertical wall's friction edges can also
+      explain vertical prediction errors (an attribution ambiguity of the constant-residual form).
+  - **Hole-offset grid** (planner's hole at 0, true hole at delta; peg 2 mm above the planner's hole; 3 s; 6 solver
+    configs x delta 1 / 2 / 2.5 / 3 / 4 mm x adaptation off/on): **adaptation changes no outcome, and no solver
+    changes an outcome.**
+    - delta 1 mm: in without contact (inside the 1 mm clearance).
+    - delta 2 mm: in, guided physically by the true chamfer (peak 4.5-9.5 N).
+    - delta >= 2.5 mm: stuck on the flat top for every solver (8.3-14.2 N).
+    - Solvers differ only in force: MIQP / ADMM / convex press ~40 % less than C3+ / LCP.
+    - Solve times: C3+ 12-26 ms, LCP ~50 ms, convex ~50 ms, ADMM ~570 ms, MIQP 3-17 s (branch-and-bound with 2-3
+      contacts).
+    - **Mechanism:** the planner's LCS holds only the contacts of its own geometry. Stuck on the true top, the planner
+      believes the peg is above its open hole: its LCS has no contact rows (2-5 ms solves), so C3 sees free space and
+      pushes down, and r_comp has no row to correct. A constant residual can shift contacts the model has; it cannot
+      add a missing surface or move a hole.
+    - So "CI-MPC adapts to imperfect contact" holds for state surprises within a correct model, not for geometry
+      errors. Fixing these needs a geometry estimate updated from contact (our hole belief / probing, stage E), which
+      is consistent with the 2026-10 finding "localization alone fixes 2-5 mm, C3 adds nothing on top".
 
 ### 2026-11-01 15:00: CI-MPC stage B2a CLOSED: v5 fails as registered (factory PASS, dev FAIL); stop rule applied
 - **v5 on fresh insertions** (`~/ci_mpc_runs/b2a5/`, 6/6 inserted; log `~/ci_mpc_runs/b2a5_score_v5.log`), scored once:

@@ -138,8 +138,9 @@ table.score tr.cur td { font-weight: 600; color: var(--accent); }
         <div class="panel plot"><p class="label">Contact forces (truth)</p><canvas id="p-force" width="560" height="295"></canvas></div>
         <div class="panel plot" id="box-modes"><p class="label">Planned contact mode, next N steps (grey open, green touching / sticking, orange sliding)</p><canvas id="p-modes" width="560" height="295"></canvas></div>
         <div class="panel plot" id="box-admm"><p class="label">ADMM rounds of the latest solve</p><canvas id="p-admm" width="560" height="295"></canvas></div>
+        <div class="panel plot" id="box-resid" hidden><p class="label">Learned r_comp per row (m/s; × dt = gap shift)</p><canvas id="p-resid" width="560" height="295"></canvas></div>
       </div>
-      <div class="panel">
+      <div class="panel" id="box-pairs">
         <p class="label">Contact pairs: in every row one side must be zero</p>
         <div class="scroll"><table class="pairs" id="pairs"></table></div>
       </div>
@@ -198,27 +199,31 @@ const KNOBS = {
               effect: { c3plus: "ρ₀ 0.01 / 0.1 / 1: −0.5 / −0.4 / +0.9 mm. Barely matters for this cube (it decides whether a 0.05 kg cube moves at all).",
                         miqp: "ρ₀ 0.01 / 0.1 / 1: +0.3 / −0.6 / −25 mm. Large ρ₀ locks in the first projection's modes: touches at 0.60 s instead of 0.32 s and stops short.",
                         qp: "ρ₀ 0.01 / 0.1 / 1: −89 / −36 / −75 mm. Worse in both directions.",
-                        lemke: "ρ₀ 0.01 / 0.1 / 1: −99 / −100 / −100 mm. No value makes it push." } },
+                        lemke: "ρ₀ 0.01 / 0.1 / 1: −99 / −100 / −100 mm. No value makes it push.",
+                        c3pa: "ρ₀ 0.13 / 0.4 / 1.2: +1.5 / −3.1 / −6.0 mm." } },
   rho_growth: { sec: "c3", f: "rho_growth", name: "ρ growth", sym: "×", unit: "", min: 1, max: 4, step: 0.1,
               what: "ρ is multiplied by this after every round, so later rounds enforce the modes harder.",
               where: "ρ ← ρ · growth after each projection.",
               effect: { c3plus: "growth 1.2 / 1.6 / 3: −0.6 / −0.4 / +1.8 mm; fast growth pushes harder (7.3 N peak) and overshoots slightly.",
                         miqp: "growth 1.2 / 1.6 / 3: −0.5 / −0.6 / −7.1 mm; fast growth freezes the modes early.",
-                        qp: "growth 1.2 / 1.6 / 3: −32 / −36 / −43 mm.", lemke: "growth 1.2 / 1.6 / 3: −100 mm each." } },
+                        qp: "growth 1.2 / 1.6 / 3: −32 / −36 / −43 mm.", lemke: "growth 1.2 / 1.6 / 3: −100 mm each.",
+                        c3pa: "growth 1.6 / 3: +1.1 / −3.1 mm. Without the final-QP weight: −5.7 mm." } },
   admm_iters: { sec: "c3", f: "admm_iters", name: "ADMM rounds", sym: "iters", unit: "", int: true, min: 1, max: 40, step: 1,
               what: "How many QP + projection rounds per solve. More rounds is not always better (try it).",
               where: "Length of the curve in the ADMM chart.",
               effect: { c3plus: "rounds 3 / 10 / 20: −4.9 / −0.4 / +3.7 mm at 34 / 39 / 114 ms. More rounds push harder (7.3 N) and overshoot.",
                         miqp: "rounds 3 / 10 / 20: −7.7 / −0.6 / −0.7 mm at 48 / 136 / 264 ms. Converged by 10.",
                         qp: "rounds 3 / 10 / 20: −39 / −36 / −36 mm at 24 / 69 / 119 ms. More rounds can't add the missing constraint.",
-                        lemke: "rounds 3 / 10 / 20: −99 / −100 / −100 mm." } },
+                        lemke: "rounds 3 / 10 / 20: −99 / −100 / −100 mm.",
+                        c3pa: "rounds 3+1 / 5+1 (the last is the final QP): −3.1 / −4.8 mm." } },
   dual_rescale: { sec: "c3", f: "dual_rescale", bool: true, name: "Dual rescale", sym: "ω /= growth",
               what: "Correct bookkeeping for the scaled dual ω when ρ grows. Off reproduces the 2026-10-26 bug in our C3: the rounds stop converging cleanly.",
               where: "ω ← ω / growth whenever ρ grows." },
   w_eta:    { sec: "c3", f: "w_eta", name: "Projection weight η : λ", sym: "w_η", unit: "", log: true, min: 1e-3, max: 100,
               what: "When each pair (λ, η) is snapped to 'one of them is zero', how much moving η costs compared with moving λ. λ is in N and η in m/s, so this is a units choice that changes which side gets zeroed.",
               where: "Weights in the projection and in the ρ penalty.",
-              effect: { c3plus: "w_η 0.1 / 1 / 10: −7.4 / −0.4 / −100 mm. At 10 every pair zeroes λ, so the plan has no force and never touches." } },
+              effect: { c3plus: "w_η 0.1 / 1 / 10: −7.4 / −0.4 / −100 mm. At 10 every pair zeroes λ, so the plan has no force and never touches.",
+                        c3pa: "w_η 0.0001 / 0.001 / 0.01 / 1: −3.5 / −3.1 / −1.4 / +0.6 mm. Their force-preferring 0.001 costs a little on this push." } },
   g_x:      { sec: "c3", f: "g_x", name: "State weight in the projection", sym: "g_x", unit: "", log: true, min: 0.01, max: 1e5,
               what: "How expensive it is for the projection to move the planned state (positions and speeds) compared with moving a force. Large: the plan's states are kept and complementarity is restored by changing forces.",
               where: "Weight on x in the projection metric U (and in the QP's consensus term).",
@@ -237,6 +242,15 @@ const KNOBS = {
               what: "Weight of λᵀFλ, the part of λᵀη that depends on λ alone. Larger κ makes force more expensive in the projection.",
               where: "Quadratic term on λ in the QP projection.",
               effect: { qp: "κ 0.01 / 0.1 / 1 / 10: −36 / −37 / −48 / −98 mm. More κ, less push; no value makes the plan respect friction." } },
+  hole_dx:  { sec: "plant", f: "hx", name: "Hole error", sym: "δ", unit: "mm", scale: 1000, min: 0, max: 0.004, step: 0.0005, resets: true,
+              what: "How far the true hole is from where the planner believes it is (to the right). The planner's model never changes.",
+              where: "Only the plant's geometry; the planner's LCS uses x = 0." },
+  adapt:    { sec: "adapt", bool: true, name: "Learn r_comp online", sym: "adaptation", resets: true,
+              what: "Fit a constant residual on every complementarity row from the last 10 steps (Adam, every 2 steps), and add it to the planner's LCS.",
+              where: "0 ≤ λ ⊥ Ex + Fλ + Hu + c + r_comp ≥ 0. Rows that appear later start at 0." },
+  adapt_lr: { sec: "adapt", f: "lr", name: "Learning rate", sym: "ξ", unit: "", log: true, min: 1e-4, max: 0.1, resets: true,
+              what: "Adam step size. r_comp is in m/s on the gap rows (× dt = 0.02 s gives the shift in metres).",
+              where: "Residual update." },
   mu_model: { sec: "model", f: "mu_table", name: "Planner's table friction", sym: "μ model", unit: "", min: 0, max: 1.2, step: 0.05,
               what: "The friction coefficient C3 believes in when it builds its LCS.", where: "<code>c</code> of the planner's <code>table.cone</code> row." },
   mu_plant: { sec: "plant", f: "mu_table", name: "True table friction", sym: "μ plant", unit: "", min: 0, max: 1.2, step: 0.05,
@@ -266,7 +280,15 @@ const KNOBS = {
 // ------------------------------------------------------------------------------------------- solvers
 // Scoreboard: measured with lcs_core.js in node, default push (100 mm goal, 4 s), each solver at its own defaults.
 const SOLVERS = {
-  c3plus: { name: "C3+", long: "C3+ closed form", origin: "C3+ paper (Push Anything); our default", consensus: "λ and η (x, u pass through)", knobs: ["w_eta"], defaults: { w_eta: 1 },
+  c3pa: { name: "C3+ (Push Anything)", long: "C3+, Push Anything settings", projection: "c3plus", origin: "dairlib push_anything_dev settings", consensus: "λ and η", knobs: ["w_eta"],
+    defaults: (m) => ({ admm_iters: 4, rho_growth: 3, rho0: 0.4, g_eta_qp: 0.5, w_eta: 0.001, final_weight: 1000, final_contacts: m === "peg" ? "all" : ["stick"], passthrough_xu: false }),
+    proj: `per pair (λ°, η°) = (λ + ω_λ, η + ω_η):
+  (0, η°)  if η° ≥ 0 and η° ≥ √(u_λ/u_η)·λ°
+  (λ°, 0)  if λ° ≥ 0 and η° < √(u_λ/u_η)·λ°
+  (0, 0)   otherwise        (paper eq. 12)`,
+    how: "From sampling_c3plus_options.yaml (dairlib branch push_anything_dev): 3 ADMM iterations + a final QP, ρ × 3 per iteration, G weights λ 0.4 / η 0.2 (ρ₀ 0.4, G η/λ 0.5), projection weights u_λ 1000 / u_η 1 (w_η = 0.001: a pair keeps η only if η > 31.6·λ), final-QP weight 1000 on the end-effector–object contact (on the peg: all contacts), Anitescu contacts. Their LCS rescaling (scale_lcs) is not reproduced, so weights carry over approximately.",
+    score: ["−3.1 mm", "0.04 s", "5.5 N", "36 ms"] },
+  c3plus: { name: "C3+ (our settings)", long: "C3+, our earlier settings", origin: "same rule; 10 rounds, ρ ×1.6", consensus: "λ and η", knobs: ["w_eta"], defaults: { w_eta: 1 },
     proj: `per pair (a, b) = (λ + ω_λ, η + ω_η):
   keep λ, η = 0  if min(a,0)² + w_η·b²
                     ≤ a² + w_η·min(b,0)²
@@ -284,7 +306,7 @@ const SOLVERS = {
            + κ/2 · λᵀFλ
   s.t. λ ≥ 0,  η = Ex + Fλ + Hu + c ≥ 0
   no "λᵢ = 0 or ηᵢ = 0": only discouraged`,
-    how: "One small convex QP per plan step. The C3 paper writes the λ terms as α/2‖λ − λ̄‖²_F + (1−α)/2‖λ‖²_F and requires F ⪰ 0, i.e. the Anitescu LCS. Our LCS is Stewart–Trinkle (F not PSD; the slip variable γ makes that QP unbounded), so this version keeps a λ weight and κ scales λᵀFλ. It runs outside the method's assumptions; the Anitescu LCS is not in the sandbox yet.",
+    how: "One small convex QP per plan step. The C3 paper writes the λ terms as α/2‖λ − λ̄‖²_F + (1−α)/2‖λ‖²_F and requires F ⪰ 0, i.e. the Anitescu LCS. The push lessons use Stewart–Trinkle (F not PSD; the slip variable γ makes that QP unbounded), so this version keeps a λ weight and κ scales λᵀFλ. The pin-insertion lesson uses the Anitescu LCS, where the method's assumption holds.",
     score: ["−35.6 mm", "0.12 s", "2.1 N", "69 ms"] },
   admm: { name: "ADMM", long: "ADMM projection", origin: "C3 paper (c), heuristic", consensus: "x, u and λ", knobs: ["g_x", "admm_in_rho", "admm_in_iters"], defaults: { g_x: 1, admm_in_rho: 10, admm_in_iters: 100 },
     proj: `the MIQP problem as a QCQP:
@@ -301,7 +323,8 @@ the quadratic one projected exactly`,
     how: "One small LCP per plan step: the forces the physics would produce for the planned state and input (the paper's limit of U with no weight on λ). The paper's (c) ADMM projection is not in the sandbox.",
     score: ["−100 mm (no motion)", "0.54 s", "0.73 N", "116 ms"] },
 };
-const SOLVER_ORDER = ["c3plus", "miqp", "lemke", "admm", "qp"];
+const SOLVER_ORDER = ["c3pa", "c3plus", "miqp", "lemke", "admm", "qp"];
+const solverDefaults = (k) => { const d = SOLVERS[k].defaults; return typeof d === "function" ? d(sb.model.name) : d; };
 
 // ------------------------------------------------------------------------------------------- lessons
 const LESSONS = [
@@ -334,18 +357,33 @@ const LESSONS = [
       { b: "Expensive effort", s: "R = 1: C3 pushes with 0.38 N, below the 0.78 N friction limit, so the cube never moves.", set: { r: 1 } },
       { b: "Far goal", s: "Goal at 160 mm: reached within 0.5 mm.", set: { goal: 0.16 } },
     ] },
-  { id: "proj", title: "Projection step", solverPicker: true, showPlan: true, showADMM: true, autorun: true,
+  { id: "proj", title: "Projection step", solver: "c3pa", solverPicker: true, showPlan: true, showADMM: true, autorun: true,
     knobs: ["rho0", "rho_growth", "admm_iters"],
-    intro: `<p>C3 cannot try every combination of contact modes. It splits the problem in two and lets the halves agree (the <b>consensus form</b>): a QP that plans with the dynamics but ignores "one side must be zero", and a <b>projection</b> that snaps the plan onto the complementarity set. The projection is where the five solvers differ: the C3 paper's four projections (MIQP, LCP, ADMM, convex) and the later C3+.</p>`,
+    intro: `<p>C3 cannot try every combination of contact modes. It splits the problem in two and lets the halves agree (the <b>consensus form</b>): a QP that plans with the dynamics but ignores "one side must be zero", and a <b>projection</b> that snaps the plan onto the complementarity set. The projection is where the solvers differ: the C3 paper's four projections (MIQP, LCP, ADMM, convex) and the later C3+, here with the Push Anything code's settings and with our earlier settings.</p>`,
     watch: "Pick a solver and press Run. Watch the stick: when does it touch, how hard does it push, does the cube reach the blue line? The ADMM chart shows how far each round's plan still violates λ ⊥ η.",
     tries: [
-      { b: "C3+", s: "Closed form per pair: touches at 0.04 s, pushes hard (6.6 N peak), ends 0.4 mm short.", set: { proj: "c3plus" } },
+      { b: "C3+ (Push Anything)", s: "Their settings (3 rounds + final QP, force-preferring projection): ends 3.1 mm short, 36 ms per solve.", set: { proj: "c3pa" } },
+      { b: "C3+ (our settings)", s: "Same projection rule, 10 rounds, equal weights: touches at 0.04 s, pushes hard (6.6 N peak), ends 0.4 mm short.", set: { proj: "c3plus" } },
       { b: "MIQP", s: "Exact nearest valid point: touches later (0.32 s), pushes gently (2.9 N), ends 0.6 mm short; 3× slower.", set: { proj: "miqp" } },
       { b: "ADMM projection", s: "Heuristic QCQP solve: gets close (2.4 mm short) but its projections are not exactly complementary, and it is the slowest here.", set: { proj: "admm" } },
       { b: "Convex projection", s: "No complementarity constraint: the plan keeps full friction while sliding, so it underpushes and stops 36 mm short.", set: { proj: "qp" } },
       { b: "LCP projection", s: "Forces only where the planned state already allows them: pushes 0.73 N, just under the 0.78 N friction limit; the cube never moves.", set: { proj: "lemke" } },
       { b: "MIQP, state locked", s: "g_x = 10⁴: the projection may not move the planned state, so it cuts force instead. Stops 78 mm short.", set: { proj: "miqp", g_x: 1e4 } },
-      { b: "C3+, w_η = 10", s: "Zeroing λ becomes the cheap choice in every pair: the plan never touches the cube.", set: { proj: "c3plus", w_eta: 10 } },
+      { b: "C3+ (ours), w_η = 10", s: "Zeroing λ becomes the cheap choice in every pair: the plan never touches the cube.", set: { proj: "c3plus", w_eta: 10 } },
+    ] },
+  { id: "peg", title: "Pin insertion", solver: "c3pa", solverPicker: true, showPlan: true, showADMM: true, autorun: true,
+    sandbox: () => ({ model: "peg", pModel: { formulation: "anitescu", eps_c: 1e-3 }, pPlant: { hx: 0.003 }, x0: { offset: 0, height: 0.002 } }),
+    knobs: ["hole_dx", "adapt", "adapt_lr"],
+    intro: `<p>An 8 mm peg, held upright, goes into a 10 mm hole with a 1.5 mm chamfer. The planner believes the hole is at x = 0 (dashed outline); the true hole is shifted by the <b>hole error</b> (like the 2 mm camera error of stage A). The peg starts 2 mm above the planner's hole.</p>
+<p>The planner builds its LCS from its own geometry, so its chamfer and walls sit where it believes the hole is. <b>Adaptation</b> adds the online residual learning of Huang, Aydinoglu, Jin &amp; Posa (2024): a learned constant r_comp on each complementarity row, fitted to the last 10 steps, needs the Anitescu contact model, which the planner uses here.</p>`,
+    watch: "Watch where the peg first touches, whether it gets in, and whether the residual plot moves.",
+    tries: [
+      { b: "1 mm error", s: "Within the 1 mm clearance: every solver drops straight in without touching.", set: { hole_dx: 0.001 } },
+      { b: "2 mm error", s: "The true chamfer catches a corner and guides the peg in physically (5–10 N peak); the planner is not needed for that.", set: { hole_dx: 0.002 } },
+      { b: "3 mm error", s: "A corner lands on the flat top. The planner thinks the peg is over its open hole, so its LCS has no contact rows (solves take 2–3 ms) and it keeps pushing down: stuck at 8–14 N, every solver.", set: { hole_dx: 0.003 } },
+      { b: "3 mm, adaptation on", s: "Nothing is learned: a residual can only shift rows the planner's LCS already has, and here it has none. Still stuck.", set: { hole_dx: 0.003, adapt: true } },
+      { b: "2 mm, adaptation on", s: "Learns residuals on the wall rows (up to 0.1 m/s) while the chamfer guides the peg in; the outcome is the same as without.", set: { hole_dx: 0.002, adapt: true } },
+      { b: "No error", s: "Exact geometry: the planner moves in free air and drops in without touching anything.", set: { hole_dx: 0 } },
     ] },
   { id: "mismatch", title: "Wrong model", knobs: ["mu_model", "mu_plant", "m_model", "m_plant"], showPlan: true, autorun: true,
     intro: `<p>On the robot, the planner's model is never exact. Here the truth simulator (plant) and C3's model have their own friction and mass. C3 only sees the measured state, and replans every step.</p>`,
@@ -368,13 +406,17 @@ let lesson = LESSONS[0], sb = null, uHand = 0.5, running = false, activeTry = nu
 const $ = (id) => document.getElementById(id);
 const MODE_WORD = { open: "open", stick: "sticking", slide: "sliding", contact: "touching" };
 
+let adaptLr = 2e-3;
 function freshSandbox() {
-  sb = new L.Sandbox();
+  sb = new L.Sandbox(lesson.sandbox ? lesson.sandbox() : {});
+  if (lesson.solver) setKnob("proj", lesson.solver);
   uHand = KNOBS.u.def;
 }
 function getKnob(k) {
   const K = KNOBS[k];
   if (K.sec === "hand") return uHand;
+  if (k === "adapt") return !!sb.adaptCfg;
+  if (k === "adapt_lr") return adaptLr;
   if (K.sec === "both" || K.sec === "model") return sb.pModel[K.f];
   if (K.sec === "plant") return sb.pPlant[K.f];
   return (K.sec === "cost" ? sb.cost : sb.c3)[K.f];
@@ -382,7 +424,9 @@ function getKnob(k) {
 function setKnob(k, v) {
   const K = KNOBS[k];
   if (K.sec === "hand") uHand = v;
-  else if (k === "proj") { sb.c3.projection = v; Object.assign(sb.c3, SOLVERS[v].defaults); }
+  else if (k === "adapt") sb.adaptCfg = v ? { lr: adaptLr, qd: [0, 0, 1e3, 1e3] } : null;
+  else if (k === "adapt_lr") { adaptLr = v; if (sb.adaptCfg) sb.adaptCfg.lr = v; }
+  else if (k === "proj") { sb.solverKey = v; Object.assign(sb.c3, L.DEFAULTS.c3, (sb.model.defaults || {}).c3 || {}, solverDefaults(v), { projection: SOLVERS[v].projection || v }); }
   else if (K.sec === "both") { sb.pModel[K.f] = v; sb.pPlant[K.f] = v; }
   else if (K.sec === "model") sb.pModel[K.f] = v;
   else if (K.sec === "plant") sb.pPlant[K.f] = v;
@@ -402,8 +446,7 @@ function knobDisplay(k, v) {
 }
 
 function resetSim() {
-  const x0 = lesson.hand ? sb.model.x0(sb.pPlant, lesson.gap) : sb.model.x0(sb.pPlant);
-  sb.reset(x0);
+  if (lesson.hand) sb.reset(sb.model.x0(sb.pPlant, lesson.gap)); else sb.reset();
   if (lesson.hand) sb.lcs = L.buildLCS(sb.model, sb.x, sb.pModel); else sb.solve();
   draw();
 }
@@ -423,7 +466,7 @@ function renderLesson() {
   const el = $("lesson");
   const idx = LESSONS.indexOf(lesson) + 1;
   let h = `<p class="label">Lesson ${idx} of ${LESSONS.length}</p><h2>${lesson.title}</h2>${lesson.intro}`;
-  const cur = sb.c3.projection, SV = SOLVERS[cur];
+  const cur = sb.solverKey || sb.c3.projection, SV = SOLVERS[cur];
   if (lesson.solverPicker) {
     if (lesson.id === "proj") h += `<p class="label">Consensus form</p><pre class="consensus">minimize  Σₖ cost(xₖ, uₖ)   over z = (x, u, λ, η)
 s.t.  z ∈ 𝒟   x⁺ = Ax + Bu + Dλ + d
@@ -445,6 +488,14 @@ then apply u₀ of the last QP</pre>`;
       SOLVER_ORDER.map((k) => `<tr class="${k === cur ? "cur" : ""}"><td>${SOLVERS[k].name}</td>` + SOLVERS[k].score.map((v) => `<td class="num">${v}</td>`).join("") + `</tr>`).join("") +
       `</table></div><p class="where" style="margin:4px 0 10px">Default push to 100 mm, 4 s, each solver at its own defaults; solve time measured in node (the browser is similar). *ADMM timed with 9 runs in parallel, which inflates times about 1.5×.</p>`;
   }
+  if (lesson.id === "peg") {
+    const G = { c3pa: ["in, no touch", "in · 9.5 N", "stuck · 14 N", "12–24 ms"], c3plus: ["in, no touch", "in · 9.5 N", "stuck · 14 N", "21–26 ms"],
+      miqp: ["in", "in · 4.8 N", "stuck · 8.7 N", "3–17 s"], lemke: ["in, no touch", "in · 9.5 N", "stuck · 14 N", "43–55 ms"],
+      admm: ["in, no touch", "in · 4.8 N", "stuck · 8.7 N", "~570 ms"], qp: ["in, no touch", "in · 4.5 N", "stuck · 8.3 N", "~50 ms"] };
+    h += `<div class="scroll"><table class="pairs score"><tr><th>solver</th><th>error 1 mm</th><th>2 mm</th><th>2.5–4 mm</th><th>solve</th></tr>` +
+      SOLVER_ORDER.map((k) => `<tr class="${k === cur ? "cur" : ""}"><td>${SOLVERS[k].name}</td>` + G[k].map((v) => `<td class="num">${v}</td>`).join("") + `</tr>`).join("") +
+      `</table></div><p class="where" style="margin:4px 0 10px">3 s from 2 mm above the planner's hole; peak = largest contact force. <b>Adaptation on or off gives the same outcome in every cell.</b> Solvers differ only in how hard they press, never in whether the peg gets in. Measured in node, several runs in parallel.</p>`;
+  }
   h += `<p class="watch">${lesson.watch}</p>`;
   if (lesson.tries.length) {
     h += `<p class="label">Try this</p><div class="tries">` + lesson.tries.map((t, i) =>
@@ -463,7 +514,7 @@ then apply u₀ of the last QP</pre>`;
   }
   h += `</div>`;
   const shown = new Set(lesson.knobs);
-  if (lesson.id !== "all") h += `<p class="fixed">Everything else stays at its default; lesson 6 has every knob.</p>`;
+  if (lesson.id !== "all") h += `<p class="fixed">Everything else stays at its default; the last lesson has every knob.</p>`;
   el.innerHTML = h;
   for (const k of lessonKnobs()) {
     const K = KNOBS[k], inp = $("k-" + k);
@@ -472,7 +523,7 @@ then apply u₀ of the last QP</pre>`;
       if (K.int) v = Math.round(v);
       setKnob(k, v);
       $("v-" + k).textContent = knobDisplay(k, v);
-      onKnobChange();
+      onKnobChange(k);
     });
   }
   el.querySelectorAll("[data-solver]").forEach((b) => b.addEventListener("click", () => {
@@ -482,7 +533,7 @@ then apply u₀ of the last QP</pre>`;
   void shown;
 }
 function lessonKnobs() {
-  if (lesson.id === "proj") return [...SOLVERS[sb.c3.projection].knobs, ...lesson.knobs];
+  if (lesson.id === "proj" || lesson.id === "peg") return [...lesson.knobs, ...SOLVERS[sb.solverKey || sb.c3.projection].knobs];
   return lesson.knobs;
 }
 function syncKnobs() {
@@ -508,10 +559,14 @@ function enterLesson(ls) {
   renderTabs(); renderLesson();
   $("box-modes").hidden = !ls.showPlan; $("box-admm").hidden = !ls.showADMM; $("box-lcs").hidden = !ls.showLCS;
   $("legend-plan").hidden = !ls.showPlan;
+  const peg = ls.id === "peg";
+  $("box-pairs").hidden = peg; $("box-resid").hidden = !peg;
+  $("scene").style.aspectRatio = peg ? "1.25 / 1" : "";
   resetSim();
   setRunning(!!ls.autorun);
 }
-function onKnobChange() {
+function onKnobChange(k) {
+  if (k && KNOBS[k].resets) { resetSim(); return; }
   if (!running) {
     if (lesson.hand) sb.lcs = L.buildLCS(sb.model, sb.x, sb.pModel); else sb.solve();
     draw();
@@ -682,13 +737,13 @@ function drawPlots() {
 }
 function drawModes() {
   const [ctx, W, H] = prep($("p-modes"));
-  const pm = sb.last.planModes, names = ["stick", "table"], padL = 64, padT = 12, padB = 34;
+  const pm = sb.last.planModes, names = [...new Set(pm.flatMap((m) => Object.keys(m)))], padL = sb.model.name === "peg" ? 120 : 64, padT = 12, padB = 34;
   const cw = (W - padL - 10) / pm.length, rh = (H - padT - padB) / names.length;
   const col = { open: css("--open"), stick: css("--stick"), contact: css("--stick"), slide: css("--slide") };
   ctx.font = "600 13px Archivo, sans-serif"; ctx.textAlign = "right"; ctx.fillStyle = css("--muted");
   names.forEach((nm, r) => {
     ctx.fillStyle = css("--muted"); ctx.fillText(nm, padL - 8, padT + r * rh + rh / 2 + 4);
-    pm.forEach((m, k) => { ctx.fillStyle = col[m[nm]]; ctx.fillRect(padL + k * cw + 1, padT + r * rh + 2, cw - 2, rh - 4); });
+    pm.forEach((m, k) => { ctx.fillStyle = col[m[nm] || "open"]; ctx.fillRect(padL + k * cw + 1, padT + r * rh + 2, cw - 2, rh - 4); });
   });
   ctx.fillStyle = css("--muted"); ctx.font = "12px 'IBM Plex Mono', monospace"; ctx.textAlign = "center";
   pm.forEach((_, k) => { if (k % Math.ceil(pm.length / 10) === 0) ctx.fillText(`${k}`, padL + k * cw + cw / 2, H - padB + 16); });
@@ -717,6 +772,86 @@ function drawPairs() {
       <td><span class="chip ${mode}">${mtxt}</span></td></tr>`;
   });
   $("pairs").innerHTML = rows;
+}
+
+
+// ------------------------------------------------------------------------------------------- pin insertion drawing
+function drawScenePeg() {
+  const [ctx, W, H] = prep($("scene"));
+  const ink = css("--ink"), muted = css("--muted"), plan = css("--plan"), fc = css("--finger");
+  const pp = sb.pPlant, pm = sb.pModel, mm = 1e-3;
+  const zmax = 7 * mm, zmin = -pp.D - 3 * mm, xhalf = 0.5 * (zmax - zmin) * W / H, xmin = -xhalf, xmax = xhalf;
+  const sx = W / (xmax - xmin), X = (x) => (x - xmin) * sx, Z = (z) => (zmax - z) * sx;
+  const outline = (p) => [[xmin, 0], [p.hx - p.H - p.ch, 0], [p.hx - p.H, -p.ch], [p.hx - p.H, -p.D], [p.hx + p.H, -p.D], [p.hx + p.H, -p.ch], [p.hx + p.H + p.ch, 0], [xmax, 0]];
+  // true workpiece
+  const o = outline(pp);
+  ctx.fillStyle = css("--cube"); ctx.strokeStyle = css("--cube-edge"); ctx.lineWidth = 1.5;
+  ctx.beginPath(); o.forEach(([x, z], i) => (i ? ctx.lineTo(X(x), Z(z)) : ctx.moveTo(X(x), Z(z)))); ctx.lineTo(X(xmax), H); ctx.lineTo(X(xmin), H); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); o.forEach(([x, z], i) => (i ? ctx.lineTo(X(x), Z(z)) : ctx.moveTo(X(x), Z(z)))); ctx.stroke();
+  // the planner's hole
+  if (Math.abs(pm.hx - pp.hx) > 1e-6 || pm.D !== pp.D) {
+    ctx.strokeStyle = plan; ctx.setLineDash([6, 4]); ctx.lineWidth = 1.5;
+    ctx.beginPath(); outline(pm).forEach(([x, z], i) => (i ? ctx.lineTo(X(x), Z(z)) : ctx.moveTo(X(x), Z(z)))); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = plan; ctx.font = "600 12px Archivo, sans-serif"; ctx.textAlign = "center";
+    ctx.fillText("planner's hole", X(pm.hx), Z(-pm.D) + 16);
+  }
+  ctx.fillStyle = css("--cube-edge"); ctx.font = "600 12px Archivo, sans-serif"; ctx.textAlign = "center";
+  ctx.fillText("true hole", X(pp.hx), Z(-pp.D) - 6);
+  // plan ghosts (tip outlines)
+  if (sb.last && sb.last.X) {
+    const P = sb.last.X;
+    for (let k = 1; k < P.length; k++) {
+      ctx.globalAlpha = 0.5 * (1 - k / P.length) + 0.08; ctx.strokeStyle = plan; ctx.lineWidth = 1.2;
+      ctx.strokeRect(X(P[k][0] - pm.r), Z(P[k][1] + 2 * pm.r), 2 * pm.r * sx, 2 * pm.r * sx);
+    }
+    ctx.globalAlpha = 1;
+  }
+  // peg
+  const [x, z] = sb.x;
+  ctx.fillStyle = fc; ctx.globalAlpha = 0.85;
+  ctx.fillRect(X(x - pp.r), 0, 2 * pp.r * sx, Z(z)); ctx.globalAlpha = 1;
+  ctx.fillStyle = muted; ctx.font = "600 12px Archivo, sans-serif"; ctx.textAlign = "left"; ctx.fillText("peg", X(x + pp.r) + 6, 16);
+  // contact forces of the last plant step
+  const last = sb.hist[sb.hist.length - 1];
+  if (last) {
+    const FS = 14; // px per N
+    for (const ct of last.lcsP.contacts) {
+      const f = last.forces[ct.name], m = last.modes[ct.name];
+      if (!f || f.n < 1e-4) continue;
+      const fx = f.n * ct.normal[0] + f.t * ct.tangent[0], fz = f.n * ct.normal[1] + f.t * ct.tangent[1];
+      const px = X(ct.point[0]), pz = Z(ct.point[1]);
+      arrow(ctx, px, pz, px + fx * FS, pz - fz * FS, css("--" + (m === "slide" ? "slide" : "stick")), 2.5);
+    }
+  }
+  // ruler
+  ctx.fillStyle = muted; ctx.font = "11px 'IBM Plex Mono', monospace"; ctx.textAlign = "center";
+  for (let v = -20; v <= 20; v += 5) if (Math.abs(v * mm) < xhalf - 1e-4) ctx.fillText(`${v}`, X(v * mm), H - 6);
+}
+function drawStatusPeg() {
+  const info = sb.last, p = sb.pPlant;
+  $("readout").textContent = `t ${sb.t.toFixed(2)} s · depth ${(-sb.x[1] * 1000).toFixed(1)} / ${(p.D * 1000).toFixed(0)} mm · off true axis ${((sb.x[0] - p.hx) * 1000).toFixed(2)} mm · solve ${info ? (info.time * 1000).toFixed(0) : "–"} ms`;
+  if (!running) drawMats();
+}
+function drawPlotsPeg() {
+  const h = sb.hist, t = h.map((e) => e.t);
+  const plan = css("--plan"), fc = css("--finger"), slide = css("--slide"), muted = css("--muted"), stick = css("--stick");
+  plotLines($("p-pos"), [{ name: "tip x", x: t, y: h.map((e) => e.x[0] * 1000), c: plan }, { name: "tip z", x: t, y: h.map((e) => e.x[1] * 1000), c: fc }],
+    { xlabel: "time [s]  ·  mm  (dashed: true hole x, bottom)", xmin: 0, hlines: [{ y: sb.pPlant.hx * 1000, c: plan }, { y: -sb.pPlant.D * 1000, c: muted }] });
+  plotLines($("p-force"), [{ name: "contact force Fz", x: t, y: h.map((e) => e.wrench[1]), c: stick }, { name: "Fx", x: t, y: h.map((e) => e.wrench[0]), c: slide }],
+    { xlabel: "time [s]  ·  N on the peg", xmin: 0 });
+  if (sb.last) {
+    const vh = sb.last.violHist, ch = sb.last.compHist;
+    plotLines($("p-admm"), [{ name: "plan breaks λ ⊥ η by", x: ch.map((_, i) => i + 1), y: ch, c: plan, dots: true },
+      { name: "|z − δ|", x: vh.map((_, i) => i + 1), y: vh, c: muted, dots: true }], { log: true, xlabel: "ADMM round  ·  log scale", xmin: 1, xmax: Math.max(vh.length, 2) });
+  }
+  if (sb.last && sb.last.planModes) drawModes();
+  const snaps = h.filter((e) => e.rSnap), fin = snaps.length ? snaps[snaps.length - 1].rSnap : {};
+  if (Object.keys(fin).length) {
+    const keys = Object.keys(fin).sort((a, b) => Math.abs(fin[b]) - Math.abs(fin[a])).slice(0, 4);
+    const pal = [plan, fc, slide, stick];
+    plotLines($("p-resid"), keys.map((k, i) => ({ name: k, x: snaps.map((e) => e.t), y: snaps.map((e) => e.rSnap[k] || 0), c: pal[i] })),
+      { xlabel: "time [s]  ·  m/s", xmin: 0 });
+  } else { const [ctx, W, H] = prep($("p-resid")); ctx.fillStyle = css("--muted"); ctx.font = "13px 'Source Serif 4', serif"; ctx.fillText(sb.adaptCfg ? "Adaptation on; nothing learned yet (no contact rows in the planner's LCS)." : "Adaptation off.", 12, 24); }
 }
 
 // LCS matrices with explanations
@@ -779,6 +914,7 @@ function drawMats() {
 }
 
 function draw() {
+  if (sb.model.name === "peg") { drawScenePeg(); drawPlotsPeg(); drawStatusPeg(); return; }
   drawScene(); drawPlots(); drawPairs();
   if (!running) drawMats(); else if (lesson.showLCS && sb.hist.length % 10 === 0) drawMats();
   const info = sb.last;
