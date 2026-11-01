@@ -728,6 +728,39 @@ Read this before starting work (and before re-investigating something "new").
       errors. Fixing these needs a geometry estimate updated from contact (our hole belief / probing, stage E), which
       is consistent with the 2026-10 finding "localization alone fixes 2-5 mm, C3 adds nothing on top".
 
+### 2026-11-01 19:20: LCS sandbox: C3+ "our settings" vs Push Anything code settings on the push grid + held-out
+- **Result: ours wins 11/12 grid cases and 10/12 held-out; the driver is rho0 (0.1 vs 0.4), not the projection
+  weight.** Push (1D, Stewart-Trinkle, model = plant unless noted), |final cube x error|:
+
+  | setup | grid n<5 mm | grid med / sum [mm] | held-out n<5 mm | held-out med / sum [mm] |
+  |---|---|---|---|---|
+  | ours (10 rounds, rho0 0.1, x1.6, w_eta 1) | **8/12** | **0.9** / 88.7 | **10/12** | **0.5** / 70.9 |
+  | Push Anything code (3+1, rho0 0.4, x3, w_eta 0.001, final w 1000) | 6/12 | 5.2 / 176.4 | 9/12 | 3.5 / 83.9 |
+  | PA, w_eta 1 | 5/12 | 6.3 / 183.4 | 9/12 | 2.5 / 87.3 |
+  | PA, rho0 0.1 | **8/12** | 3.2 / **84.8** | 8/12 | 2.7 / 92.6 |
+  | PA, growth 1.6 | 5/12 | 5.3 / 138.1 | 8/12 | 2.5 / 88.1 |
+  | PA, 10 rounds | 1/12 | 19.9 / 328.4 | 1/12 | 9.2 / 116.7 |
+  | PA, final weight 1 | 5/12 | 8.6 / 206.4 | 2/12 | 5.7 / 85.2 |
+  | PA, G eta 1 | 6/12 | 6.7 / 200.2 | 8/12 | 4.4 / 75.8 |
+  | ours + final weight 1000 | 7/12 | 4.8 / 86.3 | 6/12 | 4.7 / 138.9 |
+
+  - Grid: m {0.05, 0.2, 0.5, 1} x mu {0.2, 0.4, 0.8}, 3 s. Held-out (fixed before running), 4 s: model mu .3 /
+    plant .5 and .5 / .3, model m .2 / plant .4 and .4 / .2, mu 0.1, m .1 mu .6, Anitescu planner LCS, goal 0.05 /
+    0.15 / 0.2 m, start gap 5 / 50 mm.
+  - PA stops short almost everywhere (-2 to -5 mm on easy cases, heavy cubes m 1: -12 / -34 / -81 vs ours -0 / -18 /
+    -45). Its only wins are the 2 overshoot cases (model mu > plant, mu 0.1: +22 / +27 vs ours +31 / +35) and m 0.05
+    mu 0.2 (-0.5 vs +7.9): the same short bias pushes less, and the finger cannot pull a cube back.
+  - **Mechanism:** a high starting rho locks the "push less" mode in the first rounds (the same lock found for rho0 1
+    on 2026-10-30). Only rho0 0.4 -> 0.1 brings PA to our grid score; 10 rounds at x3 (rho 0.4 -> 7900) locks even
+    harder (1/12). w_eta 1 only flips the sign of the small errors on easy cases.
+  - *Correction* of my earlier answer ("the main lever is the projection weight"): that holds on the default push
+    only (-3.1 -> +0.6 mm). Across the grid it changes nothing (5/12 vs 6/12).
+  - Caveats: rho0 0.1 was picked on this grid, so "PA, rho0 0.1" on the grid is in sample; on held-out it does not
+    beat PA (sum 92.6 vs 83.9, med 2.7 vs 3.5). Ours still leads on held-out, but the margin there is median 0.5 vs
+    3.5 mm on cases that all finish within 5 mm. Their scale_lcs is not reproduced. Solve times are not comparable
+    (16 runs in parallel, 30-230 ms). On the peg both give identical outcomes (hole-offset grid above).
+  - Script: `web/lcs_sandbox/c3plus_compare.js` (`ONLY=ours,pa,...`, one job index per call).
+
 ### 2026-11-01 15:00: CI-MPC stage B2a CLOSED: v5 fails as registered (factory PASS, dev FAIL); stop rule applied
 - **v5 on fresh insertions** (`~/ci_mpc_runs/b2a5/`, 6/6 inserted; log `~/ci_mpc_runs/b2a5_score_v5.log`), scored once:
 
