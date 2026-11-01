@@ -660,6 +660,32 @@ Read this before starting work (and before re-investigating something "new").
   (F not PSD). That is outside the method's assumptions, and it explains the unbounded QP I took for a dairlib quirk.
   (c) is not implemented. Page labels corrected (v3).
 
+### 2026-11-01: CI-MPC stage B2a v5, pre-registered (before any v5 data; user approved option (a) via src-5a)
+- **Model under test = arm model + contact model together (shared credit).** v4 + the arm friction tanh width
+  **0.2 mm/s** (`--arm-veps 2e-4`), chosen by the free-space arm data (the narrowest width without a worse free-space
+  fit), not by the contact score. **No contact friction** (`--mu 0`: it loses at this width on development data).
+  **The no-contact baseline uses the same 0.2 mm/s arm**, so the ratios measure what the contact model adds to this
+  arm. The wrong-geometry baselines also use the same arm.
+- **Caveat:** the fitted arm friction in x is 6.7 N (y 2.3, z 3.2) vs ~0.9 N breakaway on the real FR3. x absorbs
+  unmodelled terms (since B2a-0); the arm model is not clean physics.
+- **Unchanged from v3 / v4:** metric 1, DM1, DM2, the proceed rule, the v4 truth filters (|dt| < 10 ms, peg held).
+  b2a3 + b2a4 = development data.
+- **Data:** 6 fresh insertions, `scripts/b2a5_log.sh` (same settings, `~/ci_mpc_runs/b2a5/`). Factory offsets
+  (2.2, 1.4), (−1.8, −0.7), (0.9, −2.5), (−0.4, 2.0) mm; dev round 8 (2.4, 0.3), (−1.5, 1.6) mm. Non-inserting
+  episodes stay in.
+- **Score command (once; log outside the episode dir):**
+  `~/IsaacLab/.venv/bin/python scripts/b2a2_predict.py --implicit 1 --truth-dt 0.01 --held-tol 0.002 --mu 0 --arm-veps 2e-4 --fit ~/ci_mpc_runs/b1v2/factory_7001 ~/ci_mpc_runs/b1v2/factory_7002 --score ~/ci_mpc_runs/b2a5/factory_* ~/ci_mpc_runs/b2a5/dev_* > ~/ci_mpc_runs/b2a5_score_v5.log`
+- **Decision rule:** B2a v5 PASSES (go on to B2b / B3) iff the proceed rule passes on **both** sets (factory, dev):
+  transitional SDF ≤ 0.7 × no-contact and ≤ 0.7 × wrong 2 mm at 1 and 6 steps, and flat-face SDF ≤ no-contact.
+  Metric 1's 0.5 mm guard and DM1 / DM2 are reported; as in v3, they don't block the proceed rule.
+- **Stop rule (user):** if v5 fails as registered, B2a stops. The conclusion is then that the arm model is the
+  limit; B2a waits on the arm-model work (real-FR3 z chirp re-validation / 7-DOF replica). **No v6 tuning.**
+- **Prediction from development data (b2a3 / b2a4 with these settings):** factory passes (0.28 / 0.30 and
+  0.49 / 0.27 vs no-contact, both proceed PASS). **Dev is the risk:** b2a3 passes (0.43 / 0.13), b2a4 fails the 1-step
+  ratio vs no-contact (0.97), because at 0.1 s dev's face / rim samples are predicted as well without contact. I
+  expect a pass on factory and a coin flip on dev, so overall **more likely FAIL than PASS**. Metric 1's 0.5 mm guard
+  and DM2 are expected to fail on both (as in v3–v5 development).
+
 ### 2026-10-30 (late morning): CI-MPC stage B2a v5 development: contact friction does not help, arm stiction does; width fails the physics check, NOT pre-registered
 - Development data only (b2a3 + b2a4; logs `~/ci_mpc_runs/b2a5dev/`), v4 truth filters on. New options in
   `scripts/b2a2_predict.py`: `--mu` (regularized Coulomb per point, as SdfPlant, 2e-4 m/s ≙ its 2e-5 m per 0.1 s step;
