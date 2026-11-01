@@ -243,6 +243,10 @@ Read this before starting work (and before re-investigating something "new").
   closed-loop check, live detector stops the descent; 5cc9e9f) and `mpc_free_space_session.sh touch --reps 3` (book /
   box 3-5 cm under the fingertips: live detection, presses 0/1/2/3/0 N, first-touch peak; 902eaa8). Both smoke-tested
   on a fake robot only. Then the camera (step 4 below) and grasp items, which need hardware.
+- **2026-11-01 15:00, stage B: B2a CLOSED (stop rule; entry "B2a CLOSED").** Nothing running, slot free. Next for
+  stage B: the arm model. (1) Next robot session: `mpc_free_space_session.sh armid --chirp-axes z`, then
+  `scripts/real/arm_model_fit.py <run> --frozen ~/ci_mpc_runs/real/mpc_free/armid_1639/arm_model/arm_model_fit2_arm.json`.
+  (2) If z still fails at 3–5 Hz: the 7-DOF joint-space replica. B2a resumes only on a new user decision.
 - **2026-10-29 18:22, stage B running (user approved; slot cores 0-11, 1 Isaac):** item 1 dev check PID 40209
   (core 11, log `~/ci_mpc_runs/b2a3v3dev/dev_check.log`), item 2 `b2a3_log.sh` PID 40208 (CORES=0-10, domain 160,
   log `~/ci_mpc_runs/b2a3_log.log`; the shutdown's partial factory_4 moved to `~/ci_mpc_runs/b2a3_factory_4_partial_shutdown`).
@@ -680,6 +684,40 @@ Read this before starting work (and before re-investigating something "new").
       peak force 0.0 N for C3+ and Lemke; the planner moves sideways in the air, then drops). An upright peg with exact
       geometry needs no contact, so the solvers cannot differ. Making contact necessary needs a design choice (hole
       position error, a tilted peg, or limited lateral motion). Asked the user.
+
+### 2026-11-01 15:00: CI-MPC stage B2a CLOSED: v5 fails as registered (factory PASS, dev FAIL); stop rule applied
+- **v5 on fresh insertions** (`~/ci_mpc_runs/b2a5/`, 6/6 inserted; log `~/ci_mpc_runs/b2a5_score_v5.log`), scored once:
+
+  | fresh b2a5 | factory (trans n 76) | dev (trans n 122) |
+  |---|---|---|
+  | proceed: vs no-contact (≤ 0.7×, 1- / 6-step) | 0.44 / 0.56 ✓ | **0.97 ✗** / 0.60 ✓ |
+  | proceed: vs wrong 2 mm | 0.04 / 0.52 ✓ | 0.21 / 0.61 ✓ |
+  | proceed: flat face SDF ≤ no-contact | 0.030 vs 0.139 mm ✓ | 0.035 vs 0.128 mm ✓ |
+  | **proceed rule** | **PASS** | **FAIL** |
+  | metric 1, 0.5 mm guard 1- / 6-step; F6 | 0.19 / 1.15 ✗; 0.64 | 0.42 / 1.07 ✗; 1.07 |
+  | DM1 / DM2 (SDF vs no-contact) | 0.77 vs 0.72 ✗ / 0.88 vs 0.91 ✗ | 0.62 vs 0.63 ✗ / 0.77 vs 0.74 ✗ |
+
+- **Matches the written prediction:** factory pass, dev the risk, overall more likely FAIL; dev failed on the same
+  1-step ratio vs no-contact as b2a4 development (0.97).
+- **Mechanism (depth buckets, reported by the script):**
+  - Factory stuck in-bore samples are fixed by the arm stiction (n 14: 6-step 0.234 mm; v4 1.26 mm).
+  - Dev transitional samples are mostly above the face (51) or shallow in the bore (41). There, at 0.1 s, the
+    stiffer arm explains the motion without contact (SDF 0.044 vs no-contact 0.045 mm); contact matters only over
+    0.6 s (0.199 vs 0.334 mm).
+  - Deep in the tight dev bore (n 7) the SDF still over-predicts the walls (6-step 5.18 vs 2.23 mm).
+- **Stop rule (user, in the v5 pre-registration): B2a stops here. No v6 tuning.**
+- **B2a record:**
+  - v2 failed on an explicit-integration blow-up.
+  - v3 failed on stale pre-grasp truth (scoring bug) and the dev 2 mm guard.
+  - v4 failed: the truth fix held, but stuck in-bore pegs (arm creep) and the dev guard.
+  - v5 failed: arm stiction fixed factory, dev 1-step.
+  - Throughout: the SDF contact model clearly beats no contact over 0.6 s (0.3–0.6×) and separates 2 mm geometry
+    errors on factory; it does not separate 0.5 mm, and at 0.1 s on the chamferless dev hole contact adds nothing
+    beyond a good arm model.
+- **Conclusion: the arm model is the limit.** Its fitted friction is not physical (x F_s 6.7 N vs ~0.9 N real),
+  and the width that helps contact scoring degrades free space. **B2a waits on the arm-model work:** the real-FR3
+  armid with the z chirp (frozen 7-armature re-validation), then the 7-DOF joint-space replica if z still fails.
+  B2b / B3 (closed loop vs the stage A baseline, per seed over ≥ 3 runs) is not started.
 
 ### 2026-11-01: CI-MPC stage B2a v5, pre-registered (before any v5 data; user approved option (a) via src-5a)
 - **Model under test = arm model + contact model together (shared credit).** v4 + the arm friction tanh width
