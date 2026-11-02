@@ -5,6 +5,10 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+- **Stage A reference for stage B (paused at shutdown 2026-11-02, nothing running): official baseline = held-out
+  72/126 = 57.1 %, 3 repeats pooled** (entry "2026-10-30 01:33, OFFICIAL STAGE A BASELINE": per-set table and per-seed
+  tiers, 21 always OK / 14 never / 7 mixed). Compare stage B per seed over >= 3 repeats, not against the single 24/42.
+  Runs: `~/ci_mpc_runs/stageA/{clean2,clean2_r2,clean2_r3}`. No stage A work pending.
 - **2026-10-30 LCS / C3 sandbox (learning tool, docs/lcs_sandbox_plan.md): 1D step done, checks 4/4 (+2 pending 2D).**
   Browser lessons: https://claude.ai/artifact/9RYrwH9cQ7WVimGTgGzz2W (`web/lcs_sandbox/`); Python GUI
   `~/ci_mpc_viz_venv/bin/python scripts/lcs_sandbox.py`. **State 2026-11-02 (paused for shutdown):** 7 lessons published (artifact v5: push, LCS, C3, projection with 6 solver setups, pin insertion + r_comp, wrong model, all knobs); C3+ ours vs Push Anything settings compared (log 2026-11-01 19:20, driver = rho0). **Next:** (1) add that table to the projection lesson; (2) peg: hole-position estimate updated from contact, then rebuild the LCS (r_comp can't fix geometry); (3) 2D tipping step of the plan (user's go needed).
