@@ -5,6 +5,15 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+- **2026-11-02 NEXT ROBOT SESSION checklist (PC shut down; user runs every robot command):** (1) `touch --reps 3`
+  (book / box 3-5 cm under the fingertips). (2) `armid --chirp-axes z --frozen` (z chirps 2-6 Hz; the arm model
+  failed z at 3-5 Hz). (3) j1 nullspace drift (0 -> 0.25 rad over the hand-eye run; damping only): watch it, small
+  nullspace stiffness toward the start posture needs a sim check first. (4) Camera step 4b (hole vs board) + closer
+  hand-eye views. (5) `scripts/real/mpc_free_space_session.sh push --push-ctrl ci --ci-cores 3 --push-iters 1
+  --push-height 0.025`: **fake-robot tested only**, a function test (expected gain ~0.4 mm < camera 1.36 mm rms);
+  watch "solve ms" (> 300 ms = past the tested latency). ZED external tracking: **pending the user's decision (park
+  it vs set it up)**; if set up: model (2 / 2i / X / Mini) for the SDK (libs missing here), side mount, calibrate
+  against the wrist camera's own cube look before each push (needs bias <= ~0.5 mm, entry 2026-10-30 22:00).
 - **Stage A reference for stage B (paused at shutdown 2026-11-02, nothing running): official baseline = held-out
   72/126 = 57.1 %, 3 repeats pooled** (entry "2026-10-30 01:33, OFFICIAL STAGE A BASELINE": per-set table and per-seed
   tiers, 21 always OK / 14 never / 7 mixed). Compare stage B per seed over >= 3 repeats, not against the single 24/42.
