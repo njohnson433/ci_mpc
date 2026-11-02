@@ -262,7 +262,7 @@ Read this before starting work (and before re-investigating something "new").
   (2) If z still fails at 3–5 Hz: the 7-DOF joint-space replica. B2a resumes only on a new user decision.
   Open for the user (2026-11-02 shutdown): stage B's next step while B2a waits: (a) wait for the robot session,
   (b) 7-DOF replica arm model for the Isaac arm + re-score b2a3-5 as a diagnostic (src-5a recommends), (c) B2 closed
-  loop vs the stage A 72/126 baseline. Push-stop default 1.0 mm still awaits confirmation.
+  loop vs the stage A 72/126 baseline.
 - **2026-10-29 18:22, stage B running (user approved; slot cores 0-11, 1 Isaac):** item 1 dev check PID 40209
   (core 11, log `~/ci_mpc_runs/b2a3v3dev/dev_check.log`), item 2 `b2a3_log.sh` PID 40208 (CORES=0-10, domain 160,
   log `~/ci_mpc_runs/b2a3_log.log`; the shutdown's partial factory_4 moved to `~/ci_mpc_runs/b2a3_factory_4_partial_shutdown`).
