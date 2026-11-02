@@ -7,7 +7,7 @@ Read this before starting work (and before re-investigating something "new").
 
 - **2026-10-30 LCS / C3 sandbox (learning tool, docs/lcs_sandbox_plan.md): 1D step done, checks 4/4 (+2 pending 2D).**
   Browser lessons: https://claude.ai/artifact/9RYrwH9cQ7WVimGTgGzz2W (`web/lcs_sandbox/`); Python GUI
-  `~/ci_mpc_viz_venv/bin/python scripts/lcs_sandbox.py`. Waiting for the user before tipping (2D).
+  `~/ci_mpc_viz_venv/bin/python scripts/lcs_sandbox.py`. **State 2026-11-02 (paused for shutdown):** 7 lessons published (artifact v5: push, LCS, C3, projection with 6 solver setups, pin insertion + r_comp, wrong model, all knobs); C3+ ours vs Push Anything settings compared (log 2026-11-01 19:20, driver = rho0). **Next:** (1) add that table to the projection lesson; (2) peg: hole-position estimate updated from contact, then rebuild the LCS (r_comp can't fix geometry); (3) 2D tipping step of the plan (user's go needed).
 - **2026-10-30 23:05 push CI-MPC delay compensation (--delay-comp 1, 0.1 s latency, full grid): LOSES everywhere,
   stays off.** |lat| med / p90 / fails, off -> on: ci_true 0.95 / 3.03 / 1 -> 1.51 / 4.62 / 16; ci_cam bias 0 0.82 /
   2.89 / 0 -> 1.32 / 4.22 / 6; ci_obs 1.35 / 3.14 / 0 -> 1.69 / 3.73 / 0. Mechanism (likely, not isolated): the
