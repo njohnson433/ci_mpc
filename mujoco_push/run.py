@@ -76,6 +76,9 @@ def main():
                          "back, knots start at t + filtered solve time, x0 predicted from the last plan (dairlib)")
     ap.add_argument("--N", type=int, default=7)
     ap.add_argument("--admm", type=int, default=3)
+    ap.add_argument("--g-scale", type=float, default=0.1,
+                    help="scale the ADMM penalty G (PA: lam 0.4, eta 0.2). < 1 counters the 'stops at contact, never "
+                         "pushes' lock near the goal (2026-11-03; LCS sandbox 2026-11-01: rho0 is the driver)")
     ap.add_argument("--samples", type=int, default=4, help="new samples per loop in C3 mode")
     ap.add_argument("--mu-ground", type=float, default=0.46, help="sim truth (default = controller's 0.46)")
     ap.add_argument("--mu-ee", type=float, default=0.42, help="sim truth (default = controller's 0.42)")
@@ -150,7 +153,7 @@ def main():
         osc.q_null = q0.copy()
     osc.R_des = R_down
     geom = ObjectGeometry(make_object(a.object, pp.m_obj), pp.n_ground)
-    ctrl = SamplingC3(geom, pp, C3Options(N=a.N, admm_iter=a.admm),
+    ctrl = SamplingC3(geom, pp, C3Options(N=a.N, admm_iter=a.admm, g_lam=0.4 * a.g_scale, g_eta=0.2 * a.g_scale),
                       ControllerParams(n_samples_c3=a.samples, seed=a.seed))
 
     out = a.out or os.path.join(HERE, "runs", f"{a.object}_s{a.seed}")
@@ -228,7 +231,8 @@ def main():
                 inf = c.info
                 ep = np.linalg.norm(x[IPO][:2] - goal[0])
                 ea = abs(wrap(yaw_of(x[IQ]) - goal[1]))
-                log.append(dict(t=t, goal=goal_i, mode=c.mode, ee=x[0:3].tolist(), obj=x[7:10].tolist(),
+                log.append(dict(t=t, goal=goal_i, goal_xy=[float(goal[0][0]), float(goal[0][1])],
+                                goal_yaw=float(goal[1]), mode=c.mode, ee=x[0:3].tolist(), obj=x[7:10].tolist(),
                                 yaw=float(yaw_of(x[IQ])), pos_err=float(ep), ang_err=float(ea),
                                 curr=float(inf["curr"]), best=float(inf["best"]), reason=inf["reason"],
                                 crossed=bool(inf["crossed"]), wall_ms=wall * 1e3,

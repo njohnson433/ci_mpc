@@ -5,6 +5,28 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+- **2026-11-03 (night) MuJoCo C3+: the T now reaches the goal. Fix = ADMM penalty G × 0.1 (`--g-scale`, now the
+  default). T 1/9 → 9/9, mean 22.9 s (paper hardware Push-T 26.9 s).** Settings: exact object model, 0.05 kg,
+  their OSC, anchoring fix.
+  - **Mechanism:** with PA's G the plan drove the pusher to contact and stopped. Every sample scored the
+    stand-still cost, so the T froze 2.5–5 cm out. Isolated repro: PA G gives pusher +15.2 mm / T 0.0 mm; G × 0.1
+    gives +20.7 / +6.9 mm. Same lock as the LCS sandbox's rho0 finding (2026-11-01).
+  - **Sweep (T, 9 goals):**
+
+    | G scale | 1 | 0.3 | 0.1 | 0.03 |
+    |---|---|---|---|---|
+    | goals | 1/9 | 9/9 | 9/9 | 9/9 |
+    | mean time | | 36.1 s | 22.9 s | 22.6 s |
+
+    Plateau 0.03–0.1; the default is 0.1.
+  - **Other shapes at 0.1:** rect 3/3, box 3/3, L 2/3, cylinder 2/3. `--async` T 6/9; seed 2 ends ≤ 3.4 cm but
+    1.2–2.8 rad off.
+  - **Also today:**
+    - Lowering-bounce fix: anchor each new plan at the previous one (`use_predicted_x0`) in lockstep / repos.
+    - `--trace` 1 kHz log; the goal pose is now in `log.jsonl`.
+    - The 1 kg PA model with the fix: 1/9.
+  - **Next:** 10 seeds; async seed 2; the user's question "is the plan optimal": measure the solver gap (3 rounds
+    vs converged / exact MIQP) and the model gap (plan vs MuJoCo) offline.
 - **2026-11-03 (evening) MuJoCo C3+: dairlib OSC ported (default `--osc dairlib`) + sim objects 0.05 kg as in
   their sim SDFs.** Findings from the code:
   - (1) Their OSC's force feedforward is inert: `SolveQp` calls `UpdateDynamics(x, contacts, {})`, so λₑ never

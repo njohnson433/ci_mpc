@@ -77,6 +77,24 @@ this pass) approximated it, which caused these differences, now fixed:
   force, predicted x₀ clamped as in `ResolvePredictedEEState`. `--async` runs this in real time with the measured
   Python solve time; the default lockstep run has solve time 0.
 
+### Deliberate deviation: ADMM penalty G × 0.1 (`--g-scale`, default 0.1; 1.0 = Push Anything)
+With PA's G (λ 0.4, η 0.2, ρ ×3 per round) the T froze 2.5–5 cm from the goal. Near the goal every sample
+scored the "stand still" cost, and the plan drove the pusher to contact and stopped there. The isolated
+reproduction (T 2.5 cm from its goal, pusher behind) gives pusher +15.2 mm, T −0.0 mm with PA's G; with G × 0.1
+the pusher moves +20.7 mm and the T +6.9 mm. 10 ADMM rounds make the QP fail instead (ρ·3¹⁰). This is the same
+lock the LCS sandbox found on 2026-11-01 (driver: the starting ρ).
+
+T, 3 seeds × 3 random goals, exact object model, 0.05 kg:
+
+| G scale | goals | mean time |
+|---|---|---|
+| 1 | 1/9 | |
+| 0.3 | 9/9 | 36.1 s |
+| 0.1 | 9/9 | 22.9 s |
+| 0.03 | 9/9 | 22.6 s |
+
+Plateau 0.03–0.1. At 0.1: rect 3/3, box 3/3, L 2/3, cylinder 2/3; T `--async` 6/9.
+
 ### Still different
 - **Geometry:** analytic primitives instead of convex mesh pieces. The 3 ground-contact points are chosen per
   object (dairlib hand-places 3 r = 1 mm spheres per letter).
