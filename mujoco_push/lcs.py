@@ -48,9 +48,10 @@ class LCS:
 class PlannerParams:
     m_ee: float = 0.057      # pusher point mass in the plan [kg] (dairlib end_effector_simple_model.urdf)
     ee_gravity: bool = True  # dairlib's plant keeps gravity on the pusher: u_z holds m_ee g
-    m_obj: float = 0.4
-    mu_ee: float = 0.5
-    mu_ground: float = 0.35
+    m_obj: float = 1.0       # Push Anything: every object model has mass 1 kg ...
+    inertia: tuple | None = (0.003, 0.003, 0.006)   # ... and inertia diag(0.003, 0.003, 0.006) (controller SDFs)
+    mu_ee: float = 0.42      # mu_per_pair_type: EE-object 0.42, object-ground 0.46
+    mu_ground: float = 0.46
     ee_radius: float = 0.0195
     dt: float = 0.075
     n_ground: int = 3
@@ -223,7 +224,8 @@ class LCSFactory:
         R = quat_to_mat(q0)
         p_o = x0[IPO]
         com_w = p_o + R @ g.com
-        I_w = R @ g.inertia @ R.T
+        Ib = np.diag(pp.inertia) if pp.inertia is not None else g.inertia
+        I_w = R @ Ib @ R.T
         # velocity-space mass matrix [v_e, w, v_o]; the object's twist is taken about its COM
         M = np.zeros((9, 9))
         M[0:3, 0:3] = pp.m_ee * np.eye(3)
@@ -296,12 +298,11 @@ class LCSFactory:
             D[rows] += dt * Vl[vsl]
             d[rows] += dt * Vc[vsl]
         # q+ = q + dt/2 Xi(q) w+ ; linearize at (q0, w0+)
-        w0p = x0[IW] + Vc[3:6]               # predicted w+ with u = 0, lam = 0
-        A[IQ, IQ] += np.eye(4) + dt / 2 * _dxi_w_dq(w0p)
+        A[IQ, IQ] += np.eye(4)                # Drake: q+ = q + dt N(q0) v+ (N not linearized in q)
         A[IQ, 10:19] += dt / 2 * Xq @ Vv[3:6]
         B[IQ] += dt / 2 * Xq @ Vu[3:6]
         D[IQ] += dt / 2 * Xq @ Vl[3:6]
-        d[IQ] += dt / 2 * Xq @ Vc[3:6] - dt / 2 * _dxi_w_dq(w0p) @ q0
+        d[IQ] += dt / 2 * Xq @ Vc[3:6]
         # complementarity: eta_i = phi(q_k)/dt + J_i v_{k+1}
         # phi(q) ~ phi0 + Jn_s[pos part] dP,  dP = [dp_e, 2 Xi^T dq, dp_o]
         Npos = np.zeros((9, nxq))

@@ -52,7 +52,7 @@ def interp(cmd, t):
     a = (t - tk[i]) / (tk[i + 1] - tk[i])
     p = (1 - a) * cmd.p[i] + a * cmd.p[i + 1]
     v = (cmd.p[i + 1] - cmd.p[i]) / (tk[i + 1] - tk[i])
-    return p, v, cmd.f[i]
+    return p, v, (1 - a) * cmd.f[i] + a * cmd.f[i + 1]      # FirstOrderHold for position and force
 
 
 def random_goal(rng, obj_xy):
@@ -71,14 +71,18 @@ def main():
     ap.add_argument("--timeout", type=float, default=60.0, help="sim seconds per goal")
     ap.add_argument("--period", type=float, default=0.07, help="replanning period [sim s]")
     ap.add_argument("--latency", type=float, default=0.0, help="apply each new plan this many sim s later")
+    ap.add_argument("--async", dest="async_", action="store_true",
+                    help="real-time emulation: the sim keeps running for the measured solve time, loops run back to "
+                         "back, knots start at t + filtered solve time, x0 predicted from the last plan (dairlib)")
     ap.add_argument("--N", type=int, default=7)
     ap.add_argument("--admm", type=int, default=3)
     ap.add_argument("--samples", type=int, default=4, help="new samples per loop in C3 mode")
-    ap.add_argument("--mu-ground", type=float, default=0.35)
-    ap.add_argument("--mu-ee", type=float, default=0.5)
-    ap.add_argument("--mass", type=float, default=0.4)
-    ap.add_argument("--plan-mu-ground", type=float, help="planner's mu (default = sim truth)")
-    ap.add_argument("--plan-mass", type=float, help="planner's object mass (default = sim truth)")
+    ap.add_argument("--mu-ground", type=float, default=0.46, help="sim truth (default = controller's 0.46)")
+    ap.add_argument("--mu-ee", type=float, default=0.42, help="sim truth (default = controller's 0.42)")
+    ap.add_argument("--mass", type=float, default=1.0, help="sim truth [kg] (default = controller's 1.0)")
+    ap.add_argument("--plan-mu-ground", type=float, default=0.46, help="controller mu object-ground (PA 0.46)")
+    ap.add_argument("--plan-mu-ee", type=float, default=0.42, help="controller mu EE-object (PA 0.42)")
+    ap.add_argument("--plan-mass", type=float, default=1.0, help="controller object mass (PA 1.0 for all objects)")
     ap.add_argument("--no-ff", action="store_true", help="no feed-forward C3 force in the OSC")
     ap.add_argument("--friction-comp", type=float, default=0.0)
     ap.add_argument("--seed", type=int, default=0)
@@ -113,8 +117,7 @@ def main():
     mujoco.mj_forward(m, d)
 
     gains = OSCGains(ff_force=not a.no_ff, friction_comp=a.friction_comp)
-    pp = PlannerParams(m_obj=a.plan_mass or a.mass, mu_ee=a.mu_ee, mu_ground=a.plan_mu_ground or a.mu_ground,
-                       ee_radius=0.0195)
+    pp = PlannerParams(m_obj=a.plan_mass, mu_ee=a.plan_mu_ee, mu_ground=a.plan_mu_ground, ee_radius=0.0195)
     osc = OSC(m, ids, gains, pp.m_ee)
     osc.R_des = R_down
     osc.q_null = q0.copy()
@@ -155,11 +158,14 @@ def main():
 
     goal = new_goal()
     step = 0
+    next_ctrl = 0.0
     wall0 = time.time()
     try:
         while goal_i < a.goals:
             t = d.time
-            if step % n_ctrl == 0:
+            if pending is not None and d.time >= pending[0] - 1e-9:   # apply before the next solve can replace it
+                cmd, pending = pending[1], None
+            if (a.async_ and d.time >= next_ctrl - 1e-9) or (not a.async_ and step % n_ctrl == 0):
                 x = lcs_state(m, d, ids, osc)
                 if ctrl.at_goal(x):
                     results.append(dict(goal=goal_i, success=True, time=t - t_goal0))
@@ -182,7 +188,11 @@ def main():
                 w0 = time.perf_counter()
                 c = ctrl.step(x, t + a.latency)
                 wall = time.perf_counter() - w0
-                if a.latency > 0:
+                if a.async_:
+                    ctrl.record_solve_time(wall)
+                    pending = (t + wall, c)
+                    next_ctrl = t + wall
+                elif a.latency > 0:
                     pending = (t + a.latency, c)
                 else:
                     cmd = c
@@ -200,8 +210,6 @@ def main():
                           f"{'  -> ' + inf['reason'] if inf['reason'] else ''}")
                 for k, mk in enumerate(ids.plan_mocap):
                     d.mocap_pos[mk] = c.p[k] if k < len(c.p) else [0, 0, -1]
-            if pending is not None and d.time >= pending[0]:
-                cmd, pending = pending[1], None
             p_d, v_d, f = interp(cmd, d.time)
             d.ctrl[:] = osc.torque(d, p_d, v_d, f)
             mujoco.mj_step(m, d)

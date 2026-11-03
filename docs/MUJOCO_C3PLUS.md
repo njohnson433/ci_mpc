@@ -41,14 +41,48 @@ cd mujoco_push
 | Reposition type 3: PWL lift (7.74 cm) – move – lower at 0.18 m/s | `_repos_path` |
 | Lookahead goal 0.15 m / 2 rad, success 2 cm / 0.1 rad | `_goal_state`, `at_goal` |
 
-### Not reproduced, or different
-- `scale_lcs` is not reproduced, so the weights carry over approximately (same caveat as the LCS sandbox).
-- The C3 core (`DAIRLab/c3`) is not in the dairlib clone. ADMM details are from the paper plus the sandbox reading:
-  G·ρ_scale^i per round, scaled dual divided by ρ_scale, λ ≥ 0 and η ≥ 0 kept as QP bounds.
-- `use_predicted_x0` is off. The runner is lockstep (zero latency) unless `--latency` is set.
-- The sim object, table and pusher contacts are MuJoCo soft contacts (elliptic cones, impratio 10). Joint friction
-  is the Menagerie frictionloss (1.14 / 0.76 / 0.44 / 0.25 Nm), uncompensated by default.
-- Multi-object, walls, and mesh objects are not implemented yet.
+### Sources and what is exact (2026-11-03, second pass)
+Ported from the code, not only the paper:
+- `DAIRLab/dairlib` branch `push_anything_dev`: `examples/sampling_c3/anything/parameters/*.yaml`,
+  `systems/controllers/sampling_based_c3_controller.cc`, `generate_samples.cc`, `reposition.cc`, `goal_generator.cc`.
+- `DAIRLab/c3` at **5c08cb2**, the commit dairlib pins in `MODULE.bazel`:
+  - `core/c3.cc` / `core/c3_plus.cc`: ADMM, projection, final QP;
+  - `core/lcs.cc`: scale_lcs, regularized Lemke;
+  - `multibody/lcs_factory.cc`: Anitescu LCS;
+  - `core/traj_eval.cc`: PD rollout;
+  - `systems/common/quaternion_error_hessian.cc`.
+
+The C3 core is not in the dairlib tree; it comes from the separate `DAIRLab/c3` repo. The first version (before
+this pass) approximated it, which caused these differences, now fixed:
+- **QP bounds:** removed λ ≥ 0 / η ≥ 0 from the QP (C3 has none).
+- **scale_lcs:** added, with s = ‖A‖/‖D‖ (D·s, E/s, c/s, H/s, λ·s on output).
+- **Final QP:** targets δ, not δ − w. ×1000 goes on λ_j if δλ_j = 0, else on η_j.
+- **Projection:** strict tie-break.
+- **OSQP:** dairlib settings (ρ 0.1, ε 1e-5, 2000 iterations, no polishing).
+- **Quaternion kinematics:** Drake LCS keeps N(q₀) fixed (no ∂N/∂q term).
+- **Controller model:** every object is 1 kg with I = diag(0.003, 0.003, 0.006), as the paper states. μ is 0.42
+  (EE-object) and 0.46 (object-ground) from `mu_per_pair_type`. The sim truth defaults equal these.
+- **Sample cost:** rollout on the full solution (final-QP x, last-projection u and λ), knots held (ZOH), cost on
+  the N+1 coarse knots including x₀.
+- **Quaternion cost:** Hessian of (2·atan2(‖vec(q⊗r*)‖, q·r))², with c3's small-angle branch.
+- **Goal:** 3D lookahead ≤ 15 cm, axis-angle orientation lookahead ≤ 2 rad with axis hysteresis 0.4.
+  EE target = object + 6 cm.
+- **Heights:** dairlib's table top is at z = −0.029, so z_height 0.002 is a 31 mm pusher-centre height here.
+  PWL height 0.1064 m; workspace limits shifted the same way and applied to EE and object xyz.
+- **Output:** N knots x_sol[0..N−1] at t + filtered solve time + i·dt, first-order hold for position and
+  force, predicted x₀ clamped as in `ResolvePredictedEEState`. `--async` runs this in real time with the measured
+  Python solve time; the default lockstep run has solve time 0.
+
+### Still different
+- **Geometry:** analytic primitives instead of convex mesh pieces. The 3 ground-contact points are chosen per
+  object (dairlib hand-places 3 r = 1 mm spheres per letter).
+- **Simulator:** MuJoCo soft contacts instead of Drake. The arm is the Menagerie FR3 with joint friction, not
+  their Panda.
+- **OSC:** task-space inverse dynamics with a feedforward force, instead of dairlib's QP OSC with a
+  force-tracking cost. Same gains.
+- **Solve speed:** Python takes about 110 ms per loop for 5–6 samples, sequentially. They run C++ at 14 Hz with
+  5 threads.
+- **Not implemented:** multi-object, walls.
 
 ## Results
 See `docs/PROGRESS.md` (entries "MuJoCo C3+").

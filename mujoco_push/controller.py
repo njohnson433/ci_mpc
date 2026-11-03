@@ -48,7 +48,9 @@ class ControllerParams:
     n_samples_repos: int = 3
     buffer_distance: float = 0.035
     sample_clearance: float = 0.027
-    z_push: float = 0.0215               # pusher-centre height while pushing (radius 19.5 mm + 2 mm)
+    z_push: float = 0.031                # z_height 0.002 in dairlib's frame (table top at -0.029) -> 31 mm here
+    ee_goal_z_offset: float = 0.06       # ee_target_z_offset_above_object
+    angle_hysteresis: float = 0.4
     c3_min_clearance: float = 0.01
     buffer_size: int = 200
     buffer_pos_tol: float = 0.004
@@ -64,12 +66,14 @@ class ControllerParams:
     finished_repos_cost: float = 1e9
     # reposition path
     repos_speed: float = 0.18
-    repos_height: float = 0.0774
+    repos_height: float = 0.1064         # pwl_waypoint_height 0.0774 + 0.029
+    repos_zmin: float = 0.019            # zmin + margin = -0.01 + 0.029
     repos_straight_xy: float = 0.008
     # rollout
     kp_roll: tuple = (100.0, 100.0, 50.0)
     kd_roll: tuple = (0.5, 0.5, 0.5)
     roll_resolution: int = 4
+    solve_time_alpha: float = 0.95       # solve_time_filter_alpha
     ws_lo: tuple = (0.23, -0.507)
     ws_hi: tuple = (0.80, 0.507)
     radius_lim: tuple = (0.28, 0.75)
@@ -91,13 +95,18 @@ def wrap(a):
 
 def quat_angle_sq(q, qg):
     p = quat_mul(q, qg * np.array([1, -1, -1, -1]))
-    s, v = p[0], np.linalg.norm(p[1:])
-    return (2 * np.arctan2(v, abs(s))) ** 2
+    return (2 * np.arctan2(np.linalg.norm(p[1:]), q @ qg)) ** 2
 
 
-def quat_angle_hessian(q, qg, h=1e-4):
+def quat_angle_hessian(q, qg, h=1e-5):
+    """Hessian of (2 atan2(|vec(q (x) r*)|, q . r))^2 in q (c3 systems/common/quaternion_error_hessian.cc; the
+    closed form there, here by central differences, with c3's small-angle branch)."""
+    if np.linalg.norm(q - qg) < 1e-3 or abs(q @ qg - 1) < 1e-3:
+        w, x, y, z = q
+        M = 0.5 * np.array([[-x, -y, -z], [w, -z, y], [z, w, -x], [-y, x, w]])
+        Mp = np.linalg.pinv(M)
+        return 2 * Mp.T @ Mp
     H = np.zeros((4, 4))
-    f0 = quat_angle_sq(q, qg)
     E = np.eye(4) * h
     for i in range(4):
         for j in range(i, 4):
@@ -106,7 +115,6 @@ def quat_angle_hessian(q, qg, h=1e-4):
             fmp = quat_angle_sq(q - E[i] + E[j], qg)
             fmm = quat_angle_sq(q - E[i] - E[j], qg)
             H[i, j] = H[j, i] = (fpp - fpm - fmp + fmm) / (4 * h * h)
-    del f0
     return H
 
 
@@ -135,22 +143,38 @@ class SamplingC3:
         self.buffer = []                  # (ee_xyz, cost, obj_xy, obj_yaw)
         self.unsucc = deque(maxlen=self.cp.unsucc_size)
         self.progress = deque(maxlen=self.cp.progress_loops)
+        self.last_axis = None
+        self.last_cmd = None
+        if not hasattr(self, "fst"):
+            self.fst = 0.0
 
     def _goal_state(self, x):
+        """goal_generator.cc: 3D position lookahead <= 0.15 m; orientation = axis-angle of q_goal q_cur^-1 with
+        axis hysteresis (flip if the axis reverses and pi - angle < 0.4), angle <= 2 rad; EE = object + 6 cm z."""
         cp = self.cp
-        p, yaw = x[IPO][:2], yaw_of(x[IQ])
-        dp = self.goal_xy - p
+        p = x[IPO]
+        g = np.r_[self.goal_xy, self.geom.h]
+        dp = g - p
         n = np.linalg.norm(dp)
-        p_la = p + dp * min(1.0, cp.lookahead_step / max(n, 1e-9))
-        dyaw = wrap(self.goal_yaw - yaw)
-        yaw_la = yaw + np.clip(dyaw, -cp.lookahead_angle, cp.lookahead_angle)
-        qg = quat_yaw(yaw_la)
-        if qg @ x[IQ] < 0:
-            qg = -qg
+        p_la = p + (dp / n * min(cp.lookahead_step, n) if n > 1e-12 else 0.0)
+        q_cur = x[IQ] / np.linalg.norm(x[IQ])
+        q_goal = quat_yaw(self.goal_yaw)
+        qe = quat_mul(q_goal, q_cur * np.array([1, -1, -1, -1]))
+        if qe[0] < 0:
+            qe = -qe
+        vn = np.linalg.norm(qe[1:])
+        angle = 2 * np.arctan2(vn, qe[0])
+        axis = qe[1:] / vn if vn > 1e-12 else (self.last_axis if self.last_axis is not None else np.r_[0, 0, 1.0])
+        if self.last_axis is not None and axis @ self.last_axis < 0 and np.pi - angle < cp.angle_hysteresis:
+            angle = 2 * np.pi - angle
+            axis = -axis
+        self.last_axis = axis
+        angle = min(angle, cp.lookahead_angle)
+        q_des = quat_mul(np.r_[np.cos(angle / 2), np.sin(angle / 2) * axis], q_cur)
         xg = np.zeros(19)
-        xg[IPE] = [p_la[0], p_la[1], cp.z_push]
-        xg[IQ] = qg
-        xg[IPO] = [p_la[0], p_la[1], self.geom.h]
+        xg[IPE] = p_la + np.r_[0, 0, cp.ee_goal_z_offset]
+        xg[IQ] = q_des
+        xg[IPO] = p_la
         return xg
 
     def _costs(self, x, xg):
@@ -240,31 +264,27 @@ class SamplingC3:
         return plan["cost_roll"], plan
 
     def _rollout_cost(self, x0, plan, Q, xg):
-        """PD + feed-forward pusher tracking of the plan on the fine LCS (frozen at x0); object-only cost."""
+        """traj_eval.cc SimulatePDControlWithLCS on the fine LCS (dt / 4, built at the sample state):
+        plan = GetFullSolution (x of the final QP + appended x_N, u and lam of the last projection), knots held
+        (zero-order hold) over the 4 fine steps, u = Kp (p_plan - p) + Kd (v_plan - v) + u_plan, Lemke per step;
+        cost on the N+1 coarse knots x_fine[4 i] with the EE blocks of Q zeroed and R = 0."""
         cp = self.cp
         res = cp.roll_resolution
         L = self.fac_fine.build(x0)
         Qo = Q.copy()
-        Qo[0:3] = Qo[:, 0:3] = 0
-        Qo[10:13] = Qo[:, 10:13] = 0
-        X = plan["X"]
-        x = x0.copy()
-        cost = 0.0
+        Qo[0:3, 0:3] = 0
+        Qo[10:13, 10:13] = 0
+        Xp, Up = plan["X_full"], plan["U_full"]
+        N = len(Up)
         kp, kd = np.array(cp.kp_roll), np.array(cp.kd_roll)
-        N = len(plan["U"])
-        for k in range(N):
-            for j in range(res):
-                a = (j + 1) / res
-                p_ref = (1 - a) * X[k][IPE] + a * X[k + 1][IPE]
-                v_ref = (X[k + 1][IPE] - X[k][IPE]) / self.pp.dt
-                u = plan["U"][k] + kp * (p_ref - x[IPE]) + kd * (v_ref - x[IVE])
+        x = Xp[0].copy()
+        cost = (x - xg) @ Qo @ (x - xg)
+        for i in range(N):
+            for _ in range(res):
+                u = kp * (Xp[i][IPE] - x[IPE]) + kd * (Xp[i][IVE] - x[IVE]) + Up[i]
                 lam = solve_lcp(L.F, L.E @ x + L.H @ u + L.c)
                 x = L.A @ x + L.B @ u + L.D @ lam + L.d
-                x[IQ] /= np.linalg.norm(x[IQ])
-            e = x - xg
-            if xg[IQ] @ x[IQ] < 0:
-                e[IQ] = x[IQ] + xg[IQ]
-            cost += e @ Qo @ e
+            cost += (x - xg) @ Qo @ (x - xg)
         return float(cost)
 
     def _config_cost(self, x, xg, Q):
@@ -272,8 +292,29 @@ class SamplingC3:
         return float(e @ Q[3:10, 3:10] @ e)
 
     # ------------------------------------------------------------------------------------------ main
+    def predict_x0(self, x, t):
+        """ResolvePredictedEEState: EE p, v from the last plan at the new plan's start (t + filtered solve time),
+        clamped to cur +- 2 dt^2 / cur +- 2 dt, dt = min(0.1, filtered solve time). Lockstep: fst = 0 -> x."""
+        if self.last_cmd is None or self.last_cmd.mode != "c3" or self.fst <= 0:
+            return x
+        c = self.last_cmd
+        tq = t + self.fst
+        p = np.array([np.interp(tq, c.t, c.p[:, j]) for j in range(3)])
+        i = int(np.clip(np.searchsorted(c.t, tq) - 1, 0, len(c.t) - 2))
+        v = (c.p[i + 1] - c.p[i]) / (c.t[i + 1] - c.t[i])
+        dt = min(0.1, self.fst)
+        xp = x.copy()
+        xp[IPE] = np.clip(p, x[IPE] - 2 * dt * dt, x[IPE] + 2 * dt * dt)
+        xp[IVE] = np.clip(v, x[IVE] - 2 * dt, x[IVE] + 2 * dt)
+        return xp
+
+    def record_solve_time(self, seconds):
+        a = self.cp.solve_time_alpha
+        self.fst = (1 - a) * seconds + a * self.fst
+
     def step(self, x, t):
         cp = self.cp
+        x = self.predict_x0(x, t)
         xg = self._goal_state(x)
         Q, R = self._costs(x, xg)
         self._prune_buffer(x)
@@ -361,19 +402,24 @@ class SamplingC3:
         return cmd
 
     def _command(self, x, t, plan_curr):
+        """N knots x_sol[0..N-1] at t + filtered_solve_time + i dt (planar_demo: z = z_height); forces u_sol[i].
+        Repos: piecewise-linear knots, zero force (here f = m_ee g so the OSC feed-forward J^T (f - m_ee g) = 0)."""
         cp, dt = self.cp, self.pp.dt
         N = self.c3o.N
+        tk = t + self.fst + dt * np.arange(N)
         if self.mode == "c3":
-            P = plan_curr["X"][:, IPE].copy()
-            P[:, 2] = cp.z_push                         # planar_demo: knots at the pushing height
-            F = np.vstack([plan_curr["U"], plan_curr["U"][-1:]])
-            return Command("c3", t + dt * np.arange(N + 1), P, F, {"plan": plan_curr})
-        P = self._repos_path(x[IPE], self.repos_target, N + 1)
-        if np.linalg.norm(P[1] - self.repos_target) < 1e-4:
-            self.repos_finished = True
-        F = np.zeros((N + 1, 3))
-        F[:, 2] = self.pp.m_ee * 9.81
-        return Command("repos", t + dt * np.arange(N + 1), P, F, {"plan": plan_curr})
+            P = plan_curr["X"][:N, IPE].copy()
+            P[:, 2] = cp.z_push
+            cmd = Command("c3", tk, P, plan_curr["U"][:N].copy(), {"plan": plan_curr})
+        else:
+            P = self._repos_path(x[IPE], self.repos_target, N)
+            if np.linalg.norm(P[1] - self.repos_target) < 1e-4:
+                self.repos_finished = True
+            F = np.zeros((N, 3))
+            F[:, 2] = self.pp.m_ee * 9.81
+            cmd = Command("repos", tk, P, F, {"plan": plan_curr})
+        self.last_cmd = cmd
+        return cmd
 
     def _repos_path(self, ee, target, K):
         cp = self.cp
@@ -392,4 +438,7 @@ class SamplingC3:
             i = min(np.searchsorted(cum, s, side="right") - 1, len(seg) - 1)
             a = 0.0 if seg[i] < 1e-12 else (s - cum[i]) / seg[i]
             out.append(wps[i] + a * (wps[i + 1] - wps[i]))
-        return np.array(out)
+        out = np.array(out)
+        if len(wps) > 2:
+            out[:, 2] = np.maximum(out[:, 2], cp.repos_zmin)
+        return out

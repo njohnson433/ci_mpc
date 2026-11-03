@@ -1,17 +1,25 @@
-"""C3+ (Push Anything, Bui et al. 2026, eqs. 5-12): consensus complementarity control with an eta slack.
+"""C3+ (Push Anything, Bui et al. 2026), ported line by line from DAIRLab/c3 @ 5c08cb2 (the commit dairlib
+push_anything_dev pins): core/c3.cc (Solve, ADMMStep, ScaleLCS) and core/c3_plus.cc (eta slack, AddAugmentedCost,
+SolveSingleProjection).
 
-    min  sum_k (x_k - x_g)' Q_k (x_k - x_g) + u_k' R u_k + (x_N - x_g)' Q_N (x_N - x_g)
-    s.t. x_0 = x0,  x_{k+1} = A x_k + B u_k + D lam_k + d,  eta_k = E x_k + F lam_k + H u_k + c,
-         0 <= lam_k _|_ eta_k >= 0  (handled by the projection),  bounds on u, EE velocity, workspace.
+    min  sum_{i<N} (x_i - xd_i)' Q_i (x_i - xd_i) + u_i' R_i u_i + (x_N - xd_N)' Q_N (x_N - xd_N)
+    s.t. x_0 = x0,  x_{i+1} = A x_i + B u_i + D lam_i + d,  eta_i = E x_i + F lam_i + H u_i + c
+         (+ the sampling controller's bounds: |u_xy| <= 10, |u_z| <= 3, |v_ee| <= 0.14, workspace)
+No lam >= 0 / eta >= 0 constraints in the QP: complementarity and signs come from the projection only.
 
-ADMM (scaled form), only lam and eta are in consensus (g_x = g_u = 0 in the dairlib push_anything_dev options):
-    z-step:  QP with + sum_k || (lam, eta)_k - delta_k + w_k ||^2_{G_i},   G_i = G * rho_scale^i
-    delta:   per element closed form (eq. 12), weights u_lam : u_eta (1000 : 1 -> keep eta if eta > 31.6 lam)
-    w:       w += z - delta, then w /= rho_scale (G grows by rho_scale next round)
-After `admm_iter` rounds one final QP is solved (the plan returned), with G x final_scaling on the pusher-object
-contact entries so the pusher forces stay near their projected (complementary) values.
+scale_lcs (lcs.cc ScaleComplementarityDynamics): s = ||A||_F / ||D||_F; D *= s, E /= s, c /= s, H /= s (lam and eta
+are solved in units of 1/s); lam is multiplied by s on output.
 
-The QP is sparse and assembled once per LCS; ADMM rounds only update the diagonal of P and the linear term.
+ADMM (c3.cc Solve / ADMMStep), z = (x, lam, u, eta) per knot, only lam / eta carry G weight in C3+:
+    for iter < admm_iter:
+        z     = QP(  + sum_i (z_i - (delta_i - w_i))' G_i (z_i - (delta_i - w_i))  )
+        delta = Proj_U(w + z)                                  (closed form, c3_plus.cc SolveSingleProjection)
+        w     = (w + z - delta) / rho_scale ;  G *= rho_scale
+    final QP: augmented target = delta (not delta - w); for each pusher-object index j: if delta_lam_j == 0 the
+              lam_j weight is x final_scaling, else the eta_j weight is (pins whichever the projection zeroed).
+    end_on_qp_step = false: the returned x / u / lam plan is the final QP's.
+Projection: eta kept iff eta sqrt(U_eta) > lam sqrt(U_lam) (strict), then both clamped at 0.
+OSQP settings: dairlib examples/sampling_c3/shared_parameters/sampling_c3_qp_settings.yaml.
 """
 from __future__ import annotations
 
@@ -30,30 +38,34 @@ class C3Options:
     N: int = 7
     admm_iter: int = 3
     rho_scale: float = 3.0
+    scale_lcs: bool = True
     g_lam: float = 0.4               # w_G 0.2 x g_lambda 2
     g_eta: float = 0.2               # w_G 0.2 x g_eta 1
-    u_lam: float = 500.0             # w_U 0.5 x 1000
-    u_eta: float = 0.5               # w_U 0.5 x 1
+    u_lam: float = 500.0             # w_U 0.5 x u_lambda 1000
+    u_eta: float = 0.5               # w_U 0.5 x u_eta 1
     final_scaling: float = 1000.0
-    final_idx: tuple = (0, 1, 2, 3)  # lam / eta entries of the pusher-object pair
-    lam_nonneg: bool = True          # lam >= 0 and eta >= 0 as convex constraints in the QP
+    final_idx: tuple = (0, 1, 2, 3)  # lam indices of the pusher-object pair
     u_xy_max: float = 10.0
     u_z_max: float = 3.0
     ee_v_max: float = 0.14
-    ws_lo: np.ndarray = field(default_factory=lambda: np.array([0.20, -0.537, -0.07]))
-    ws_hi: np.ndarray = field(default_factory=lambda: np.array([0.83, 0.537, 0.33]))
-    osqp_eps: float = 1e-4
-    osqp_max_iter: int = 4000
+    # workspace_limits x [0.23, 0.8], y [-0.507, 0.507], z [-0.04, 0.3] (dairlib frame, table at -0.029)
+    # widened by workspace_margins 0.03, z shifted by +0.029 to our frame (table at 0); EE and object xyz
+    ws_lo: np.ndarray = field(default_factory=lambda: np.array([0.20, -0.537, -0.041]))
+    ws_hi: np.ndarray = field(default_factory=lambda: np.array([0.83, 0.537, 0.359]))
+    # sampling_c3_qp_settings.yaml
+    osqp: dict = field(default_factory=lambda: dict(max_iter=2000, warm_starting=True, scaling=1, adaptive_rho=True,
+                                                    adaptive_rho_interval=0, polishing=False, polish_refine_iter=1,
+                                                    scaled_termination=True, check_termination=100, rho=0.1,
+                                                    sigma=1e-5, eps_abs=1e-5, eps_rel=1e-5, eps_prim_inf=1e-5,
+                                                    eps_dual_inf=1e-5, alpha=1.6, delta=1e-6,
+                                                    adaptive_rho_tolerance=5, adaptive_rho_fraction=0.4))
 
 
 def project(a, b, u_lam, u_eta):
-    """Eq. 12: nearest point of each (a, b) pair on {lam >= 0, eta >= 0, lam eta = 0} in the U metric."""
-    lam = np.zeros_like(a)
-    eta = np.zeros_like(b)
-    keep_eta = (b >= 0) & (np.sqrt(u_eta) * b >= np.sqrt(u_lam) * a)
-    keep_lam = (a >= 0) & ~keep_eta
-    eta[keep_eta] = b[keep_eta]
-    lam[keep_lam] = a[keep_lam]
+    """c3_plus.cc SolveSingleProjection (eq. 12), elementwise; a = lam + w, b = eta + w."""
+    eta_larger = b * np.sqrt(u_eta) > a * np.sqrt(u_lam)
+    lam = np.maximum(np.where(eta_larger, 0.0, a), 0.0)
+    eta = np.maximum(np.where(eta_larger, b, 0.0), 0.0)
     return lam, eta
 
 
@@ -62,11 +74,16 @@ class C3Plus:
         self.o = opts or C3Options()
 
     def solve(self, lcs: LCS, x0, Q, R, QN, xg):
-        """Q / R / QN may be (N, nx, nx) / (N, nu, nu) stacks or single matrices. Returns a dict plan."""
+        """Q / R may be (N, nx, nx) / (N, nu, nu) stacks or single matrices; xg (nx,) or (N+1, nx)."""
         t0 = time.perf_counter()
         o = self.o
         N, nx, nu = o.N, NX, NU
         nl = lcs.D.shape[1]
+        A, B, D, d, E, F, H, c = (lcs.A, lcs.B, lcs.D, lcs.d, lcs.E, lcs.F, lcs.H, lcs.c)
+        s = 1.0
+        if o.scale_lcs:
+            s = np.linalg.norm(A) / np.linalg.norm(D)
+            D, E, c, H = D * s, E / s, c / s, H / s
         nb = nu + 2 * nl
         nX = (N + 1) * nx
         n = nX + N * nb
@@ -79,7 +96,6 @@ class C3Plus:
         xg = np.asarray(xg)
         xgs = xg if xg.ndim == 2 else np.tile(xg, (N + 1, 1))
 
-        # ---- cost: blockdiag(Q_0..Q_{N-1}, Q_N, then per k R, 0, 0)
         blocks = [Qs[k] for k in range(N)] + [QN]
         for k in range(N):
             blocks += [Rs[k], sp.csc_matrix((2 * nl, 2 * nl))]
@@ -88,28 +104,18 @@ class C3Plus:
         for k in range(N + 1):
             W = QN if k == N else Qs[k]
             q0[xs(k)] = -2.0 * W @ xgs[k]
-        # consensus selector and per-element G
+        # consensus entries (lam, eta per knot) in a flat (N, 2, nl) layout
         cons = np.concatenate([np.r_[np.arange(ls(k).start, ls(k).stop), np.arange(es(k).start, es(k).stop)]
                                for k in range(N)])
-        gdiag = np.concatenate([np.r_[np.full(nl, o.g_lam), np.full(nl, o.g_eta)] for _ in range(N)])
-        # P = P0 + 2 diag(G) on cons; keep a sparse pattern that includes every diagonal entry
-        Pdiag_full = np.zeros(n)
-        Pdiag_full[cons] = 1.0
-        Ppattern = (P0 + sp.diags(Pdiag_full + 1e-12)).tocsc()
-        Ppattern = sp.triu(Ppattern, format="csc")
-        Ppattern.sort_indices()
+        G = np.tile(np.r_[np.full(nl, o.g_lam), np.full(nl, o.g_eta)], N)
 
-        # ---- constraints
         rows, lo, hi = [], [], []
-        I_nx = sp.eye(nx, format="csc")
-        A, B, D, d, E, F, H, c = (lcs.A, lcs.B, lcs.D, lcs.d, lcs.E, lcs.F, lcs.H, lcs.c)
-        # x_0 = x0
         r = sp.lil_matrix((nx, n))
-        r[:, xs(0)] = I_nx
+        r[:, xs(0)] = sp.eye(nx)
         rows.append(r.tocsc()); lo.append(x0); hi.append(x0)
         for k in range(N):
             r = sp.lil_matrix((nx, n))
-            r[:, xs(k + 1)] = I_nx
+            r[:, xs(k + 1)] = sp.eye(nx)
             r[:, xs(k)] = -A
             r[:, us(k)] = -B
             r[:, ls(k)] = -D
@@ -120,86 +126,96 @@ class C3Plus:
             r[:, ls(k)] = -F
             r[:, us(k)] = -H
             rows.append(r.tocsc()); lo.append(c); hi.append(c)
-        # simple bounds as one identity block on the selected variables
         bl = np.full(n, -np.inf)
         bh = np.full(n, np.inf)
         for k in range(N):
             bl[us(k)] = [-o.u_xy_max, -o.u_xy_max, -o.u_z_max]
             bh[us(k)] = [o.u_xy_max, o.u_xy_max, o.u_z_max]
-            if o.lam_nonneg:
-                bl[ls(k)] = 0.0
-                bl[es(k)] = 0.0
         for k in range(1, N + 1):
-            s = xs(k)
-            bl[s.start + 10:s.start + 13] = -o.ee_v_max
-            bh[s.start + 10:s.start + 13] = o.ee_v_max
-            bl[s.start:s.start + 3] = o.ws_lo
-            bh[s.start:s.start + 3] = o.ws_hi
-            bl[s.start + 7:s.start + 9] = o.ws_lo[:2]
-            bh[s.start + 7:s.start + 9] = o.ws_hi[:2]
+            st = xs(k).start
+            bl[st + 10:st + 13] = -o.ee_v_max
+            bh[st + 10:st + 13] = o.ee_v_max
+            bl[st:st + 3] = o.ws_lo
+            bh[st:st + 3] = o.ws_hi
+            bl[st + 7:st + 10] = o.ws_lo
+            bh[st + 7:st + 10] = o.ws_hi
         bsel = np.where(np.isfinite(bl) | np.isfinite(bh))[0]
-        Sb = sp.csc_matrix((np.ones(len(bsel)), (np.arange(len(bsel)), bsel)), shape=(len(bsel), n))
-        rows.append(Sb); lo.append(bl[bsel]); hi.append(bh[bsel])
+        rows.append(sp.csc_matrix((np.ones(len(bsel)), (np.arange(len(bsel)), bsel)), shape=(len(bsel), n)))
+        lo.append(bl[bsel]); hi.append(bh[bsel])
         Acon = sp.vstack(rows, format="csc")
-        l_ = np.concatenate(lo)
-        u_ = np.concatenate(hi)
+        l_, u_ = np.concatenate(lo), np.concatenate(hi)
 
-        # ---- ADMM
         solver = osqp.OSQP()
-        delta = np.zeros(len(cons))
-        w = np.zeros(len(cons))
-        setup = False
-        status_ok = True
-        z = None
-        viol = []
-        fin_mask = np.zeros(len(cons), dtype=bool)
-        for k in range(N):
-            for j in o.final_idx:
-                fin_mask[k * 2 * nl + j] = True
-                fin_mask[k * 2 * nl + nl + j] = True
-        for it in range(o.admm_iter + 1):
-            G = gdiag * o.rho_scale ** it
-            if it == o.admm_iter:
-                G = G.copy()
-                G[fin_mask] *= o.final_scaling
+        state = {"setup": False}
+
+        def qp(Gv, target):
             Pd = np.zeros(n)
-            Pd[cons] = 2.0 * G
-            Pmat = sp.triu((P0 + sp.diags(Pd + 1e-12)).tocsc(), format="csc")
-            Pmat.sort_indices()
-            # same pattern as Ppattern (diag always present)
+            Pd[cons] = 2.0 * Gv
+            Pm = sp.triu((P0 + sp.diags(Pd + 1e-12)).tocsc(), format="csc")
+            Pm.sort_indices()
             q = q0.copy()
-            q[cons] += -2.0 * G * (delta - w)
-            if not setup:
-                solver.setup(Pmat, q, Acon, l_, u_, verbose=False, eps_abs=o.osqp_eps, eps_rel=o.osqp_eps,
-                             polishing=False, max_iter=o.osqp_max_iter, warm_starting=True, adaptive_rho=True)
-                setup = True
+            q[cons] += -2.0 * Gv * target
+            if not state["setup"]:
+                solver.setup(Pm, q, Acon, l_, u_, verbose=False, **o.osqp)
+                state["setup"] = True
             else:
-                solver.update(Px=Pmat.data, q=q)
+                solver.update(Px=Pm.data, q=q)
             res = solver.solve(raise_error=False)
-            if res.x is None or not np.all(np.isfinite(res.x)):
-                status_ok = False
-                break
-            z = res.x
-            if it == o.admm_iter:
-                break
+            if res.x is None or not np.all(np.isfinite(res.x)) or res.info.status_val not in (1, 2):
+                return None
+            return res.x
+
+        nc = len(cons)
+        delta = np.zeros(nc)
+        w = np.zeros(nc)
+        viol = []
+        ok = True
+        for it in range(o.admm_iter):
+            z = qp(G, delta - w)
+            if z is None:                         # c3.cc SetFallbackSolution: x0, zero lam / u
+                ok = False
+                z = np.zeros(n)
+                for k in range(N + 1):
+                    z[xs(k)] = x0
             zc = z[cons]
-            a = (zc + w).reshape(N, 2, nl)
+            a = (w + zc).reshape(N, 2, nl)
             lam_p, eta_p = project(a[:, 0], a[:, 1], o.u_lam, o.u_eta)
             delta = np.stack([lam_p, eta_p], axis=1).reshape(-1)
-            w = w + zc - delta
+            u_delta = np.stack([z[us(k)] for k in range(N)])    # delta_u = (w + z)_u, w_u stays 0 (G_u = 0)
             viol.append(float(np.abs(zc - delta).max()))
-            w = w / o.rho_scale
+            w = (w + zc - delta) / o.rho_scale
+            G = G * o.rho_scale
+        # final QP (c3_plus.cc AddAugmentedCost, is_final_solve)
+        Gf = G.copy().reshape(N, 2, nl)
+        dl = delta.reshape(N, 2, nl)
+        for k in range(N):
+            for j in o.final_idx:
+                if dl[k, 0, j] == 0:
+                    Gf[k, 0, j] *= o.final_scaling
+                else:
+                    Gf[k, 1, j] *= o.final_scaling
+        z = qp(Gf.reshape(-1), delta)
         t = time.perf_counter() - t0
         if z is None:
-            return {"ok": False, "time": t}
+            ok = False
+            z = np.zeros(n)
+            for k in range(N + 1):
+                z[xs(k)] = x0
         X = np.stack([z[xs(k)] for k in range(N + 1)])
         U = np.stack([z[us(k)] for k in range(N)])
-        Lam = np.stack([z[ls(k)] for k in range(N)])
+        Lam = np.stack([z[ls(k)] for k in range(N)]) * s
         Eta = np.stack([z[es(k)] for k in range(N)])
         cost = sum((X[k] - xgs[k]) @ Qs[k] @ (X[k] - xgs[k]) + U[k] @ Rs[k] @ U[k] for k in range(N))
         cost += (X[N] - xgs[N]) @ QN @ (X[N] - xgs[N])
-        return {"ok": status_ok, "X": X, "U": U, "Lam": Lam, "Eta": Eta, "cost": float(cost), "viol": viol,
-                "comp": float(np.abs(Lam * Eta).max()), "time": t}
+        # GetFullSolution with end_on_qp_step = false: x from the final QP, (lam, u) from the last projection delta
+        dl = delta.reshape(N, 2, nl)
+        lam_full = dl[:, 0] * s
+        u_full = u_delta if o.admm_iter > 0 else U
+        x_full_N = lcs.A @ X[N - 1] + lcs.B @ u_full[N - 1] + lcs.D @ lam_full[N - 1] + lcs.d
+        X_full = np.vstack([X[:N], x_full_N])
+        return {"ok": ok, "X": X, "U": U, "Lam": Lam, "Eta": Eta, "cost": float(cost), "viol": viol,
+                "X_full": X_full, "U_full": u_full, "Lam_full": lam_full,
+                "comp": float(np.abs(Lam / s * Eta).max()), "scale": s, "time": t}
 
 
 # --------------------------------------------------------------------------------------------- LCP for rollouts

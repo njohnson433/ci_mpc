@@ -79,8 +79,8 @@ def main():
     plan = c3.solve(L, x, Q, R, Q, xg)
     print(f"[4] C3+: ok {plan['ok']}, {plan['time'] * 1e3:.1f} ms, box x plan {plan['X'][-1][7] - x[7]:+.4f} m, "
           f"ee x plan {plan['X'][-1][0] - x[0]:+.4f} m, u0 {np.round(plan['U'][0], 2)}, viol {np.round(plan['viol'], 3)}")
-    # the relaxed QP lets table friction "carry" the box in the plan (viol ~ mu m g); what matters is u0 toward it
-    ok &= plan["ok"] and plan["U"][0][0] > 0.5
+    # the plan must advance the pusher and the box together toward the goal (no "box moves alone" plan)
+    ok &= plan["ok"] and plan["X"][-1][0] - x[0] > 0.01 and plan["X"][-1][7] - x[7] > 0.01
     print("ALL OK" if ok else "SOME CHECKS FAILED")
 
 
