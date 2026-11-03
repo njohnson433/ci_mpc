@@ -78,8 +78,21 @@ this pass) approximated it, which caused these differences, now fixed:
   object (dairlib hand-places 3 r = 1 mm spheres per letter).
 - **Simulator:** MuJoCo soft contacts instead of Drake. The arm is the Menagerie FR3 with joint friction, not
   their Panda.
-- **OSC:** task-space inverse dynamics with a feedforward force, instead of dairlib's QP OSC with a
-  force-tracking cost. Same gains.
+- **OSC (default `--osc dairlib`):** port of dairlib `OperationalSpaceControl` as configured in
+  `franka_osc_controller.cc` / `osc_params.yaml`:
+  - QP over (dv, u) with M dv + bias = u and effort limits;
+  - EE position task (Kp 200, Kd 20, W 1, ÿ clamped ±10 per axis);
+  - EE orientation task to a fixed target (Kp 800, Kd 40, W 10);
+  - joint 2 held at 1.1 (Kp 200, Kd 10, W 1);
+  - acceleration cost 1e-7, input cost 0.
+  - **Their force feedforward does nothing:** `SolveQp` passes an empty external-force list to
+    `UpdateDynamics`, so λₑ never enters the dynamics and the C3 force knots don't change the torques. The port
+    has no force feedforward.
+  - The start pose is IK from their `q_init_franka` with joint 2 locked at 1.1. Seeding from the Menagerie home
+    pose gives joint 2 ≈ 0.03 (joints 1 and 3 coaxial), and the 7-task OSC then chatters at the torque limits.
+  - J̇v comes from a backward difference of J. The QP is solved in closed form when the torque limits are
+    inactive, otherwise by OSQP.
+  - `--osc simple` keeps my earlier task-space inverse dynamics with J^T(u − m g) feedforward.
 - **Solve speed:** Python takes about 110 ms per loop for 5–6 samples, sequentially. They run C++ at 14 Hz with
   5 threads.
 - **Not implemented:** multi-object, walls.

@@ -22,7 +22,7 @@ import numpy as np
 from c3plus import C3Options
 from controller import ControllerParams, SamplingC3, wrap
 from lcs import IPO, IQ, NX, ObjectGeometry, PlannerParams, yaw_of
-from osc import OSC, OSCGains, ik
+from osc import OSC, DairOSC, OSCGains, ik
 from scene import Fr3Ids, SceneConfig, build_model, make_object
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -83,7 +83,10 @@ def main():
     ap.add_argument("--plan-mu-ground", type=float, default=0.46, help="controller mu object-ground (PA 0.46)")
     ap.add_argument("--plan-mu-ee", type=float, default=0.42, help="controller mu EE-object (PA 0.42)")
     ap.add_argument("--plan-mass", type=float, default=1.0, help="controller object mass (PA 1.0 for all objects)")
-    ap.add_argument("--no-ff", action="store_true", help="no feed-forward C3 force in the OSC")
+    ap.add_argument("--osc", choices=["dairlib", "simple"], default="dairlib",
+                    help="dairlib: port of their QP OSC (no force feed-forward, as in their code); simple: my earlier "
+                         "task-space ID with J^T(u - m g) feed-forward")
+    ap.add_argument("--no-ff", action="store_true", help="--osc simple: no feed-forward C3 force")
     ap.add_argument("--friction-comp", type=float, default=0.0)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--viewer", action="store_true")
@@ -108,7 +111,14 @@ def main():
     d.qpos[ids.qadr] = q_home
     mujoco.mj_forward(m, d)
     R_down = d.site_xmat[ids.site].reshape(3, 3).copy()
-    q0 = ik(m, d, ids, np.array([0.38, 0.0, 0.10]), R_down, q_home)
+    if a.osc == "dairlib":
+        # Push Anything q_init_franka (sim_params.yaml), joint2 held at 1.1 by the OSC elbow task: IK with joint2
+        # locked. (Seeding from the Menagerie home pose gives joint2 ~ 0.03, where joints 1 and 3 are coaxial and
+        # the 7-task OSC chatters at the torque limits.)
+        q_pa = np.array([2.191, 1.1, -1.33, -2.22, 1.30, 2.02, 0.08])
+        q0 = ik(m, d, ids, np.array([0.38, 0.0, 0.10]), R_down, q_pa, iters=2000, lock=(1,))
+    else:
+        q0 = ik(m, d, ids, np.array([0.38, 0.0, 0.10]), R_down, q_home)
     d.qpos[:] = 0
     d.qpos[ids.qadr] = q0
     d.qpos[ids.obj_q:ids.obj_q + 3] = [scfg.obj_xy[0], scfg.obj_xy[1], obj.half_height]
@@ -118,9 +128,12 @@ def main():
 
     gains = OSCGains(ff_force=not a.no_ff, friction_comp=a.friction_comp)
     pp = PlannerParams(m_obj=a.plan_mass, mu_ee=a.plan_mu_ee, mu_ground=a.plan_mu_ground, ee_radius=0.0195)
-    osc = OSC(m, ids, gains, pp.m_ee)
+    if a.osc == "dairlib":
+        osc = DairOSC(m, ids, elbow_target=1.1)
+    else:
+        osc = OSC(m, ids, gains, pp.m_ee)
+        osc.q_null = q0.copy()
     osc.R_des = R_down
-    osc.q_null = q0.copy()
     geom = ObjectGeometry(make_object(a.object, pp.m_obj), pp.n_ground)
     ctrl = SamplingC3(geom, pp, C3Options(N=a.N, admm_iter=a.admm),
                       ControllerParams(n_samples_c3=a.samples, seed=a.seed))
