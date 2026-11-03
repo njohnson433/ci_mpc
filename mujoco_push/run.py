@@ -63,9 +63,31 @@ def random_goal(rng, obj_xy):
     return np.array([0.5, 0.0]), 0.0
 
 
+# dairlib examples/sampling_c3/push_t/parameters (push_anything_dev), heights shifted +0.029 to our table at z 0
+PUSHT_DEFAULTS = dict(object="pusht", mass=1.0, mu_ee=0.42, mu_ground=0.46, N=10, g_scale=1.0, samples=5,
+                      progress_loops=35, timeout=120.0, goal_mode="pusht", obj_yaw=0.0)
+PUSHT_CTRL = dict(w_G=0.18, w_R=6.0, w_G_pos=0.2, w_R_pos=10.0, n_samples_repos=4, unsucc_size=20,
+                  unsucc_radius=0.02, z_push=0.025, repos_height=0.089, sampling="perimeter",
+                  sample_clearance=0.02, ee_z_close=False)
+
+
+def pusht_goal(rng, prev):
+    """goal_generator.cc for push_t: x U(0.50, 0.51); y U(-0.3, 0.3) for the first goal, then 0.20 m from the
+    previous goal (pairwise_goal_distance) inside y +-0.3; yaw = previous goal yaw + U(pi/2, 3pi/2) (no topple),
+    first nominal yaw pi/2 (fixed_target_orientations)."""
+    x = rng.uniform(0.50, 0.51)
+    if prev is None:
+        y, yaw0 = rng.uniform(-0.3, 0.3), np.pi / 2
+    else:
+        opts = [prev[0][1] + s for s in (0.2, -0.2) if -0.3 <= prev[0][1] + s <= 0.3]
+        y, yaw0 = opts[rng.integers(len(opts))], prev[1]
+    yaw = wrap(yaw0 + rng.uniform(np.pi / 2, 3 * np.pi / 2))
+    return np.array([x, y]), yaw
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--object", default="box", choices=["box", "rect", "cylinder", "T", "L"])
+    ap.add_argument("--object", default="box", choices=["box", "rect", "cylinder", "T", "L", "pusht"])
     ap.add_argument("--goals", type=int, default=3)
     ap.add_argument("--goal", type=float, nargs=3, metavar=("X", "Y", "YAW"), help="single fixed goal")
     ap.add_argument("--timeout", type=float, default=60.0, help="sim seconds per goal")
@@ -111,13 +133,21 @@ def main():
                     help="also save trace.npz: every physics step (1 kHz) t, pusher pos / vel, OSC target p_d / v_d, "
                          "mode, joint torques, object pose")
     ap.add_argument("--max-time", type=float, default=None, help="stop after this many sim seconds")
+    ap.add_argument("--preset", choices=["none", "pusht"], default="none",
+                    help="pusht: Push Anything's Push-T configuration (dairlib push_t/parameters + urdf/push_t.sdf)")
+    ap.add_argument("--goal-mode", choices=["random", "pusht"], default="random")
+    ap.add_argument("--obj-yaw", type=float, default=None, help="initial object yaw (default random)")
+    pre, _ = ap.parse_known_args()
+    if pre.preset == "pusht":
+        ap.set_defaults(**PUSHT_DEFAULTS)
     a = ap.parse_args()
+    ctrl_extra = PUSHT_CTRL if a.preset == "pusht" else {}
 
     rng = np.random.default_rng(a.seed)
     obj = make_object(a.object, a.mass)
     obj.mu_ground, obj.mu_ee = a.mu_ground, a.mu_ee
     goal_list = [(np.array(a.goal[:2]), a.goal[2])] if a.goal else None
-    scfg = SceneConfig(obj=obj, ee_radius=0.0195, obj_xy=(0.50, 0.0), obj_yaw=rng.uniform(-np.pi, np.pi))
+    scfg = SceneConfig(obj=obj, ee_radius=0.0195, obj_xy=(0.50, 0.0), obj_yaw=a.obj_yaw if a.obj_yaw is not None else rng.uniform(-np.pi, np.pi))
     m = build_model(scfg)
     d = mujoco.MjData(m)
     ids = Fr3Ids(m)
@@ -156,9 +186,10 @@ def main():
         osc.q_null = q0.copy()
     osc.R_des = R_down
     geom = ObjectGeometry(make_object(a.object, pp.m_obj), pp.n_ground)
-    ctrl = SamplingC3(geom, pp, C3Options(N=a.N, admm_iter=a.admm, g_lam=0.4 * a.g_scale, g_eta=0.2 * a.g_scale),
+    ctrl = SamplingC3(geom, pp, C3Options(N=a.N, admm_iter=a.admm),
                       ControllerParams(n_samples_c3=a.samples, seed=a.seed, progress_loops=a.progress_loops,
-                                       progress_drop=a.progress_drop, face_margin=a.face_margin))
+                                       progress_drop=a.progress_drop, face_margin=a.face_margin,
+                                       g_scale=a.g_scale, **ctrl_extra))
 
     out = a.out or os.path.join(HERE, "runs", f"{a.object}_s{a.seed}")
     os.makedirs(out, exist_ok=True)
@@ -183,9 +214,17 @@ def main():
     t_goal0 = 0.0
     goal_i = 0
 
+    prev_goal = [None]
+
     def new_goal():
         x = lcs_state(m, d, ids, osc)
-        g, yaw = goal_list[0] if goal_list else random_goal(rng, x[IPO][:2])
+        if goal_list:
+            g, yaw = goal_list[0]
+        elif a.goal_mode == "pusht":
+            g, yaw = pusht_goal(rng, prev_goal[0])
+            prev_goal[0] = (g, yaw)
+        else:
+            g, yaw = random_goal(rng, x[IPO][:2])
         ctrl.reset_goal(g, yaw)
         d.mocap_pos[ids.goal_mocap] = [g[0], g[1], 0.0005]
         d.mocap_quat[ids.goal_mocap] = [np.cos(yaw / 2), 0, 0, np.sin(yaw / 2)]

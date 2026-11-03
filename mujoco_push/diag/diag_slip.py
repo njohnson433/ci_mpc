@@ -6,6 +6,7 @@ from lcs import ObjectGeometry, quat_to_mat, IPE, IPO, IQ
 from scene import make_object
 
 seed, out = int(sys.argv[1]), sys.argv[2]
+extra = sys.argv[3:]
 plans, forces = [], []
 orig_step = C.SamplingC3.step
 def step(self, x, t):
@@ -32,6 +33,6 @@ def mj_step(m, d):
             fn += f6[0]; ft += np.hypot(f6[1], f6[2])
     forces.append((d.time, fn, ft))
 mujoco.mj_step = mj_step
-sys.argv = ["run.py", "--object", "T", "--goals", "3", "--seed", str(seed), "--trace", "--quiet", "--out", out]
+sys.argv = ["run.py", "--goals", "3", "--seed", str(seed), "--trace", "--quiet", "--out", out] + (extra or ["--object", "T"])
 import run; run.main()
 pickle.dump(dict(plans=plans, forces=np.array(forces)), open(f"{out}/slip.pkl", "wb"))

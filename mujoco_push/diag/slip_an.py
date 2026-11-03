@@ -1,8 +1,9 @@
+import os
 import sys, pickle; sys.path.insert(0, '.')
 import numpy as np
 from lcs import ObjectGeometry, quat_to_mat, IPE, IPO, IQ
 from scene import make_object
-g = ObjectGeometry(make_object("T", 0.05)); MU = 0.42; DT = 0.075
+g = ObjectGeometry(make_object(os.environ.get("OBJ", "T"), float(os.environ.get("MASS", "0.05")))); MU = 0.42; DT = 0.075
 rows = []
 for run in sys.argv[1:]:
     P = pickle.load(open(f"{run}/slip.pkl", "rb")); F = P["forces"]

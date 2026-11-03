@@ -1,8 +1,9 @@
+import os
 import sys, pickle; sys.path.insert(0, '.')
 import numpy as np
 from lcs import ObjectGeometry, LCSFactory, PlannerParams, quat_to_mat, IPE, IPO, IQ
 from scene import make_object
-obj = make_object("T", 0.05); g = ObjectGeometry(obj); pp = PlannerParams(m_obj=0.05, inertia=None); fac = LCSFactory(g, pp)
+obj = make_object(os.environ.get("OBJ", "T"), float(os.environ.get("MASS", "0.05"))); g = ObjectGeometry(obj); pp = PlannerParams(m_obj=float(os.environ.get("MASS", "0.05")), inertia=None); fac = LCSFactory(g, pp)
 P = pickle.load(open(sys.argv[1] + "/slip.pkl", "rb"))
 prop, opp, fee, fgr, vmag = [], [], [], [], []
 for e in P["plans"]:

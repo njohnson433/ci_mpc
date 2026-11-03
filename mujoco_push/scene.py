@@ -54,6 +54,11 @@ def make_object(kind: str, mass: float = 0.4) -> ObjectSpec:
         # Push-T: bar 0.20 x 0.05, stem 0.05 x 0.15, origin at the bar/stem junction centroid-ish
         return ObjectSpec("T", [Part("box", (0.10, 0.025, 0.03), (0.0, 0.05, 0.0)),
                                 Part("box", (0.025, 0.075, 0.03), (0.0, -0.05, 0.0))], mass=mass)
+    if kind == "pusht":
+        # dairlib examples/sampling_c3/urdf/push_t.sdf: two 0.16 x 0.04 x 0.04 boxes, 0.5 kg each; the crossbar
+        # (rotated 90 deg) centred at x = -0.10, the stem along x through the origin. Same file for the controller.
+        return ObjectSpec("pusht", [Part("box", (0.08, 0.02, 0.02), (0.0, 0.0, 0.0)),
+                                    Part("box", (0.02, 0.08, 0.02), (-0.10, 0.0, 0.0))], mass=mass)
     if kind == "L":
         return ObjectSpec("L", [Part("box", (0.08, 0.025, 0.03), (0.03, -0.055, 0.0)),
                                 Part("box", (0.025, 0.08, 0.03), (-0.025, 0.0, 0.0))], mass=mass)

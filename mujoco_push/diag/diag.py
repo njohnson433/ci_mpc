@@ -1,10 +1,11 @@
+import os
 import sys, json, collections; sys.path.insert(0, '.')
 import numpy as np
 from lcs import ObjectGeometry, quat_to_mat
 from scene import make_object
 run = sys.argv[1]
 z = np.load(f'{run}/trace.npz'); t, p, ob, mode = z['t'], z['p'], z['obj'], z['mode']
-g = ObjectGeometry(make_object('T', 0.05)); R_EE = 0.0195
+g = ObjectGeometry(make_object(os.environ.get('OBJ', 'T'), float(os.environ.get('MASS', '0.05')))); R_EE = 0.0195
 step = 5                                            # analyze at 200 Hz
 gap = np.full(len(t), np.nan); loc = np.zeros((len(t), 3))
 for i in range(0, len(t), step):

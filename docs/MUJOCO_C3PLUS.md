@@ -95,6 +95,20 @@ T, 3 seeds × 3 random goals, exact object model, 0.05 kg:
 
 Plateau 0.03–0.1. At 0.1: rect 3/3, box 3/3, L 2/3, cylinder 2/3; T `--async` 6/9.
 
+### `--preset pusht`: Push Anything's own Push-T configuration
+From dairlib `examples/sampling_c3/push_t/parameters` and `urdf/push_t.sdf`. The paper's 26.9 s Push-T number
+comes from this set, not from `anything/`. Heights are shifted +0.029 m to our table.
+- **T:** 2 × (0.16 × 0.04 × 0.04 m), 1 kg. The controller model is the same object.
+- **μ:** 0.42 (pusher–T) and 0.46 (T–table), sim = model.
+- **C3+:** N 10. Pose phase w_G 0.18 / w_R 6; position phase w_G 0.2 / w_R 10. G scale 1 (their value).
+- **Switching:** progress window 35 loops; samples 5 (C3) / 4 (repos); unsuccessful buffer 20 / 2 cm.
+- **Sampling:** strategy 4, "random on perimeter" (grid x [−0.12, 0.08], y [−0.08, 0.08], 2 cm surface
+  clearance).
+- **Heights:** pusher 25 mm, PWL 0.089 m, no "EE near z" check before C3.
+- **Goals:** x U(0.50, 0.51); y ±0.3 first, then 0.2 m from the previous goal; yaw = previous goal yaw +
+  U(π/2, 3π/2). Start: T at (0.5, 0), yaw 0. Timeout 120 s.
+- **Not reproduced:** 2 pusher–T pairs in the rollout-cost LCS (`num_contacts_index_for_cost` 1).
+
 ### Still different
 - **Geometry:** analytic primitives instead of convex mesh pieces. The 3 ground-contact points are chosen per
   object (dairlib hand-places 3 r = 1 mm spheres per letter).

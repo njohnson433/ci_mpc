@@ -35,6 +35,14 @@ class ControllerParams:
     w_Q_pos: float = 50.0
     q_position: tuple = (0.01, 0.01, 0.01, 0, 0, 0, 0, 200, 200, 120, 15, 15, 10) + (0.05,) * 6
     w_R: float = 10.0
+    w_R_pos: float = 10.0                # w_R_position
+    w_G: float = 0.2                     # pose phase: G_lam = 2 w_G, G_eta = w_G (g_lambda 2, g_eta 1)
+    w_G_pos: float = 0.2                 # position phase (w_G_position)
+    g_scale: float = 1.0                 # multiplies both (my deviation; 1 = PA)
+    sampling: str = "mesh_normal"        # "mesh_normal" (strategy 7, anything) | "perimeter" (strategy 4, push_t)
+    grid_x: tuple = (-0.12, 0.08)        # perimeter: body-frame sampling grid (push_t)
+    grid_y: tuple = (-0.08, 0.08)
+    ee_z_close: bool = True              # require the EE near z_push before entering C3
     r: tuple = (0.01, 0.01, 1.0)
     quat_weight: float = 1000.0
     switch_dist: float = 0.05            # cost_switching_threshold_distance
@@ -192,7 +200,9 @@ class SamplingC3:
             Q[3:7, 3:7] = cp.quat_weight * (H + max(0.0, -lmin) * np.eye(4))
         else:
             Q = cp.w_Q_pos * np.diag(cp.q_position)
-        R = cp.w_R * np.diag(cp.r)
+        R = (cp.w_R if self.crossed else cp.w_R_pos) * np.diag(cp.r)
+        w = (cp.w_G if self.crossed else cp.w_G_pos) * cp.g_scale
+        self.c3.o.g_lam, self.c3.o.g_eta = 2 * w, w
         return Q, R
 
     def at_goal(self, x):
@@ -220,6 +230,8 @@ class SamplingC3:
         return faces
 
     def _sample_point(self, x):
+        if self.cp.sampling == "perimeter":
+            return self._sample_perimeter(x)
         cp = self.cp
         R = quat_to_mat(x[IQ])
         p_o = x[IPO]
@@ -241,11 +253,61 @@ class SamplingC3:
                 return pw
         return None
 
-    def _acceptable(self, pw, x):
+    def _sample_perimeter(self, x):
+        """generate_samples.cc PerimeterSampling (strategy 4): uniform body-frame (x, y) in the grid until the
+        pusher sphere there overlaps the object; move it to the nearest surface point + (r + clearance) along
+        the outward horizontal normal; reject if any part of the object is then closer than the clearance."""
+        cp, r = self.cp, self.pp.ee_radius
+        R = quat_to_mat(x[IQ])
+        p_o = x[IPO]
+        for _ in range(500):
+            pb = np.array([self.rng.uniform(*cp.grid_x), self.rng.uniform(*cp.grid_y), 0.0])
+            pw = p_o + R @ pb
+            pw[2] = cp.z_push
+            d, q, _ = self.geom.nearest_to_sphere(pw, R, p_o)
+            if d - r > 0:
+                continue                                  # not in collision with the object
+            out = self._outward_from_inside(pb)
+            if out is None:
+                continue
+            qb, nb = out
+            cand = p_o + R @ (qb + (r + cp.sample_clearance) * nb)
+            cand[2] = cp.z_push
+            dd, _, _ = self.geom.nearest_to_sphere(cand, R, p_o)
+            if dd - r < cp.sample_clearance - 1e-4:
+                continue
+            if self._acceptable(cand, x, check_clearance=False):
+                return cand
+        return None
+
+    def _outward_from_inside(self, pb):
+        """Nearest horizontal surface point of the part containing body point pb (or nearest part), + normal."""
+        best = None
+        for p in self.geom.obj.parts:
+            c = np.array(p.pos)
+            loc = pb[:2] - c[:2]
+            if p.kind == "box":
+                a, b = p.size[0], p.size[1]
+                for k, (gap, nrm) in enumerate(((a - loc[0], (1, 0)), (a + loc[0], (-1, 0)),
+                                                (b - loc[1], (0, 1)), (b + loc[1], (0, -1)))):
+                    if best is None or abs(gap) < best[0]:
+                        nb = np.array([nrm[0], nrm[1], 0.0])
+                        qb = pb + nb * gap
+                        best = (abs(gap), qb, nb)
+            else:
+                rr = np.linalg.norm(loc)
+                nb = np.r_[loc / max(rr, 1e-9), 0.0] if rr > 1e-9 else np.array([1.0, 0, 0])
+                gap = p.size[0] - rr
+                if best is None or abs(gap) < best[0]:
+                    best = (abs(gap), np.r_[c[:2] + nb[:2] * p.size[0], pb[2]], nb)
+        return None if best is None else (best[1], best[2])
+
+    def _acceptable(self, pw, x, check_clearance=True):
         cp = self.cp
-        dist, _, _ = self.geom.nearest_to_sphere(pw, quat_to_mat(x[IQ]), x[IPO])
-        if dist <= cp.sample_clearance:
-            return False
+        if check_clearance:
+            dist, _, _ = self.geom.nearest_to_sphere(pw, quat_to_mat(x[IQ]), x[IPO])
+            if dist <= cp.sample_clearance:
+                return False
         rr = np.linalg.norm(pw[:2])
         if not (cp.ws_lo[0] <= pw[0] <= cp.ws_hi[0] and cp.ws_lo[1] <= pw[1] <= cp.ws_hi[1]
                 and cp.radius_lim[0] <= rr <= cp.radius_lim[1]):
@@ -397,7 +459,8 @@ class SamplingC3:
                     best += cp.repos_to_repos_frac * repos_cost
                     self.repos_target = cands[ib].copy()
                     self.repos_finished = False
-            if best > curr + cp.repos_to_c3_frac * best and x[IPE][2] < cp.z_push + cp.c3_min_clearance:
+            if best > curr + cp.repos_to_c3_frac * best and (not cp.ee_z_close or
+                                                                  x[IPE][2] < cp.z_push + cp.c3_min_clearance):
                 self.mode = "c3"
                 self.unsucc.append(x[IPE].copy())
                 self.progress.clear()

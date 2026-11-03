@@ -1,8 +1,9 @@
+import os
 import sys, pickle; sys.path.insert(0, '.')
 import numpy as np
 from lcs import ObjectGeometry, quat_to_mat, IPE, IPO, IQ
 from scene import make_object
-g = ObjectGeometry(make_object("T", 0.05)); r = 0.0195
+g = ObjectGeometry(make_object(os.environ.get("OBJ", "T"), float(os.environ.get("MASS", "0.05")))); r = 0.0195
 pen, dob_p, dob_a, fz = [], [], [], []
 for run in sys.argv[1:]:
     P = pickle.load(open(f"{run}/slip.pkl", "rb")); z = np.load(f"{run}/trace.npz"); t, ob = z["t"], z["obj"]
