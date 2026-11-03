@@ -5,6 +5,19 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+- **2026-11-03 (later) MuJoCo C3+ ported exactly from the code (DAIRLab/c3 @5c08cb2 + dairlib push_anything_dev,
+  docs/MUJOCO_C3PLUS.md "Sources and what is exact"): no gain over the approximate first
+  version in this sim.** T, 3 seeds x 3 random goals, 2 cm / 0.1 rad, 60 s: A exact controller, sim object 1 kg /
+  mu 0.46 / 0.42 (= controller model) **0/9** (ends 2-6 cm off); B same controller, old sim object 0.4 kg / mu
+  0.35 / 0.5 **2/9**; C B with controller model = that truth **5/9** (6.8-31 s); first version (approximate core,
+  model = truth 0.4 kg) 5/9; `--async` real time **0/9**. Reading: the 1 kg task is harder (friction 4.5 N, the
+  plan's pusher force +-10 N) and the model mismatch costs 3/9; n = 9 is small (C seed 1 0/3, seed 2 3/3).
+  Failure mechanism (C s1): position reached early (2.3 cm at 11.5 s), yaw error ~pi; turning the T by 180 deg
+  walks it toward the workspace edge (x 0.70 / 0.80) with a 2-3 s reposition after every 0.3-0.5 rad.
+  Async: Python loops are 65-145 ms (their C++ ~70 ms at 14 Hz, 5 threads). Bug found (mine): with --async /
+  --latency >= period the pending plan was overwritten by the next solve before it was applied (fixed before
+  these async numbers). **Next:** parallel sample solves (5 processes) to reach their 14 Hz for --async;
+  bigger n (10 seeds); the paper's goal distribution instead of uniform yaw +-pi.
 - **2026-11-03 MuJoCo FR3 + Push Anything sampling C3+ (`mujoco_push/`, docs/MUJOCO_C3PLUS.md): runs end to end;
   first benchmark below the paper.** Python port of the dairlib `push_anything_dev` controller: Anitescu LCS
   (n_x 19, n_lam 20), C3+ (3 ADMM + final QP), PD-rollout sample cost, C3/repos hysteresis, PWL repositioning,
