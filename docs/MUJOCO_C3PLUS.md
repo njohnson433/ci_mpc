@@ -60,8 +60,12 @@ this pass) approximated it, which caused these differences, now fixed:
 - **Projection:** strict tie-break.
 - **OSQP:** dairlib settings (ρ 0.1, ε 1e-5, 2000 iterations, no polishing).
 - **Quaternion kinematics:** Drake LCS keeps N(q₀) fixed (no ∂N/∂q term).
-- **Controller model:** every object is 1 kg with I = diag(0.003, 0.003, 0.006), as the paper states. μ is 0.42
-  (EE-object) and 0.46 (object-ground) from `mu_per_pair_type`. The sim truth defaults equal these.
+- **Controller model:** Push Anything models every object as 1 kg with I = diag(0.003, 0.003, 0.006), while their
+  sim objects are 0.05 kg. μ is 0.42 (EE-object) and 0.46 (object-ground) from `mu_per_pair_type`.
+  **Default here (user decision 2026-11-03, start simple):** the controller knows the object exactly. Mass and
+  μ equal the sim truth, and the inertia is computed from the geometry (it matches MuJoCo's). Sim objects are
+  0.05 kg as in their sim. `--pa-model` restores their 1 kg model; `--plan-mass` / `--plan-mu-*` inject model
+  error.
 - **Sample cost:** rollout on the full solution (final-QP x, last-projection u and λ), knots held (ZOH), cost on
   the N+1 coarse knots including x₀.
 - **Quaternion cost:** Hessian of (2·atan2(‖vec(q⊗r*)‖, q·r))², with c3's small-angle branch.

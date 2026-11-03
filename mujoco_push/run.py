@@ -82,9 +82,13 @@ def main():
     ap.add_argument("--mass", type=float, default=0.05,
                     help="sim truth [kg]: Push Anything's sim objects (urdf/*/<obj>.sdf) are 0.05 kg while the "
                          "controller models (<obj>_controller.sdf) assume 1.0 kg")
-    ap.add_argument("--plan-mu-ground", type=float, default=0.46, help="controller mu object-ground (PA 0.46)")
-    ap.add_argument("--plan-mu-ee", type=float, default=0.42, help="controller mu EE-object (PA 0.42)")
-    ap.add_argument("--plan-mass", type=float, default=1.0, help="controller object mass (PA 1.0 for all objects)")
+    # Controller model: by default exact (mass, inertia from the geometry, mu = the sim truth). Override any of
+    # them to test model error, or --pa-model for Push Anything's 1 kg / diag(.003, .003, .006) for every object.
+    ap.add_argument("--plan-mu-ground", type=float, help="controller mu object-ground (default = --mu-ground)")
+    ap.add_argument("--plan-mu-ee", type=float, help="controller mu EE-object (default = --mu-ee)")
+    ap.add_argument("--plan-mass", type=float, help="controller object mass (default = --mass)")
+    ap.add_argument("--pa-model", action="store_true",
+                    help="Push Anything controller model: 1 kg, inertia diag(0.003, 0.003, 0.006) for all objects")
     ap.add_argument("--osc", choices=["dairlib", "simple"], default="dairlib",
                     help="dairlib: port of their QP OSC (no force feed-forward, as in their code); simple: my earlier "
                          "task-space ID with J^T(u - m g) feed-forward")
@@ -129,7 +133,12 @@ def main():
     mujoco.mj_forward(m, d)
 
     gains = OSCGains(ff_force=not a.no_ff, friction_comp=a.friction_comp)
-    pp = PlannerParams(m_obj=a.plan_mass, mu_ee=a.plan_mu_ee, mu_ground=a.plan_mu_ground, ee_radius=0.0195)
+    plan_mass = 1.0 if a.pa_model else (a.plan_mass if a.plan_mass is not None else a.mass)
+    pp = PlannerParams(m_obj=plan_mass,
+                       inertia=(0.003, 0.003, 0.006) if a.pa_model else None,   # None: from geometry and mass
+                       mu_ee=a.plan_mu_ee if a.plan_mu_ee is not None else a.mu_ee,
+                       mu_ground=a.plan_mu_ground if a.plan_mu_ground is not None else a.mu_ground,
+                       ee_radius=0.0195)
     if a.osc == "dairlib":
         osc = DairOSC(m, ids, elbow_target=1.1)
     else:
