@@ -74,6 +74,8 @@ class ControllerParams:
     kd_roll: tuple = (0.5, 0.5, 0.5)
     roll_resolution: int = 4
     solve_time_alpha: float = 0.95       # solve_time_filter_alpha
+    nominal_solve_time: float = 0.07     # lockstep (sim paused while solving): stands in for the filtered solve
+                                         # time in the x0 prediction clamp (their loop ran at ~14 Hz)
     ws_lo: tuple = (0.23, -0.507)
     ws_hi: tuple = (0.80, 0.507)
     radius_lim: tuple = (0.28, 0.75)
@@ -293,16 +295,19 @@ class SamplingC3:
 
     # ------------------------------------------------------------------------------------------ main
     def predict_x0(self, x, t):
-        """ResolvePredictedEEState: EE p, v from the last plan at the new plan's start (t + filtered solve time),
-        clamped to cur +- 2 dt^2 / cur +- 2 dt, dt = min(0.1, filtered solve time). Lockstep: fst = 0 -> x."""
-        if self.last_cmd is None or self.last_cmd.mode != "c3" or self.fst <= 0:
+        """ResolvePredictedEEState (use_predicted_x0_c3 / _repos: true): EE p, v from the last plan (C3 or
+        reposition) at the new plan's start t + fst, clamped to cur +- 2 dt^2 / cur +- 2 dt with
+        dt = min(0.1, fst). Anchoring each new plan at the previous plan, not at the measurement, keeps tracking
+        errors from accumulating loop after loop. Lockstep runs have fst = 0, which would shrink the clamp to zero
+        and disable this; they use nominal_solve_time for dt instead."""
+        if self.last_cmd is None or self.last_cmd.mode not in ("c3", "repos"):
             return x
         c = self.last_cmd
         tq = t + self.fst
         p = np.array([np.interp(tq, c.t, c.p[:, j]) for j in range(3)])
         i = int(np.clip(np.searchsorted(c.t, tq) - 1, 0, len(c.t) - 2))
-        v = (c.p[i + 1] - c.p[i]) / (c.t[i + 1] - c.t[i])
-        dt = min(0.1, self.fst)
+        v = (c.p[i + 1] - c.p[i]) / (c.t[i + 1] - c.t[i]) if tq < c.t[-1] else np.zeros(3)
+        dt = min(0.1, self.fst if self.fst > 0 else self.cp.nominal_solve_time)
         xp = x.copy()
         xp[IPE] = np.clip(p, x[IPE] - 2 * dt * dt, x[IPE] + 2 * dt * dt)
         xp[IVE] = np.clip(v, x[IVE] - 2 * dt, x[IVE] + 2 * dt)

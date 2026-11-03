@@ -101,6 +101,10 @@ def main():
     ap.add_argument("--fps", type=int, default=30)
     ap.add_argument("--out", default=None, help="log directory (default runs/<object>_<seed>)")
     ap.add_argument("--quiet", action="store_true")
+    ap.add_argument("--trace", action="store_true",
+                    help="also save trace.npz: every physics step (1 kHz) t, pusher pos / vel, OSC target p_d / v_d, "
+                         "mode, joint torques, object pose")
+    ap.add_argument("--max-time", type=float, default=None, help="stop after this many sim seconds")
     a = ap.parse_args()
 
     rng = np.random.default_rng(a.seed)
@@ -181,6 +185,7 @@ def main():
         return g, yaw
 
     goal = new_goal()
+    tr = {k: [] for k in ("t", "p", "pd", "vd", "mode", "tau", "obj", "v")}
     step = 0
     next_ctrl = 0.0
     wall0 = time.time()
@@ -236,6 +241,13 @@ def main():
                     d.mocap_pos[mk] = c.p[k] if k < len(c.p) else [0, 0, -1]
             p_d, v_d, f = interp(cmd, d.time)
             d.ctrl[:] = osc.torque(d, p_d, v_d, f)
+            if a.trace:
+                tr["t"].append(d.time); tr["p"].append(d.site_xpos[ids.site].copy()); tr["pd"].append(p_d)
+                tr["vd"].append(v_d); tr["mode"].append({"c3": 0, "repos": 1}.get(cmd.mode, -1))
+                tr["tau"].append(d.ctrl.copy()); tr["obj"].append(d.qpos[ids.obj_q:ids.obj_q + 7].copy())
+                tr["v"].append(osc.ee_state(d)[1])
+            if a.max_time is not None and d.time >= a.max_time:
+                break
             mujoco.mj_step(m, d)
             step += 1
             if viewer is not None and step % 16 == 0:
@@ -262,6 +274,8 @@ def main():
                        sim_time=d.time, wall_time=time.time() - wall0, args=vars(a), results=results)
         with open(os.path.join(out, "summary.json"), "w") as fh:
             json.dump(summary, fh, indent=1, default=float)
+        if a.trace and tr["t"]:
+            np.savez_compressed(os.path.join(out, "trace.npz"), **{k: np.array(v) for k, v in tr.items()})
         with open(os.path.join(out, "log.jsonl"), "w") as fh:
             for l in log:
                 fh.write(json.dumps(l) + "\n")

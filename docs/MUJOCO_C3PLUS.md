@@ -96,7 +96,18 @@ this pass) approximated it, which caused these differences, now fixed:
     pose gives joint 2 ≈ 0.03 (joints 1 and 3 coaxial), and the 7-task OSC then chatters at the torque limits.
   - J̇v comes from a backward difference of J. The QP is solved in closed form when the torque limits are
     inactive, otherwise by OSQP.
-  - `--osc simple` keeps my earlier task-space inverse dynamics with J^T(u − m g) feedforward.
+  - **Logs:** each run writes `runs/<obj>_s<seed>/summary.json` and `log.jsonl` (one line per replan: mode, pusher
+  and object pose, errors, costs, switch reason). `--trace` adds `trace.npz` at 1 kHz (pusher pos / vel, OSC
+  target, mode, torques, object pose); `--max-time` stops early.
+- **Fix 2026-11-03, "pusher bounces while lowering":** the 1 kHz trace showed the OSC tracking its target within
+  ~1 mm while the target itself bounced (73 → 80 → 70 mm). Each reposition path was anchored at the measured
+  pusher. Tracking errors (1–2 mm per loop, −x during descent) piled up to 8–10 mm of xy drift, which crossed
+  dairlib's 8 mm straight-line / lift-move-lower switch back and forth. dairlib anchors at the previous plan
+  (`use_predicted_x0_c3/_repos: true`, clamp ±2·dt²); my lockstep runs had dt = 0, which disabled that. Lockstep
+  now uses nominal dt 0.07 s, and the prediction applies in repos mode too. Descent becomes monotonic and a
+  reposition takes ~2.1 s instead of 2.5–3.5 s.
+
+- `--osc simple` keeps my earlier task-space inverse dynamics with J^T(u − m g) feedforward.
 - **Solve speed:** Python takes about 110 ms per loop for 5–6 samples, sequentially. They run C++ at 14 Hz with
   5 threads.
 - **Not implemented:** multi-object, walls.
