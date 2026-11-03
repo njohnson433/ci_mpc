@@ -131,7 +131,7 @@ class C3Plus:
         for k in range(N):
             bl[us(k)] = [-o.u_xy_max, -o.u_xy_max, -o.u_z_max]
             bh[us(k)] = [o.u_xy_max, o.u_xy_max, o.u_z_max]
-        for k in range(1, N + 1):
+        for k in range(1, N):              # c3.cc AddLinearConstraint(STATE): knots 1 .. N-1 (x_N unconstrained)
             st = xs(k).start
             bl[st + 10:st + 13] = -o.ee_v_max
             bh[st + 10:st + 13] = o.ee_v_max

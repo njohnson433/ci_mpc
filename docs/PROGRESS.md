@@ -5,6 +5,22 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+- **2026-11-03 (late night) MuJoCo C3+: the C3+ port is verified against DAIRLab's own C++ (c3 @5c08cb2,
+  compiled against the Drake v1.51.1 binary release). Same plans to OSQP tolerance: 60 real Push-T problems
+  (preset pusht, their G, 1 kg), EE plan max 0.022 mm / median 0.001 mm, object plan max 0.027 mm.**
+  - **One port bug found and fixed:** C3 applies STATE constraints (workspace, EE velocity) to knots 1..N−1 only;
+    the port also constrained x_N. Max diff before the fix: 0.57 mm EE / 0.31 mm object; after: 0.02 / 0.03 mm.
+  - **Their C++ plans the same table propulsion:** 10–13 cm of object travel in 0.75 s (median 7.2 cm, both
+    solvers). So the artifact and the stall are C3+ with these inputs, not the port.
+  - **Not yet compared:**
+    - the LCS itself: `lcs.py` vs c3 `multibody/lcs_factory.cc` on dairlib's plant (push_t.sdf + EE model);
+    - the sample cost / PD rollout (`traj_eval.cc`);
+    - the simulator (MuJoCo vs Drake).
+  - **Harness:**
+    - `diag/c3ref.py record|compare`;
+    - driver + CMake recipe in `diag/c3ref_cpp/`;
+    - dairlib's QP settings need time_limit > 0 for this OSQP; with 0 every QP silently falls back to "stand
+      still".
 - **2026-11-03 (late night) MuJoCo C3+: our real-robot Cartesian impedance controller is now the low-level controller
   (`--osc impedance`, default; `osc.py ImpedanceController`). Box (arrow, 360°), G×0.1: 15/15, 18.3 s — same as their
   OSC (15/15, 19.9 s) — but only with a nullspace posture spring (`--imp-null-k`, default 10 Nm/rad).**
