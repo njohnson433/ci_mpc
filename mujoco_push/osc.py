@@ -217,3 +217,149 @@ def _axis_pi(Rm):
     i = int(np.argmax(np.diag(B)))
     a = B[:, i] / np.sqrt(max(B[i, i], 1e-12))
     return a / np.linalg.norm(a)
+
+
+@dataclass
+class ImpedanceParams:
+    """cartesian_impedance_control (branch isaac-sim-pinocchio) CartesianImpedanceController::update, with the real
+    FR3 parameters (config/real_robot_controllers.yaml) and the stiffness the MPC commands (ci_mpc_planner
+    config/mpc_real.yaml)."""
+    K: tuple = (2500.0, 2500.0, 2500.0, 130.0, 130.0, 45.0)
+    D: tuple | None = None                  # None: controller's own 2 sqrt(K Lambda_ii) (+ rotational scale / rz floor)
+    rotational_damping_scale: float = 0.65
+    rz_damping_floor: float = 0.5
+    F_clamp: float = 18.0                   # |F| per axis [N]
+    T_clamp: float = 9.0                    # |torque| per axis [Nm]; z 2 Nm
+    Tz_clamp: float = 2.0
+    nullspace_damping: float = 2.0
+    nullspace_stiffness: float = 0.0        # posture spring toward q_null in the nullspace [Nm/rad]; 0 = robot code
+                                            # (its stiffness term is commented out; only damping is active)
+    friction: str = "hybrid"                # none | velocity | hybrid
+    friction_scale: float = 0.75
+    friction_scale_rest: float = 0.5
+    friction_coulomb: tuple = (0.815, 0.701, 0.770, 0.882, 1.159, 0.713, 0.395)
+    friction_viscous: tuple = (0.41, 0.618, 0.393, 0.994, 0.0, 0.279, 0.075)
+    friction_tau_eps: float = 0.3
+    friction_vel_eps: float = 0.02
+    integral: bool = True                   # MpcCommand.integral_enabled (mpc_real.yaml: true)
+    integrator_weights: tuple = (3000.0, 3000.0, 3000.0, 50.0, 50.0, 50.0)
+    integrator_limits: tuple = (8.0, 8.0, 8.0, 1.5, 1.5, 0.5)
+    integrator_windows: tuple = (0.003, 0.003, 0.003, 0.02, 0.02, 0.02)
+    integrator_velocity_window: float = 0.01
+    integrator_leak: float = 2.0
+    delta_tau_max: float = 1.0              # torque-rate limit per 1 ms
+    ff_force: bool = False                  # F_ff = C3 force (u - m_ee g); off: position / twist tracking only
+
+
+class ImpedanceController:
+    """Our real-robot Cartesian impedance controller as the low-level controller:
+
+        F   = -(D (J dq - twist_d) + K e + I) + F_ff,  clamped (+-18 N, +-9 Nm, z torque +-2 Nm)
+        tau = J^T F + (I - J^T pinv(J^T)) (-d_null dq) + C dq + tau_friction,  torque-rate limited (1 Nm/ms)
+
+    e = [p - p_d; -R vec(q^-1 q_d)], D = 2 sqrt(K Lambda_ii) (rotation x 0.65, rz >= 0.5 * 2 sqrt(K_rz)). The real FR3
+    compensates gravity itself; here gravity (qfrc_bias, incl. the pusher) is added on top, as the robot would.
+    No posture task (as on the robot): the redundant DOF is only damped."""
+
+    def __init__(self, m: mujoco.MjModel, ids: Fr3Ids, params: ImpedanceParams | None = None, m_ee_plan: float = 0.057):
+        self.m, self.ids, self.p = m, ids, params or ImpedanceParams()
+        self.m_ee_plan = m_ee_plan
+        self.jp = np.zeros((3, m.nv))
+        self.jr = np.zeros((3, m.nv))
+        self.M = np.zeros((m.nv, m.nv))
+        self.R_des = None
+        self.dt = m.opt.timestep
+        self.I = np.zeros(6)
+        self.F_sat = np.zeros(6, bool)
+        self.tau_prev = None
+        self.K = np.diag(self.p.K)
+        self.q_null = None
+
+    def ee_state(self, d):
+        mujoco.mj_jacSite(self.m, d, self.jp, self.jr, self.ids.site)
+        v = self.ids.vadr
+        qd = d.qvel[v]
+        return d.site_xpos[self.ids.site].copy(), self.jp[:, v] @ qd, self.jr[:, v] @ qd
+
+    def torque(self, d, p_d, v_d, f_ff=None):
+        P, ids = self.p, self.ids
+        v = ids.vadr
+        qd = d.qvel[v]
+        pos, _, _ = self.ee_state(d)
+        J = np.vstack([self.jp[:, v], self.jr[:, v]])
+        R = d.site_xmat[ids.site].reshape(3, 3)
+        if self.R_des is None:
+            self.R_des = R.copy()
+        q = np.zeros(4)
+        mujoco.mju_mat2Quat(q, R.reshape(9))
+        qdes = np.zeros(4)
+        mujoco.mju_mat2Quat(qdes, self.R_des.reshape(9))
+        if q @ qdes < 0:
+            q = -q
+        qe = np.zeros(4)
+        qinv = q * np.array([1, -1, -1, -1])
+        mujoco.mju_mulQuat(qe, qinv, qdes)                       # orientation^-1 * orientation_d
+        e = np.r_[pos - p_d, -R @ qe[1:]]
+
+        mujoco.mj_fullM(self.m, d, self.M)
+        Mq = self.M[np.ix_(v, v)]
+        Lam = np.linalg.inv(J @ np.linalg.solve(Mq, J.T))
+        if P.D is not None:
+            D = np.diag(P.D)
+        else:
+            dd = 2.0 * np.sqrt(np.maximum(np.diag(self.K), 0)) * np.sqrt(np.maximum(np.diag(Lam), 0))
+            dd[3:] *= P.rotational_damping_scale
+            dd[5] = max(dd[5], P.rz_damping_floor * 2 * np.sqrt(self.K[5, 5]))
+            D = np.diag(dd)
+
+        # integral (only near the target, slow EE, not while clamped; otherwise leaks)
+        twist = J @ qd
+        slow = P.integrator_velocity_window <= 0 or np.linalg.norm(twist[:3]) < P.integrator_velocity_window
+        decay = np.exp(-P.integrator_leak * self.dt)
+        win = np.asarray(P.integrator_windows)
+        for i in range(6):
+            in_win = win[i] <= 0 or abs(e[i]) < win[i]
+            if P.integral and slow and in_win and not self.F_sat[i]:
+                self.I[i] += P.integrator_weights[i] * e[i] * self.dt
+            else:
+                self.I[i] *= decay
+        lim = np.asarray(P.integrator_limits)
+        self.I = np.clip(self.I, -lim, lim)
+
+        twist_d = np.r_[v_d, 0, 0, 0]
+        F = -(D @ (twist - twist_d) + self.K @ e + self.I)
+        if P.ff_force and f_ff is not None:
+            F[:3] += np.asarray(f_ff) - np.array([0, 0, self.m_ee_plan * 9.81])
+        Fu = F.copy()
+        F[:3] = np.clip(F[:3], -P.F_clamp, P.F_clamp)
+        F[3:] = np.clip(F[3:], -P.T_clamp, P.T_clamp)
+        F[5] = np.clip(F[5], -P.Tz_clamp, P.Tz_clamp)
+        self.F_sat = np.abs(Fu - F) > 1e-9
+
+        tau_imp = J.T @ F
+        tau_null = np.zeros(7)
+        if P.nullspace_damping > 0 or P.nullspace_stiffness > 0:
+            qj = d.qpos[ids.qadr]
+            if self.q_null is None:
+                self.q_null = qj.copy()
+            JtPinv = np.linalg.pinv(J.T)
+            # commented-out robot code: N (k_null (q_d - q) - 2 sqrt(k_null) dq); here + the active damping term
+            tau_null = (np.eye(7) - J.T @ JtPinv) @ (P.nullspace_stiffness * (self.q_null - qj)
+                                                     - (P.nullspace_damping + 2 * np.sqrt(P.nullspace_stiffness)) * qd)
+        fc, fv = np.asarray(P.friction_coulomb), np.asarray(P.friction_viscous)
+        if P.friction == "velocity":
+            tau_f = P.friction_scale * (fc * np.tanh(qd / P.friction_vel_eps) + fv * qd)
+        elif P.friction == "hybrid":
+            s = np.tanh(qd / P.friction_vel_eps)
+            tau_f = (fc * (P.friction_scale * s + (1 - np.abs(s)) * P.friction_scale_rest *
+                           np.tanh(tau_imp / P.friction_tau_eps)) + P.friction_scale * fv * qd)
+        else:
+            tau_f = np.zeros(7)
+        bias = d.qfrc_bias[v]                     # C dq (controller) + gravity (FR3-internal compensation)
+        tau = tau_imp + tau_null + bias + tau_f
+        if self.tau_prev is not None:             # torque-rate limit (on the commanded torque, as the controller)
+            step = P.delta_tau_max * self.dt / 0.001
+            tau = self.tau_prev + np.clip(tau - self.tau_prev, -step, step)
+        tau = np.clip(tau, -TAU_MAX, TAU_MAX)
+        self.tau_prev = tau.copy()
+        return tau

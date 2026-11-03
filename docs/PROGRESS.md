@@ -5,6 +5,32 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+- **2026-11-03 (late night) MuJoCo C3+: our real-robot Cartesian impedance controller is now the low-level controller
+  (`--osc impedance`, default; `osc.py ImpedanceController`). Box (arrow, 360°), G×0.1: 15/15, 18.3 s — same as their
+  OSC (15/15, 19.9 s) — but only with a nullspace posture spring (`--imp-null-k`, default 10 Nm/rad).**
+  - **Port:** `CartesianImpedanceController::update` (branch `isaac-sim-pinocchio`) with the real-FR3 config:
+    - K 2500/2500/2500/130/130/45 (`mpc_real.yaml`); D = 2√(KΛ) with rot ×0.65 and rz floor 0.5;
+    - clamps 18 N / 9 Nm / 2 Nm;
+    - windowed leaky integral; hybrid friction compensation (identified values); nullspace damping 2;
+    - torque-rate limit 1 Nm/ms;
+    - gravity added as the FR3 does internally;
+    - twist_d = C3 knot velocity; F_ff = 0 (`--imp-ff` feeds the C3 force).
+  - **Without the posture spring (as on the robot): 12/15, 23.6 s.**
+    - Mechanism: no posture task, so joint 2 drifts from 1.1 to 0.14 rad (joints 1/3 near coaxial, σ_min(J) 0.025).
+      The −18 N descent force maps to ~0.9 Nm on joints 2/3, below MuJoCo's 1.14 Nm frictionloss.
+    - The pusher hangs 9.8 mm above the reposition target for the rest of the goal (3 timeouts).
+    - The robot code's posture term (`nullspace_stiffness`) is commented out, so **the real FR3 has the same gap**
+      (not changed there).
+  - **Posture stiffness sweep (G×0.1):** 3 → 15/15 (19.4 s), 10 → 15/15 (18.3 s), 30 → 15/15 (19.6 s). Flat.
+  - **Their G with impedance + posture 10:** 0/15, ending 3.3–11.6 cm off plus one 85 cm runaway. Their OSC at their G:
+    9/15.
+  - **Tracking (pushing, median / p95):** impedance 1.7 / 8.0 mm vs their OSC 3.7 / 9.3 mm.
+  - **Next (user):** their exact hyperparameters should work. Planned check: compile DAIRLab/c3 @5c08cb2 core against
+    the Drake v1.51.1 jammy binary release and run it on the same LCS/costs as `c3plus.py`, to clear or convict the
+    port. The build/run of external code needs user permission.
+  - **Option check, done:** dairlib push_t `sampling_c3plus_options.yaml` has g_x = g_u = 0,
+    penalize_input_change false, warm_start false, gamma 1, end_on_qp_step false, workspace margins 0.03 on EE and
+    object. All match the port.
 - **2026-11-03 (late night) MuJoCo C3+: box with a heading arrow, full 360° goal orientation (box preset default
   now; `--yaw-symmetry 90` restores the square-box goal). G×0.1 15/15 goals, mean 20.0 s; their G 9/15, mean 54.5 s.**
   - **Setup:** 5 seeds × 3 random goals 15–30 cm away. The initial heading error ranges 0.40–2.89 rad.

@@ -22,7 +22,7 @@ import numpy as np
 from c3plus import C3Options
 from controller import ControllerParams, SamplingC3, wrap
 from lcs import IPO, IQ, NX, ObjectGeometry, PlannerParams, yaw_of
-from osc import OSC, DairOSC, OSCGains, ik
+from osc import OSC, DairOSC, ImpedanceController, ImpedanceParams, OSCGains, ik
 from scene import Fr3Ids, SceneConfig, build_model, make_object
 from viz import draw_plan, status_text
 
@@ -125,9 +125,16 @@ def main():
     ap.add_argument("--plan-mass", type=float, help="controller object mass (default = --mass)")
     ap.add_argument("--pa-model", action="store_true",
                     help="Push Anything controller model: 1 kg, inertia diag(0.003, 0.003, 0.006) for all objects")
-    ap.add_argument("--osc", choices=["dairlib", "simple"], default="dairlib",
-                    help="dairlib: port of their QP OSC (no force feed-forward, as in their code); simple: my earlier "
-                         "task-space ID with J^T(u - m g) feed-forward")
+    ap.add_argument("--osc", choices=["impedance", "dairlib", "simple"], default="impedance",
+                    help="impedance: our real-robot Cartesian impedance controller (default); dairlib: port of their QP "
+                         "OSC (no force feed-forward, as in their code); simple: my earlier task-space ID with "
+                         "J^T(u - m g) feed-forward")
+    ap.add_argument("--imp-k", type=float, nargs=6, help="impedance stiffness K (x y z rx ry rz)")
+    ap.add_argument("--imp-null-k", type=float, default=10.0,
+                    help="impedance: nullspace posture stiffness toward the start pose [Nm/rad] (robot code: 0, commented out; 3-30 all 15/15 on the box)")
+    ap.add_argument("--imp-ff", action="store_true", help="impedance: feed the C3 force forward as F_ff")
+    ap.add_argument("--imp-friction", choices=["hybrid", "velocity", "none"], default="hybrid",
+                    help="impedance: joint friction compensation (real FR3: hybrid, identified values)")
     ap.add_argument("--no-ff", action="store_true", help="--osc simple: no feed-forward C3 force")
     ap.add_argument("--friction-comp", type=float, default=0.0)
     ap.add_argument("--seed", type=int, default=0)
@@ -172,7 +179,7 @@ def main():
     d.qpos[ids.qadr] = q_home
     mujoco.mj_forward(m, d)
     R_down = d.site_xmat[ids.site].reshape(3, 3).copy()
-    if a.osc == "dairlib":
+    if a.osc in ("dairlib", "impedance"):
         # Push Anything q_init_franka (sim_params.yaml), joint2 held at 1.1 by the OSC elbow task: IK with joint2
         # locked. (Seeding from the Menagerie home pose gives joint2 ~ 0.03, where joints 1 and 3 are coaxial and
         # the 7-task OSC chatters at the torque limits.)
@@ -196,6 +203,12 @@ def main():
                        ee_radius=0.0195)
     if a.osc == "dairlib":
         osc = DairOSC(m, ids, elbow_target=1.1)
+    elif a.osc == "impedance":
+        ip = ImpedanceParams(ff_force=a.imp_ff, friction=a.imp_friction, nullspace_stiffness=a.imp_null_k)
+        if a.imp_k:
+            ip.K = tuple(a.imp_k)
+        osc = ImpedanceController(m, ids, ip, pp.m_ee)
+        osc.q_null = q0.copy()
     else:
         osc = OSC(m, ids, gains, pp.m_ee)
         osc.q_null = q0.copy()
