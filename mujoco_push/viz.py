@@ -14,6 +14,7 @@ import mujoco
 import numpy as np
 
 from lcs import IPO, IQ
+from scene import arrow_boxes
 
 YELLOW = (0.95, 0.85, 0.1, 0.35)
 PLAN = (0.55, 0.3, 1.0, 0.22)
@@ -34,10 +35,15 @@ def _add(scn, gtype, size, pos, mat, rgba, label=""):
     scn.ngeom += 1
 
 
-def _ghost(scn, obj, p, q, rgba):
+def _ghost(scn, obj, p, q, rgba, arrow=False):
     R = np.zeros(9)
     mujoco.mju_quat2Mat(R, np.asarray(q, float) / np.linalg.norm(q))
     R = R.reshape(3, 3)
+    if arrow and getattr(obj, "arrow", False):
+        for hs, c, yaw in arrow_boxes(0.07):
+            Rz = np.array([[np.cos(yaw), -np.sin(yaw), 0], [np.sin(yaw), np.cos(yaw), 0], [0, 0, 1]])
+            pos = np.asarray(p) + R @ np.array([c[0], c[1], obj.half_height + 0.002])
+            _add(scn, mujoco.mjtGeom.mjGEOM_BOX, [hs[0], hs[1], 0.0008], pos, R @ Rz, (0.6, 0.5, 0.0, 0.9))
     for part in obj.parts:
         pos = np.asarray(p) + R @ np.asarray(part.pos)
         if part.kind == "box":
@@ -55,7 +61,7 @@ def draw_plan(scn, obj, info, mode, repos_target=None, append=False):
     eye = np.eye(3)
     xg = info.get("xg")
     if xg is not None:
-        _ghost(scn, obj, xg[IPO], xg[IQ], YELLOW)
+        _ghost(scn, obj, xg[IPO], xg[IQ], YELLOW, arrow=True)
     plan = info.get("plan")
     if plan is not None and plan.get("X") is not None:
         X = np.asarray(plan["X"])

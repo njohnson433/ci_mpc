@@ -5,6 +5,14 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+- **2026-11-03 (late night) MuJoCo C3+: box with a heading arrow, full 360° goal orientation (box preset default
+  now; `--yaw-symmetry 90` restores the square-box goal). G×0.1 15/15 goals, mean 20.0 s; their G 9/15, mean 54.5 s.**
+  - **Setup:** 5 seeds × 3 random goals 15–30 cm away. The initial heading error ranges 0.40–2.89 rad.
+  - **Time vs heading error (G×0.1):** correlation 0.69. Error < 1.2 rad: 16.5 s; ≥ 1.8 rad: 25.3 s.
+  - **Their G:** 6 timeouts, 3.1–14.0 cm off.
+  - **vs mod-90° goals (14/15, 14.9 s):** full orientation costs ~5 s per goal at G×0.1 and loses nothing.
+  - **Arrows:** `ObjectSpec.arrow` / `--arrow` add visual-only geoms (no contact, no mass). The yellow lookahead
+    ghost carries an arrow too.
 - **2026-11-03 (late night) MuJoCo C3+: box pose task (`run.py --preset box`) + plan visualization (`viz.py`).
   Box: G×0.1 14/15 goals (mean 14.9 s), their G 7/15 (mean 41.9 s).**
   - **Task:** 10×10×6 cm box, 0.05 kg, known model. Random goal (x, y, yaw) 15–30 cm away. Yaw error is taken

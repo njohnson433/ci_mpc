@@ -37,10 +37,36 @@ class ObjectSpec:
     mu_ground: float = 0.35        # object-table friction (sim truth)
     mu_ee: float = 0.5             # object-pusher friction (sim truth)
     rgba: tuple = (0.85, 0.45, 0.15, 1.0)
+    arrow: bool = False            # draw a heading arrow (body +x) on the top face; visual only
 
     @property
     def half_height(self) -> float:
         return max(p.size[2] if p.kind == "box" else p.size[1] for p in self.parts)
+
+
+def arrow_boxes(length: float = 0.07, width: float = 0.005):
+    """Heading arrow along body +x, centred on the origin, as thin boxes: [(half extents xy, centre xy, yaw)]."""
+    tip = length / 2
+    head = 0.35 * length
+    out = [((length / 2 - 0.25 * head, width), (-0.25 * head, 0.0), 0.0)]          # shaft (stops inside the head)
+    for sgn in (1, -1):
+        a = np.pi - sgn * 0.6
+        c = (tip + head / 2 * np.cos(a), head / 2 * np.sin(a))
+        out.append(((head / 2 + width, width), c, a))
+    return out
+
+
+def _add_arrow(body, name, z, rgba, length):
+    for i, (hs, c, yaw) in enumerate(arrow_boxes(length)):
+        g = body.add_geom()
+        g.name = f"{name}_{i}"
+        g.type = mujoco.mjtGeom.mjGEOM_BOX
+        g.size = [hs[0], hs[1], 0.0008]
+        g.pos = [c[0], c[1], z]
+        g.quat = [np.cos(yaw / 2), 0, 0, np.sin(yaw / 2)]
+        g.rgba = list(rgba)
+        g.contype = g.conaffinity = 0
+        g.mass = 0.0
 
 
 def make_object(kind: str, mass: float = 0.4) -> ObjectSpec:
@@ -172,6 +198,8 @@ def build_model(cfg: SceneConfig) -> mujoco.MjModel:
         g.rgba = list(o.rgba)
         g.friction = [o.mu_ground, 0.005, 0.0001]
         g.priority = 1                     # object friction wins for every pair it is in
+    if o.arrow:
+        _add_arrow(body, "object_arrow", o.half_height + 0.0008, (0.1, 0.1, 0.1, 1), 0.07)
     # pusher-object friction: explicit contact pairs override the geom friction
     for i in range(len(o.parts)):
         pr = spec.add_pair()
@@ -198,6 +226,8 @@ def build_model(cfg: SceneConfig) -> mujoco.MjModel:
         g.pos = [p.pos[0], p.pos[1], 0]
         g.rgba = [0.1, 0.8, 0.2, 0.35]
         g.contype = g.conaffinity = 0
+    if o.arrow:
+        _add_arrow(gb, "goal_arrow", 0.0012, (0.05, 0.45, 0.1, 0.9), 0.07)
     # planned EE path markers (visual only), moved by the runner
     for k in range(12):
         mb = wb.add_body()

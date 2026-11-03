@@ -72,10 +72,11 @@ PUSHT_CTRL = dict(w_G=0.18, w_R=6.0, w_G_pos=0.2, w_R_pos=10.0, n_samples_repos=
                   sample_clearance=0.02, ee_z_close=False)
 
 
-# simple box push: 10 x 10 x 6 cm box, goal pose (x, y, yaw) 0.15-0.30 m from the box; yaw error taken modulo
-# 90 deg (square box), success 2 cm / 0.1 rad
-BOX_DEFAULTS = dict(object="box", obj_yaw=0.0, goal_mode="random")
-BOX_CTRL = dict(yaw_symmetry=np.pi / 2)
+# simple box push: 10 x 10 x 6 cm box with a heading arrow on top; goal pose (x, y, yaw) 0.15-0.30 m from the box,
+# the arrow must line up with the goal arrow (full 360 deg yaw; --yaw-symmetry 90 treats the box as square);
+# success 2 cm / 0.1 rad
+BOX_DEFAULTS = dict(object="box", obj_yaw=0.0, goal_mode="random", arrow=True)
+BOX_CTRL = dict()
 
 
 def pusht_goal(rng, prev):
@@ -144,6 +145,9 @@ def main():
     ap.add_argument("--preset", choices=["none", "pusht", "box"], default="none",
                     help="pusht: Push Anything's Push-T configuration (dairlib push_t/parameters + urdf/push_t.sdf)")
     ap.add_argument("--goal-mode", choices=["random", "pusht"], default="random")
+    ap.add_argument("--arrow", action="store_true", help="heading arrow on the object and the goal")
+    ap.add_argument("--yaw-symmetry", type=float, default=0.0,
+                    help="object yaw symmetry [deg]: goal yaw counts modulo this (0 = none, 90 = square box)")
     ap.add_argument("--obj-yaw", type=float, default=None, help="initial object yaw (default random)")
     pre, _ = ap.parse_known_args()
     if pre.preset == "pusht":
@@ -151,10 +155,11 @@ def main():
     elif pre.preset == "box":
         ap.set_defaults(**BOX_DEFAULTS)
     a = ap.parse_args()
-    ctrl_extra = {"pusht": PUSHT_CTRL, "box": BOX_CTRL}.get(a.preset, {})
+    ctrl_extra = dict({"pusht": PUSHT_CTRL, "box": BOX_CTRL}.get(a.preset, {}), yaw_symmetry=np.radians(a.yaw_symmetry))
 
     rng = np.random.default_rng(a.seed)
     obj = make_object(a.object, a.mass)
+    obj.arrow = a.arrow
     obj.mu_ground, obj.mu_ee = a.mu_ground, a.mu_ee
     goal_list = [(np.array(a.goal[:2]), a.goal[2])] if a.goal else None
     scfg = SceneConfig(obj=obj, ee_radius=0.0195, obj_xy=(0.50, 0.0), obj_yaw=a.obj_yaw if a.obj_yaw is not None else rng.uniform(-np.pi, np.pi))
