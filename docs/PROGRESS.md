@@ -5,6 +5,27 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+- **2026-11-03 (night) MuJoCo C3+: why the pusher slides along the T face. Root cause: the C3+ plan moves the T
+  with table friction that pushes it forward (a relaxation artifact), not with the pusher.** Scripts:
+  `mujoco_push/diag/`. T seeds 0 and 1, every C3 replan in contact (712 loops):
+  - **Real contact:** |f_t|/f_n = μ (0.42) in 99 % of loops, so the real pusher always slides.
+  - **Plan vs reality:** planned and real slip are unrelated (plan stick / real slip 30 %, plan slip / real
+    stick 30 %, same direction 37 %).
+  - **Planned force:** pusher→T normal force median 0.009 N, zero in 52 % of plans (real 0.17 N).
+  - **Planned motion:** the T moves 7.3 mm per 0.075 s in the plan vs 2.65 mm real. In zero-force plans the
+    pusher separates (+1.66 mm gap).
+  - **Table force (seed 1, 323 loops):** the planned table force on the T points *along* its planned motion,
+    median +0.050 N, forward in 82 % of plans (real kinetic friction: −0.226 N). The planned pusher force is
+    +0.005 N.
+  - **Chain:** C3+ pins only the pusher–T contact in the final QP (`final_augmented_cost_contact_indices`
+    0–3, as PA's code). The 3 table contacts stay relaxed and act as propulsion. The plan predicts the T running
+    away and moves the pusher along behind it. The OSC tracks those knots (commanded 3.2 mm/step along, 4.0 into
+    the face; actual 3.4 / 3.9). The real T moves 2.7× slower, so the pusher presses into the face, saturates
+    friction and slides off along it.
+  - Earlier ablations fit this: longer pushes (progress window 32) doubled corner losses; the face margin
+    barely helped.
+  - **Next (one lever each):** (a) pin the table contacts in the final QP too (PA: "too restrictive, QP
+    failures" — test); (b) converge ADMM further without the ρ blow-up (e.g. ρ×1.5, 10 rounds); (c) λ ≥ 0 bounds.
 - **2026-11-03 (night) MuJoCo C3+: the T now reaches the goal. Fix = ADMM penalty G × 0.1 (`--g-scale`, now the
   default). T 1/9 → 9/9, mean 22.9 s (paper hardware Push-T 26.9 s).** Settings: exact object model, 0.05 kg,
   their OSC, anchoring fix.

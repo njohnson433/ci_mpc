@@ -80,6 +80,9 @@ def main():
                     help="scale the ADMM penalty G (PA: lam 0.4, eta 0.2). < 1 counters the 'stops at contact, never "
                          "pushes' lock near the goal (2026-11-03; LCS sandbox 2026-11-01: rho0 is the driver)")
     ap.add_argument("--samples", type=int, default=4, help="new samples per loop in C3 mode")
+    ap.add_argument("--progress-loops", type=int, default=16, help="C3 progress window [loops] (PA 16)")
+    ap.add_argument("--progress-drop", type=float, default=0.5, help="required config-cost drop over the window (PA 0.5)")
+    ap.add_argument("--face-margin", type=float, default=0.0, help="no samples within this of a face end [m] (PA 0)")
     ap.add_argument("--mu-ground", type=float, default=0.46, help="sim truth (default = controller's 0.46)")
     ap.add_argument("--mu-ee", type=float, default=0.42, help="sim truth (default = controller's 0.42)")
     ap.add_argument("--mass", type=float, default=0.05,
@@ -154,7 +157,8 @@ def main():
     osc.R_des = R_down
     geom = ObjectGeometry(make_object(a.object, pp.m_obj), pp.n_ground)
     ctrl = SamplingC3(geom, pp, C3Options(N=a.N, admm_iter=a.admm, g_lam=0.4 * a.g_scale, g_eta=0.2 * a.g_scale),
-                      ControllerParams(n_samples_c3=a.samples, seed=a.seed))
+                      ControllerParams(n_samples_c3=a.samples, seed=a.seed, progress_loops=a.progress_loops,
+                                       progress_drop=a.progress_drop, face_margin=a.face_margin))
 
     out = a.out or os.path.join(HERE, "runs", f"{a.object}_s{a.seed}")
     os.makedirs(out, exist_ok=True)

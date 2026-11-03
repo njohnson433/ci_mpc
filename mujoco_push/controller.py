@@ -48,6 +48,7 @@ class ControllerParams:
     n_samples_repos: int = 3
     buffer_distance: float = 0.035
     sample_clearance: float = 0.027
+    face_margin: float = 0.0             # keep samples this far from a face's ends (0 = dairlib: whole face)
     z_push: float = 0.031                # z_height 0.002 in dairlib's frame (table top at -0.029) -> 31 mm here
     ee_goal_z_offset: float = 0.06       # ee_target_z_offset_above_object
     angle_hysteresis: float = 0.4
@@ -227,7 +228,8 @@ class SamplingC3:
             if f[0] == "plane":
                 _, c, n, half, _ = f
                 t = np.cross([0, 0, 1.0], n)
-                pb = c + t * self.rng.uniform(-half, half)
+                h_ = max(half - self.cp.face_margin, 0.0)
+                pb = c + t * self.rng.uniform(-h_, h_)
             else:
                 _, c, r, _, _ = f
                 th = self.rng.uniform(0, 2 * np.pi)
