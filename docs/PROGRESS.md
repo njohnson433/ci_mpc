@@ -5,6 +5,18 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+- **2026-11-03 MuJoCo FR3 + Push Anything sampling C3+ (`mujoco_push/`, docs/MUJOCO_C3PLUS.md): runs end to end;
+  first benchmark below the paper.** Python port of the dairlib `push_anything_dev` controller: Anitescu LCS
+  (n_x 19, n_lam 20), C3+ (3 ADMM + final QP), PD-rollout sample cost, C3/repos hysteresis, PWL repositioning,
+  OSC on the torque-controlled Menagerie FR3. Checks `test_lcs_c3.py` 4/4 (LCS = nonlinear step 6e-17; resting box
+  0 drift; push below mu m g sticks, above slides). Tight tolerance (2 cm / 0.1 rad), 60 s timeout, lockstep:
+  T 5/9 (successes 16-46 s, paper Push-T mean 26.9 s), rect 2/3, cylinder 0/3 (yaw goal on a symmetric object, a
+  bad test: needs position-only goals). Timeouts mostly end within 2.6 cm but 0.2-2.2 rad off. Mechanism (from the
+  logs): 59-71 % of loops are in reposition mode. A C3 burst turns the object by 0.3-0.4 rad, then the 16-loop
+  50 % progress rule or a cheaper sample triggers a 2-3 s lift-move-lower. Loop 91-105 ms wall (5-6 C3+ solves at
+  ~13 ms + rollouts), i.e. ~0.7x real time at the 0.07 s period. **Next:** position-only goals for symmetric objects;
+  ablate the progress rule (16 loops / 50 %) and repos speed one at a time on T seeds 0-2; latency (`--latency
+  0.07`); model mismatch (`--plan-mu-ground`); scale_lcs.
 - **2026-11-02 NEXT ROBOT SESSION checklist (PC shut down; user runs every robot command):** (1) `touch --reps 3`
   (book / box 3-5 cm under the fingertips). (2) `armid --chirp-axes z --frozen` (z chirps 2-6 Hz; the arm model
   failed z at 3-5 Hz). (3) j1 nullspace drift (0 -> 0.25 rad over the hand-eye run; damping only): watch it, small
