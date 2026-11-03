@@ -51,6 +51,8 @@ class ControllerParams:
     lookahead_angle: float = 2.0
     pos_tol: float = 0.02
     ang_tol: float = 0.1
+    position_only: bool = False          # goal is (x, y) only; stay in the position cost, ignore yaw
+    yaw_symmetry: float = 0.0            # object rotational symmetry [rad] (square box pi/2); 0 = none
     # sampling
     n_samples_c3: int = 4
     n_samples_repos: int = 3
@@ -169,7 +171,7 @@ class SamplingC3:
         n = np.linalg.norm(dp)
         p_la = p + (dp / n * min(cp.lookahead_step, n) if n > 1e-12 else 0.0)
         q_cur = x[IQ] / np.linalg.norm(x[IQ])
-        q_goal = quat_yaw(self.goal_yaw)
+        q_goal = quat_yaw(self._eff_goal_yaw(x))
         qe = quat_mul(q_goal, q_cur * np.array([1, -1, -1, -1]))
         if qe[0] < 0:
             qe = -qe
@@ -190,7 +192,8 @@ class SamplingC3:
 
     def _costs(self, x, xg):
         cp = self.cp
-        if not self.crossed and np.linalg.norm(x[IPO][:2] - self.goal_xy) < cp.switch_dist:
+        if (not cp.position_only and not self.crossed
+                and np.linalg.norm(x[IPO][:2] - self.goal_xy) < cp.switch_dist):
             self.crossed = True
             self.buffer = []
         if self.crossed:
@@ -205,9 +208,20 @@ class SamplingC3:
         self.c3.o.g_lam, self.c3.o.g_eta = 2 * w, w
         return Q, R
 
+    def _eff_goal_yaw(self, x):
+        """Goal yaw; with a symmetric object, the equivalent goal yaw (goal + k * symmetry) nearest the current yaw."""
+        s = self.cp.yaw_symmetry
+        if s <= 0:
+            return self.goal_yaw
+        yaw = yaw_of(x[IQ])
+        return yaw + (wrap(self.goal_yaw - yaw) + s / 2) % s - s / 2
+
+    def yaw_error(self, x):
+        return abs(wrap(yaw_of(x[IQ]) - self._eff_goal_yaw(x)))
+
     def at_goal(self, x):
         return (np.linalg.norm(x[IPO][:2] - self.goal_xy) < self.cp.pos_tol and
-                abs(wrap(yaw_of(x[IQ]) - self.goal_yaw)) < self.cp.ang_tol)
+                (self.cp.position_only or self.yaw_error(x) < self.cp.ang_tol))
 
     # ------------------------------------------------------------------------------------------ sampling
     def _side_faces(self):

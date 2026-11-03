@@ -5,6 +5,30 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+- **2026-11-03 (late night) MuJoCo C3+: box pose task (`run.py --preset box`) + plan visualization (`viz.py`).
+  Box: G×0.1 14/15 goals (mean 14.9 s), their G 7/15 (mean 41.9 s).**
+  - **Task:** 10×10×6 cm box, 0.05 kg, known model. Random goal (x, y, yaw) 15–30 cm away. Yaw error is taken
+    modulo 90° (`ControllerParams.yaw_symmetry`), and the planner aims at the nearest equivalent yaw. Success:
+    2 cm / 0.1 rad, checked every loop with no dwell. Timeout 60 s, seeds 0–4.
+  - **Failures:** all 8 timeouts at their G end 2.1–6.3 cm off, the same near-goal stall as the T. The one G×0.1
+    timeout ends at 2.1 cm.
+  - **Visualization (viewer + `--video`, off with `--no-plan-viz`):**
+    - yellow ghost: the lookahead target;
+    - violet ghosts: the C3-predicted object poses;
+    - spheres: the samples, labelled with rollout cost;
+    - viewer text panel: mode / errors / costs / switch reason.
+  - `ControllerParams.position_only` (yaw-free goal) also exists, but is unused by the preset (user: the box turns,
+    so yaw must stay in the task).
+- **2026-11-03 (late night) MuJoCo C3+: Push-T preset (`--preset pusht`, dairlib push_t parameters, 1 kg, N 10,
+  120 s/goal).** Seed 4's first goal coincided with the start pose (a 0.0 s "success"); it is excluded below.
+  - **Their exact G:** 5/20 goals. Timeouts end 1.2–5.0 cm off with the rotation done.
+  - **G×0.1:** 9/14 goals.
+  - **Propulsion artifact, stronger at their settings:** the planned table force along the T's motion is +2.2–2.3 N,
+    forward in 91–96 % of contact plans, against a real kinetic friction of −4.5 N; the planned pusher force is
+    0.06–0.22 N. (`diag/slip_an3.py` still prints −0.226 N, hard-coded for 0.05 kg.)
+  - **Stall mechanism:** the quadratic goal cost's gain from pushing shrinks with the error, while the price of
+    breaking static friction / turning the pusher contact on in C3+ is fixed. Below some radius (2–5 cm here)
+    "touch and stop" is optimal. G sets that price: lower G pushes more, but enforces complementarity less.
 - **2026-11-03 (night) MuJoCo C3+: why the pusher slides along the T face. Root cause: the C3+ plan moves the T
   with table friction that pushes it forward (a relaxation artifact), not with the pusher.** Scripts:
   `mujoco_push/diag/`. T seeds 0 and 1, every C3 replan in contact (712 loops):

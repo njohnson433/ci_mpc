@@ -24,6 +24,7 @@ from controller import ControllerParams, SamplingC3, wrap
 from lcs import IPO, IQ, NX, ObjectGeometry, PlannerParams, yaw_of
 from osc import OSC, DairOSC, OSCGains, ik
 from scene import Fr3Ids, SceneConfig, build_model, make_object
+from viz import draw_plan, status_text
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -69,6 +70,12 @@ PUSHT_DEFAULTS = dict(object="pusht", mass=1.0, mu_ee=0.42, mu_ground=0.46, N=10
 PUSHT_CTRL = dict(w_G=0.18, w_R=6.0, w_G_pos=0.2, w_R_pos=10.0, n_samples_repos=4, unsucc_size=20,
                   unsucc_radius=0.02, z_push=0.025, repos_height=0.089, sampling="perimeter",
                   sample_clearance=0.02, ee_z_close=False)
+
+
+# simple box push: 10 x 10 x 6 cm box, goal pose (x, y, yaw) 0.15-0.30 m from the box; yaw error taken modulo
+# 90 deg (square box), success 2 cm / 0.1 rad
+BOX_DEFAULTS = dict(object="box", obj_yaw=0.0, goal_mode="random")
+BOX_CTRL = dict(yaw_symmetry=np.pi / 2)
 
 
 def pusht_goal(rng, prev):
@@ -129,19 +136,22 @@ def main():
     ap.add_argument("--fps", type=int, default=30)
     ap.add_argument("--out", default=None, help="log directory (default runs/<object>_<seed>)")
     ap.add_argument("--quiet", action="store_true")
+    ap.add_argument("--no-plan-viz", action="store_true", help="don't draw the lookahead target / C3 plan / samples")
     ap.add_argument("--trace", action="store_true",
                     help="also save trace.npz: every physics step (1 kHz) t, pusher pos / vel, OSC target p_d / v_d, "
                          "mode, joint torques, object pose")
     ap.add_argument("--max-time", type=float, default=None, help="stop after this many sim seconds")
-    ap.add_argument("--preset", choices=["none", "pusht"], default="none",
+    ap.add_argument("--preset", choices=["none", "pusht", "box"], default="none",
                     help="pusht: Push Anything's Push-T configuration (dairlib push_t/parameters + urdf/push_t.sdf)")
     ap.add_argument("--goal-mode", choices=["random", "pusht"], default="random")
     ap.add_argument("--obj-yaw", type=float, default=None, help="initial object yaw (default random)")
     pre, _ = ap.parse_known_args()
     if pre.preset == "pusht":
         ap.set_defaults(**PUSHT_DEFAULTS)
+    elif pre.preset == "box":
+        ap.set_defaults(**BOX_DEFAULTS)
     a = ap.parse_args()
-    ctrl_extra = PUSHT_CTRL if a.preset == "pusht" else {}
+    ctrl_extra = {"pusht": PUSHT_CTRL, "box": BOX_CTRL}.get(a.preset, {})
 
     rng = np.random.default_rng(a.seed)
     obj = make_object(a.object, a.mass)
@@ -202,7 +212,7 @@ def main():
         renderer = mujoco.Renderer(m, 480, 720)
         cam = mujoco.MjvCamera()
         cam.lookat[:] = [0.5, 0.0, 0.05]
-        cam.distance, cam.azimuth, cam.elevation = 1.1, 200, -40
+        cam.distance, cam.azimuth, cam.elevation = 0.9, 215, -48
 
     n_ctrl = int(round(a.period / m.opt.timestep))
     n_frame = int(round(1.0 / a.fps / m.opt.timestep))
@@ -225,12 +235,15 @@ def main():
             prev_goal[0] = (g, yaw)
         else:
             g, yaw = random_goal(rng, x[IPO][:2])
+        if ctrl.cp.position_only:
+            yaw = float(yaw_of(x[IQ]))      # orientation free: draw the green marker aligned with the box
         ctrl.reset_goal(g, yaw)
         d.mocap_pos[ids.goal_mocap] = [g[0], g[1], 0.0005]
         d.mocap_quat[ids.goal_mocap] = [np.cos(yaw / 2), 0, 0, np.sin(yaw / 2)]
         return g, yaw
 
     goal = new_goal()
+    viz_state = None
     tr = {k: [] for k in ("t", "p", "pd", "vd", "mode", "tau", "obj", "v")}
     step = 0
     next_ctrl = 0.0
@@ -252,7 +265,7 @@ def main():
                     goal, t_goal0 = new_goal(), t
                 elif t - t_goal0 > a.timeout:
                     ep = np.linalg.norm(x[IPO][:2] - goal[0])
-                    ea = abs(wrap(yaw_of(x[IQ]) - goal[1]))
+                    ea = ctrl.yaw_error(x)
                     results.append(dict(goal=goal_i, success=False, time=t - t_goal0, pos_err=ep, ang_err=ea))
                     if not a.quiet:
                         print(f"goal {goal_i}: TIMEOUT, err {ep * 100:.1f} cm / {ea:.2f} rad")
@@ -272,8 +285,10 @@ def main():
                 else:
                     cmd = c
                 inf = c.info
+                viz_state = (c.mode, inf, ctrl.repos_target, t, ep_now := float(np.linalg.norm(x[IPO][:2] - goal[0])),
+                             float(ctrl.yaw_error(x)))
                 ep = np.linalg.norm(x[IPO][:2] - goal[0])
-                ea = abs(wrap(yaw_of(x[IQ]) - goal[1]))
+                ea = ctrl.yaw_error(x)
                 log.append(dict(t=t, goal=goal_i, goal_xy=[float(goal[0][0]), float(goal[0][1])],
                                 goal_yaw=float(goal[1]), mode=c.mode, ee=x[0:3].tolist(), obj=x[7:10].tolist(),
                                 yaw=float(yaw_of(x[IQ])), pos_err=float(ep), ang_err=float(ea),
@@ -300,6 +315,11 @@ def main():
             if viewer is not None and step % 16 == 0:
                 if not viewer.is_running():
                     break
+                if viz_state is not None and not a.no_plan_viz:
+                    with viewer.lock():
+                        draw_plan(viewer.user_scn, obj, viz_state[1], viz_state[0], viz_state[2])
+                    l, r = status_text(viz_state[3], viz_state[0], viz_state[1], viz_state[4], viz_state[5])
+                    viewer.set_texts((mujoco.mjtFontScale.mjFONTSCALE_150, mujoco.mjtGridPos.mjGRID_TOPLEFT, l, r))
                 viewer.sync()
                 if a.realtime:
                     lag = d.time - (time.time() - wall0)
@@ -307,6 +327,8 @@ def main():
                         time.sleep(lag)
             if renderer is not None and step % n_frame == 0:
                 renderer.update_scene(d, cam)
+                if viz_state is not None and not a.no_plan_viz:
+                    draw_plan(renderer.scene, obj, viz_state[1], viz_state[0], viz_state[2], append=True)
                 frames.append(renderer.render())
             if not np.all(np.isfinite(d.qpos)):
                 raise RuntimeError("simulation diverged (non-finite qpos)")
