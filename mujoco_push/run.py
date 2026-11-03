@@ -1,0 +1,247 @@
+#!/usr/bin/env python3
+"""FR3 + Push Anything sampling C3+ in MuJoCo.
+
+    ~/venvs/mjc3/bin/python run.py --object T --goals 3 --viewer
+    MUJOCO_GL=egl ~/venvs/mjc3/bin/python run.py --object box --goals 5 --video runs/box.mp4
+
+Lockstep: the simulation pauses while the controller solves (zero solve latency); --latency applies a fixed delay.
+The controller replans every --period s of sim time (Push Anything ran ~14 Hz -> 0.07 s); the OSC runs every
+physics step (1 kHz). Goals: random (x, y, yaw) in the Push Anything goal region unless --goal is given; success =
+2 cm / 0.1 rad (their "tight" tolerance), timeout per goal --timeout.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import time
+
+import mujoco
+import numpy as np
+
+from c3plus import C3Options
+from controller import ControllerParams, SamplingC3, wrap
+from lcs import IPO, IQ, NX, ObjectGeometry, PlannerParams, yaw_of
+from osc import OSC, OSCGains, ik
+from scene import Fr3Ids, SceneConfig, build_model, make_object
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def lcs_state(m, d, ids, osc):
+    x = np.zeros(NX)
+    p, v, _ = osc.ee_state(d)
+    x[0:3] = p
+    qo = d.qpos[ids.obj_q:ids.obj_q + 7]
+    x[3:7] = qo[3:7]
+    x[7:10] = qo[0:3]
+    x[10:13] = v
+    R = d.xmat[ids.obj_body].reshape(3, 3)
+    x[13:16] = R @ d.qvel[ids.obj_v + 3:ids.obj_v + 6]     # free-joint angular velocity is body-frame
+    x[16:19] = d.qvel[ids.obj_v:ids.obj_v + 3]
+    return x
+
+
+def interp(cmd, t):
+    tk = cmd.t
+    if t <= tk[0]:
+        return cmd.p[0], np.zeros(3), cmd.f[0]
+    if t >= tk[-1]:
+        return cmd.p[-1], np.zeros(3), cmd.f[-1]
+    i = int(np.searchsorted(tk, t, side="right") - 1)
+    a = (t - tk[i]) / (tk[i + 1] - tk[i])
+    p = (1 - a) * cmd.p[i] + a * cmd.p[i + 1]
+    v = (cmd.p[i + 1] - cmd.p[i]) / (tk[i + 1] - tk[i])
+    return p, v, cmd.f[i]
+
+
+def random_goal(rng, obj_xy):
+    for _ in range(1000):
+        g = np.array([rng.uniform(0.40, 0.62), rng.uniform(-0.25, 0.25)])
+        if 0.15 <= np.linalg.norm(g - obj_xy) <= 0.30:
+            return g, rng.uniform(-np.pi, np.pi)
+    return np.array([0.5, 0.0]), 0.0
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--object", default="box", choices=["box", "rect", "cylinder", "T", "L"])
+    ap.add_argument("--goals", type=int, default=3)
+    ap.add_argument("--goal", type=float, nargs=3, metavar=("X", "Y", "YAW"), help="single fixed goal")
+    ap.add_argument("--timeout", type=float, default=60.0, help="sim seconds per goal")
+    ap.add_argument("--period", type=float, default=0.07, help="replanning period [sim s]")
+    ap.add_argument("--latency", type=float, default=0.0, help="apply each new plan this many sim s later")
+    ap.add_argument("--N", type=int, default=7)
+    ap.add_argument("--admm", type=int, default=3)
+    ap.add_argument("--samples", type=int, default=4, help="new samples per loop in C3 mode")
+    ap.add_argument("--mu-ground", type=float, default=0.35)
+    ap.add_argument("--mu-ee", type=float, default=0.5)
+    ap.add_argument("--mass", type=float, default=0.4)
+    ap.add_argument("--plan-mu-ground", type=float, help="planner's mu (default = sim truth)")
+    ap.add_argument("--plan-mass", type=float, help="planner's object mass (default = sim truth)")
+    ap.add_argument("--no-ff", action="store_true", help="no feed-forward C3 force in the OSC")
+    ap.add_argument("--friction-comp", type=float, default=0.0)
+    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--viewer", action="store_true")
+    ap.add_argument("--realtime", action="store_true", help="with --viewer: slow the sim to real time")
+    ap.add_argument("--video", help="mp4 path (offscreen; set MUJOCO_GL=egl)")
+    ap.add_argument("--fps", type=int, default=30)
+    ap.add_argument("--out", default=None, help="log directory (default runs/<object>_<seed>)")
+    ap.add_argument("--quiet", action="store_true")
+    a = ap.parse_args()
+
+    rng = np.random.default_rng(a.seed)
+    obj = make_object(a.object, a.mass)
+    obj.mu_ground, obj.mu_ee = a.mu_ground, a.mu_ee
+    goal_list = [(np.array(a.goal[:2]), a.goal[2])] if a.goal else None
+    scfg = SceneConfig(obj=obj, ee_radius=0.0195, obj_xy=(0.50, 0.0), obj_yaw=rng.uniform(-np.pi, np.pi))
+    m = build_model(scfg)
+    d = mujoco.MjData(m)
+    ids = Fr3Ids(m)
+
+    # initial arm pose: pusher 10 cm above the table, pointing down, 12 cm behind the object
+    q_home = np.array([0, 0, 0, -1.57079, 0, 1.57079, -0.7853])
+    d.qpos[ids.qadr] = q_home
+    mujoco.mj_forward(m, d)
+    R_down = d.site_xmat[ids.site].reshape(3, 3).copy()
+    q0 = ik(m, d, ids, np.array([0.38, 0.0, 0.10]), R_down, q_home)
+    d.qpos[:] = 0
+    d.qpos[ids.qadr] = q0
+    d.qpos[ids.obj_q:ids.obj_q + 3] = [scfg.obj_xy[0], scfg.obj_xy[1], obj.half_height]
+    d.qpos[ids.obj_q + 3:ids.obj_q + 7] = [np.cos(scfg.obj_yaw / 2), 0, 0, np.sin(scfg.obj_yaw / 2)]
+    d.qvel[:] = 0
+    mujoco.mj_forward(m, d)
+
+    gains = OSCGains(ff_force=not a.no_ff, friction_comp=a.friction_comp)
+    pp = PlannerParams(m_obj=a.plan_mass or a.mass, mu_ee=a.mu_ee, mu_ground=a.plan_mu_ground or a.mu_ground,
+                       ee_radius=0.0195)
+    osc = OSC(m, ids, gains, pp.m_ee)
+    osc.R_des = R_down
+    osc.q_null = q0.copy()
+    geom = ObjectGeometry(make_object(a.object, pp.m_obj), pp.n_ground)
+    ctrl = SamplingC3(geom, pp, C3Options(N=a.N, admm_iter=a.admm),
+                      ControllerParams(n_samples_c3=a.samples, seed=a.seed))
+
+    out = a.out or os.path.join(HERE, "runs", f"{a.object}_s{a.seed}")
+    os.makedirs(out, exist_ok=True)
+    viewer = None
+    if a.viewer:
+        from mujoco import viewer as mjviewer
+        viewer = mjviewer.launch_passive(m, d)
+    renderer, frames = None, []
+    if a.video:
+        renderer = mujoco.Renderer(m, 480, 720)
+        cam = mujoco.MjvCamera()
+        cam.lookat[:] = [0.5, 0.0, 0.05]
+        cam.distance, cam.azimuth, cam.elevation = 1.1, 200, -40
+
+    n_ctrl = int(round(a.period / m.opt.timestep))
+    n_frame = int(round(1.0 / a.fps / m.opt.timestep))
+    log, results = [], []
+    hold_p = d.site_xpos[ids.site].copy()
+    from controller import Command
+    cmd = Command("hold", np.array([0.0]), hold_p[None], np.array([[0, 0, pp.m_ee * 9.81]]))
+    pending = None
+    t_goal0 = 0.0
+    goal_i = 0
+
+    def new_goal():
+        x = lcs_state(m, d, ids, osc)
+        g, yaw = goal_list[0] if goal_list else random_goal(rng, x[IPO][:2])
+        ctrl.reset_goal(g, yaw)
+        d.mocap_pos[ids.goal_mocap] = [g[0], g[1], 0.0005]
+        d.mocap_quat[ids.goal_mocap] = [np.cos(yaw / 2), 0, 0, np.sin(yaw / 2)]
+        return g, yaw
+
+    goal = new_goal()
+    step = 0
+    wall0 = time.time()
+    try:
+        while goal_i < a.goals:
+            t = d.time
+            if step % n_ctrl == 0:
+                x = lcs_state(m, d, ids, osc)
+                if ctrl.at_goal(x):
+                    results.append(dict(goal=goal_i, success=True, time=t - t_goal0))
+                    if not a.quiet:
+                        print(f"goal {goal_i}: reached in {t - t_goal0:.1f} s")
+                    goal_i += 1
+                    if goal_i >= a.goals:
+                        break
+                    goal, t_goal0 = new_goal(), t
+                elif t - t_goal0 > a.timeout:
+                    ep = np.linalg.norm(x[IPO][:2] - goal[0])
+                    ea = abs(wrap(yaw_of(x[IQ]) - goal[1]))
+                    results.append(dict(goal=goal_i, success=False, time=t - t_goal0, pos_err=ep, ang_err=ea))
+                    if not a.quiet:
+                        print(f"goal {goal_i}: TIMEOUT, err {ep * 100:.1f} cm / {ea:.2f} rad")
+                    goal_i += 1
+                    if goal_i >= a.goals:
+                        break
+                    goal, t_goal0 = new_goal(), t
+                w0 = time.perf_counter()
+                c = ctrl.step(x, t + a.latency)
+                wall = time.perf_counter() - w0
+                if a.latency > 0:
+                    pending = (t + a.latency, c)
+                else:
+                    cmd = c
+                inf = c.info
+                ep = np.linalg.norm(x[IPO][:2] - goal[0])
+                ea = abs(wrap(yaw_of(x[IQ]) - goal[1]))
+                log.append(dict(t=t, goal=goal_i, mode=c.mode, ee=x[0:3].tolist(), obj=x[7:10].tolist(),
+                                yaw=float(yaw_of(x[IQ])), pos_err=float(ep), ang_err=float(ea),
+                                curr=float(inf["curr"]), best=float(inf["best"]), reason=inf["reason"],
+                                crossed=bool(inf["crossed"]), wall_ms=wall * 1e3,
+                                c3_ms=float(np.nanmean(inf["solve_ms"]))))
+                if not a.quiet and len(log) % 15 == 1:
+                    print(f"t {t:6.2f}  goal {goal_i}  {c.mode:5s}  err {ep * 100:5.1f} cm {ea:5.2f} rad  "
+                          f"cost curr {inf['curr']:9.1f} best {inf['best']:9.1f}  loop {wall * 1e3:5.0f} ms"
+                          f"{'  -> ' + inf['reason'] if inf['reason'] else ''}")
+                for k, mk in enumerate(ids.plan_mocap):
+                    d.mocap_pos[mk] = c.p[k] if k < len(c.p) else [0, 0, -1]
+            if pending is not None and d.time >= pending[0]:
+                cmd, pending = pending[1], None
+            p_d, v_d, f = interp(cmd, d.time)
+            d.ctrl[:] = osc.torque(d, p_d, v_d, f)
+            mujoco.mj_step(m, d)
+            step += 1
+            if viewer is not None and step % 16 == 0:
+                if not viewer.is_running():
+                    break
+                viewer.sync()
+                if a.realtime:
+                    lag = d.time - (time.time() - wall0)
+                    if lag > 0:
+                        time.sleep(lag)
+            if renderer is not None and step % n_frame == 0:
+                renderer.update_scene(d, cam)
+                frames.append(renderer.render())
+            if not np.all(np.isfinite(d.qpos)):
+                raise RuntimeError("simulation diverged (non-finite qpos)")
+    finally:
+        if viewer is not None:
+            viewer.close()
+        ns = sum(r["success"] for r in results)
+        times = [r["time"] for r in results if r["success"]]
+        summary = dict(object=a.object, seed=a.seed, goals=len(results), success=ns,
+                       mean_time=float(np.mean(times)) if times else None,
+                       loop_ms_median=float(np.median([l["wall_ms"] for l in log])) if log else None,
+                       sim_time=d.time, wall_time=time.time() - wall0, args=vars(a), results=results)
+        with open(os.path.join(out, "summary.json"), "w") as fh:
+            json.dump(summary, fh, indent=1, default=float)
+        with open(os.path.join(out, "log.jsonl"), "w") as fh:
+            for l in log:
+                fh.write(json.dumps(l) + "\n")
+        print(f"SUMMARY {a.object} seed {a.seed}: {ns}/{len(results)} goals, mean time "
+              f"{summary['mean_time'] if summary['mean_time'] is None else round(summary['mean_time'], 1)} s, "
+              f"loop median {summary['loop_ms_median'] or 0:.0f} ms, sim {d.time:.1f} s in "
+              f"{summary['wall_time']:.0f} s wall -> {out}")
+        if renderer is not None and frames:
+            import imageio
+            imageio.mimsave(a.video, frames, fps=a.fps, quality=7)
+            print(f"video: {a.video} ({len(frames)} frames)")
+
+
+if __name__ == "__main__":
+    main()
