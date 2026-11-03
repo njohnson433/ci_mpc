@@ -5,6 +5,28 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+- **2026-11-03 (evening) MuJoCo C3+: dairlib OSC ported (default `--osc dairlib`) + sim objects 0.05 kg as in
+  their sim SDFs.** Findings from the code:
+  - (1) Their OSC's force feedforward is inert: `SolveQp` calls `UpdateDynamics(x, contacts, {})`, so λₑ never
+    enters the dynamics. The port has pos / rot / elbow tasks only.
+  - (2) Joint 2 is held at 1.1. The start pose must be IK from their q_init with joint 2 locked; from the
+    Menagerie home pose joint 2 ≈ 0.03, joints 1 and 3 are coaxial, and the OSC chatters at ±87 Nm.
+  - (3) Their sim objects are 0.05 kg (`urdf/*/<obj>.sdf`), the controller models 1.0 kg (35 / 35 files).
+  - T, 3 seeds × 3 random goals, 2 cm / 0.1 rad, 60 s:
+
+    | setup | goals |
+    |---|---|
+    | dairlib OSC, 0.4 kg truth = model | **8/9** (simple OSC 5/9) |
+    | dairlib OSC, 1 kg truth = model | 0/9 |
+    | **dairlib OSC, 0.05 kg truth, 1 kg model (their setup)** | **3/9** (6.9–29.8 s); 4 more end ≤ 6.6 cm / 0.16 rad |
+    | same, async | 1/9 |
+    | rect / box / L / cylinder (0.05 kg) | 0/3 / 1/3 / 0/3 / 0/3, mostly ≤ 4 cm / 0.3 rad at timeout |
+
+  - Reading: the OSC port is the largest single gain (5 → 8 / 9 at model = truth). The 20× mass mismatch of
+    their setup costs most of it here, in MuJoCo soft contact; whether it costs as much in Drake is untested.
+    n = 9 per cell.
+  - **Next:** longer timeout (the paper's per-goal times reach 100+ s); 10 seeds; parallel sample solves for
+    `--async`.
 - **2026-11-03 (later) MuJoCo C3+ ported exactly from the code (DAIRLab/c3 @5c08cb2 + dairlib push_anything_dev,
   docs/MUJOCO_C3PLUS.md "Sources and what is exact"): no gain over the approximate first
   version in this sim.** T, 3 seeds x 3 random goals, 2 cm / 0.1 rad, 60 s: A exact controller, sim object 1 kg /

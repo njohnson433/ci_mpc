@@ -79,7 +79,9 @@ def main():
     ap.add_argument("--samples", type=int, default=4, help="new samples per loop in C3 mode")
     ap.add_argument("--mu-ground", type=float, default=0.46, help="sim truth (default = controller's 0.46)")
     ap.add_argument("--mu-ee", type=float, default=0.42, help="sim truth (default = controller's 0.42)")
-    ap.add_argument("--mass", type=float, default=1.0, help="sim truth [kg] (default = controller's 1.0)")
+    ap.add_argument("--mass", type=float, default=0.05,
+                    help="sim truth [kg]: Push Anything's sim objects (urdf/*/<obj>.sdf) are 0.05 kg while the "
+                         "controller models (<obj>_controller.sdf) assume 1.0 kg")
     ap.add_argument("--plan-mu-ground", type=float, default=0.46, help="controller mu object-ground (PA 0.46)")
     ap.add_argument("--plan-mu-ee", type=float, default=0.42, help="controller mu EE-object (PA 0.42)")
     ap.add_argument("--plan-mass", type=float, default=1.0, help="controller object mass (PA 1.0 for all objects)")
