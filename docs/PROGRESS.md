@@ -69,6 +69,18 @@ Read this before starting work (and before re-investigating something "new").
     - Stalls do eventually resolve, but we are 5–6× slower than their hardware.
     - A lighter real T (model heavier than the object) helps only about 25 %, so it is not the explanation.
     - The remaining failures end 2–7 cm off with the rotation done, the same stall.
+  - **Async / their timing** (`runs/pusht4`, same 14 goals, 400 s; new `--obj-rate 10` = the controller sees
+    object state sampled at 10 Hz like dairlib's object publisher; the goal check uses the true state):
+
+    | run | reached | median time |
+    |---|---|---|
+    | L: lockstep (above) | 10/14 | 139 s |
+    | AS: `--async --obj-rate 10` (real Python solve time 280–580 ms, so the plan is stale) | 2/14 | 163 s |
+    | TL: `--latency 0.07 --obj-rate 10` (their about 70 ms loop emulated) | 6/14 | 215 s |
+
+    - Timing does not explain the gap; staleness only makes it worse.
+    - AS is not their setup: our loop is 3–6× slower than theirs (serial samples in Python vs parallel C++).
+      Parallelizing was deprioritized by the user.
   - **Conclusion:** the solver (2026-11-03), the LCS, the rollout cost and the simulator all match. Their G at 1 kg
     stalls 2–6 cm out in our closed loop. The remaining lead is in the method itself: the plans are physically
     inconsistent (relaxed table contacts propel the T; rollout ≈ 0.27 mm vs about 70 mm planned), and the cost

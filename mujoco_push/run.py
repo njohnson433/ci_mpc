@@ -104,6 +104,9 @@ def main():
     ap.add_argument("--async", dest="async_", action="store_true",
                     help="real-time emulation: the sim keeps running for the measured solve time, loops run back to "
                          "back, knots start at t + filtered solve time, x0 predicted from the last plan (dairlib)")
+    ap.add_argument("--obj-rate", type=float, default=0.0,
+                    help="controller sees the object state sampled at this rate [Hz] (dairlib object_publish_rate 10); "
+                         "0 = exact state every replan. Goal check always uses the true state.")
     ap.add_argument("--N", type=int, default=7)
     ap.add_argument("--admm", type=int, default=3)
     ap.add_argument("--g-scale", type=float, default=0.1,
@@ -270,6 +273,8 @@ def main():
     tr = {k: [] for k in ("t", "p", "pd", "vd", "mode", "tau", "obj", "v")}
     step = 0
     next_ctrl = 0.0
+    obj_next, obj_held = 0.0, None
+    OBJ_IDX = np.r_[3:10, 13:19]
     wall0 = time.time()
     try:
         while goal_i < a.goals:
@@ -296,6 +301,11 @@ def main():
                     if goal_i >= a.goals:
                         break
                     goal, t_goal0 = new_goal(), t
+                if a.obj_rate > 0:      # stale object state, as from dairlib's 10 Hz object publisher
+                    if obj_held is None or t >= obj_next - 1e-9:
+                        obj_held, obj_next = x[OBJ_IDX].copy(), t + 1.0 / a.obj_rate
+                    x = x.copy()
+                    x[OBJ_IDX] = obj_held
                 w0 = time.perf_counter()
                 c = ctrl.step(x, t + a.latency)
                 wall = time.perf_counter() - w0
