@@ -843,6 +843,23 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Log
 
+### 2026-11-04: MuJoCo assembly tasks: IndustReal + Factory peg/hole (24) and Factory M16 nut/bolt (`mujoco_assembly/`)
+- **Why:** more held-out assembly geometry for MuJoCo (user asked for IndustReal, Factory, FMB). Sim only, no robot.
+- **Mesh SDF rejected:** MuJoCo 3.17 native octree SDF (`needsdf` via mjSpec) on the IsaacGymEnvs OBJs (not
+  watertight): IndustReal 8 mm peg (57 um radial clearance) dropped into its hole drifted 2-3 mm sideways and ended
+  8 mm below the bore floor (octree depth 6 and 8, one drop each), so it passes through walls.
+- **Built instead:** exact convex wedges around a star-shaped hole outline (circle -> circumscribed polygon, <= 5 um
+  outward) + native cylinder / box peg; dims from the IsaacGymEnvs YAMLs (`catalog.py`). Nut/bolt: mujoco_warp
+  `benchmarks/franka_threading` scene (mjfit convex threads, 0.1 mm clearance), Panda stripped.
+- **Smoke (`python -m mujoco_assembly.smoke`, mocap hand on a soft weld, 1 ms step): 25/25 pass.** Aligned peg seats at
+  the bore bottom on all 24; offset by clearance + 1 mm: max penetration 3.8-82 um; rect pegs yawed 5 deg jam;
+  0.005 ms/step (rect) - 0.039 ms/step (round 16 mm); nut rests on the thread (-0.15 mm in 1 s, 1.1 ms/step).
+  Only resting is tested for the nut, not threading.
+- **Bug found:** mjSpec weld default anchor is (0, 1, 0) -> peg pulled 1 m sideways; set to 0 in `add_mocap_hand`.
+- **Open:** gears (need involute teeth: mjfit `gear()` blocked, installing GitHub code needs user permission; or own
+  generator); FMB (CC BY 4.0, STEP only at functional-manipulation-benchmark.github.io/files/, no sim port; needs STEP
+  -> outline conversion; star/cross pegs fit the wedge method); IndustRealKit printable CAD is NVIDIA non-commercial.
+
 ### 2026-10-30: LCS / C3 sandbox, step 1 (1D) done (docs/lcs_sandbox_plan.md)
 - **Files:** `ci_mpc_planner/ci_mpc_planner/lcs_toy.py` (generic `build_lcs(model, x, params)` from a contact list,
   returns A..c plus the row / column labels; Lemke; independent impulse-unit plant with an Anitescu QP fallback; general
