@@ -67,7 +67,7 @@ def random_goal(rng, obj_xy):
 # dairlib examples/sampling_c3/push_t/parameters (push_anything_dev), heights shifted +0.029 to our table at z 0
 PUSHT_DEFAULTS = dict(object="pusht", mass=1.0, mu_ee=0.42, mu_ground=0.46, N=10, g_scale=1.0, samples=5,
                       progress_loops=35, timeout=120.0, goal_mode="pusht", obj_yaw=0.0)
-PUSHT_CTRL = dict(w_G=0.18, w_R=6.0, w_G_pos=0.2, w_R_pos=10.0, n_samples_repos=4, unsucc_size=20,
+PUSHT_CTRL = dict(w_G=0.18, w_R=6.0, w_G_pos=0.18, w_R_pos=6.0, n_samples_repos=4, unsucc_size=20,
                   unsucc_radius=0.02, z_push=0.025, repos_height=0.089, sampling="perimeter",
                   sample_clearance=0.02, ee_z_close=False)
 
@@ -148,6 +148,8 @@ def main():
     ap.add_argument("--trace", action="store_true",
                     help="also save trace.npz: every physics step (1 kHz) t, pusher pos / vel, OSC target p_d / v_d, "
                          "mode, joint torques, object pose")
+    ap.add_argument("--pa-ground", action="store_true",
+                    help="Push-T: plan with dairlib's T ground contact spheres (x -0.12 / 0.08) instead of ours")
     ap.add_argument("--max-time", type=float, default=None, help="stop after this many sim seconds")
     ap.add_argument("--preset", choices=["none", "pusht", "box"], default="none",
                     help="pusht: Push Anything's Push-T configuration (dairlib push_t/parameters + urdf/push_t.sdf)")
@@ -214,6 +216,9 @@ def main():
         osc.q_null = q0.copy()
     osc.R_des = R_down
     geom = ObjectGeometry(make_object(a.object, pp.m_obj), pp.n_ground)
+    if a.pa_ground:     # dairlib push_t_control.sdf ground spheres (r 1 mm), instead of our max-margin support points
+        assert a.object == "pusht", "--pa-ground is Push-T only"
+        geom.ground_pts = np.array([[-0.12, 0.08, -0.021], [-0.12, -0.08, -0.021], [0.08, 0.0, -0.021]])
     ctrl = SamplingC3(geom, pp, C3Options(N=a.N, admm_iter=a.admm),
                       ControllerParams(n_samples_c3=a.samples, seed=a.seed, progress_loops=a.progress_loops,
                                        progress_drop=a.progress_drop, face_margin=a.face_margin,

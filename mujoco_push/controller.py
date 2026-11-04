@@ -69,9 +69,12 @@ class ControllerParams:
     unsucc_size: int = 10
     unsucc_radius: float = 0.01
     # switching
-    c3_to_repos_frac: float = 0.6
+    c3_to_repos_frac: float = 0.6        # pose phase (progress_params_c3plus hyst_*_frac)
     repos_to_c3_frac: float = 0.9
     repos_to_repos_frac: float = 0.7
+    c3_to_repos_frac_pos: float = 0.7    # position phase (hyst_*_frac_position)
+    repos_to_c3_frac_pos: float = 0.5
+    repos_to_repos_frac_pos: float = 0.7
     progress_drop: float = 0.5
     progress_loops: int = 16
     finished_repos_cost: float = 1e9
@@ -196,6 +199,7 @@ class SamplingC3:
                 and np.linalg.norm(x[IPO][:2] - self.goal_xy) < cp.switch_dist):
             self.crossed = True
             self.buffer = []
+            self.progress.clear()        # dairlib ResetProgressMetrics at the crossing: cost scales change
         if self.crossed:
             Q = cp.w_Q * np.diag(cp.q_pose)
             H = quat_angle_hessian(x[IQ], xg[IQ])
@@ -368,6 +372,10 @@ class SamplingC3:
         return float(cost)
 
     def _config_cost(self, x, xg, Q):
+        """Progress metric against the final goal (dairlib x_lcs_final_des), not the lookahead goal xg."""
+        xg = xg.copy()
+        xg[IPO][:2] = self.goal_xy
+        xg[IQ] = quat_yaw(self._eff_goal_yaw(x))
         e = np.r_[x[IQ] - xg[IQ], x[IPO] - xg[IPO]]
         return float(e @ Q[3:10, 3:10] @ e)
 
@@ -441,6 +449,8 @@ class SamplingC3:
         best = costs[ib] if len(others) else np.inf
         prev_mode = self.mode
         reason = ""
+        f_c3r, f_rc3, f_rr = ((cp.c3_to_repos_frac, cp.repos_to_c3_frac, cp.repos_to_repos_frac) if self.crossed
+                              else (cp.c3_to_repos_frac_pos, cp.repos_to_c3_frac_pos, cp.repos_to_repos_frac_pos))
 
         cfg = self._config_cost(x, xg, Q)
         if self.mode == "c3":
@@ -451,7 +461,7 @@ class SamplingC3:
                 prog_fail = (cfg - c_old) / max(c_old, 1e-12) > -cp.progress_drop
             if prog_fail:
                 reason = "progress"
-            elif curr > best + cp.c3_to_repos_frac * curr:
+            elif curr > best + f_c3r * curr:
                 reason = "cheaper sample"
             if reason and len(others):
                 self.mode = "repos"
@@ -467,13 +477,13 @@ class SamplingC3:
                 if new:
                     ib = int(new[np.argmin(costs[new])])
                     best = costs[ib]
-                if not new or repos_cost < best + cp.repos_to_repos_frac * repos_cost:
+                if not new or repos_cost < best + f_rr * repos_cost:
                     ib, best = it, repos_cost
                 else:
-                    best += cp.repos_to_repos_frac * repos_cost
+                    best += f_rr * repos_cost
                     self.repos_target = cands[ib].copy()
                     self.repos_finished = False
-            if best > curr + cp.repos_to_c3_frac * best and (not cp.ee_z_close or
+            if best > curr + f_rc3 * best and (not cp.ee_z_close or
                                                                   x[IPE][2] < cp.z_push + cp.c3_min_clearance):
                 self.mode = "c3"
                 self.unsucc.append(x[IPE].copy())

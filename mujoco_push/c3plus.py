@@ -219,13 +219,28 @@ class C3Plus:
 
 
 # --------------------------------------------------------------------------------------------- LCP for rollouts
+def _lcp_ok(M, q, z, tol=1e-6):
+    w = M @ z + q
+    sc = 1.0 + np.abs(q).max()
+    return bool(np.isfinite(z).all() and w.min() > -tol * sc and np.abs(z * w).max() < tol * sc * (1.0 + np.abs(z).max()))
+
+
 def solve_lcp(M, q, max_iter=200, tol=1e-12):
-    """0 <= z _|_ M z + q >= 0 by Lemke's method (vectorized pivots; adapted from ci_mpc_planner/lcs_toy.py).
-    Anitescu F is PSD, so Lemke terminates with a solution (we add 1e-9 I for degenerate rows)."""
+    """0 <= z _|_ M z + q >= 0. Lemke with 1e-9 I; if that result fails the residual check (F can be singular,
+    cond ~1e18, and Lemke then returns a non-solution), retry with M + 10^k I, k = -8 .. 1, like Drake's
+    SolveLcpLemkeRegularized (which dairlib's traj_eval.cc uses). Last resort: projected Gauss-Seidel."""
     n = len(q)
     if n == 0 or (q >= -tol).all():
         return np.zeros(n)
-    M = M + 1e-9 * np.eye(n)
+    for reg in [1e-9] + [10.0 ** k for k in range(-8, 2)]:
+        z = _lemke(M + reg * np.eye(n), q, max_iter, tol)
+        if z is not None and _lcp_ok(M + reg * np.eye(n), q, z):
+            return z
+    return _pgs(M + 1e-6 * np.eye(n), q)
+
+
+def _lemke(M, q, max_iter, tol):
+    n = len(q)
     T = np.hstack([np.eye(n), -M, -np.ones((n, 1)), q.reshape(-1, 1)]).astype(float)
     basis = np.arange(n)
     z0 = 2 * n
@@ -258,7 +273,11 @@ def solve_lcp(M, q, max_iter=200, tol=1e-12):
             m = (basis >= n) & (basis < 2 * n)
             z[basis[m] - n] = T[m, -1]
             return np.maximum(z, 0.0)
-    # fallback: projected Gauss-Seidel
+    return None
+
+
+def _pgs(M, q):
+    n = len(q)
     z = np.zeros(n)
     dg = np.diag(M)
     for _ in range(500):

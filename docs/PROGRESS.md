@@ -5,6 +5,60 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+- **2026-11-04 MuJoCo C3+, their G at 1 kg on Push-T: the three remaining comparisons (LCS, rollout cost, simulator)
+  are done. None of them explains the stall. With port fixes and their ground spheres it is still 2–4/14 goals.**
+  - **Benchmark** (`runs/pusht2`, preset pusht, `--osc dairlib`, their G, seeds 0–4, 3 goals each; seed 4 goal 0
+    excluded because it succeeds at t = 0; 2 cm / 0.1 rad, 120 s timeout):
+
+    | variant | goals | mean time of successes |
+    |---|---|---|
+    | A: baseline (before fixes) | 4/14 | 92 s |
+    | P: A + `--pa-ground` (their T ground spheres) | 2/14 | 94 s |
+    | F: port fixes (below) | 2/14 | 66 s |
+    | FP: fixes + `--pa-ground` | 2/14 | 71 s |
+
+    Within noise of each other. Every timeout ends 2–6 cm off with the rotation essentially done (median about
+    5°), the same "touch and stop" stall as before. G×0.1 (old runs) gives 10/15.
+  - **1. LCS** (`diag/lcsref.py` + `diag/c3ref_cpp/c3lcs.cc`, which calls c3 `LCSFactory::LinearizePlantToLCS` on
+    dairlib's push_t plant):
+    - The pusher contact matches (D·Dᵀ rel diff 1e-4, gap η ≤ 0.012).
+    - The only real difference is the ground support points: ours are at (−0.10, ±0.08); theirs are spheres at
+      (−0.12, ±0.08) with r 1 mm. That gives an 8–18 % ground D·Dᵀ difference and trace(F) 12.97 vs 13.39.
+      With `--pa-ground` everything is ≤ 1.6e-4.
+    - The A diff (max 0.33) is Drake linearizing the gyroscopic, M(q) and N(q) terms. It only matters at
+      |ω| > 0.5 rad/s; the free-step diff is ≤ 0.009.
+    - Closed loop: no effect (P, FP rows).
+  - **2. Rollout cost** (`diag/rollout_cmp.py` + `diag/c3ref_cpp/lcpref.cc`, Drake `SolveLcpLemkeRegularized`):
+    - Same formula as `traj_eval.cc` (kSimImpedanceObjectCostOnly, knots held for 4 fine steps, PD
+      [100, 100, 50] / 0.5, EE blocks of Q zeroed).
+    - **Bug fixed:** our Lemke returned non-solutions on singular F (residual up to 4.6e3), so costs reached
+      about 1e8 and caused spurious repositioning. Now Lemke is tried with reg 1e-9 … 10, each result is checked,
+      and PGS is the fallback; it matches Drake to 7.9e-8.
+    - **Key finding (same in their code):** the realistic rollout moves the T a median 0.27 mm, while the plan
+      claims about 70 mm. 42 % of rollouts equal the static cost. In stalls all samples tie (e.g. 1438 for
+      about 20 s), so the cost-based C3/repos switch cannot fire and only the progress check moves the loop on.
+  - **3. Simulator** (`diag/simcmp.py`, `diag/run_nofric.py`; dairlib `franka_sim.cc` uses Drake SAP, dt 1e-4,
+    point contact by fallback, μ combined to 0.4615):
+    - Scripted pushes match within 10–15 %. Δxy through the COM 88.0 / 87.6 mm. Offset at the tip: yaw
+      27.5 / 29.8°, contact force 4.96 / 4.57 N. Quasi-static tip push: 18.9 / 18.2 mm, 15.8 / 16.1°.
+    - Breakaway at 4.73 / 4.80 N. Below μmg MuJoCo sticks harder (0.05 vs 0.58 mm creep at 0.88 μmg).
+    - Removing the arm's joint frictionloss (their Drake arm has none): 5/14 → 5/14.
+    - Untested loop differences, neither of them a plant difference: their C3 sees the object at 10 Hz
+      (stale), and they run async over LCM.
+  - **Port fixes in F** (vs dairlib push_t configs):
+    - hysteresis per phase (position: c3→repos 0.7, repos→c3 0.5, repos→repos 0.7);
+    - progress metrics reset at the crossing;
+    - progress/config cost measured against the final goal;
+    - position-phase w_G 0.18 / w_R 6;
+    - the LCP fix.
+    - Not ported (low impact): buffer duplicates and re-solve, pruning unsuccessful spots by object motion, the 2
+      pusher contacts in the cost LCS (≤ 0.25 %).
+  - **Conclusion:** the solver (2026-11-03), the LCS, the rollout cost and the simulator all match. Their G at 1 kg
+    stalls 2–6 cm out in our closed loop. The remaining lead is in the method itself: the plans are physically
+    inconsistent (relaxed table contacts propel the T; rollout ≈ 0.27 mm vs about 70 mm planned), and the cost
+    landscape near the goal is flat. Next candidates: the async loop with 10 Hz object state as theirs (it could
+    change stall dynamics), or check against their paper/videos whether the hardware also needs many repos cycles
+    near the goal.
 - **2026-11-03 (late night) MuJoCo C3+: the C3+ port is verified against DAIRLab's own C++ (c3 @5c08cb2,
   compiled against the Drake v1.51.1 binary release). Same plans to OSQP tolerance: 60 real Push-T problems
   (preset pusht, their G, 1 kg), EE plan max 0.022 mm / median 0.001 mm, object plan max 0.027 mm.**
