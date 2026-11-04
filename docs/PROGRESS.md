@@ -53,6 +53,22 @@ Read this before starting work (and before re-investigating something "new").
     - the LCP fix.
     - Not ported (low impact): buffer duplicates and re-solve, pruning unsuccessful spots by object motion, the 2
       pusher contacts in the cost LCS (≤ 0.25 %).
+  - **Paper's metric** (push_anything_ci_mpc.pdf §V, Fig. 8):
+    - Success is the tight tolerance 2 cm / 0.1 rad (= `goal_params.yaml`, = ours).
+    - There is **no timeout**: a failure is only the object leaving reach, and each object ran until 28 successes.
+    - Push-T: mean 26.9 s, median about 23 s, max about 62 s.
+    - All results are hardware runs (FoundationPose, real T of unknown mass; the paper says all objects are modelled
+      with identical mass and inertia). There are no sim numbers and no logs, so there is nothing to replay exactly.
+  - **Same metric in our sim** (`runs/pusht3`, fixes on, 400 s timeout, 14 goals):
+
+    | run | reached | median / mean time | reached ≤ 62 s |
+    |---|---|---|---|
+    | L: 1 kg T | 10/14 | 139 / 152 s | 2 |
+    | M: 0.25 kg sim T, plan 1 kg | 10/14 | 107 / 119 s | 3 |
+
+    - Stalls do eventually resolve, but we are 5–6× slower than their hardware.
+    - A lighter real T (model heavier than the object) helps only about 25 %, so it is not the explanation.
+    - The remaining failures end 2–7 cm off with the rotation done, the same stall.
   - **Conclusion:** the solver (2026-11-03), the LCS, the rollout cost and the simulator all match. Their G at 1 kg
     stalls 2–6 cm out in our closed loop. The remaining lead is in the method itself: the plans are physically
     inconsistent (relaxed table contacts propel the T; rollout ≈ 0.27 mm vs about 70 mm planned), and the cost
