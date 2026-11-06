@@ -24,6 +24,8 @@ parser.add_argument("--camera-config", default="", help="camera YAML (implies --
 parser.add_argument("--camera-snapshot", default="", help="dir: save one RGB/depth frame per wrist camera + an "
                     "overview of the hand (implies --camera)")
 parser.add_argument("--camera-snapshot-at", type=float, default=2.0, help="sim time of the snapshot [s]")
+parser.add_argument("--camera-no-render", action="store_true", help="camera bracket geometry only (spacer, "
+                    "colliders, mass): no render products / ROS camera topics (faster runs on the true state)")
 parser.add_argument("--record-video", default="", help="mp4 path: off-screen scene camera video of the run "
                     "(scene_video.py, 30 fps of sim time)")
 parser.add_argument("--peg", action="store_true", help="add the Factory 8 mm peg-in-hole (SDF collision)")
@@ -47,6 +49,7 @@ parser.add_argument("--push-mu", default="", help="push: mu table,pusher (defaul
 parser.add_argument("--push-table", default="", help="push: table top x,y extent [m] (default 0.4,0.6; C3+ 0.6,0.8)")
 args = parser.parse_args()
 args.camera = args.camera or bool(args.camera_config) or bool(args.camera_snapshot)
+render_cam = args.camera and not args.camera_no_render
 
 from isaacsim import SimulationApp  # noqa: E402
 
@@ -54,7 +57,7 @@ from isaacsim import SimulationApp  # noqa: E402
 # resource descriptors and hung the renderer)
 app = SimulationApp({"headless": not args.gui,
                      **({"renderer": "RaytracedLighting", "anti_aliasing": 0}
-                        if args.camera or args.record_video else {})})
+                        if render_cam or args.record_video else {})})
 
 import omni.kit.app  # noqa: E402
 import omni.timeline  # noqa: E402
@@ -93,7 +96,7 @@ if cam_lib:
     cam_paths = cam_lib["add_camera"](stage, cam_cfg)
     cam_paths = cam_paths if isinstance(cam_paths, list) else [cam_paths]
     snap = cam_lib["Snapshot"](stage, cam_paths, args.camera_snapshot, args.camera_snapshot_at) \
-        if args.camera_snapshot else None
+        if args.camera_snapshot and render_cam else None
 video = video_lib["SceneVideo"](stage, args.record_video) if video_lib else None
 if asm_lib:
     asm_lib["add_objects"](stage, args.automate)
@@ -124,7 +127,8 @@ if not graph_lib["setup_controller_manager"](app.update, config=args.config or g
     print("[sim] Controller Manager setup failed, giving up", flush=True)
     os._exit(1)
 if cam_lib:
-    cam_lib["add_camera_graph"](cam_cfg)
+    if render_cam:
+        cam_lib["add_camera_graph"](cam_cfg)
     if snap:
         snap.attach()
 if video:

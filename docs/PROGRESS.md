@@ -46,7 +46,23 @@ Read this before starting work (and before re-investigating something "new").
   - Next: combo winners in Isaac with several seeds in parallel (separate ROS_DOMAIN_IDs); rate-limit the in-air yaw
     change (now a step); move the C3+ core out of mujoco_push into ci_mpc_planner once MuJoCo is retired.
 
-- **2026-11-06 MuJoCo C3+: combination sweep of the box winners RUNNING** (`runs/combo_box`, 18 configs × 5 seeds,
+- **2026-11-06 MuJoCo C3+ combination sweep DONE (last MuJoCo experiment): A+Q = admm_iter 1 + g_ratio 20 wins,
+  0.94 of 50 goals at 5 mm in 20.0 s (baseline 0.28, 51.5 s); at 1 cm 0.98 / 15.6 s (baseline 0.82 / 31.5 s).**
+  90 runs, 0 fails, 98 min. Table: `runs/combo_box/analysis/effects.md`.
+  - Ranking at 5 mm: N14 0.96 (579 ms/loop, not real time), A+Q 0.94, R 0.84, A+R 0.82, R+Q 0.70, A 0.66, A+W 0.50,
+    Q 0.48, R+W 0.44, A+S / Q+S 0.40, Q+W 0.34, S 0.32, R+S 0.30, ARQS 0.30, baseline 0.28, ARQW 0.24, W 0.22.
+    A+Q succeeds on every goal in 4–5 / 5 seeds (baseline 0–5, mostly 1).
+  - **Hypothesis "one mechanism, pairs won't add up": rejected.** A+Q synergize (0.94 vs 0.66 / 0.48 alone); A and R
+    are redundant (A+R 0.82 ≈ R 0.84); Q interferes with R (R+Q 0.70 < R); the 4-way stacks fall back to baseline.
+  - **Mechanism (plan_cos = cosine between planned and real object step in contact):** A, R, W, S alone and A+R /
+    A+W have plan_cos < 0 (−0.17 … −0.62: the box moves against the planned direction): weaker ADMM pull to λ = 0
+    pushes through the stall with physically wrong plans. Q (λ:η weight 20:1) keeps plans consistent (+0.55). Only
+    A+Q has both: plan_cos +0.47, real/plan 0.48, contact share 0.51 (baseline 0.35), 6.2 repositions (baseline 19.5).
+    N14 the same picture (+0.49, 0.54). **Corrects 2026-11-04 "plan realism is not what limits success":** at 5 mm
+    the two best configs have the most realistic plans.
+  - W and S (weaker pose-phase G) only helped at 1 cm; at 5 mm ≈ baseline and harmful in stacks: drop them.
+  - Not done (MuJoCo retired by decision): ±1 step around A+Q, Push-T check. Those go to Isaac.
+- **2026-11-06 MuJoCo C3+: combination sweep of the box winners** (`runs/combo_box`, 18 configs × 5 seeds,
   `SWEEP_CONFIGS=configs_combo` for launch/analyze). Stricter benchmark because 1 cm / 9 goals is saturated:
   5 mm / 0.05 rad, 10 random far goals (18–27 cm, fixed rng 2026), reset per goal. Configs: baseline, A (admm_iter 1),
   R (rho_scale 1), Q (g_ratio 20), W (w_G ×0.1 pose), S (g_scale 0.01), all pairs except W+S, ARQW, ARQS, N14.

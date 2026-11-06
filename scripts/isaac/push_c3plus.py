@@ -148,6 +148,9 @@ def main():
                     default=[0.62, 0.20, np.radians(45), 0.45, -0.23, np.pi, 0.40, 0.21, np.radians(-90)],
                     help="x y yaw triples (default: runs/sweep_box_far goals; chained, no reset)")
     ap.add_argument("--timeout", type=float, default=60.0, help="sim seconds per goal")
+    ap.add_argument("--reset-per-goal", action="store_true",
+                    help="every goal starts from the initial box pose and pusher start (as mujoco_push --reset-per-goal)")
+    ap.add_argument("--goals-from", default="", help="python module in mujoco_push/sweep with GOALS (e.g. configs_combo)")
     ap.add_argument("--set", action="append", default=[], metavar="cp.KEY=VAL", help="as mujoco_push/run.py")
     ap.add_argument("--N", type=int, default=7)
     ap.add_argument("--admm", type=int, default=3)
@@ -182,6 +185,10 @@ def main():
         bad = set(over[grp]) - set(cls.__dataclass_fields__)
         assert not bad, f"--set: unknown {grp} fields {bad}"
     goals = [(np.array(a.goal_seq[i:i + 2]), a.goal_seq[i + 2]) for i in range(0, len(a.goal_seq), 3)]
+    if a.goals_from:
+        import importlib
+        sys.path.insert(0, os.path.join(MJP, "sweep"))
+        goals = [(np.array(g[:2]), float(g[2])) for g in importlib.import_module(a.goals_from).GOALS]
     cfg = dict(mass=a.mass, mu_ee=a.mu_ee, mu_ground=a.mu_ground, ee_radius=a.ee_radius, N=a.N, admm=a.admm,
                samples=a.samples, seed=a.seed, g_scale=a.g_scale, over=over)
     z_push = ControllerParams(**over["cp"]).z_push
@@ -303,24 +310,46 @@ def main():
     print(f"push_c3plus: start yaw {np.degrees(psi0):.1f} deg -> {np.degrees(psi):.1f} deg; box at "
           f"{np.round(x[IPO], 3).tolist()}, yaw {np.degrees(yaw_of(x[IQ])):.1f} deg", flush=True)
 
-    # ---- approach: min-jerk + slerp to the start pose (integral on)
-    p0, q_0, q_1 = x[IPE].copy(), mat_to_quat(R0), mat_to_quat(R_yaw(psi))
-    p1, T = np.array(a.start), 4.0
-    t0 = now()
-    while True:
-        rclpy.spin_once(node, timeout_sec=0.002)
-        s = min(1.0, (now() - t0) / T)
-        h = 10 * s ** 3 - 15 * s ** 4 + 6 * s ** 5
-        qd = slerp(q_0, q_1, h)
+    # ---- moves: min-jerk position + slerp orientation (integral on), then 1 s settle
+    def quat_to_R(qd):
         xq, yq, zq, wq = qd
-        Rd = np.array([[1 - 2 * (yq * yq + zq * zq), 2 * (xq * yq - zq * wq), 2 * (xq * zq + yq * wq)],
-                       [2 * (xq * yq + zq * wq), 1 - 2 * (xq * xq + zq * zq), 2 * (yq * zq - xq * wq)],
-                       [2 * (xq * zq - yq * wq), 2 * (yq * zq + xq * wq), 1 - 2 * (xq * xq + yq * yq)]])
-        publish(p0 + (p1 - p0) * h, np.zeros(3), Rd, True)
-        if now() - t0 > T + 1.0:
-            break
-    x, _ = state()
+        return np.array([[1 - 2 * (yq * yq + zq * zq), 2 * (xq * yq - zq * wq), 2 * (xq * zq + yq * wq)],
+                         [2 * (xq * yq + zq * wq), 1 - 2 * (xq * xq + zq * zq), 2 * (yq * zq - xq * wq)],
+                         [2 * (xq * zq - yq * wq), 2 * (yq * zq + xq * wq), 1 - 2 * (xq * xq + yq * yq)]])
+
+    def move_to(p1, R1, T, settle=1.0):
+        xs, Rs = state()
+        p0, q_0, q_1 = xs[IPE].copy(), mat_to_quat(Rs), mat_to_quat(R1)
+        t0 = now()
+        while now() - t0 < T + settle:
+            rclpy.spin_once(node, timeout_sec=0.002)
+            s_ = min(1.0, (now() - t0) / T)
+            h = 10 * s_ ** 3 - 15 * s_ ** 4 + 6 * s_ ** 5
+            publish(p0 + (np.asarray(p1) - p0) * h, np.zeros(3), quat_to_R(slerp(q_0, q_1, h)), True)
+        return state()[0]
+
+    obj0_xy, obj0_yaw = x[IPO][:2].copy(), float(yaw_of(x[IQ]))   # --reset-per-goal puts the box back here
+    x = move_to(a.start, R_yaw(psi), 4.0)
     print(f"push_c3plus: at start, pusher {np.round(x[IPE], 4).tolist()} (target {a.start})", flush=True)
+
+    def reset_episode():
+        """--reset-per-goal: pusher up, box back to its start pose (sim teleport), pusher to the start pose."""
+        nonlocal psi
+        xs, _ = state()
+        move_to(np.r_[xs[IPE][:2], a.start[2]], R_yaw(psi), 1.5, settle=0.3)
+        ack = os.path.join(a.sync_dir, "reset_ack")
+        if os.path.exists(ack):
+            os.remove(ack)
+        tmp = os.path.join(a.sync_dir, "reset_box.json.tmp")
+        json.dump(dict(xy=obj0_xy.tolist(), yaw=obj0_yaw), open(tmp, "w"))
+        os.replace(tmp, os.path.join(a.sync_dir, "reset_box.json"))
+        t0w = time.time()
+        while not os.path.exists(ack) and time.time() - t0w < 30:
+            rclpy.spin_once(node, timeout_sec=0.01)
+            xs, _ = state()
+            publish(np.r_[xs[IPE][:2], a.start[2]], np.zeros(3), R_yaw(psi), True)
+        psi = face_yaw(obj0_xy, obj0_yaw, np.array(a.start[:2]), psi0)
+        move_to(a.start, R_yaw(psi), 3.0)
 
     # ---- C3+ loop
     log_fh = open(os.path.join(a.out, "log.jsonl"), "w")
@@ -348,8 +377,14 @@ def main():
                 gi += 1
                 if gi >= len(goals):
                     break
+                if a.reset_per_goal:
+                    reset_episode()
+                    psi_pending = None
+                    xs, _ = state()
+                    cmd = dict(mode="hold", t=np.array([now()]), p=xs[IPE][None].copy(), f=np.zeros((1, 3)))
                 pool.submit(w_reset_goal, *goals[gi]).result()
                 t_goal0, last_solve = now(), None
+                next_solve = now()
             else:
                 cmd = r
                 if r["mode"] == "repos" and r["repos_target"] is not None:

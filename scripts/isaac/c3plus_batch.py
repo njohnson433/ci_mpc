@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""Parallel Isaac C3+ box-push runs (scripts/isaac/push_c3plus.py via run_impedance_test.sh).
+
+    python3 scripts/isaac/c3plus_batch.py --out ~/ci_mpc_runs/isaac_c3plus/val_aq --parallel 4
+
+Each run = one config x one seed over the goal list (default: mujoco_push/sweep/configs_combo GOALS, reset per goal,
+5 mm / 0.05 rad, 60 s sim per goal: the MuJoCo combo_box benchmark). Every instance gets its own ROS_DOMAIN_ID (60 +
+slot) and its own sync dir; camera bracket geometry without rendering (CAMERA_NO_RENDER: spacer, colliders, mass).
+- parallelism re-read from <out>/max_parallel before each start; finished runs (summary.json) are skipped;
+- <out>/jobs.json (config -> args), <out>/batch.log; "FAIL <run>" on a non-zero exit or a missing summary.
+Isaac is not deterministic (identical runs differ), so compare configs over several seeds.
+"""
+import argparse
+import json
+import os
+import subprocess
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(HERE))
+
+CONFIGS = {
+    "baseline": [],
+    "A+Q": ["--set", "c3.admm_iter=1", "--set", "cp.g_ratio=20.0"],
+}
+COMMON = ["--goals-from", "configs_combo", "--reset-per-goal", "--timeout", "60",
+          "--set", "cp.pos_tol=0.005", "--set", "cp.ang_tol=0.05"]
+ENV = dict(PUSH="1", PUSH_PUSHER="fingers", PUSH_SIZE="0.10,0.10,0.06", PUSH_MASS="0.05", PUSH_MU="0.46,0.42",
+           PUSH_TABLE="0.6,0.8", PUSH_XY="0.5,0", PUSH_YAW="0",
+           CAMERA_CONFIG=os.path.join(ROOT, "ci_mpc_perception/config/wrist_mount_2x_gemini_sim.yaml"),
+           CAMERA_NO_RENDER="1",
+           CONTROLLER_CONFIG=os.path.join(HERE, "controller_configs/isaac_sim_controllers_spacer8.yaml"),
+           CHECKER=os.path.join(HERE, "push_c3plus.py"))
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--parallel", type=int, default=4)
+    ap.add_argument("--seeds", type=int, nargs="+", default=[0, 1, 2, 3, 4])
+    ap.add_argument("--configs", nargs="+", default=list(CONFIGS))
+    ap.add_argument("--job-timeout", type=float, default=5400.0, help="wall seconds per run")
+    a = ap.parse_args()
+    out = os.path.abspath(os.path.expanduser(a.out))
+    os.makedirs(out, exist_ok=True)
+    mp_file = os.path.join(out, "max_parallel")
+    if not os.path.exists(mp_file):
+        open(mp_file, "w").write(f"{a.parallel}\n")
+    json.dump({c: COMMON + CONFIGS[c] for c in a.configs}, open(os.path.join(out, "jobs.json"), "w"), indent=1)
+    jobs = [(c, s) for s in a.seeds for c in a.configs]
+    todo = [j for j in jobs if not os.path.exists(os.path.join(out, j[0], f"s{j[1]}", "summary.json"))]
+    log = open(os.path.join(out, "batch.log"), "a")
+
+    def say(msg):
+        print(msg, flush=True)
+        log.write(msg + "\n")
+        log.flush()
+
+    say(f"[batch] {len(jobs)} runs, {len(jobs) - len(todo)} done, {len(todo)} to go -> {out}")
+    running, free_slots, t0, n_ok, n_fail = {}, list(range(16)), time.time(), 0, 0
+
+    def max_par():
+        try:
+            return max(1, int(open(mp_file).read().strip()))
+        except (OSError, ValueError):
+            return a.parallel
+
+    while todo or running:
+        for key, (p, ts, fh, slot, rd) in list(running.items()):
+            rc = p.poll()
+            if rc is None and time.time() - ts > a.job_timeout:
+                p.kill()
+                rc = -9
+            if rc is not None:
+                fh.close()
+                del running[key]
+                free_slots.append(slot)
+                ok = rc == 0 and os.path.exists(os.path.join(rd, "summary.json"))
+                n_ok += ok
+                n_fail += not ok
+                tail = ""
+                if ok:
+                    r = json.load(open(os.path.join(rd, "summary.json")))["results"]
+                    tail = f" {sum(x['success'] for x in r)}/{len(r)} goals"
+                say(f"[batch] {time.strftime('%H:%M:%S')} {'done' if ok else 'FAIL'} {key} rc={rc}{tail} "
+                    f"(ok {n_ok}, fail {n_fail}, running {len(running)}, left {len(todo)}, "
+                    f"{(time.time() - t0) / 60:.1f} min)")
+        while todo and len(running) < max_par() and free_slots:
+            c, s = todo.pop(0)
+            slot = free_slots.pop(0)
+            rd = os.path.join(out, c, f"s{s}")
+            os.makedirs(rd, exist_ok=True)
+            env = dict(os.environ, **ENV, ROS_DOMAIN_ID=str(60 + slot), LOG=os.path.join(rd, "isaac.log"))
+            cmd = [os.path.join(HERE, "run_impedance_test.sh"), "--out", rd, "--seed", str(s), *COMMON, *CONFIGS[c]]
+            fh = open(os.path.join(rd, "run.log"), "w")
+            fh.write(" ".join(cmd) + "\n")
+            fh.flush()
+            p = subprocess.Popen(cmd, cwd=ROOT, stdout=fh, stderr=subprocess.STDOUT, env=env)
+            running[f"{c}/s{s}"] = (p, time.time(), fh, slot, rd)
+            time.sleep(20)          # stagger Isaac boots
+        time.sleep(5)
+    say(f"[batch] ALL DONE ok {n_ok} fail {n_fail} in {(time.time() - t0) / 60:.1f} min")
+
+
+if __name__ == "__main__":
+    main()

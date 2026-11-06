@@ -125,6 +125,21 @@ class Poller:
 
     def poll(self):
         self.frame += 1
+        reset = os.path.join(self.sync_dir, "reset_box.json")
+        if self.body is not None and os.path.exists(reset):   # C3+ --reset-per-goal: put the box back, at rest
+            try:
+                r = json.load(open(reset))
+            except (OSError, ValueError):
+                r = None                                       # being written
+            if r is not None:
+                z = TABLE_CENTER[2] + TABLE_SIZE[2] / 2 + OBJECT_SIZE[2] / 2
+                yaw = float(r["yaw"])
+                self.body.set_world_poses(positions=[[r["xy"][0], r["xy"][1], z]],
+                                          orientations=[[np.cos(yaw / 2), 0.0, 0.0, np.sin(yaw / 2)]])
+                self.body.set_velocities(linear_velocities=[[0.0, 0.0, 0.0]], angular_velocities=[[0.0, 0.0, 0.0]])
+                os.remove(reset)
+                open(os.path.join(self.sync_dir, "reset_ack"), "w").close()
+                print(f"[sim] box reset to {r}", flush=True)
         if self.frame == 3 and self.rod is not None:
             rod = np.asarray(self.rod.get_world_poses()[0]).reshape(-1)[:3]
             tcp = np.asarray(self.tcp.get_world_poses()[0]).reshape(-1)[:3]
