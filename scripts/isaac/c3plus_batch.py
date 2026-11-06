@@ -28,6 +28,13 @@ CONFIGS = {
     # 3 ADMM rounds with the same final penalty as A (G0 x 3): rho_scale = 3^(1/3). Separates "smaller final G" from
     # "fewer projections" (PROGRESS 2026-11-06)
     "R144": ["--set", "c3.rho_scale=1.4422"],
+    # around R144 (2026-11-06): rho_scale at 3 rounds (final G = rho^3: 1, 1.73, 3, 5.2 x G0), + Q, and 5 rounds at the
+    # same final G as R144 (rho 3^(1/5))
+    "R100": ["--set", "c3.rho_scale=1.0"],
+    "R120": ["--set", "c3.rho_scale=1.2"],
+    "R173": ["--set", "c3.rho_scale=1.73"],
+    "R144+Q": ["--set", "c3.rho_scale=1.4422", "--set", "cp.g_ratio=20.0"],
+    "I5R125": ["--set", "c3.admm_iter=5", "--set", "c3.rho_scale=1.2457"],
 }
 COMMON = ["--goals-from", "configs_combo", "--reset-per-goal", "--timeout", "60",
           "--set", "cp.pos_tol=0.005", "--set", "cp.ang_tol=0.05"]
