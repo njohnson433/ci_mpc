@@ -8,7 +8,9 @@ Each run = one config x one seed over the goal list (default: mujoco_push/sweep/
 slot) and its own sync dir; camera bracket geometry without rendering (CAMERA_NO_RENDER: spacer, colliders, mass).
 - parallelism re-read from <out>/max_parallel before each start; finished runs (summary.json) are skipped;
 - <out>/jobs.json (config -> args), <out>/batch.log; "FAIL <run>" on a non-zero exit or a missing summary.
-Isaac is not deterministic (identical runs differ), so compare configs over several seeds.
+Isaac is not deterministic (identical runs differ), so compare configs over several seeds. The plan latency in sim
+time = solve wall time x RTF, and the RTF depends on how many instances share the GPU: compare configs only within one
+batch, and run batches alone.
 """
 import argparse
 import json
@@ -22,6 +24,10 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 CONFIGS = {
     "baseline": [],
     "A+Q": ["--set", "c3.admm_iter=1", "--set", "cp.g_ratio=20.0"],
+    "A": ["--set", "c3.admm_iter=1"],
+    # 3 ADMM rounds with the same final penalty as A (G0 x 3): rho_scale = 3^(1/3). Separates "smaller final G" from
+    # "fewer projections" (PROGRESS 2026-11-06)
+    "R144": ["--set", "c3.rho_scale=1.4422"],
 }
 COMMON = ["--goals-from", "configs_combo", "--reset-per-goal", "--timeout", "60",
           "--set", "cp.pos_tol=0.005", "--set", "cp.ang_tol=0.05"]

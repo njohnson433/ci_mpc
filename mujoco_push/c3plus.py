@@ -169,6 +169,8 @@ class C3Plus:
         delta = np.zeros(nc)
         w = np.zeros(nc)
         viol = []
+        dec_contact, dec_k0 = [], []      # per round: share of knots / knot 0 projected to pusher contact (lam > 0)
+        pidx = list(o.final_idx)
         ok = True
         for it in range(o.admm_iter):
             z = qp(G, delta - w)
@@ -181,6 +183,9 @@ class C3Plus:
             a = (w + zc).reshape(N, 2, nl)
             lam_p, eta_p = project(a[:, 0], a[:, 1], o.u_lam, o.u_eta)
             delta = np.stack([lam_p, eta_p], axis=1).reshape(-1)
+            on = (lam_p[:, pidx] > 0).any(axis=1)
+            dec_contact.append(float(on.mean()))
+            dec_k0.append(bool(on[0]))
             u_delta = np.stack([z[us(k)] for k in range(N)])    # delta_u = (w + z)_u, w_u stays 0 (G_u = 0)
             viol.append(float(np.abs(zc - delta).max()))
             w = (w + zc - delta) / o.rho_scale
@@ -215,7 +220,8 @@ class C3Plus:
         X_full = np.vstack([X[:N], x_full_N])
         return {"ok": ok, "X": X, "U": U, "Lam": Lam, "Eta": Eta, "cost": float(cost), "viol": viol,
                 "X_full": X_full, "U_full": u_full, "Lam_full": lam_full,
-                "comp": float(np.abs(Lam / s * Eta).max()), "scale": s, "time": t}
+                "comp": float(np.abs(Lam / s * Eta).max()), "scale": s, "time": t,
+                "dec_contact": dec_contact, "dec_k0": dec_k0}
 
 
 # --------------------------------------------------------------------------------------------- LCP for rollouts

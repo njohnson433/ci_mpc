@@ -75,7 +75,11 @@ def w_cycle(x, t, last_solve):
     w0 = time.perf_counter()
     cmd = c.step(x, t)
     inf = cmd.info
+    pl = inf.get("plan") or {}
+    lam = pl.get("Lam")
     return dict(at_goal=False, pos_err=ep, ang_err=ea, mode=cmd.mode, t=cmd.t, p=cmd.p, f=cmd.f,
+                dec_contact=pl.get("dec_contact"), dec_k0=pl.get("dec_k0"), viol=pl.get("viol"),
+                lam_ee0=None if lam is None else float(lam[0, list(c.c3.o.final_idx)].sum()),
                 repos_target=None if c.repos_target is None else np.array(c.repos_target),
                 wall_ms=(time.perf_counter() - w0) * 1e3, crossed=bool(inf.get("crossed", False)),
                 reason=inf.get("reason", ""), curr=float(inf.get("curr", np.nan)), best=float(inf.get("best", np.nan)))
@@ -395,7 +399,8 @@ def main():
                 log_fh.write(json.dumps(dict(t=fut_t, goal=gi, mode=r["mode"], pos_err=r["pos_err"],
                                              ang_err=r["ang_err"], wall_ms=r["wall_ms"], solve_sim=last_solve,
                                              crossed=r["crossed"], reason=r["reason"], curr=r["curr"], best=r["best"],
-                                             psi=psi)) + "\n")
+                                             psi=psi, dec_contact=r["dec_contact"], dec_k0=r["dec_k0"],
+                                             viol=r["viol"], lam_ee0=r["lam_ee0"])) + "\n")
         if fut is None and t >= next_solve:
             xs, _ = state()
             if xs is not None:
