@@ -30,7 +30,21 @@ Read this before starting work (and before re-investigating something "new").
     Closed fingertip block (hand frame): x ±8.8 mm, y ±15.2 mm, tip z 0.1129 (9.5 mm past the TCP). For C3+ (sphere
     pusher in the LCS): plan = sphere r 8.8 mm + hand yaw turned (in the air only) so the narrow face meets the pushed
     face; the 30 mm wide face contact (rotational stiffness) is unmodelled.
-  - Next: the C3+ ROS node in Isaac (object pose from the sim first, cameras later).
+  - **C3+ box pushing runs in Isaac** (`scripts/isaac/push_c3plus.py`, a CHECKER for run_impedance_test.sh; command
+    in its docstring; runs in `~/ci_mpc_runs/isaac_c3plus/`). The MuJoCo C3+ planner unchanged (box preset, G×0.1),
+    in a spawned solver process; the main process streams the interpolated plan as `MpcCommand` at 200 Hz sim to
+    the real C++ impedance controller (spacer URDF). State: pusher centre from /joint_states + Pinocchio, box pose /
+    velocities / sim time from `object.json` (ground truth, 30 Hz). Pusher = closed fingertips as a sphere r 8.8 mm
+    (centre 0.7 mm past the TCP); hand yaw turned in the air so the pads face the pushed face. Needed
+    `mujoco_push/objects.py` (ObjectSpec / make_object out of scene.py, so the planner imports without mujoco;
+    `test_lcs_c3.py` ALL OK after the move).
+  - **First results** (sweep_box_far goals, chained, seed 0): default 2 cm tolerance 3/3, 26.8 s sim mean (v3);
+    **1 cm / 0.1 rad 2/3, 27.6 s** (v4; goal 1 TIMEOUT 23.5 mm with yaw done = the MuJoCo near-goal stall).
+    MuJoCo far-goal baseline at 1 cm: 6/9, 32.8 s. Solve 407 ms wall median → **100 ms sim latency** (p90 133;
+    RTF ~0.25 with cameras on a CPU loaded by the sweep); MuJoCo was lockstep (0 latency). C3 share 52–67 %, 2–10
+    repositions per goal.
+  - Next: combo winners in Isaac with several seeds in parallel (separate ROS_DOMAIN_IDs); rate-limit the in-air yaw
+    change (now a step); move the C3+ core out of mujoco_push into ci_mpc_planner once MuJoCo is retired.
 
 - **2026-11-06 MuJoCo C3+: combination sweep of the box winners RUNNING** (`runs/combo_box`, 18 configs × 5 seeds,
   `SWEEP_CONFIGS=configs_combo` for launch/analyze). Stricter benchmark because 1 cm / 9 goals is saturated:
