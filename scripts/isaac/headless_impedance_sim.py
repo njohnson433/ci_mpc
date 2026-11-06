@@ -19,6 +19,11 @@ parser.add_argument("--object-yaw", type=float, default=0.0, help="pick-place ob
 parser.add_argument("--boxes", default="", help="pick-place: more boxes 'x,y,yaw;x,y,yaw' (same size)")
 parser.add_argument("--wrist-ft", action="store_true", help="log the simulated wrist F/T sensor (wrist_ft.csv)")
 parser.add_argument("--camera", action="store_true", help="add the simulated Gemini 305 wrist camera")
+parser.add_argument("--camera-config", default="", help="camera YAML (implies --camera), e.g. "
+                    "ci_mpc_perception/config/wrist_mount_2x_gemini_sim.yaml (bracket with 2 Gemini 305)")
+parser.add_argument("--camera-snapshot", default="", help="dir: save one RGB/depth frame per wrist camera + an "
+                    "overview of the hand (implies --camera)")
+parser.add_argument("--camera-snapshot-at", type=float, default=2.0, help="sim time of the snapshot [s]")
 parser.add_argument("--record-video", default="", help="mp4 path: off-screen scene camera video of the run "
                     "(scene_video.py, 30 fps of sim time)")
 parser.add_argument("--peg", action="store_true", help="add the Factory 8 mm peg-in-hole (SDF collision)")
@@ -35,6 +40,7 @@ parser.add_argument("--push", action="store_true", help="add table, slider box a
 parser.add_argument("--push-xy", default="0.55,-0.15", help="push slider start x,y [m]")
 parser.add_argument("--push-yaw", type=float, default=90.0, help="push slider yaw [deg]")
 args = parser.parse_args()
+args.camera = args.camera or bool(args.camera_config) or bool(args.camera_snapshot)
 
 from isaacsim import SimulationApp  # noqa: E402
 
@@ -77,7 +83,11 @@ if pick_lib:
     boxes = [[float(v) for v in b.split(",")] for b in args.boxes.split(";") if b]
     pick_lib["add_objects"](stage, [float(x) for x in args.object_size.split(",")], args.object_yaw, boxes)
 if cam_lib:
-    cam_lib["add_camera"](stage)
+    cam_cfg = cam_lib["load"](args.camera_config) if args.camera_config else cam_lib["load"]()
+    cam_paths = cam_lib["add_camera"](stage, cam_cfg)
+    cam_paths = cam_paths if isinstance(cam_paths, list) else [cam_paths]
+    snap = cam_lib["Snapshot"](stage, cam_paths, args.camera_snapshot, args.camera_snapshot_at) \
+        if args.camera_snapshot else None
 video = video_lib["SceneVideo"](stage, args.record_video) if video_lib else None
 if asm_lib:
     asm_lib["add_objects"](stage, args.automate)
@@ -104,7 +114,9 @@ if not graph_lib["setup_controller_manager"](app.update, config=args.config or g
     print("[sim] Controller Manager setup failed, giving up", flush=True)
     os._exit(1)
 if cam_lib:
-    cam_lib["add_camera_graph"]()
+    cam_lib["add_camera_graph"](cam_cfg)
+    if snap:
+        snap.attach()
 if video:
     video.attach()
 for _ in range(5):
@@ -180,6 +192,8 @@ while not os.path.exists(done) and time.time() - t0_wall < args.timeout:
     app.update()
     if video:
         video.poll(timeline.get_current_time())
+    if cam_lib and snap:
+        snap.poll(timeline.get_current_time() - t0_sim)
     now = time.time()
     if now - last > 5.0:
         sim = timeline.get_current_time() - t0_sim

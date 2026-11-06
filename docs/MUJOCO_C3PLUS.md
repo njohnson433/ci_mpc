@@ -32,7 +32,7 @@ cd mujoco_push
 | Push Anything / dairlib | here |
 |---|---|
 | Franka + spherical EE, OSC (Kp 200 / Kd 20, rot 800 / 40, accel ±10) | `scene.py`: Menagerie FR3 with torque motors (±87 / ±12 Nm) and a 19.5 mm sphere on a 10 cm rod. `osc.py`: task-space inverse dynamics + nullspace posture + feed-forward force J^T(u − m_ee g). |
-| LCS: EE point mass 0.057 kg + object, Anitescu, 2 friction directions, 1 EE-object + 3 object-ground pairs (n_x 19, n_λ 20) | `lcs.py` (`LCSFactory.build`). Analytic primitive geometry instead of meshes. The 3 ground points are picked to maximize the COM's margin inside the support triangle. |
+| LCS: EE point mass 0.057 kg + object, Anitescu, 2 friction directions, 1 EE-object + 3 object-ground pairs (n_x 19, n_λ 16; push_t C3 LCS `[0, 1, 3, 0]`. Their rollout-cost LCS `[0, 2, 3, 0]` has 2 EE-object pairs, n_λ 20) | `lcs.py` (`LCSFactory.build`). Analytic primitive geometry instead of meshes. The 3 ground points are picked to maximize the COM's margin inside the support triangle. |
 | C3+: η slack, closed-form projection (eq. 12), 3 ADMM rounds + final QP, ρ×3, G λ 0.4 / η 0.2, U λ:η 1000:1, final ×1000 on EE contact | `c3plus.py`: sparse OSQP, assembled once per LCS. |
 | Costs `sampling_c3plus_options.yaml` (w_Q 80 / 50 position phase, quaternion Hessian ×1000 after < 5 cm, R 10·[0.01, 0.01, 1]) | `controller.py` `ControllerParams` |
 | Sample cost type 5: PD (Kp 100/100/50, Kd 0.5) + ff rollout on a dt/4 LCS, object terms only | `SamplingC3._rollout_cost` (Lemke LCP per fine step) |

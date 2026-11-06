@@ -39,6 +39,7 @@ class ControllerParams:
     w_G: float = 0.2                     # pose phase: G_lam = 2 w_G, G_eta = w_G (g_lambda 2, g_eta 1)
     w_G_pos: float = 0.2                 # position phase (w_G_position)
     g_scale: float = 1.0                 # multiplies both (my deviation; 1 = PA)
+    g_ratio: float = 2.0                 # G_lam / G_eta (dairlib g_lambda 2 / g_eta 1)
     sampling: str = "mesh_normal"        # "mesh_normal" (strategy 7, anything) | "perimeter" (strategy 4, push_t)
     grid_x: tuple = (-0.12, 0.08)        # perimeter: body-frame sampling grid (push_t)
     grid_y: tuple = (-0.08, 0.08)
@@ -209,7 +210,7 @@ class SamplingC3:
             Q = cp.w_Q_pos * np.diag(cp.q_position)
         R = (cp.w_R if self.crossed else cp.w_R_pos) * np.diag(cp.r)
         w = (cp.w_G if self.crossed else cp.w_G_pos) * cp.g_scale
-        self.c3.o.g_lam, self.c3.o.g_eta = 2 * w, w
+        self.c3.o.g_lam, self.c3.o.g_eta = cp.g_ratio * w, w
         return Q, R
 
     def _eff_goal_yaw(self, x):

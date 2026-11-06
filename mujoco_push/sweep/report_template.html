@@ -1,0 +1,529 @@
+<title>Box Sweep Results</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@500;600&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap">
+<style>
+/* Layout: lab report. Summary strip, overview chart with goal tabs, robustness lists, a parameter explorer with
+   G1/G2/G3 tabs, findings that open the explorer, full table. */
+:root {
+  --bg: #f5f6f8;
+  --surface: #ffffff;
+  --fg: #18202a;
+  --muted: #5a6573;
+  --line: #dde1e7;
+  --grid: #e9ecf0;
+  --accent: #2b55c6;
+  --accent-soft: #e6ecfb;
+  --low: #2a78d6;
+  --high: #eb6834;
+  --base: #5a6573;
+  --ok: #1d7a46; --ok-soft: #e1f3e8;
+  --bad: #a8401a; --bad-soft: #fbe9e1;
+  --mid: #7a5d00; --mid-soft: #f6efd6;
+  --code-bg: #eef1f5;
+  --display: "IBM Plex Sans Condensed", "Arial Narrow", Arial, sans-serif;
+  --body: "IBM Plex Sans", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f141b; --surface: #161d27; --fg: #dfe5ee; --muted: #98a3b3; --line: #2a3442; --grid: #222b37;
+    --accent: #8ba8ff; --accent-soft: #1d2a4a; --low: #3987e5; --high: #d95926; --base: #a9b3c0;
+    --ok: #6fd39b; --ok-soft: #14301f; --bad: #ff9b72; --bad-soft: #3a2118; --mid: #e7c35a; --mid-soft: #33290f;
+    --code-bg: #1e2733; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f141b; --surface: #161d27; --fg: #dfe5ee; --muted: #98a3b3; --line: #2a3442; --grid: #222b37;
+  --accent: #8ba8ff; --accent-soft: #1d2a4a; --low: #3987e5; --high: #d95926; --base: #a9b3c0;
+  --ok: #6fd39b; --ok-soft: #14301f; --bad: #ff9b72; --bad-soft: #3a2118; --mid: #e7c35a; --mid-soft: #33290f;
+  --code-bg: #1e2733; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--fg); font-family: var(--body); font-size: 15px; line-height: 1.55; }
+.wrap { max-width: 1240px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 32px 64px; display: grid; gap: 52px; }
+h1, h2, h3 { font-family: var(--display); text-wrap: balance; margin: 0; line-height: 1.2; }
+h1 { font-size: 2.1rem; font-weight: 600; letter-spacing: -0.01em; }
+h2 { font-size: 1.4rem; font-weight: 600; }
+h3 { font-size: 1.06rem; font-weight: 600; }
+p { margin: 0; }
+code { font-family: var(--mono); font-size: 0.86em; background: var(--code-bg); padding: 0.05em 0.35em; border-radius: 3px; }
+.eyebrow { font-family: var(--mono); font-size: 0.74rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.lede { max-width: 78ch; color: var(--muted); font-size: 0.93rem; }
+section { display: grid; gap: 16px; min-width: 0; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; min-width: 0; }
+
+header.top { display: grid; gap: 12px; padding-bottom: 24px; border-bottom: 1px solid var(--line); }
+.strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.strip div { background: var(--surface); padding: 12px 14px; display: grid; gap: 2px; }
+.strip .v { font-family: var(--mono); font-size: 1.12rem; font-variant-numeric: tabular-nums; }
+.strip .k { font-size: 0.8rem; color: var(--muted); }
+
+.setup { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px 32px; font-size: 0.9rem; }
+.setup dl { margin: 0; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 5px 14px; align-content: start; }
+.setup dt { color: var(--muted); }
+.setup dd { margin: 0; }
+table.goaltab { border-collapse: collapse; font-size: 0.86rem; font-variant-numeric: tabular-nums; width: 100%; }
+table.goaltab th, table.goaltab td { padding: 5px 10px; border-bottom: 1px solid var(--grid); text-align: right; }
+table.goaltab th:first-child, table.goaltab td:first-child { text-align: left; }
+table.goaltab thead th { color: var(--muted); font-weight: 500; }
+
+/* tabs */
+.tabs { display: inline-flex; gap: 2px; padding: 3px; background: var(--code-bg); border-radius: 6px; flex-wrap: wrap; }
+.tabs button { font: inherit; font-size: 0.84rem; padding: 4px 12px; border: 0; border-radius: 4px; background: transparent; color: var(--muted); cursor: pointer; }
+.tabs button[aria-selected="true"] { background: var(--surface); color: var(--fg); box-shadow: 0 1px 2px rgba(0,0,0,0.08); font-weight: 600; }
+.tabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.toolbar { display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center; justify-content: space-between; }
+
+/* overview chart */
+.chart-card { padding: 14px 16px 10px; display: grid; gap: 10px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 0.82rem; color: var(--muted); align-items: center; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.chart-scroll { overflow-x: auto; }
+svg text { font-family: var(--body); }
+.tip { position: fixed; pointer-events: none; z-index: 20; background: var(--surface); color: var(--fg); border: 1px solid var(--line); border-radius: 5px; padding: 8px 10px; font-size: 0.8rem; box-shadow: 0 4px 16px rgba(0,0,0,0.14); max-width: 290px; display: grid; gap: 2px; font-variant-numeric: tabular-nums; }
+.tip b { font-weight: 600; }
+.tip .row { display: flex; justify-content: space-between; gap: 14px; color: var(--muted); }
+.tip .row span:last-child { color: var(--fg); font-family: var(--mono); }
+
+/* robustness */
+.rules { display: flex; flex-wrap: wrap; gap: 8px 22px; font-size: 0.86rem; color: var(--muted); }
+.rules span { display: inline-flex; align-items: center; gap: 7px; }
+.rob-wrap { overflow-x: auto; }
+table.rob { border-collapse: collapse; width: 100%; font-size: 0.88rem; font-variant-numeric: tabular-nums; }
+table.rob th, table.rob td { padding: 7px 12px; text-align: left; white-space: nowrap; }
+table.rob thead th { font-weight: 500; color: var(--muted); font-size: 0.8rem; border-bottom: 1px solid var(--line); }
+table.rob thead tr:first-child th { color: var(--fg); font-weight: 600; font-size: 0.86rem; padding-bottom: 2px; border-bottom: 0; }
+table.rob th.sweep { border-left: 1px solid var(--line); }
+table.rob td.sl { border-left: 1px solid var(--line); }
+table.rob tbody td { border-bottom: 1px solid var(--grid); }
+table.rob tr.ghead td { background: var(--bg); border-bottom: 1px solid var(--line); padding-top: 14px; font-size: 0.86rem; }
+table.rob tr.ghead b { font-family: var(--display); font-size: 1rem; font-weight: 600; margin-right: 6px; }
+table.rob tr.ghead .why { color: var(--muted); }
+table.rob tr.brow td { color: var(--muted); font-size: 0.84rem; }
+table.rob .chg button { all: unset; cursor: pointer; color: var(--fg); font-weight: 500; }
+table.rob .chg button:hover, table.rob .chg button:focus-visible { color: var(--accent); text-decoration: underline; }
+table.rob .chg .val { font-family: var(--mono); font-size: 0.82rem; color: var(--muted); margin-left: 6px; }
+.reach { font-family: var(--mono); font-size: 0.84rem; }
+.reach .d { font-size: 0.74rem; margin-left: 5px; }
+.d.up { color: var(--ok); } .d.down { color: var(--bad); } .d.eq { color: var(--muted); }
+.dt { display: inline-flex; align-items: center; gap: 10px; }
+.dbar { position: relative; width: 120px; height: 10px; background: var(--grid); border-radius: 2px; flex: none; }
+.dbar::after { content: ""; position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: var(--muted); }
+.dbar span { position: absolute; top: 1px; bottom: 1px; border-radius: 2px; }
+.dbar span.faster { background: var(--ok); }
+.dbar span.slower { background: var(--bad); }
+.dt .num { font-family: var(--mono); font-size: 0.82rem; min-width: 5.2em; text-align: right; }
+.dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; flex: none; vertical-align: -1px; margin-right: 8px; }
+.dot.ok { background: var(--ok); } .dot.bad { background: var(--bad); } .dot.mid { background: var(--mid); } .dot.none { background: var(--grid); border: 1px solid var(--muted); }
+
+/* explorer */
+.explorer { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 0; overflow: hidden; }
+.plist { border-right: 1px solid var(--line); padding: 10px 8px; display: grid; gap: 2px; align-content: start; max-height: 760px; overflow-y: auto; }
+.plist .grp { font-family: var(--mono); font-size: 0.7rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); padding: 10px 8px 4px; }
+.plist button { font: inherit; font-size: 0.86rem; text-align: left; padding: 5px 8px; border: 0; border-radius: 4px; background: transparent; color: var(--fg); cursor: pointer; display: flex; justify-content: space-between; gap: 8px; }
+.plist button:hover { background: var(--code-bg); }
+.plist button[aria-current="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.plist button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.plist .mini { font-family: var(--mono); font-size: 0.72rem; color: var(--muted); font-weight: 400; }
+.xmain { padding: 14px 16px; display: grid; gap: 12px; min-width: 0; align-content: start; }
+.xhead { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: baseline; justify-content: space-between; }
+.xhead h3 { font-size: 1.2rem; }
+.xhead .sub { font-size: 0.85rem; color: var(--muted); }
+.figbox { all: unset; cursor: zoom-in; display: block; background: #ffffff; border: 1px solid var(--line); border-radius: 5px; overflow: hidden; }
+.figbox:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.figbox img { display: block; width: 100%; height: auto; }
+.xstats { overflow-x: auto; }
+.xstats table { border-collapse: collapse; width: 100%; font-size: 0.84rem; font-variant-numeric: tabular-nums; }
+.xstats th, .xstats td { padding: 5px 10px; text-align: right; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+.xstats th:first-child, .xstats td:first-child { text-align: left; }
+.xstats thead th { color: var(--muted); font-weight: 500; }
+.sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+
+/* findings */
+.findings { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 14px; }
+.finding { padding: 16px; display: grid; gap: 10px; align-content: start; }
+.finding p { font-size: 0.9rem; }
+.pills { display: flex; flex-wrap: wrap; gap: 5px; }
+.pill { font-family: var(--mono); font-size: 0.71rem; padding: 1px 8px; border-radius: 999px; white-space: nowrap; }
+.pill.ok { background: var(--ok-soft); color: var(--ok); }
+.pill.bad { background: var(--bad-soft); color: var(--bad); }
+.pill.mid { background: var(--mid-soft); color: var(--mid); }
+.open { font: inherit; font-size: 0.82rem; justify-self: start; padding: 4px 10px; border-radius: 4px; border: 1px solid var(--line); background: var(--surface); color: var(--accent); cursor: pointer; }
+.open:hover, .open:focus-visible { border-color: var(--accent); outline: none; }
+
+/* table */
+.table-wrap { overflow-x: auto; }
+table.full { border-collapse: collapse; width: 100%; font-size: 0.82rem; font-variant-numeric: tabular-nums; }
+table.full th, table.full td { padding: 6px 9px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--grid); }
+table.full th:nth-child(-n+3), table.full td:nth-child(-n+3) { text-align: left; }
+table.full thead th { position: sticky; top: 0; background: var(--surface); font-weight: 600; cursor: pointer; user-select: none; border-bottom: 1px solid var(--line); }
+table.full thead th:hover { color: var(--accent); }
+table.full thead th[aria-sort="ascending"]::after { content: " ↑"; }
+table.full thead th[aria-sort="descending"]::after { content: " ↓"; }
+table.full tbody tr.baseline td { background: var(--accent-soft); }
+table.full th.cmp, table.full td.cmp { color: var(--muted); }
+.lv { font-family: var(--mono); font-size: 0.72rem; }
+.lv.low { color: var(--low); } .lv.high { color: var(--high); }
+.good { color: var(--ok); font-weight: 600; } .poor { color: var(--bad); font-weight: 600; }
+
+dialog { border: 0; padding: 0; background: transparent; max-width: min(96vw, 1700px); }
+dialog::backdrop { background: rgba(8, 12, 18, 0.82); }
+dialog img { display: block; max-width: 100%; max-height: 90vh; background: #ffffff; border-radius: 4px; }
+dialog .close { position: absolute; top: 8px; right: 8px; font: inherit; font-size: 0.85rem; padding: 4px 10px; border-radius: 4px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); cursor: pointer; }
+ul.limits { margin: 0; padding-left: 1.2em; display: grid; gap: 6px; max-width: 80ch; font-size: 0.92rem; }
+footer { color: var(--muted); font-size: 0.82rem; border-top: 1px solid var(--line); padding-top: 16px; }
+
+@media (max-width: 900px) {
+  .setup { grid-template-columns: minmax(0, 1fr); }
+  .explorer { grid-template-columns: minmax(0, 1fr); }
+  .plist { border-right: 0; border-bottom: 1px solid var(--line); max-height: 240px; }
+}
+@media (max-width: 480px) { h1 { font-size: 1.65rem; } .findings { grid-template-columns: minmax(0, 1fr); } }
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+</style>
+
+<div class="wrap">
+  <header class="top">
+    <span class="eyebrow">ci_mpc · mujoco_push · sampling C3+ · 2026-11-04</span>
+    <h1>Box Sweep Results</h1>
+    <p class="lede">One-at-a-time hyperparameter sweep of the sampling-based C3+ controller on a box pose task. Each configuration changes one parameter of the baseline to a low and a high value. __INTRO__</p>
+    <div class="strip" id="strip"></div>
+  </header>
+
+  <section>
+    <div><span class="eyebrow">What ran</span><h2>Setup</h2></div>
+    <div class="setup">
+      <dl>
+        <dt>Object</dt><dd>Box 10 × 10 × 6 cm, 0.05 kg, exact planner model, heading arrow (full 360° yaw)</dd>
+        <dt>Episodes</dt><dd>Three independent goals. Before each goal, box, arm, low-level controller and planner state are reset to the initial state</dd>
+        <dt>Success</dt><dd>1 cm and 0.1 rad, checked every replan (0.07 s). 60 s per goal; a timeout counts as 60 s</dd>
+        <dt>Baseline</dt><dd>G × 0.1 (effective w_G = w_G_pos = 0.02), impedance low-level controller with posture stiffness 10, lockstep simulation, other parameters at defaults</dd>
+        <dt>Levels</dt><dd>× 0.1 and × 10; integers, fractions ≤ 1 and the time step use the nearest meaningful extremes</dd>
+        <dt>Seeds</dt><dd>0, 1, 2. The seed only changes the controller's random sampling; runs are otherwise deterministic</dd>
+      </dl>
+      <div class="card" style="padding:10px 12px">
+        <table class="goaltab">
+          <thead><tr><th>Goal</th><th>x, y [m]</th><th>yaw</th><th>from start</th><th>turn</th><th>baseline</th></tr></thead>
+          <tbody id="goaltab"></tbody>
+        </table>
+        <p class="lede" style="margin-top:8px;font-size:0.8rem">Start pose: box at (0.50, 0.00), yaw 0°; pusher 10 cm above the table at (0.38, 0.00). Baseline column: goals reached of 3 seeds, mean time.</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="toolbar">
+      <div><span class="eyebrow" id="ov-eyebrow">Overview</span><h2>Mean time to goal, by parameter</h2></div>
+      <div class="tabs" role="tablist" aria-label="Goal" id="ovtabs"></div>
+    </div>
+    <p class="lede">Lower is better; 60 s means every attempt timed out. The dashed line is the baseline. Filled marks are this sweep; hollow marks (All goals only) are the comparison sweep (__CMP__), so a filled and hollow mark far apart means the effect does not carry over between the two. Right column: goals reached, low · high. Click a row to open it in the explorer.</p>
+    <div class="card chart-card">
+      <div class="legend">
+        <span><svg width="12" height="12" aria-hidden="true"><circle cx="6" cy="6" r="5" fill="var(--low)"/></svg>low value</span>
+        <span><svg width="12" height="12" aria-hidden="true"><rect x="1" y="1" width="10" height="10" rx="1.5" fill="var(--high)"/></svg>high value</span>
+        <span><svg width="12" height="12" aria-hidden="true"><circle cx="6" cy="6" r="4.5" fill="none" stroke="var(--muted)" stroke-width="1.5"/></svg>__CMP__ (same config)</span>
+        <span><svg width="22" height="12" aria-hidden="true"><line x1="0" y1="6" x2="22" y2="6" stroke="var(--base)" stroke-width="2" stroke-dasharray="4 3"/></svg>baseline</span>
+      </div>
+      <div class="chart-scroll"><svg id="dots" role="img" aria-label="Dot plot of mean time to goal for the low and high value of each parameter"></svg></div>
+    </div>
+  </section>
+
+  <section>
+    <div><span class="eyebrow">Does the effect carry over to the comparison sweep?</span><h2>Robust and fragile effects</h2></div>
+    <p class="lede">Each change is judged against the baseline of its own sweep, once in this sweep (__THIS__) and once in the comparison sweep (__CMP__). If both agree, the effect carries over between the two settings. Click a parameter to open its plots.</p>
+    <div class="rules">
+      <span><span class="dot ok"></span>Gain: at least as many goals reached, and 5 s or more faster</span>
+      <span><span class="dot bad"></span>Loss: 2 or more goals fewer, or 8 s or more slower</span>
+      <span>Bars: time difference to the baseline, ±30 s full width; green = faster, red = slower</span>
+    </div>
+    <div class="card rob-wrap"><table class="rob" id="robust"></table></div>
+  </section>
+
+  <section id="explorer-sec">
+    <div class="toolbar">
+      <div><span class="eyebrow">Per-goal overlays · baseline grey, low blue, high orange, all seeds</span><h2>Parameter explorer</h2></div>
+      <div class="tabs" role="tablist" aria-label="Goal" id="xtabs"></div>
+    </div>
+    <p class="lede">Left panel: object path (solid) and pusher path (dotted) with heading arrows every 2 s, the start pose (dashed), the goal pose (green, with its 1 cm circle) and each run's final box outline. Middle: position error on a log scale, so a stall just above the 1 cm line is easy to see. Right: yaw error. Click the figure to enlarge it.</p>
+    <div class="card explorer">
+      <nav class="plist" id="plist" aria-label="Parameters"></nav>
+      <div class="xmain">
+        <div class="xhead"><h3 id="xtitle"></h3><span class="sub" id="xsub"></span></div>
+        <button type="button" class="figbox" id="xfig"><img id="ximg" alt=""></button>
+        <div class="xstats"><table><thead><tr><th>Configuration</th><th>value</th><th>reached</th><th>mean time</th><th>final pos err</th><th>final yaw err</th></tr></thead><tbody id="xstats"></tbody></table></div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div><span class="eyebrow">What the overlays show</span><h2>Findings</h2></div>
+    <div class="findings" id="findings"></div>
+  </section>
+
+  <section>
+    <div><span class="eyebrow">Every configuration · click a header to sort</span><h2>Full results</h2></div>
+    <p class="lede">Means over 3 seeds × 3 goals. Time counts timeouts as 60 s. Endgame = time from first reaching 5 cm to the end of the goal. Real/plan = actual over planned box step while pushing. Grey columns: the comparison sweep (__CMP__). Green and red mark goals reached and time clearly better or worse than the baseline.</p>
+    <div class="card table-wrap"><table class="full" id="tbl"><thead></thead><tbody></tbody></table></div>
+  </section>
+
+  <section>
+    <div><span class="eyebrow">Read with care</span><h2>Limits and next steps</h2></div>
+    <ul class="limits">
+      <li>3 attempts per goal and configuration, 9 per configuration. One or two goals is within seed noise; use the robustness lists and the times, not single successes.</li>
+      <li>One parameter at a time. Interactions (for example N with w_G) are not covered.</li>
+      <li>Box only, three goals. Anything that becomes a default must also be checked on the T.</li>
+      <li>Next: stack the robust gains one at a time (admm_iter 1, rho_scale 1, N 10–14, w_G × 0.1), sweep ±1 step around each, 5 seeds; then confirm on the T.</li>
+    </ul>
+  </section>
+
+  <footer>Data: <code>mujoco_push/runs/__SWEEP__/analysis/</code> (effects.csv, goals.csv, goals/*.png), comparison sweep in <code>runs/__CMPDIR__/</code>. Code: <code>mujoco_push/sweep/</code> (configs.py, launch.py, analyze.py, plot_goals.py, make_report.py). Log: <code>docs/PROGRESS.md</code>, 2026-11-04.</footer>
+</div>
+
+<div class="tip" id="tip" hidden></div>
+<dialog id="lb"><button class="close" id="lb-close">Close</button><img id="lb-img" alt=""></dialog>
+
+<script>
+const DATA = /*__DATA__*/[];
+const GOALS = /*__GOALS__*/[];
+const by = Object.fromEntries(DATA.map(d => [d.config, d]));
+const base = by["baseline"];
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const fmt = (v, d = 1) => v == null || !isFinite(v) ? "–" : Number(v).toFixed(d);
+const reached = (d, g) => g == null ? (d.success == null ? "–" : `${Math.round(d.success * d.n)}/${d.n}`) : (d.goals[g] ? `${d.goals[g].reached}/${d.goals[g].n}` : "–");
+const timeOf = (d, g) => g == null ? d.time : d.goals[g]?.time;
+const GROUPS = { cost: "Cost & phases", goal: "Goal", sampling: "Sampling", solver: "LCS & solve", switching: "Mode switching" };
+const GORDER = ["cost", "solver", "switching", "sampling", "goal"];
+const params = [];
+DATA.forEach(d => { if (d.level !== "base" && !params.find(p => p.param === d.param)) params.push({ param: d.param, slug: d.slug, group: d.group }); });
+params.forEach(p => { p.low = DATA.find(d => d.param === p.param && d.level === "low"); p.high = DATA.find(d => d.param === p.param && d.level === "high"); });
+const state = { param: (params.find(p => p.param.startsWith("w_G (")) || params[0]).param, goal: 1, ov: null };
+
+// ---------- strip + goal table
+(function () {
+  const nonbase = DATA.filter(d => d.level !== "base");
+  const fastest = nonbase.filter(d => d.success === 1).sort((a, b) => a.time - b.time)[0];
+  const precise = nonbase.filter(d => d.success === 1).sort((a, b) => a.final_pos_err - b.final_pos_err)[0];
+  const runs = DATA.reduce((s, d) => s + (d.n || 0), 0) / 3;
+  document.getElementById("strip").innerHTML = [
+    [`${reached(base)} · ${fmt(base.time)} s`, "Baseline: goals reached · mean time"],
+    [`${Math.round(runs)} runs`, `${DATA.length} configurations × 3 seeds`],
+    [fastest ? `${reached(fastest)} · ${fmt(fastest.time)} s` : "–", fastest ? `Fastest: ${fastest.param} = ${fastest.value}` : ""],
+    [precise ? `${fmt(precise.final_pos_err * 1e3)} mm` : "–", precise ? `Most precise: ${precise.param} = ${precise.value}` : ""],
+    [`${countRobust()}`, "Effects with the same verdict in both sweeps"],
+  ].map(([v, k]) => `<div><span class="v">${esc(v)}</span><span class="k">${esc(k)}</span></div>`).join("");
+  document.getElementById("goaltab").innerHTML = GOALS.map((g, i) => {
+    const dist = Math.hypot(g.x - 0.5, g.y) * 100;
+    const turn = Math.abs(((g.yaw + 540) % 360) - 180);
+    return `<tr><td><b>G${i + 1}</b></td><td>${g.x.toFixed(2)}, ${g.y.toFixed(2)}</td><td>${g.yaw}°</td><td>${dist.toFixed(0)} cm</td><td>${turn}°</td><td>${reached(base, i)} · ${fmt(base.goals[i]?.time)} s</td></tr>`;
+  }).join("");
+})();
+
+// ---------- robustness
+function verdict(s, t, bs, bt) {
+  if (s == null || t == null) return null;
+  if (s <= bs - 0.2 || t >= bt + 8) return "loss";
+  if (s >= bs - 1e-9 && t <= bt - 5) return "gain";
+  return "neutral";
+}
+function classify(d) {
+  if (!d.cmp) return "only";
+  const a = verdict(d.success, d.time, base.success, base.time);
+  const b = d.cmp && base.cmp ? verdict(d.cmp.success, d.cmp.time, base.cmp.success, base.cmp.time) : null;
+  if (a === "gain" && b === "gain") return "rgain";
+  if (a === "loss" && b === "loss") return "rloss";
+  if (a === "neutral" && b === "neutral") return "neutral";
+  return "mixed";
+}
+function countRobust() { const n = DATA.filter(d => d.level !== "base" && d.cmp).length; return DATA.filter(d => d.level !== "base" && ["rgain", "rloss"].includes(classify(d))).length + " of " + n; }
+(function () {
+  const lists = { rgain: [], rloss: [], mixed: [], neutral: [], only: [] };
+  DATA.filter(d => d.level !== "base").forEach(d => lists[classify(d)].push(d));
+  const reachCell = (s, n, bs) => {
+    if (s == null) return "–";
+    const k = Math.round(s * n), dk = k - Math.round(bs * n);
+    const cls = dk > 0 ? "up" : dk < 0 ? "down" : "eq";
+    return `<span class="reach">${k}/${n}<span class="d ${cls}">${dk > 0 ? "+" + dk : dk < 0 ? "−" + (-dk) : "±0"}</span></span>`;
+  };
+  const dtCell = (t, bt) => {
+    if (t == null) return "–";
+    const dt = t - bt, w = Math.min(Math.abs(dt), 30) / 30 * 50;
+    const bar = dt < 0 ? `<span class="faster" style="right:50%;width:${w}%"></span>` : `<span class="slower" style="left:50%;width:${w}%"></span>`;
+    return `<span class="dt"><span class="dbar" aria-hidden="true">${bar}</span><span class="num">${dt <= 0 ? "−" : "+"}${Math.abs(dt).toFixed(1)} s</span></span>`;
+  };
+  const row = d => `<tr><td class="chg"><button type="button" data-p="${esc(d.param)}" data-c="${d.config}">${esc(d.param)}</button><span class="val">= ${esc(d.value)}</span></td>
+    <td class="sl">${reachCell(d.success, d.n, base.success)}</td><td>${dtCell(d.time, base.time)}</td>
+    <td class="sl">${d.cmp ? reachCell(d.cmp.success, d.cmp.n, base.cmp.success) : "–"}</td><td>${d.cmp ? dtCell(d.cmp.time, base.cmp.time) : "–"}</td></tr>`;
+  const group = (k, dot, title, why) => lists[k].length ? `<tr class="ghead"><td colspan="5"><span class="dot ${dot}"></span><b>${title}</b><span class="why">${lists[k].length} changes · ${why}</span></td></tr>` +
+    lists[k].sort((a, b) => (a.time - base.time) - (b.time - base.time)).map(row).join("") : "";
+  document.getElementById("robust").innerHTML =
+    `<thead><tr><th></th><th class="sweep" colspan="2">This sweep: __THIS__</th><th class="sweep" colspan="2">Comparison: __CMP__</th></tr>
+     <tr><th>Change</th><th class="sweep">goals reached</th><th>time vs baseline</th><th class="sweep">goals reached</th><th>time vs baseline</th></tr></thead>
+     <tbody><tr class="brow"><td>Baseline</td><td class="sl">${reached(base)}</td><td>${fmt(base.time)} s per goal</td><td class="sl">${base.cmp ? `${Math.round(base.cmp.success * base.cmp.n)}/${base.cmp.n}` : "–"}</td><td>${base.cmp ? fmt(base.cmp.time) + " s per goal" : "–"}</td></tr>` +
+    group("rgain", "ok", "Robust gains", "better than the baseline in both sweeps") +
+    group("rloss", "bad", "Robust losses", "worse than the baseline in both sweeps") +
+    group("mixed", "mid", "Inconsistent", "the two sweeps disagree, mostly an effect in one and none in the other; weak evidence") +
+    group("neutral", "none", "No clear effect", "within noise of the baseline in both sweeps") +
+    group("only", "none", "Only in this sweep", "not run in the comparison sweep; judge from this sweep alone") + "</tbody>";
+  document.querySelectorAll("#robust button[data-p]").forEach(b => b.addEventListener("click", () => openExplorer(b.dataset.p)));
+})();
+
+// ---------- tabs helper
+function makeTabs(el, items, current, onChange) {
+  el.innerHTML = items.map(([v, lab]) => `<button role="tab" type="button" data-v="${v}" aria-selected="${String(v) === String(current)}">${lab}</button>`).join("");
+  el.querySelectorAll("button").forEach(b => b.addEventListener("click", () => {
+    el.querySelectorAll("button").forEach(x => x.setAttribute("aria-selected", "false"));
+    b.setAttribute("aria-selected", "true");
+    onChange(b.dataset.v === "all" ? null : Number(b.dataset.v));
+  }));
+}
+
+// ---------- overview dot plot
+function drawDots() {
+  const g = state.ov;
+  const svg = document.getElementById("dots");
+  const rows = params.slice().sort((a, b) => Math.max(timeOf(b.low || b.high, g) ?? 0, timeOf(b.high || b.low, g) ?? 0) - Math.max(timeOf(a.low || a.high, g) ?? 0, timeOf(a.high || a.low, g) ?? 0));
+  const W = 920, L = 190, R = 120, T = 28, rowH = 24, H = T + rows.length * rowH + 30;
+  const x = t => L + (t / 62) * (W - L - R);
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.setAttribute("width", W);
+  svg.style.maxWidth = "100%"; svg.style.height = "auto"; svg.style.minWidth = "660px";
+  let s = "";
+  for (let t = 0; t <= 60; t += 10) {
+    s += `<line x1="${x(t)}" x2="${x(t)}" y1="${T - 6}" y2="${H - 26}" stroke="var(--grid)" stroke-width="1"/>`;
+    s += `<text x="${x(t)}" y="${H - 10}" text-anchor="middle" font-size="11" fill="var(--muted)">${t} s</text>`;
+  }
+  const bt = timeOf(base, g);
+  s += `<line x1="${x(bt)}" x2="${x(bt)}" y1="${T - 6}" y2="${H - 26}" stroke="var(--base)" stroke-width="2" stroke-dasharray="4 3"/>`;
+  s += `<text x="${x(bt)}" y="${T - 12}" text-anchor="middle" font-size="11" fill="var(--muted)">baseline ${fmt(bt)} s</text>`;
+  s += `<text x="${W - R + 12}" y="${T - 12}" font-size="11" fill="var(--muted)">reached low · high</text>`;
+  rows.forEach((r, i) => {
+    const y = T + i * rowH + rowH / 2;
+    s += `<rect class="rowhit" data-p="${esc(r.param)}" x="0" y="${y - rowH / 2}" width="${W}" height="${rowH}" fill="transparent" style="cursor:pointer"/>`;
+    s += `<text x="${L - 10}" y="${y + 4}" text-anchor="end" font-size="12" fill="var(--fg)" style="pointer-events:none">${esc(r.param)}</text>`;
+    const pts = [r.low, r.high].filter(Boolean).map(d => x(timeOf(d, g)));
+    if (pts.length === 2) s += `<line x1="${Math.min(...pts)}" x2="${Math.max(...pts)}" y1="${y}" y2="${y}" stroke="var(--line)" stroke-width="2" style="pointer-events:none"/>`;
+    if (g == null) [r.low, r.high].forEach(d => { if (d?.cmp?.time != null) s += `<circle cx="${x(d.cmp.time)}" cy="${y}" r="4.5" fill="none" stroke="${d.level === "low" ? "var(--low)" : "var(--high)"}" stroke-width="1.5" opacity="0.75" style="pointer-events:none"/>`; });
+    if (r.low) s += `<circle cx="${x(timeOf(r.low, g))}" cy="${y}" r="6" fill="var(--low)" stroke="var(--surface)" stroke-width="2" style="pointer-events:none"/>`;
+    if (r.high) s += `<rect x="${x(timeOf(r.high, g)) - 6}" y="${y - 6}" width="12" height="12" rx="2" fill="var(--high)" stroke="var(--surface)" stroke-width="2" style="pointer-events:none"/>`;
+    s += `<text x="${W - R + 12}" y="${y + 4}" font-size="12" fill="var(--muted)" font-family="var(--mono)" style="pointer-events:none">${r.low ? reached(r.low, g) : "–"} · ${r.high ? reached(r.high, g) : "–"}</text>`;
+    [r.low, r.high].forEach(d => { if (d) s += `<rect class="hit" data-c="${d.config}" x="${x(timeOf(d, g)) - 11}" y="${y - 11}" width="22" height="22" fill="transparent" style="cursor:pointer"/>`; });
+  });
+  svg.innerHTML = s;
+  const tip = document.getElementById("tip");
+  svg.querySelectorAll(".hit").forEach(el => {
+    el.addEventListener("mousemove", ev => {
+      const d = by[el.dataset.c];
+      const gg = g == null ? null : d.goals[g];
+      tip.innerHTML = `<b>${esc(d.param)} = ${esc(d.value)}</b><span style="color:var(--muted)">${d.level} · baseline ${esc(d.base)}${g == null ? "" : ` · G${g + 1}`}</span>
+        <div class="row"><span>goals reached</span><span>${reached(d, g)}</span></div>
+        <div class="row"><span>mean time</span><span>${fmt(timeOf(d, g))} s</span></div>
+        <div class="row"><span>final pos error</span><span>${gg ? fmt(gg.err_mm) : fmt(d.final_pos_err * 1e3)} mm</span></div>
+        <div class="row"><span>final yaw error</span><span>${gg ? fmt(gg.ang, 2) : fmt(d.final_ang_err, 2)} rad</span></div>
+        ${g == null ? `<div class="row"><span>repositions / goal</span><span>${fmt(d.repositions)}</span></div>
+        <div class="row"><span>QP failure rate</span><span>${fmt((d.qp_fail_rate ?? 0) * 100)} %</span></div>
+        <div class="row"><span>__CMP__</span><span>${d.cmp ? `${Math.round(d.cmp.success * d.cmp.n)}/${d.cmp.n} · ${fmt(d.cmp.time)} s` : "–"}</span></div>` : ""}`;
+      tip.hidden = false;
+      const w = tip.offsetWidth, h = tip.offsetHeight;
+      tip.style.left = Math.min(ev.clientX + 14, innerWidth - w - 8) + "px";
+      tip.style.top = Math.min(ev.clientY + 14, innerHeight - h - 8) + "px";
+    });
+    el.addEventListener("mouseleave", () => { tip.hidden = true; });
+    el.addEventListener("click", () => openExplorer(by[el.dataset.c].param, g));
+  });
+  svg.querySelectorAll(".rowhit").forEach(el => el.addEventListener("click", () => openExplorer(el.dataset.p, g)));
+}
+document.getElementById("ov-eyebrow").textContent = `Overview · ${DATA.length - 1} variants`;
+makeTabs(document.getElementById("ovtabs"), [["all", "All goals"], [0, "G1"], [1, "G2"], [2, "G3"]], "all", g => { state.ov = g; drawDots(); });
+drawDots();
+
+// ---------- explorer
+const plist = document.getElementById("plist");
+plist.innerHTML = GORDER.map(gr => {
+  const ps = params.filter(p => p.group === gr);
+  if (!ps.length) return "";
+  return `<div class="grp">${GROUPS[gr]}</div>` + ps.map(p => `<button type="button" data-p="${esc(p.param)}"><span>${esc(p.param)}</span><span class="mini">${p.low ? reached(p.low) : "–"} · ${p.high ? reached(p.high) : "–"}</span></button>`).join("");
+}).join("");
+plist.querySelectorAll("button").forEach(b => b.addEventListener("click", () => { state.param = b.dataset.p; renderExplorer(); }));
+const xtabs = document.getElementById("xtabs");
+function setGoalTab(g) { xtabs.querySelectorAll("button").forEach(b => b.setAttribute("aria-selected", String(Number(b.dataset.v) === g))); }
+makeTabs(xtabs, [[0, "G1"], [1, "G2"], [2, "G3"]], state.goal, g => { state.goal = g; renderExplorer(); });
+function renderExplorer() {
+  const p = params.find(q => q.param === state.param);
+  const g = state.goal;
+  plist.querySelectorAll("button").forEach(b => b.setAttribute("aria-current", String(b.dataset.p === p.param)));
+  setGoalTab(g);
+  const G = GOALS[g];
+  document.getElementById("xtitle").textContent = `${p.param} · G${g + 1}`;
+  document.getElementById("xsub").textContent = `${GROUPS[p.group] || p.group} · baseline ${(p.low || p.high).base} · goal (${G.x.toFixed(2)}, ${G.y.toFixed(2)}) ${G.yaw}°`;
+  const src = `goals/${p.slug}_G${g + 1}.png`;
+  const img = document.getElementById("ximg");
+  img.src = src; img.alt = `${p.param}, goal ${g + 1}: object paths and error curves`;
+  document.getElementById("xfig").dataset.src = src;
+  const row = (d, col, lab) => {
+    if (!d) return "";
+    const gg = d.goals[g] || {};
+    return `<tr><td><span class="sw" style="background:${col}"></span>${lab}</td><td>${esc(d.value)}</td><td>${gg.reached ?? "–"}/${gg.n ?? "–"}</td><td>${fmt(gg.time)} s</td><td>${fmt(gg.err_mm)} mm</td><td>${fmt(gg.ang, 3)} rad</td></tr>`;
+  };
+  document.getElementById("xstats").innerHTML = row(base, "var(--base)", "baseline") + row(p.low, "var(--low)", "low") + row(p.high, "var(--high)", "high");
+}
+function openExplorer(param, goal) {
+  state.param = param;
+  if (goal != null) state.goal = goal;
+  renderExplorer();
+  document.getElementById("explorer-sec").scrollIntoView({ block: "start" });
+}
+renderExplorer();
+
+// ---------- findings
+const F = /*__FINDINGS__*/[];
+document.getElementById("findings").innerHTML = F.length === 0 ? `<p class="lede">No findings written for this sweep yet. The overview, robustness table and explorer above are complete.</p>` : F.map((f, i) => {
+  const pills = f.pills.map(([c, k]) => { const d = by[c]; if (!d) return ""; const lab = c === "baseline" ? "baseline" : `${d.param} ${d.value}`; return `<span class="pill ${k}">${esc(lab)}: ${reached(d)} · ${fmt(d.time)} s</span>`; }).join("");
+  return `<article class="card finding"><h3>${esc(f.t)}</h3><div class="pills">${pills}</div><p>${esc(f.x)}</p><button type="button" class="open" data-i="${i}">Open ${esc(f.p)} · G${f.g + 1} in the explorer</button></article>`;
+}).join("");
+document.querySelectorAll("#findings .open").forEach(b => b.addEventListener("click", () => { const f = F[Number(b.dataset.i)]; openExplorer(f.p, f.g); }));
+
+// ---------- table
+const COLS = [
+  ["param", "Parameter", d => esc(d.param)],
+  ["level", "Level", d => d.level === "base" ? "—" : `<span class="lv ${d.level}">${d.level}</span>`],
+  ["value", "Value", d => esc(d.value)],
+  ["success", "Reached", d => reached(d), d => cmpCls(d.success * d.n, base.success * base.n, 2)],
+  ["time", "Time s", d => fmt(d.time), d => cmpCls(-d.time, -base.time, 5)],
+  ["g0", "G1", d => reached(d, 0)], ["g1", "G2", d => reached(d, 1)], ["g2", "G3", d => reached(d, 2)],
+  ["final_pos_err", "Pos err mm", d => fmt(d.final_pos_err * 1e3)],
+  ["final_ang_err", "Yaw err rad", d => fmt(d.final_ang_err, 3)],
+  ["endgame", "Endgame s", d => fmt(d.endgame)],
+  ["repositions", "Repos/goal", d => fmt(d.repositions)],
+  ["contact_c3", "Contact", d => fmt(d.contact_c3, 2)],
+  ["real_over_plan", "Real/plan", d => fmt(d.real_over_plan, 2)],
+  ["qp_fail_rate", "QP fail %", d => fmt((d.qp_fail_rate ?? 0) * 100)],
+  ["loop_ms", "Loop ms", d => fmt(d.loop_ms, 0)],
+  ["cmp_s", "Cmp. reached", d => d.cmp ? `${Math.round(d.cmp.success * d.cmp.n)}/${d.cmp.n}` : "–", null, "cmp"],
+  ["cmp_t", "Cmp. time s", d => d.cmp ? fmt(d.cmp.time) : "–", null, "cmp"],
+];
+const sortVal = (d, k) => k === "cmp_s" ? d.cmp?.success : k === "cmp_t" ? d.cmp?.time : /^g\d$/.test(k) ? d.goals[Number(k[1])]?.reached : d[k];
+function cmpCls(v, b, thr) { if (v == null || b == null) return ""; return v - b >= thr ? "good" : b - v >= thr ? "poor" : ""; }
+let sortKey = "time", sortDir = 1;
+function renderTable() {
+  document.querySelector("#tbl thead").innerHTML = "<tr>" + COLS.map(c => `<th data-k="${c[0]}" scope="col" class="${c[4] || ""}" ${c[0] === sortKey ? `aria-sort="${sortDir > 0 ? "ascending" : "descending"}"` : ""}>${c[1]}</th>`).join("") + "</tr>";
+  const rows = DATA.slice().sort((a, b) => {
+    if (a.config === "baseline") return -1; if (b.config === "baseline") return 1;
+    const va = sortVal(a, sortKey), vb = sortVal(b, sortKey);
+    if (typeof va === "string" || typeof vb === "string") return sortDir * String(va).localeCompare(String(vb));
+    return sortDir * ((va ?? Infinity) - (vb ?? Infinity));
+  });
+  document.querySelector("#tbl tbody").innerHTML = rows.map(d => `<tr class="${d.config === "baseline" ? "baseline" : ""}">` +
+    COLS.map(c => `<td class="${[c[4] || "", c[3] && d.config !== "baseline" ? c[3](d) : ""].join(" ").trim()}">${c[2](d)}</td>`).join("") + "</tr>").join("");
+  document.querySelectorAll("#tbl thead th").forEach(th => th.addEventListener("click", () => {
+    if (sortKey === th.dataset.k) sortDir = -sortDir; else { sortKey = th.dataset.k; sortDir = 1; }
+    renderTable();
+  }));
+}
+renderTable();
+
+// ---------- lightbox
+const lb = document.getElementById("lb"), lbImg = document.getElementById("lb-img");
+document.getElementById("xfig").addEventListener("click", e => { lbImg.src = e.currentTarget.dataset.src; lbImg.alt = document.getElementById("ximg").alt; try { lb.showModal(); } catch (_) { lb.setAttribute("open", ""); } });
+document.getElementById("lb-close").addEventListener("click", () => lb.close());
+lb.addEventListener("click", e => { if (e.target === lb) lb.close(); });
+</script>

@@ -3,7 +3,7 @@
 State (nx = 19, as Push Anything's 1-object setting):
     x = [p_e (3), q_o (4, wxyz), p_o (3), v_e (3), w_o (3, world), v_o (3)]
 Input u (3): Cartesian force on the pusher (pusher gravity is compensated by the low-level controller).
-Contacts (5 pairs, 4 friction-cone edges each -> n_lam = 20):
+Contacts (4 pairs, 4 friction-cone edges each -> n_lam = 16, = dairlib push_t C3 LCS resolve_contacts_to_lists [0, 1, 3, 0]):
     pusher-object (nearest pair), 3 object-table pairs (support points of the bottom face).
 
 Discrete dynamics (semi-implicit Euler, contact geometry and Jacobians frozen at the linearization point x0):

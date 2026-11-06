@@ -56,6 +56,28 @@ def interp(cmd, t):
     return p, v, (1 - a) * cmd.f[i] + a * cmd.f[i + 1]      # FirstOrderHold for position and force
 
 
+def plan_stats(inf, ctrl):
+    """Per-replan solver / plan statistics of the plan at the current pusher location (the one executed in C3
+    mode): candidate QP failures, ADMM consensus violation per round, complementarity residual, planned object
+    step over the first knot (compare with the real step to measure plan realism), planned contact forces."""
+    costs = np.asarray(inf.get("costs", []), float)
+    pl = inf.get("plan") or {}
+    out = dict(n_cand=int(len(costs)), n_fail=int(np.sum(~np.isfinite(costs))), plan_ok=bool(pl.get("ok", False)))
+    viol = pl.get("viol") or []
+    out["viol"] = [float(v) for v in viol]
+    if "X" in pl:
+        X, U, Lam = pl["X"], pl["U"], pl["Lam"]
+        out.update(comp=float(pl.get("comp", np.nan)),
+                   plan_dobj=(X[1, 7:9] - X[0, 7:9]).tolist(),                # planned object xy step, one knot
+                   plan_dobj_N=(X[-1, 7:9] - X[0, 7:9]).tolist(),             # over the horizon
+                   plan_dee=(X[1, 0:2] - X[0, 0:2]).tolist(),
+                   u0=U[0].tolist(),
+                   lam_ee=float(Lam[0, 0:4].sum()),                           # pusher-object cone-edge sum, knot 0
+                   lam_table=float(Lam[0, 4:].sum()),                         # object-table cone-edge sum, knot 0
+                   dt_plan=float(ctrl.pp.dt))
+    return out
+
+
 def random_goal(rng, obj_xy):
     for _ in range(1000):
         g = np.array([rng.uniform(0.40, 0.62), rng.uniform(-0.25, 0.25)])
@@ -98,6 +120,17 @@ def main():
     ap.add_argument("--object", default="box", choices=["box", "rect", "cylinder", "T", "L", "pusht"])
     ap.add_argument("--goals", type=int, default=3)
     ap.add_argument("--goal", type=float, nargs=3, metavar=("X", "Y", "YAW"), help="single fixed goal")
+    ap.add_argument("--goal-seq", type=float, nargs="+", metavar="X Y YAW",
+                    help="fixed goal sequence x1 y1 yaw1 x2 y2 yaw2 ... (yaw in rad); sets --goals to its length")
+    ap.add_argument("--set", action="append", default=[], metavar="cp.KEY=VAL",
+                    help="override a parameter: cp.<ControllerParams>, c3.<C3Options>, pp.<PlannerParams> "
+                         "(value parsed as a Python literal); repeatable")
+    ap.add_argument("--reset-per-goal", action="store_true",
+                    help="reset object, arm and controllers to the initial state before every goal (independent "
+                         "episodes from the same start) instead of chaining goals")
+    ap.add_argument("--traj-dt", type=float, default=0.0,
+                    help="> 0: write traj.npz sampled every this many sim seconds (object, pusher, target, mode, "
+                         "errors, contact)")
     ap.add_argument("--timeout", type=float, default=60.0, help="sim seconds per goal")
     ap.add_argument("--period", type=float, default=0.07, help="replanning period [sim s]")
     ap.add_argument("--latency", type=float, default=0.0, help="apply each new plan this many sim s later")
@@ -174,6 +207,23 @@ def main():
     obj.arrow = a.arrow
     obj.mu_ground, obj.mu_ee = a.mu_ground, a.mu_ee
     goal_list = [(np.array(a.goal[:2]), a.goal[2])] if a.goal else None
+    if a.goal_seq:
+        assert len(a.goal_seq) % 3 == 0, "--goal-seq takes x y yaw triples"
+        goal_list = [(np.array(a.goal_seq[i:i + 2]), a.goal_seq[i + 2]) for i in range(0, len(a.goal_seq), 3)]
+        a.goals = len(goal_list)
+    over = {"cp": {}, "c3": {}, "pp": {}}
+    for s in a.set:
+        import ast
+        k, v = s.split("=", 1)
+        grp, key = k.split(".", 1)
+        try:
+            v = ast.literal_eval(v)
+        except (ValueError, SyntaxError):
+            pass
+        over[grp][key] = v
+    for grp, cls in (("cp", ControllerParams), ("c3", C3Options), ("pp", PlannerParams)):
+        bad = set(over[grp]) - set(cls.__dataclass_fields__)
+        assert not bad, f"--set: unknown {grp} fields {bad}"
     scfg = SceneConfig(obj=obj, ee_radius=0.0195, obj_xy=(0.50, 0.0), obj_yaw=a.obj_yaw if a.obj_yaw is not None else rng.uniform(-np.pi, np.pi))
     m = build_model(scfg)
     d = mujoco.MjData(m)
@@ -206,6 +256,8 @@ def main():
                        mu_ee=a.plan_mu_ee if a.plan_mu_ee is not None else a.mu_ee,
                        mu_ground=a.plan_mu_ground if a.plan_mu_ground is not None else a.mu_ground,
                        ee_radius=0.0195)
+    for k, v in over["pp"].items():
+        setattr(pp, k, v)
     if a.osc == "dairlib":
         osc = DairOSC(m, ids, elbow_target=1.1)
     elif a.osc == "impedance":
@@ -222,10 +274,11 @@ def main():
     if a.pa_ground:     # dairlib push_t_control.sdf ground spheres (r 1 mm), instead of our max-margin support points
         assert a.object == "pusht", "--pa-ground is Push-T only"
         geom.ground_pts = np.array([[-0.12, 0.08, -0.021], [-0.12, -0.08, -0.021], [0.08, 0.0, -0.021]])
-    ctrl = SamplingC3(geom, pp, C3Options(N=a.N, admm_iter=a.admm),
-                      ControllerParams(n_samples_c3=a.samples, seed=a.seed, progress_loops=a.progress_loops,
-                                       progress_drop=a.progress_drop, face_margin=a.face_margin,
-                                       g_scale=a.g_scale, **ctrl_extra))
+    ctrl = SamplingC3(geom, pp, C3Options(**{"N": a.N, "admm_iter": a.admm, **over["c3"]}),
+                      ControllerParams(**{"n_samples_c3": a.samples, "seed": a.seed,
+                                          "progress_loops": a.progress_loops, "progress_drop": a.progress_drop,
+                                          "face_margin": a.face_margin, "g_scale": a.g_scale, **ctrl_extra,
+                                          **over["cp"]}))
 
     out = a.out or os.path.join(HERE, "runs", f"{a.object}_s{a.seed}")
     os.makedirs(out, exist_ok=True)
@@ -251,11 +304,29 @@ def main():
     goal_i = 0
 
     prev_goal = [None]
+    qpos0, hold0 = d.qpos.copy(), hold_p.copy()
+
+    def reset_episode():
+        """--reset-per-goal: every goal starts from the initial state (object, arm, low-level controller, command)."""
+        nonlocal cmd, pending, obj_held
+        d.qpos[:] = qpos0
+        d.qvel[:] = 0
+        d.qacc_warmstart[:] = 0
+        d.ctrl[:] = 0
+        mujoco.mj_forward(m, d)
+        for attr, val in (("I", np.zeros(6)), ("F_sat", np.zeros(6, bool)), ("tau_prev", None), ("J_prev", None),
+                          ("t_prev", None)):
+            if hasattr(osc, attr):
+                setattr(osc, attr, val)
+        cmd = Command("hold", np.array([0.0]), hold0[None], np.array([[0, 0, pp.m_ee * 9.81]]))
+        pending, obj_held = None, None
 
     def new_goal():
+        if a.reset_per_goal and goal_i > 0:
+            reset_episode()
         x = lcs_state(m, d, ids, osc)
         if goal_list:
-            g, yaw = goal_list[0]
+            g, yaw = goal_list[min(goal_i, len(goal_list) - 1)]
         elif a.goal_mode == "pusht":
             g, yaw = pusht_goal(rng, prev_goal[0])
             prev_goal[0] = (g, yaw)
@@ -271,6 +342,10 @@ def main():
     goal = new_goal()
     viz_state = None
     tr = {k: [] for k in ("t", "p", "pd", "vd", "mode", "tau", "obj", "v")}
+    TJ_KEYS = ("t", "goal", "t_goal", "obj", "yaw", "ee", "pd", "mode", "pos_err", "ang_err", "contact", "f_n",
+               "crossed")
+    tj = {k: [] for k in TJ_KEYS}
+    n_traj = int(round(a.traj_dt / m.opt.timestep)) if a.traj_dt > 0 else 0
     step = 0
     next_ctrl = 0.0
     obj_next, obj_held = 0.0, None
@@ -301,6 +376,8 @@ def main():
                     if goal_i >= a.goals:
                         break
                     goal, t_goal0 = new_goal(), t
+                if a.reset_per_goal:    # a new goal may just have reset the episode: plan from the current state
+                    x = lcs_state(m, d, ids, osc)
                 if a.obj_rate > 0:      # stale object state, as from dairlib's 10 Hz object publisher
                     if obj_held is None or t >= obj_next - 1e-9:
                         obj_held, obj_next = x[OBJ_IDX].copy(), t + 1.0 / a.obj_rate
@@ -327,7 +404,7 @@ def main():
                                 yaw=float(yaw_of(x[IQ])), pos_err=float(ep), ang_err=float(ea),
                                 curr=float(inf["curr"]), best=float(inf["best"]), reason=inf["reason"],
                                 crossed=bool(inf["crossed"]), wall_ms=wall * 1e3,
-                                c3_ms=float(np.nanmean(inf["solve_ms"]))))
+                                c3_ms=float(np.nanmean(inf["solve_ms"])), **plan_stats(inf, ctrl)))
                 if not a.quiet and len(log) % 15 == 1:
                     print(f"t {t:6.2f}  goal {goal_i}  {c.mode:5s}  err {ep * 100:5.1f} cm {ea:5.2f} rad  "
                           f"cost curr {inf['curr']:9.1f} best {inf['best']:9.1f}  loop {wall * 1e3:5.0f} ms"
@@ -341,6 +418,24 @@ def main():
                 tr["vd"].append(v_d); tr["mode"].append({"c3": 0, "repos": 1}.get(cmd.mode, -1))
                 tr["tau"].append(d.ctrl.copy()); tr["obj"].append(d.qpos[ids.obj_q:ids.obj_q + 7].copy())
                 tr["v"].append(osc.ee_state(d)[1])
+            if n_traj and step % n_traj == 0:
+                xs = lcs_state(m, d, ids, osc)
+                fn, inc = 0.0, False
+                for ci in range(d.ncon):
+                    con = d.contact[ci]
+                    if (con.geom1 == ids.tip_geom and con.geom2 in ids.obj_geoms) or \
+                            (con.geom2 == ids.tip_geom and con.geom1 in ids.obj_geoms):
+                        f6 = np.zeros(6)
+                        mujoco.mj_contactForce(m, d, ci, f6)
+                        fn += abs(f6[0])
+                        inc = True
+                for k, v in (("t", d.time), ("goal", goal_i), ("t_goal", d.time - t_goal0), ("obj", xs[IPO].copy()),
+                             ("yaw", float(yaw_of(xs[IQ]))), ("ee", xs[0:3].copy()), ("pd", np.array(p_d)),
+                             ("mode", {"c3": 0, "repos": 1}.get(cmd.mode, -1)),
+                             ("pos_err", float(np.linalg.norm(xs[IPO][:2] - goal[0]))),
+                             ("ang_err", float(ctrl.yaw_error(xs))), ("contact", inc), ("f_n", fn),
+                             ("crossed", bool(ctrl.crossed))):
+                    tj[k].append(v)
             if a.max_time is not None and d.time >= a.max_time:
                 break
             mujoco.mj_step(m, d)
@@ -376,6 +471,10 @@ def main():
                        sim_time=d.time, wall_time=time.time() - wall0, args=vars(a), results=results)
         with open(os.path.join(out, "summary.json"), "w") as fh:
             json.dump(summary, fh, indent=1, default=float)
+        if tj["t"]:
+            np.savez_compressed(os.path.join(out, "traj.npz"), goals=np.array([[g[0][0], g[0][1], g[1]] for g in
+                                                                                goal_list] if goal_list else []),
+                                **{k: np.array(v) for k, v in tj.items()})
         if a.trace and tr["t"]:
             np.savez_compressed(os.path.join(out, "trace.npz"), **{k: np.array(v) for k, v in tr.items()})
         with open(os.path.join(out, "log.jsonl"), "w") as fh:

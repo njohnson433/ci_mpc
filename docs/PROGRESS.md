@@ -5,6 +5,89 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+- **2026-11-06 Direction change (user): after `combo_box` everything moves to Isaac Sim (one sim env).** Camera
+  hardware from now on: a wrist bracket with **two Orbbec Gemini 305** (`docs/Franka D405 Wrist Mount.step`; designed
+  for a D405, same 42×42×23 mm body). Replaces the external-ZED plan of 2026-10-30.
+  - **In Isaac now:** `CAMERA_CONFIG=ci_mpc_perception/config/wrist_mount_2x_gemini_sim.yaml` (run_impedance_test.sh /
+    `--camera-config`): bracket mesh (visual) + 2 cameras + box colliders on the cradles (camera + ½ bracket mass);
+    topics `camera_{1,2}/color/{image_raw,camera_info}`, `sim/camera_{1,2}/depth`. `CAMERA_SNAPSHOT=dir` saves one
+    RGB/depth per camera + a hand overview. Mesh and poses from `scripts/cad/wrist_mount_from_step.py` (gmsh; mount
+    frame = ring centre on the hand-side face, z = tool axis).
+  - **Geometry:** cradles point-symmetric at 112 mm radius, optical axes 35° inward, crossing the tool axis 176 mm
+    from the hand face (~73 mm past the TCP), M3 pair 20 mm along the tangential baseline.
+  - **Check (PUSH=1, home pose):** hold/reach PASS with the bracket (0.11 mm); both cameras see the pusher rod tip and
+    the slider box; ~14 % of each image (top right, < 8 cm) is the hand housing. So a wrist camera *can* watch the
+    push here (the 2026-10-30 "wrist camera cannot see the box" was for the old single Gemini mount).
+  - **Open:** clocking of the bracket about the tool axis vs the hand (`clock_deg`, 0 = cameras on the hand
+    diagonals; not in the STEP); the 8 mm ring between flange and hand moves the real TCP +8 mm (sim keeps the hand,
+    ring visual only); image orientation sign. Next: C3+ box pushing in Isaac.
+
+- **2026-11-06 MuJoCo C3+: combination sweep of the box winners RUNNING** (`runs/combo_box`, 18 configs × 5 seeds,
+  `SWEEP_CONFIGS=configs_combo` for launch/analyze). Stricter benchmark because 1 cm / 9 goals is saturated:
+  5 mm / 0.05 rad, 10 random far goals (18–27 cm, fixed rng 2026), reset per goal. Configs: baseline, A (admm_iter 1),
+  R (rho_scale 1), Q (g_ratio 20), W (w_G ×0.1 pose), S (g_scale 0.01), all pairs except W+S, ARQW, ARQS, N14.
+  Hypothesis: A/R/Q/W/S all weaken the ADMM pull toward λ = 0, i.e. one mechanism, so pairs won't add up.
+  `analyze.py` now also reports the old metric (`succ_1cm`, `t_1cm`, from log.jsonl at control rate; checked equal
+  to success/time on all 49 configs of `sweep_box_far`) and the median final error.
+
+- **2026-11-04 MuJoCo C3+: one-at-a-time hyperparameter sweep on the box (`mujoco_push/sweep/`, `runs/sweep_box`,
+  138 runs, 0 crashes, 64 min at 20–26 parallel). Baseline 7/9 goals, 29.3 s. Biggest single wins: N 14 (9/9,
+  18.7 s, but 518 ms/loop), rho_scale 1 (9/9, 21.6 s, final error 6.1 mm), admm_iter 1, g_ratio 20, w_G (pose
+  phase) ×0.1, w_R (pose phase) ×10 (all 9/9, 21.7–22.9 s).**
+  - **Setup:** box preset, G×0.1, impedance OSC, lockstep; fixed goals (0.62, 0.12, 45°) → (0.45, −0.12, 180°) →
+    (0.55, 0.05, −90°); success **1 cm** / 0.1 rad, 60 s per goal; 45 variants (×0.1 / ×10, or extremes for
+    integers and fractions) + baseline, seeds 0–2. Full table: `runs/sweep_box/analysis/effects.md`; overlays per
+    parameter: `analysis/<param>.png`.
+  - **Runs are deterministic** (lockstep): `c3_to_repos_frac` 0.9, `repos_to_c3_frac` 0.99, `repos_to_repos_frac`
+    0.97 are bit-identical to the baseline, i.e. inert in the sticky direction; switching is driven by the
+    progress window. The seed (sampling) is the only noise and it is large: 9 goals cannot resolve < ~2 goals.
+  - **Baseline failures = the near-goal stall at the 1 cm tolerance:** both are G3, ending 11.6 / 13.0 mm off
+    with yaw done. Most "9/9" variants fix exactly this, so treat their ranking with care.
+  - **Mechanisms seen in the overlays / stats:**
+    - Their G (w_G or w_G_pos ×10): slow creep toward the goal (error decays over 40 s), 2–3/9.
+    - w_G_pos ×0.1 is *worse* (4/9, stalls at 11–14 mm) while w_G ×0.1 is better (9/9): asymmetric by phase.
+    - w_Q is the position-vs-yaw trade: ×10 → position within 5–12 mm but yaw stuck at 0.12–0.28 rad (0/9);
+      ×0.1 → yaw perfect, position stuck 20–77 mm (4/9).
+    - Horizon: N 4 2/9, N 14 9/9; dt 0.0375 1/9, dt 0.15 5/9 (same 1.05 s horizon as N 14 but coarser, worse).
+    - Solver breakdowns: admm_iter 10 → 43 % QP failures, rho_scale 30 → 9 %, both 0/9.
+    - Pinning all contacts in the final QP (`final_idx` 0–15): the box barely moves (17 → 14 cm in 60 s), 0/9.
+      Confirms PA's "too restrictive".
+    - Switching extremes: progress_loops 2 → 48 repositions per goal, contact 1 %, 0/9; repos_to_repos 0.0 →
+      endless target chasing, never back to C3, 0/9; progress_loops 160 → few repositions, pushes from useless
+      contacts (real/plan 0.08), 5/9.
+    - lookahead_step 0.015 → 2/9 (weak push incentive, supports the stall-radius picture); 1.5 → no change.
+    - final_scaling ×10: one 50 cm runaway.
+  - **Plan realism is not what limits success:** rho_scale 1 has the least realistic plans (real/plan 0.17) and
+    the best final accuracy.
+  - **g_ratio:** 20 → 9/9, 21.7 s; 0.2 → 8/9, 29.7 s. Against my expectation that a higher λ weight biases toward
+    zero force; not explained yet.
+  - **Code:** `ControllerParams.g_ratio`; `run.py --goal-seq`, `--set grp.key=val`, `--traj-dt` (`traj.npz`),
+    per-replan solver stats in `log.jsonl`; `sweep/configs.py`, `launch.py` (parallelism re-read from
+    `<out>/max_parallel`), `analyze.py`.
+  - **Next:** combine the winners (one at a time on top of each other), ±1 step around each, more seeds; the
+    combinations must be checked on the T as well (no box overfitting).
+  - **Re-run with every goal starting from the same initial state** (`run.py --reset-per-goal`, now in the sweep
+    baseline; `runs/sweep_box_reset`, 45 min at 28 parallel). G1 runs are bit-identical to the chained sweep (same
+    start), a determinism check. Baseline again 7/9 (30.9 s), again two stalls 10.9 / 14.5 mm with yaw done, now
+    on s2 G2 and s1 G3: the stall is not an artifact of chaining.
+    - **Robust in both sweeps (9/9 in both):** N 14 (14.9 s), admm_iter 1 (**13.2 s**, fastest), rho_scale 1
+      (5.5 mm, most precise), g_ratio 20, w_G ×0.1, u_lam ×10, w_R ×0.1 and ×10.
+    - **Robustly bad in both:** w_Q ×10, rho_scale 30, admm_iter 10, final_idx all, repos_to_repos 0,
+      progress_loops 2, dt 0.0375, lookahead 0.015, w_G ×10, progress_drop 0.05.
+    - **Flipped between the sweeps (not robust, start-state sensitive):** n_samples_c3 16, final_scaling ×10 and
+      ×0.1, w_R_pos ×0.1 (5–7/9 chained → 9/9 reset).
+  - **Third sweep, far goals** (user: G2 / G3 were too close; `runs/sweep_box_far`, 144 runs incl. g_scale, 0
+    crashes): goals 23–24 cm from the start, same rotations: (0.62, 0.20, 45°), (0.45, −0.23, 180°),
+    (0.40, 0.21, −90°). Each sweep now stores its goals in `<out>/goals.json`.
+    - Baseline 6/9, 32.8 s; all three failures are the stall (12–14 mm, yaw done).
+    - **9/9 in all three sweeps:** N 14 (18.7 s), rho_scale 1 (19.5 s, 6.3 mm), admm_iter 1, w_G ×0.1,
+      g_ratio 20. Also 9/9 far and near: final_scaling ×10, u_lam ×10, n_samples_c3 16.
+    - **g_scale** (both phases): 0.01 → 9/9, 22.5 s; 1.0 (PA's G) → 0/9, 1.7–12 cm off.
+    - New losses on far goals: quat_weight ×10 (3/9, position stall), switch_dist both ways (yaw never optimized
+      at 5 mm; position stall when in pose phase from the start).
+    - Report (per-goal explorer, robustness vs the near-goal sweep): artifact CE4n9g81ucohWkU8fKsYzX, built by
+      `sweep/make_report.py` from `report_template.html` + `<out>/analysis/findings.json`.
+
 - **2026-11-04 MuJoCo C3+, their G at 1 kg on Push-T: the three remaining comparisons (LCS, rollout cost, simulator)
   are done. None of them explains the stall. With port fixes and their ground spheres it is still 2–4/14 goals.**
   - **Benchmark** (`runs/pusht2`, preset pusht, `--osc dairlib`, their G, seeds 0–4, 3 goals each; seed 4 goal 0
@@ -241,7 +324,7 @@ Read this before starting work (and before re-investigating something "new").
   bigger n (10 seeds); the paper's goal distribution instead of uniform yaw +-pi.
 - **2026-11-03 MuJoCo FR3 + Push Anything sampling C3+ (`mujoco_push/`, docs/MUJOCO_C3PLUS.md): runs end to end;
   first benchmark below the paper.** Python port of the dairlib `push_anything_dev` controller: Anitescu LCS
-  (n_x 19, n_lam 20), C3+ (3 ADMM + final QP), PD-rollout sample cost, C3/repos hysteresis, PWL repositioning,
+  (n_x 19, n_lam 16 [corrected 2026-11-04, was "20"]), C3+ (3 ADMM + final QP), PD-rollout sample cost, C3/repos hysteresis, PWL repositioning,
   OSC on the torque-controlled Menagerie FR3. Checks `test_lcs_c3.py` 4/4 (LCS = nonlinear step 6e-17; resting box
   0 drift; push below mu m g sticks, above slides). Tight tolerance (2 cm / 0.1 rad), 60 s timeout, lockstep:
   T 5/9 (successes 16-46 s, paper Push-T mean 26.9 s), rect 2/3, cylinder 0/3 (yaw goal on a symmetric object, a
@@ -1006,6 +1089,13 @@ Read this before starting work (and before re-investigating something "new").
     - So "CI-MPC adapts to imperfect contact" holds for state surprises within a correct model, not for geometry
       errors. Fixing these needs a geometry estimate updated from contact (our hole belief / probing, stage E), which
       is consistent with the 2026-10 finding "localization alone fixes 2-5 mm, C3 adds nothing on top".
+
+### 2026-11-02: LCS sandbox page restructured + playback speed (UI only, no solver change)
+- `web/lcs_sandbox/index.html` (artifact v6, same URL): playback speed selector 0.05-2x real time (default 0.25x,
+  remembered per browser; readout flags "solver-limited" when C3 solves slower than the chosen rate), time bar,
+  keys Space / Right / R. Lesson card split into sub-tabs Idea / Try this / Solver / Knobs; knob explanations fold out;
+  "All knobs" grouped by section. Plan modes, ADMM, contact pairs, LCS matrices, residual moved into one tabbed
+  "Look inside" panel. Old loop ran 1 step per ~16 ms frame (about 1.25x, hand lessons 2.5x), which was too fast to follow.
 
 ### 2026-11-01 19:20: LCS sandbox: C3+ "our settings" vs Push Anything code settings on the push grid + held-out
 - **Result: ours wins 11/12 grid cases and 10/12 held-out; the driver is rho0 (0.1 vs 0.4), not the projection
