@@ -9,6 +9,11 @@
 #   Poller(sync_dir)                       after Play: poll() writes <sync>/object.json (same format as the
 #                                          pick-place scene: cube, quat_wxyz, size).
 # On the real robot the rod would be a pin held in the closed gripper.
+# pusher="fingers" (C3+ box pushing, 2026-11-06; the real robot pushes with the CLOSED GRIPPER): no rod; both finger
+#   drives become stiff position drives at 0 (closed; k 2000 N/m, max 70 N = Franka Hand continuous force) and the
+#   finger colliders get the pusher material. Closed fingertip block in the hand frame: x +-8.8 mm (pad width),
+#   y +-15.2 mm (both fingers), tip at z 0.1129 (9.5 mm past fr3_hand_tcp).
+#   Box of the MuJoCo C3+ box preset: size 0.10,0.10,0.06, mass 0.05, mu 0.46 / 0.42 (headless --push-* args).
 import json
 import os
 
@@ -52,7 +57,17 @@ def _box(stage, path, center, size, color, yaw_deg=0.0):
     return cube.GetPrim()
 
 
-def add_objects(stage, size=(0.08, 0.08, 0.05), yaw_deg=90.0, xy=(0.55, -0.15)):
+FINGER_TIP = {"half_x": 0.0088, "half_y": 0.0152, "tip_z": 0.1129}   # closed fingertip block (hand frame)
+PUSHER = "rod"
+
+
+def add_objects(stage, size=(0.08, 0.08, 0.05), yaw_deg=90.0, xy=(0.55, -0.15), pusher_kind="rod", mass=None,
+                mu_table=None, mu_pusher=None):
+    global PUSHER, SLIDER_MASS, MU_TABLE, MU_PUSHER, OBJECT_SIZE
+    PUSHER = pusher_kind
+    SLIDER_MASS = SLIDER_MASS if mass is None else mass
+    MU_TABLE = MU_TABLE if mu_table is None else mu_table
+    MU_PUSHER = MU_PUSHER if mu_pusher is None else mu_pusher
     surface = _material(stage, "/Push/SurfaceMaterial", MU_TABLE)
     pusher = _material(stage, "/Push/PusherMaterial", MU_PUSHER, combine="min")
     table = _box(stage, "/Push/Table", TABLE_CENTER, TABLE_SIZE, (0.55, 0.45, 0.35))
@@ -62,6 +77,20 @@ def add_objects(stage, size=(0.08, 0.08, 0.05), yaw_deg=90.0, xy=(0.55, -0.15)):
     UsdPhysics.MassAPI.Apply(slider).CreateMassAttr(SLIDER_MASS)
     _bind(table, surface)
     _bind(slider, surface)
+    if pusher_kind == "fingers":
+        for jn in ("fr3_finger_joint1", "fr3_finger_joint2"):
+            d = UsdPhysics.DriveAPI.Apply(stage.GetPrimAtPath(f"/fr3/Physics/{jn}"), "linear")
+            d.CreateTargetPositionAttr(0.0)
+            d.CreateStiffnessAttr(2000.0)
+            d.CreateDampingAttr(100.0)
+            d.CreateMaxForceAttr(70.0)
+        for f in ("fr3_leftfinger", "fr3_rightfinger"):
+            _bind(stage.GetPrimAtPath(f"{HAND}/{f}"), pusher)
+        OBJECT_SIZE = list(size)
+        print(f"[sim] push: table top z {top:.3f}, slider {[round(x * 100, 1) for x in size]} cm {SLIDER_MASS} kg, "
+              f"yaw {yaw_deg} deg at {xy}; mu table {MU_TABLE}, pusher {MU_PUSHER}; pusher = closed fingers "
+              f"{FINGER_TIP}", flush=True)
+        return
     rod = UsdGeom.Capsule.Define(stage, HAND + "/pusher_rod")
     rod.CreateAxisAttr("Z")
     rod.CreateRadiusAttr(ROD_RADIUS)
@@ -71,7 +100,6 @@ def add_objects(stage, size=(0.08, 0.08, 0.05), yaw_deg=90.0, xy=(0.55, -0.15)):
     UsdPhysics.CollisionAPI.Apply(rod.GetPrim())
     UsdPhysics.MassAPI.Apply(rod.GetPrim()).CreateMassAttr(0.01)
     _bind(rod.GetPrim(), pusher)
-    global OBJECT_SIZE
     OBJECT_SIZE = list(size)
     print(f"[sim] push: table top z {top:.3f}, slider {[round(x * 100, 1) for x in size]} cm {SLIDER_MASS} kg, "
           f"yaw {yaw_deg} deg at {xy}; mu table {MU_TABLE}, pusher {MU_PUSHER}; rod r {ROD_RADIUS} m", flush=True)
@@ -83,16 +111,19 @@ class Poller:
 
         self.sync_dir = sync_dir
         self.slider = XformPrim(SLIDER_PATH)
-        self.rod = XformPrim(HAND + "/pusher_rod")
+        self.rod = XformPrim(HAND + "/pusher_rod") if PUSHER == "rod" else None
         self.tcp = XformPrim(HAND + "/fr3_hand_tcp")
         self.frame = 0
 
     def poll(self):
         self.frame += 1
-        if self.frame == 3:
+        if self.frame == 3 and self.rod is not None:
             rod = np.asarray(self.rod.get_world_poses()[0]).reshape(-1)[:3]
             tcp = np.asarray(self.tcp.get_world_poses()[0]).reshape(-1)[:3]
             print(f"[sim] rod center {np.round(rod, 4).tolist()}, TCP {np.round(tcp, 4).tolist()}", flush=True)
+        if self.frame % 120 == 0:   # ~2 s at 60 app updates per sim s: TCP (USD frame) for kinematic checks
+            tcp = np.asarray(self.tcp.get_world_poses()[0]).reshape(-1)[:3]
+            print(f"[sim] TCP world {np.round(tcp, 5).tolist()} (frame {self.frame})", flush=True)
         if self.frame % 5 == 0:
             pos, quat = self.slider.get_world_poses()  # quaternion w, x, y, z
             p = np.asarray(pos).reshape(-1)[:3].tolist()

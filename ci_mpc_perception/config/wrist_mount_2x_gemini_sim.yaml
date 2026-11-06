@@ -4,16 +4,16 @@
 # hand-side face, z = tool axis). Both optical axes are tilted 35 deg inward and cross the tool axis 176 mm from the
 # hand's mounting face (~73 mm past fr3_hand_tcp).
 # Open points (check on the real robot, then replace by the hand-eye calibration):
-#   - clock_deg: rotation of the bracket about the tool axis relative to fr3_hand (0 = STEP x along hand x; the
-#     cameras then sit on the hand's 135 / -45 deg diagonals). Not determinable from the STEP.
-#   - the ring is 8 mm thick and sits between flange and hand: on the robot the hand (and TCP) moves 8 mm out along
-#     the tool axis. The sim keeps the hand where it is (the ring is visual only), so camera-to-hand poses are right
-#     and only the TCP-to-flange offset differs (Desk end-effector profile / URDF on the robot).
 #   - image orientation (x_axis sign): guessed as image-down = away from the tool axis.
+# Confirmed by the user (2026-11-06): the cameras sit on the hand's diagonals (clock_deg 0 = STEP x along hand x;
+# cameras at hand 135 / -45 deg), and the 8 mm ring sits between flange and hand (hand_spacer: the sim moves the hand
+# 8 mm out; the controller / ROS side must use ~/ci_mpc_assets/fr3_spacer8.urdf, scripts/isaac/make_spacer_urdf.py;
+# on the real robot the Desk end-effector profile must include the 8 mm).
 mount:
   parent_frame: fr3_hand
   mesh: /home/njohnson/franka_ros2_ws/src/ci_mpc/ci_mpc_perception/meshes/wrist_mount_2x_gemini.stl
-  clock_deg: 0.0
+  clock_deg: 0.0                  # confirmed: cameras on the hand diagonals
+  hand_spacer: 0.008              # confirmed: ring between flange and hand
   mass: 0.075                     # 101 cm^3 printed part, ~60 % effective density of PETG (estimate)
 cameras:
   - name: camera_1

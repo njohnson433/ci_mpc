@@ -18,9 +18,19 @@ Read this before starting work (and before re-investigating something "new").
   - **Check (PUSH=1, home pose):** hold/reach PASS with the bracket (0.11 mm); both cameras see the pusher rod tip and
     the slider box; ~14 % of each image (top right, < 8 cm) is the hand housing. So a wrist camera *can* watch the
     push here (the 2026-10-30 "wrist camera cannot see the box" was for the old single Gemini mount).
-  - **Open:** clocking of the bracket about the tool axis vs the hand (`clock_deg`, 0 = cameras on the hand
-    diagonals; not in the STEP); the 8 mm ring between flange and hand moves the real TCP +8 mm (sim keeps the hand,
-    ring visual only); image orientation sign. Next: C3+ box pushing in Isaac.
+  - **Confirmed by the user:** cameras on the hand diagonals (`clock_deg` 0); the 8 mm ring sits between flange and
+    hand; the real robot pushes the box with the **closed gripper**. Open: image orientation sign.
+  - **Spacer in sim:** `mount.hand_spacer: 0.008` moves `/fr3/Physics/fr3_hand_joint` +8 mm; controller and ROS side
+    use `~/ci_mpc_assets/fr3_spacer8.urdf` + `scripts/isaac/controller_configs/isaac_sim_controllers_spacer8.yaml`
+    (both from `scripts/isaac/make_spacer_urdf.py`; `fr3.urdf` untouched, 33 users). Check (reach (0.4, 0.1, 0.4),
+    Isaac TCP converged): matched URDF z 0.3999 (≤ 0.3 mm), default URDF z 0.3918 (−8.1 mm, the negative control).
+    The real robot's Desk end-effector profile must include the 8 mm.
+  - **Closed-gripper pusher in sim:** `PUSH_PUSHER=fingers` (stiff finger drives at 0, k 2000 N/m, max 70 N; pusher
+    material on the fingers), box of the MuJoCo preset via `PUSH_SIZE=0.10,0.10,0.06 PUSH_MASS=0.05 PUSH_MU=0.46,0.42`.
+    Closed fingertip block (hand frame): x ±8.8 mm, y ±15.2 mm, tip z 0.1129 (9.5 mm past the TCP). For C3+ (sphere
+    pusher in the LCS): plan = sphere r 8.8 mm + hand yaw turned (in the air only) so the narrow face meets the pushed
+    face; the 30 mm wide face contact (rotational stiffness) is unmodelled.
+  - Next: the C3+ ROS node in Isaac (object pose from the sim first, cameras later).
 
 - **2026-11-06 MuJoCo C3+: combination sweep of the box winners RUNNING** (`runs/combo_box`, 18 configs × 5 seeds,
   `SWEEP_CONFIGS=configs_combo` for launch/analyze). Stricter benchmark because 1 cm / 9 goals is saturated:
