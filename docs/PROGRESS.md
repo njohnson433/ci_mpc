@@ -5,6 +5,23 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+- **2026-11-06 Isaac validation of the MuJoCo combo winner: A+Q 0.56 (28/50) vs baseline 0.34 (17/50) at 5 mm /
+  0.05 rad. A+Q still wins (≈2.3 SE) but far below MuJoCo's 0.94; the baseline is about the same (MuJoCo 0.28).**
+  `~/ci_mpc_runs/isaac_c3plus/val_aq` (combo_box goals, reset per goal, 5 seeds, 4 Isaac instances, RTF 0.27, 115 min,
+  0 fails); `scripts/isaac/c3plus_batch.py` + `c3plus_analyze.py` (→ `analysis.md`).
+  - Mean time 42.4 vs 50.8 s; failures stall (yaw done, > 5 mm) / other: A+Q 14 / 8, baseline 18 / 15; failure
+    final error median 13.7 vs 24.2 mm. Per goal (of 5): A+Q [4,2,4,3,4,3,2,1,2,3], baseline [2,2,3,1,3,2,1,0,3,0].
+  - Plan latency (sim) median 50 ms (A+Q, faster solve) vs 67 ms (baseline): a confound between the two.
+  - **ADMM decision per round (new logging, baseline 3 rounds, 8080 C3 replans):** knot-0 projected to pusher contact
+    0.70 → 0.44 → 0.47 over rounds 1–3; 25 % of replans flip contact → no-contact between round 1 and 3 (≈2 % the
+    other way); near the goal (< 3 cm) round 2 drops to 0.22. A+Q (1 round) keeps the round-1 decision: knot-0
+    contact 0.76 overall, 0.92 near the goal. Supports: the extra rounds talk the executed knot out of contact.
+  - Why A+Q loses ~0.4 from MuJoCo to Isaac is open. Candidates, untested: plan latency (0 in MuJoCo lockstep vs
+    50 ms), pusher geometry (19.5 mm sphere vs the 17.6 × 30.4 mm closed-finger block modelled as an 8.8 mm sphere),
+    the real C++ impedance controller vs the Python port, PhysX vs MuJoCo contact.
+  - **Running:** `admm_decision` = baseline / A / R144 (3 rounds, rho_scale 3^(1/3): same final G as A) × 5 seeds,
+    to separate "smaller final penalty" from "fewer projection rounds".
+
 - **2026-11-06 Direction change (user): after `combo_box` everything moves to Isaac Sim (one sim env).** Camera
   hardware from now on: a wrist bracket with **two Orbbec Gemini 305** (`docs/Franka D405 Wrist Mount.step`; designed
   for a D405, same 42×42×23 mm body). Replaces the external-ZED plan of 2026-10-30.
