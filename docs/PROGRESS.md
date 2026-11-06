@@ -19,8 +19,20 @@ Read this before starting work (and before re-investigating something "new").
   - Why A+Q loses ~0.4 from MuJoCo to Isaac is open. Candidates, untested: plan latency (0 in MuJoCo lockstep vs
     50 ms), pusher geometry (19.5 mm sphere vs the 17.6 × 30.4 mm closed-finger block modelled as an 8.8 mm sphere),
     the real C++ impedance controller vs the Python port, PhysX vs MuJoCo contact.
-  - **Running:** `admm_decision` = baseline / A / R144 (3 rounds, rho_scale 3^(1/3): same final G as A) × 5 seeds,
-    to separate "smaller final penalty" from "fewer projection rounds".
+  - **ADMM test done (`admm_decision`, 15 runs, 0 fails, 201 min): R144 (3 rounds, rho_scale 3^(1/3), final G 3×)
+    0.78 (39/50), A (1 round, final G 3×) 0.46, baseline (3 rounds, final G 27×) 0.30.** R144: 0 stalls; all 11
+    misses within 4.2 mm (median) and only miss the 0.05 rad yaw tolerance. Mean time 44.1 / 45.4 / 53.8 s.
+    - **The stall comes from the escalating ADMM penalty (rho ×3 per round → final QP at 27× G₀, pinned ×1000), not
+      from the number of rounds:** at equal final G, 3 rounds beat 1 (0.78 vs 0.46). Matches MuJoCo combo R (rho 1)
+      0.84 > A 0.66.
+    - **Refutes my "rounds flip the executed knot out of contact" reading:** R144 flips knot-0 contact → no-contact
+      more often (37 %) than the baseline (25 %) and does best. Knot-0 contact after the last round is similar
+      (0.50 vs 0.47).
+    - Batch effect: this batch ran at lower sim latency (medians 33–50 ms vs 50–67 ms in val_aq); A here 0.46 vs A+Q
+      0.56 there, baseline 0.30 vs 0.34. Compare only within a batch.
+  - Next: around R144 in Isaac: rho_scale {1.0, 1.2, 1.44, 1.73} at 3 rounds, R144+Q, and admm_iter 5 at the same
+    final G; then the yaw misses (tolerance vs yaw cost); then the MuJoCo→Isaac gap one lever at a time (latency
+    first).
 
 - **2026-11-06 Direction change (user): after `combo_box` everything moves to Isaac Sim (one sim env).** Camera
   hardware from now on: a wrist bracket with **two Orbbec Gemini 305** (`docs/Franka D405 Wrist Mount.step`; designed
