@@ -44,6 +44,7 @@ parser.add_argument("--push-pusher", choices=["rod", "fingers"], default="rod",
 parser.add_argument("--push-size", default="0.08,0.08,0.05", help="push slider x,y,z [m] (C3+ box: 0.10,0.10,0.06)")
 parser.add_argument("--push-mass", type=float, default=None, help="push slider mass [kg] (default 0.3; C3+ box 0.05)")
 parser.add_argument("--push-mu", default="", help="push: mu table,pusher (default 0.5,0.3; C3+ box 0.46,0.42)")
+parser.add_argument("--push-table", default="", help="push: table top x,y extent [m] (default 0.4,0.6; C3+ 0.6,0.8)")
 args = parser.parse_args()
 args.camera = args.camera or bool(args.camera_config) or bool(args.camera_snapshot)
 
@@ -106,7 +107,8 @@ if push_lib:
     mu = [float(x) for x in args.push_mu.split(",")] if args.push_mu else [None, None]
     push_lib["add_objects"](stage, size=[float(x) for x in args.push_size.split(",")], yaw_deg=args.push_yaw,
                             xy=[float(x) for x in args.push_xy.split(",")], pusher_kind=args.push_pusher,
-                            mass=args.push_mass, mu_table=mu[0], mu_pusher=mu[1])
+                            mass=args.push_mass, mu_table=mu[0], mu_pusher=mu[1],
+                            table_xy=[float(x) for x in args.push_table.split(",")] if args.push_table else None)
 
 # Play first and let SimulationManager initialize physics. If the ros2_control graph already
 # exists at Play, its first tick runs before physics is set up and createArticulationView fails.

@@ -22,26 +22,7 @@ TAU_MAX = np.array([87, 87, 87, 87, 12, 12, 12], dtype=float)
 JOINTS = [f"fr3_joint{i}" for i in range(1, 8)]
 
 
-@dataclass
-class Part:
-    kind: str                      # "box" (size = half extents) | "cylinder" (size = [radius, half height])
-    size: tuple
-    pos: tuple = (0.0, 0.0, 0.0)   # in the object frame; the object frame origin is at the bottom-face level + h/2
-
-
-@dataclass
-class ObjectSpec:
-    name: str
-    parts: list
-    mass: float = 0.4              # [kg]
-    mu_ground: float = 0.35        # object-table friction (sim truth)
-    mu_ee: float = 0.5             # object-pusher friction (sim truth)
-    rgba: tuple = (0.85, 0.45, 0.15, 1.0)
-    arrow: bool = False            # draw a heading arrow (body +x) on the top face; visual only
-
-    @property
-    def half_height(self) -> float:
-        return max(p.size[2] if p.kind == "box" else p.size[1] for p in self.parts)
+from objects import ObjectSpec, Part, make_object  # noqa: E402,F401  (moved 2026-11-06; re-exported)
 
 
 def arrow_boxes(length: float = 0.07, width: float = 0.005):
@@ -67,28 +48,6 @@ def _add_arrow(body, name, z, rgba, length):
         g.rgba = list(rgba)
         g.contype = g.conaffinity = 0
         g.mass = 0.0
-
-
-def make_object(kind: str, mass: float = 0.4) -> ObjectSpec:
-    if kind == "box":
-        return ObjectSpec("box", [Part("box", (0.05, 0.05, 0.03))], mass=mass)
-    if kind == "rect":
-        return ObjectSpec("rect", [Part("box", (0.08, 0.04, 0.03))], mass=mass)
-    if kind == "cylinder":
-        return ObjectSpec("cylinder", [Part("cylinder", (0.05, 0.03))], mass=mass)
-    if kind == "T":
-        # Push-T: bar 0.20 x 0.05, stem 0.05 x 0.15, origin at the bar/stem junction centroid-ish
-        return ObjectSpec("T", [Part("box", (0.10, 0.025, 0.03), (0.0, 0.05, 0.0)),
-                                Part("box", (0.025, 0.075, 0.03), (0.0, -0.05, 0.0))], mass=mass)
-    if kind == "pusht":
-        # dairlib examples/sampling_c3/urdf/push_t.sdf: two 0.16 x 0.04 x 0.04 boxes, 0.5 kg each; the crossbar
-        # (rotated 90 deg) centred at x = -0.10, the stem along x through the origin. Same file for the controller.
-        return ObjectSpec("pusht", [Part("box", (0.08, 0.02, 0.02), (0.0, 0.0, 0.0)),
-                                    Part("box", (0.02, 0.08, 0.02), (-0.10, 0.0, 0.0))], mass=mass)
-    if kind == "L":
-        return ObjectSpec("L", [Part("box", (0.08, 0.025, 0.03), (0.03, -0.055, 0.0)),
-                                Part("box", (0.025, 0.08, 0.03), (-0.025, 0.0, 0.0))], mass=mass)
-    raise ValueError(f"unknown object kind {kind}")
 
 
 @dataclass

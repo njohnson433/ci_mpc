@@ -62,8 +62,10 @@ PUSHER = "rod"
 
 
 def add_objects(stage, size=(0.08, 0.08, 0.05), yaw_deg=90.0, xy=(0.55, -0.15), pusher_kind="rod", mass=None,
-                mu_table=None, mu_pusher=None):
-    global PUSHER, SLIDER_MASS, MU_TABLE, MU_PUSHER, OBJECT_SIZE
+                mu_table=None, mu_pusher=None, table_xy=None):
+    global PUSHER, SLIDER_MASS, MU_TABLE, MU_PUSHER, OBJECT_SIZE, TABLE_SIZE
+    if table_xy is not None:     # table top extent x, y [m] (centre stays at x 0.5); C3+ goals need 0.6 x 0.8
+        TABLE_SIZE = (table_xy[0], table_xy[1], TABLE_SIZE[2])
     PUSHER = pusher_kind
     SLIDER_MASS = SLIDER_MASS if mass is None else mass
     MU_TABLE = MU_TABLE if mu_table is None else mu_table
@@ -114,6 +116,12 @@ class Poller:
         self.rod = XformPrim(HAND + "/pusher_rod") if PUSHER == "rod" else None
         self.tcp = XformPrim(HAND + "/fr3_hand_tcp")
         self.frame = 0
+        self.every, self.body = 5, None
+        if PUSHER == "fingers":     # C3+: velocities and sim time, at 30 Hz (60 app updates per sim s)
+            import omni.timeline
+            from isaacsim.core.experimental.prims import RigidPrim
+            self.every, self.body = 2, RigidPrim(SLIDER_PATH)
+            self.timeline = omni.timeline.get_timeline_interface()
 
     def poll(self):
         self.frame += 1
@@ -124,10 +132,15 @@ class Poller:
         if self.frame % 120 == 0:   # ~2 s at 60 app updates per sim s: TCP (USD frame) for kinematic checks
             tcp = np.asarray(self.tcp.get_world_poses()[0]).reshape(-1)[:3]
             print(f"[sim] TCP world {np.round(tcp, 5).tolist()} (frame {self.frame})", flush=True)
-        if self.frame % 5 == 0:
+        if self.frame % self.every == 0:
             pos, quat = self.slider.get_world_poses()  # quaternion w, x, y, z
             p = np.asarray(pos).reshape(-1)[:3].tolist()
             q = np.asarray(quat).reshape(-1)[:4].tolist()
+            out = {"cube": p, "quat_wxyz": q, "size": OBJECT_SIZE}
+            if self.body is not None:   # world-frame velocities + sim time (C3+ node state)
+                lin, ang = self.body.get_velocities()
+                out.update(lin_vel=np.asarray(lin).reshape(-1)[:3].tolist(),
+                           ang_vel=np.asarray(ang).reshape(-1)[:3].tolist(), t=float(self.timeline.get_current_time()))
             tmp = os.path.join(self.sync_dir, "object.json.tmp")
-            json.dump({"cube": p, "quat_wxyz": q, "size": OBJECT_SIZE}, open(tmp, "w"))
+            json.dump(out, open(tmp, "w"))
             os.replace(tmp, os.path.join(self.sync_dir, "object.json"))

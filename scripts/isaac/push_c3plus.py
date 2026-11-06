@@ -1,0 +1,403 @@
+#!/usr/bin/env python3
+"""C3+ box pushing in Isaac Sim with the closed gripper (ROS side; a CHECKER for run_impedance_test.sh).
+
+    PUSH=1 PUSH_PUSHER=fingers PUSH_SIZE=0.10,0.10,0.06 PUSH_MASS=0.05 PUSH_MU=0.46,0.42 PUSH_TABLE=0.6,0.8 \
+    PUSH_XY=0.5,0 PUSH_YAW=0 CAMERA_CONFIG=$PWD/ci_mpc_perception/config/wrist_mount_2x_gemini_sim.yaml \
+    CONTROLLER_CONFIG=$PWD/scripts/isaac/controller_configs/isaac_sim_controllers_spacer8.yaml \
+    CHECKER=$PWD/scripts/isaac/push_c3plus.py scripts/isaac/run_impedance_test.sh --out runs/x [--goal-seq ...]
+
+The planner is the MuJoCo C3+ port (mujoco_push: controller.SamplingC3, lcs, c3plus; pure numpy / OSQP) with the
+box preset, run unchanged:
+  - state (19): pusher centre, object quaternion (w x y z), object position, pusher velocity, object angular and
+    linear velocity (world). Planner frame = world shifted down by the table top (planner table at z 0).
+  - pusher = the closed fingertip block approximated by a sphere of radius 8.8 mm (half the pad width, hand x), centre
+    on the tool axis 0.7 mm past fr3_hand_tcp (tip z 0.1129 - 0.0088 in the hand frame; TCP at 0.1034).
+  - hand yaw: the pad faces (hand +-x) are turned to face the pushed box face (normal of the face nearest to the
+    repositioning target), only while the pusher is in the air; within +-90 deg of the start yaw (the block is
+    symmetric under 180 deg).
+Sources: pusher centre and velocity from /joint_states + Pinocchio (fr3_spacer8.urdf: the camera bracket's 8 mm ring);
+object pose, velocities and sim time from <sync>/object.json (push_scene.Poller, 30 Hz, ground truth for now).
+The solver runs in a spawned process (solves take 90-300 ms; the controller holds after 50 ms without a command),
+while this process streams the interpolated plan at --cmd-rate (sim time) on /cartesian_impedance_controller/mpc_command.
+Outputs in --out: log.jsonl (per replan), traj.npz (--traj-dt), summary.json (per-goal results as mujoco_push/run.py).
+"""
+import argparse
+import ast
+import concurrent.futures as cf
+import json
+import multiprocessing as mp
+import os
+import sys
+import time
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+MJP = os.path.join(os.path.dirname(os.path.dirname(HERE)), "mujoco_push")
+sys.path.insert(0, MJP)
+
+from c3plus import C3Options  # noqa: E402
+from controller import ControllerParams, SamplingC3  # noqa: E402
+from lcs import IPE, IPO, IQ, NX, ObjectGeometry, PlannerParams, yaw_of  # noqa: E402
+from objects import make_object  # noqa: E402
+
+ARM = [f"fr3_joint{i}" for i in range(1, 8)]
+TIP_Z, PAD_HALF, TCP_Z = 0.1129, 0.0088, 0.1034
+
+# ------------------------------------------------------------------------------------------------ solver process
+_C = {}
+
+
+def w_init(cfg):
+    pp = PlannerParams(m_obj=cfg["mass"], inertia=None, mu_ee=cfg["mu_ee"], mu_ground=cfg["mu_ground"],
+                       ee_radius=cfg["ee_radius"])
+    for k, v in cfg["over"]["pp"].items():
+        setattr(pp, k, v)
+    geom = ObjectGeometry(make_object("box", pp.m_obj), pp.n_ground)
+    _C["ctrl"] = SamplingC3(geom, pp, C3Options(**{"N": cfg["N"], "admm_iter": cfg["admm"], **cfg["over"]["c3"]}),
+                            ControllerParams(**{"n_samples_c3": cfg["samples"], "seed": cfg["seed"],
+                                                "g_scale": cfg["g_scale"], **cfg["over"]["cp"]}))
+
+
+def w_reset_goal(g, yaw):
+    _C["ctrl"].reset_goal(np.asarray(g, float), float(yaw))
+
+
+def w_cycle(x, t, last_solve):
+    """at-goal check, else one C3+ step. last_solve = previous solve's sim-time latency (for the knot timing)."""
+    c = _C["ctrl"]
+    if last_solve is not None:
+        c.record_solve_time(last_solve)
+    ep = float(np.linalg.norm(x[IPO][:2] - c.goal_xy))
+    ea = float(c.yaw_error(x))
+    if c.at_goal(x):
+        return dict(at_goal=True, pos_err=ep, ang_err=ea)
+    w0 = time.perf_counter()
+    cmd = c.step(x, t)
+    inf = cmd.info
+    return dict(at_goal=False, pos_err=ep, ang_err=ea, mode=cmd.mode, t=cmd.t, p=cmd.p, f=cmd.f,
+                repos_target=None if c.repos_target is None else np.array(c.repos_target),
+                wall_ms=(time.perf_counter() - w0) * 1e3, crossed=bool(inf.get("crossed", False)),
+                reason=inf.get("reason", ""), curr=float(inf.get("curr", np.nan)), best=float(inf.get("best", np.nan)))
+
+
+# ------------------------------------------------------------------------------------------------ helpers
+def interp(c, t):
+    """First-order hold of the plan knots (as mujoco_push/run.py): position, velocity."""
+    tk = c["t"]
+    if t <= tk[0]:
+        return c["p"][0], np.zeros(3)
+    if t >= tk[-1]:
+        return c["p"][-1], np.zeros(3)
+    i = int(np.searchsorted(tk, t, side="right") - 1)
+    a = (t - tk[i]) / (tk[i + 1] - tk[i])
+    return (1 - a) * c["p"][i] + a * c["p"][i + 1], (c["p"][i + 1] - c["p"][i]) / (tk[i + 1] - tk[i])
+
+
+def R_yaw(psi):
+    """Hand pointing down (z = -world z), hand x = (cos psi, sin psi, 0)."""
+    x = np.array([np.cos(psi), np.sin(psi), 0.0])
+    z = np.array([0.0, 0.0, -1.0])
+    return np.column_stack([x, np.cross(z, x), z])
+
+
+def mat_to_quat(R):
+    """(x, y, z, w)."""
+    w = np.sqrt(max(0.0, 1 + R[0, 0] + R[1, 1] + R[2, 2])) / 2
+    x = np.sqrt(max(0.0, 1 + R[0, 0] - R[1, 1] - R[2, 2])) / 2
+    y = np.sqrt(max(0.0, 1 - R[0, 0] + R[1, 1] - R[2, 2])) / 2
+    z = np.sqrt(max(0.0, 1 - R[0, 0] - R[1, 1] + R[2, 2])) / 2
+    x = np.copysign(x, R[2, 1] - R[1, 2])
+    y = np.copysign(y, R[0, 2] - R[2, 0])
+    z = np.copysign(z, R[1, 0] - R[0, 1])
+    q = np.array([x, y, z, w])
+    return q / np.linalg.norm(q)
+
+
+def slerp(q0, q1, s):
+    d = float(q0 @ q1)
+    if d < 0:
+        q1, d = -q1, -d
+    if d > 0.9995:
+        q = q0 + s * (q1 - q0)
+        return q / np.linalg.norm(q)
+    th = np.arccos(d)
+    return (np.sin((1 - s) * th) * q0 + np.sin(s * th) * q1) / np.sin(th)
+
+
+def wrap(a):
+    return (a + np.pi) % (2 * np.pi) - np.pi
+
+
+def face_yaw(obj_xy, obj_yaw, target_xy, psi0):
+    """Hand yaw whose pad normal (hand x) is the normal of the box face nearest to target_xy; of the two (block
+    symmetric under 180 deg) the one closest to psi0."""
+    c, s = np.cos(obj_yaw), np.sin(obj_yaw)
+    d = np.array([[c, s], [-s, c]]) @ (np.asarray(target_xy) - np.asarray(obj_xy))
+    ang = obj_yaw + (0.0 if abs(d[0]) >= abs(d[1]) else np.pi / 2)
+    return min((ang, ang + np.pi), key=lambda a: abs(wrap(a - psi0)))
+
+
+# ------------------------------------------------------------------------------------------------ main
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--sync-dir", required=True)
+    ap.add_argument("--urdf", default=os.path.expanduser("~/ci_mpc_assets/fr3_spacer8.urdf"))
+    ap.add_argument("--out", default=os.path.join(MJP, "runs", "isaac_c3plus"))
+    ap.add_argument("--goal-seq", type=float, nargs="+",
+                    default=[0.62, 0.20, np.radians(45), 0.45, -0.23, np.pi, 0.40, 0.21, np.radians(-90)],
+                    help="x y yaw triples (default: runs/sweep_box_far goals; chained, no reset)")
+    ap.add_argument("--timeout", type=float, default=60.0, help="sim seconds per goal")
+    ap.add_argument("--set", action="append", default=[], metavar="cp.KEY=VAL", help="as mujoco_push/run.py")
+    ap.add_argument("--N", type=int, default=7)
+    ap.add_argument("--admm", type=int, default=3)
+    ap.add_argument("--g-scale", type=float, default=0.1)
+    ap.add_argument("--samples", type=int, default=4)
+    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--mass", type=float, default=0.05, help="planner object mass [kg]")
+    ap.add_argument("--mu-ee", type=float, default=0.42)
+    ap.add_argument("--mu-ground", type=float, default=0.46)
+    ap.add_argument("--ee-radius", type=float, default=PAD_HALF, help="pusher sphere radius [m] (pad half width)")
+    ap.add_argument("--pusher-offset", type=float, default=TIP_Z - PAD_HALF - TCP_Z,
+                    help="pusher centre beyond fr3_hand_tcp along the tool axis [m]")
+    ap.add_argument("--table-z", type=float, default=0.2, help="table top in the world [m] (planner z = 0)")
+    ap.add_argument("--start", type=float, nargs=3, default=[0.38, 0.0, 0.10], help="pusher centre start (planner frame)")
+    ap.add_argument("--period", type=float, default=0.07, help="replanning period [sim s]")
+    ap.add_argument("--cmd-rate", type=float, default=200.0, help="command rate [Hz sim]")
+    ap.add_argument("--traj-dt", type=float, default=0.05)
+    ap.add_argument("--yaw-air", type=float, default=0.03, help="turn the hand only above z_push + this [m]")
+    a = ap.parse_args()
+    os.makedirs(a.out, exist_ok=True)
+
+    over = {"cp": {}, "c3": {}, "pp": {}}
+    for s in a.set:
+        k, v = s.split("=", 1)
+        grp, key = k.split(".", 1)
+        try:
+            v = ast.literal_eval(v)
+        except (ValueError, SyntaxError):
+            pass
+        over[grp][key] = v
+    for grp, cls in (("cp", ControllerParams), ("c3", C3Options), ("pp", PlannerParams)):
+        bad = set(over[grp]) - set(cls.__dataclass_fields__)
+        assert not bad, f"--set: unknown {grp} fields {bad}"
+    goals = [(np.array(a.goal_seq[i:i + 2]), a.goal_seq[i + 2]) for i in range(0, len(a.goal_seq), 3)]
+    cfg = dict(mass=a.mass, mu_ee=a.mu_ee, mu_ground=a.mu_ground, ee_radius=a.ee_radius, N=a.N, admm=a.admm,
+               samples=a.samples, seed=a.seed, g_scale=a.g_scale, over=over)
+    z_push = ControllerParams(**over["cp"]).z_push
+    pool = cf.ProcessPoolExecutor(max_workers=1, mp_context=mp.get_context("spawn"), initializer=w_init,
+                                  initargs=(cfg,))
+
+    import pinocchio as pin
+    import rclpy
+    from ci_mpc_msgs.msg import MpcCommand
+    from rclpy.parameter import Parameter
+    from sensor_msgs.msg import JointState
+
+    full = pin.buildModelFromUrdf(a.urdf)
+    lock = [full.getJointId(n) for n in full.names if n.startswith("fr3_finger")]
+    model = pin.buildReducedModel(full, lock, pin.neutral(full)) if lock else full
+    data = model.createData()
+    fid = model.getFrameId("fr3_hand_tcp")
+    qidx = [model.idx_qs[model.getJointId(n)] for n in ARM]
+
+    rclpy.init()
+    node = rclpy.create_node("push_c3plus", parameter_overrides=[Parameter("use_sim_time", value=True)])
+    js = {}
+    node.create_subscription(JointState, "/joint_states",
+                             lambda m: js.update(zip(m.name, zip(m.position, m.velocity or [0.0] * len(m.name)))), 10)
+    pub = node.create_publisher(MpcCommand, "/cartesian_impedance_controller/mpc_command", 10)
+
+    def now():
+        return node.get_clock().now().nanoseconds * 1e-9
+
+    def ee_state():
+        if not all(n in js for n in ARM):
+            return None
+        q = pin.neutral(model)
+        dq = np.zeros(model.nv)
+        for n, i in zip(ARM, qidx):
+            q[i], dq[i] = js[n]
+        pin.forwardKinematics(model, data, q, dq)
+        pin.updateFramePlacements(model, data)
+        M = data.oMf[fid]
+        J = pin.getFrameJacobian(model, data, fid, pin.LOCAL_WORLD_ALIGNED)
+        R = M.rotation
+        p = M.translation + R[:, 2] * a.pusher_offset
+        w = J[3:] @ dq
+        v = J[:3] @ dq + np.cross(w, R[:, 2] * a.pusher_offset)
+        return p, v, R
+
+    obj_path = os.path.join(a.sync_dir, "object.json")
+
+    def obj_state():
+        try:
+            o = json.load(open(obj_path))
+        except (OSError, ValueError):
+            return None
+        if "lin_vel" not in o:
+            return None
+        return o
+
+    def state():
+        e, o = ee_state(), obj_state()
+        if e is None or o is None:
+            return None, None
+        p, v, R = e
+        x = np.zeros(NX)
+        x[0:3] = p - [0, 0, a.table_z]
+        x[3:7] = o["quat_wxyz"]
+        x[7:10] = np.array(o["cube"]) - [0, 0, a.table_z]
+        x[10:13] = v
+        x[13:16] = o["ang_vel"]
+        x[16:19] = o["lin_vel"]
+        return x, R
+
+    def publish(p_centre, v, R_des, integral):
+        m = MpcCommand()
+        m.header.stamp = node.get_clock().now().to_msg()
+        tcp = p_centre + [0, 0, a.table_z] - R_des[:, 2] * a.pusher_offset
+        m.pose.position.x, m.pose.position.y, m.pose.position.z = (float(c) for c in tcp)
+        qx, qy, qz, qw = mat_to_quat(R_des)
+        m.pose.orientation.x, m.pose.orientation.y, m.pose.orientation.z, m.pose.orientation.w = qx, qy, qz, qw
+        m.twist.linear.x, m.twist.linear.y, m.twist.linear.z = (float(c) for c in v)
+        m.stiffness = [0.0] * 6
+        m.damping = [0.0] * 6
+        m.integral_enabled = bool(integral)
+        pub.publish(m)
+
+    # ---- bring-up as scripts/check_impedance_tracking.py: Controller Manager -> joint_state_broadcaster ->
+    # Isaac's home_done -> cartesian_impedance_controller (Isaac boots ~1.5 min)
+    import subprocess
+
+    from controller_manager_msgs.srv import ListControllers
+
+    def ros2_control(name):
+        r = subprocess.run(["ros2", "control", "load_controller", "--set-state", "active", name],
+                           capture_output=True, text=True, timeout=120)
+        out = (r.stdout + r.stderr).strip()
+        print(f"push_c3plus: load {name}: {out[-200:]}", flush=True)
+        return r.returncode == 0 and "rror" not in out
+
+    cli = node.create_client(ListControllers, "/controller_manager/list_controllers")
+    if not cli.wait_for_service(timeout_sec=600) or not ros2_control("joint_state_broadcaster"):
+        print("push_c3plus: FAIL controller manager / joint_state_broadcaster", flush=True)
+        return 2
+    t_wall0 = time.time()
+    while not os.path.exists(os.path.join(a.sync_dir, "home_done")) and time.time() - t_wall0 < 300:
+        rclpy.spin_once(node, timeout_sec=0.05)
+    for _ in range(40):
+        rclpy.spin_once(node, timeout_sec=0.05)
+    if not ros2_control("cartesian_impedance_controller"):
+        return 2
+    t_wall0 = time.time()
+    x = None
+    while x is None and time.time() - t_wall0 < 60:
+        rclpy.spin_once(node, timeout_sec=0.05)
+        x, R0 = state()
+    if x is None:
+        print("push_c3plus: no joint state / object.json (PUSH_PUSHER=fingers?)", flush=True)
+        return 2
+    psi0 = float(np.arctan2(R0[1, 0], R0[0, 0]))
+    psi = face_yaw(x[IPO][:2], yaw_of(x[IQ]), np.array(a.start[:2]), psi0)
+    print(f"push_c3plus: start yaw {np.degrees(psi0):.1f} deg -> {np.degrees(psi):.1f} deg; box at "
+          f"{np.round(x[IPO], 3).tolist()}, yaw {np.degrees(yaw_of(x[IQ])):.1f} deg", flush=True)
+
+    # ---- approach: min-jerk + slerp to the start pose (integral on)
+    p0, q_0, q_1 = x[IPE].copy(), mat_to_quat(R0), mat_to_quat(R_yaw(psi))
+    p1, T = np.array(a.start), 4.0
+    t0 = now()
+    while True:
+        rclpy.spin_once(node, timeout_sec=0.002)
+        s = min(1.0, (now() - t0) / T)
+        h = 10 * s ** 3 - 15 * s ** 4 + 6 * s ** 5
+        qd = slerp(q_0, q_1, h)
+        xq, yq, zq, wq = qd
+        Rd = np.array([[1 - 2 * (yq * yq + zq * zq), 2 * (xq * yq - zq * wq), 2 * (xq * zq + yq * wq)],
+                       [2 * (xq * yq + zq * wq), 1 - 2 * (xq * xq + zq * zq), 2 * (yq * zq - xq * wq)],
+                       [2 * (xq * zq - yq * wq), 2 * (yq * zq + xq * wq), 1 - 2 * (xq * xq + yq * yq)]])
+        publish(p0 + (p1 - p0) * h, np.zeros(3), Rd, True)
+        if now() - t0 > T + 1.0:
+            break
+    x, _ = state()
+    print(f"push_c3plus: at start, pusher {np.round(x[IPE], 4).tolist()} (target {a.start})", flush=True)
+
+    # ---- C3+ loop
+    log_fh = open(os.path.join(a.out, "log.jsonl"), "w")
+    tj = {k: [] for k in ("t", "goal", "t_goal", "obj", "yaw", "ee", "pd", "mode", "pos_err", "ang_err", "psi")}
+    results = []
+    gi = 0
+    pool.submit(w_reset_goal, *goals[0]).result()
+    t_goal0 = now()
+    fut, fut_t, last_solve = None, None, None
+    cmd = dict(mode="hold", t=np.array([now()]), p=x[IPE][None].copy(), f=np.zeros((1, 3)))
+    psi_pending = None
+    next_solve, next_pub, next_tj = now(), now(), now()
+    while gi < len(goals):
+        rclpy.spin_once(node, timeout_sec=0.001)
+        t = now()
+        if fut is not None and fut.done():
+            r = fut.result()
+            last_solve = t - fut_t
+            fut = None
+            if r["at_goal"] or t - t_goal0 > a.timeout:
+                ok = bool(r["at_goal"])
+                results.append(dict(goal=gi, success=ok, time=t - t_goal0, pos_err=r["pos_err"], ang_err=r["ang_err"]))
+                print(f"push_c3plus: goal {gi} {'reached' if ok else 'TIMEOUT'} in {t - t_goal0:.1f} s sim, "
+                      f"err {r['pos_err'] * 1e3:.1f} mm / {r['ang_err']:.3f} rad", flush=True)
+                gi += 1
+                if gi >= len(goals):
+                    break
+                pool.submit(w_reset_goal, *goals[gi]).result()
+                t_goal0, last_solve = now(), None
+            else:
+                cmd = r
+                if r["mode"] == "repos" and r["repos_target"] is not None:
+                    xs, _ = state()
+                    psi_new = face_yaw(xs[IPO][:2], yaw_of(xs[IQ]), r["repos_target"][:2], psi0)
+                    if abs(wrap(psi_new - psi)) > np.radians(2):
+                        psi_pending = psi_new
+                log_fh.write(json.dumps(dict(t=fut_t, goal=gi, mode=r["mode"], pos_err=r["pos_err"],
+                                             ang_err=r["ang_err"], wall_ms=r["wall_ms"], solve_sim=last_solve,
+                                             crossed=r["crossed"], reason=r["reason"], curr=r["curr"], best=r["best"],
+                                             psi=psi)) + "\n")
+        if fut is None and t >= next_solve:
+            xs, _ = state()
+            if xs is not None:
+                fut, fut_t = pool.submit(w_cycle, xs, t, last_solve), t
+                next_solve = t + a.period
+        if t >= next_pub:
+            p, v = interp(cmd, t)
+            xs, _ = state()
+            if psi_pending is not None and xs is not None and xs[IPE][2] > z_push + a.yaw_air:
+                psi, psi_pending = psi_pending, None
+            publish(p, v, R_yaw(psi), cmd["mode"] == "hold")
+            next_pub = max(next_pub + 1.0 / a.cmd_rate, t)
+            if t >= next_tj and xs is not None:
+                g, gyaw = goals[gi]
+                for k, val in (("t", t), ("goal", gi), ("t_goal", t - t_goal0), ("obj", xs[IPO].copy()),
+                               ("yaw", float(yaw_of(xs[IQ]))), ("ee", xs[IPE].copy()), ("pd", np.array(p)),
+                               ("mode", {"c3": 0, "repos": 1}.get(cmd["mode"], -1)),
+                               ("pos_err", float(np.linalg.norm(xs[IPO][:2] - g))),
+                               ("ang_err", float(abs(wrap(yaw_of(xs[IQ]) - gyaw)))), ("psi", psi)):
+                    tj[k].append(val)
+                next_tj = t + a.traj_dt
+    log_fh.close()
+    np.savez(os.path.join(a.out, "traj.npz"), **{k: np.array(v) for k, v in tj.items()})
+    n_ok = sum(r["success"] for r in results)
+    times = [r["time"] for r in results if r["success"]]
+    json.dump(dict(args=vars(a), results=results), open(os.path.join(a.out, "summary.json"), "w"), indent=1)
+    print(f"SUMMARY isaac c3plus box: {n_ok}/{len(results)} goals, mean time "
+          f"{np.mean(times) if times else float('nan'):.1f} s sim, wall {time.time() - t_wall0:.0f} s -> {a.out}",
+          flush=True)
+    # hold where we are
+    x, _ = state()
+    for _ in range(50):
+        rclpy.spin_once(node, timeout_sec=0.002)
+        publish(x[IPE] + [0, 0, 0.05], np.zeros(3), R_yaw(psi), True)
+    pool.shutdown(cancel_futures=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

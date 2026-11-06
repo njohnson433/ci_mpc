@@ -20,7 +20,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from scene import ObjectSpec
+from objects import ObjectSpec
 
 G = 9.81
 NX, NU = 19, 3
