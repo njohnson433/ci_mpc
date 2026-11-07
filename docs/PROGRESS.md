@@ -65,7 +65,13 @@ Read this before starting work (and before re-investigating something "new").
     - **FR3 reach at table height (spacer URDF, hand down, TCP z 0.230, damped-LS IK, 8 yaws):** r 0.78 all yaws,
       r 0.80 none. So 0.75 leaves 3 cm unused; the r 0.81 face is out of reach for the real robot too.
     - Queued after `rho_up`: `reach78` = R173 vs R173+RL78 (`cp.radius_lim=(0.28,0.78)`), 5 seeds.
-  - Next: `rho_up` (R173 reference, R200, R250; 15 runs) → pick the default rho; `reach78`; if the corner still fails,
+  - **`rho_up` done (2026-11-07, 15 runs, 0 fails, 212 min, 3 parallel): R173 0.78 (39/50; seeds 8,9,9,8,5; 0 stalls),
+    R200 (final G 8×) 0.84 (42/50; 8,8,8,10,8; 0 stalls), R250 (15.6×) 0.34 (17/50; 22 stalls).** R173 reproduces
+    (0.82 in rho_sweep → 0.78 here). Plateau rho 1.44–2.0 (final G 3–8×, 0.76–0.84, differences within seed noise),
+    then a cliff between 8× and 15.6× back to the baseline's stall regime (27× → 0.30). **Default: rho_scale 1.73**
+    (middle of the plateau, ×1.15 margin to its ends in rho, no stalls in 100 runs); R200 is not better beyond noise and
+    sits closer to the cliff. Goal 7 still the most frequent miss at all plateau values (reach78 running).
+  - Next: `reach78`; if the corner still fails,
     keep the box away from the reach edge (object-radius cost / goal sanity check); the yaw misses; the MuJoCo→Isaac
     gap one lever at a time (latency first).
 
