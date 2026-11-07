@@ -30,9 +30,36 @@ Read this before starting work (and before re-investigating something "new").
       (0.50 vs 0.47).
     - Batch effect: this batch ran at lower sim latency (medians 33–50 ms vs 50–67 ms in val_aq); A here 0.46 vs A+Q
       0.56 there, baseline 0.30 vs 0.34. Compare only within a batch.
-  - Next: around R144 in Isaac: rho_scale {1.0, 1.2, 1.44, 1.73} at 3 rounds, R144+Q, and admm_iter 5 at the same
-    final G; then the yaw misses (tolerance vs yaw cost); then the MuJoCo→Isaac gap one lever at a time (latency
-    first).
+  - **rho sweep done (`rho_sweep`, 2026-11-07, 29/30 runs, 410 min, 3 parallel from run 12: a foreign 12.6 GB GPU job
+    (`pixel_spot/e2e_spot.py`) OOM-killed R100/s2 at boot, so R100 has 4 seeds). Success at 5 mm / 0.05 rad, rho_scale at
+    3 rounds (final G = rho³):**
+
+    | config | final G | success | per seed | stall / other | mean time s |
+    |---|---|---|---|---|---|
+    | R100 | 1× | 0.25 (10/40) | 4,1,5,0 | 11 / 19 | 57.3 |
+    | R120 | 1.7× | 0.70 (35/50) | 8,6,7,7,7 | 7 / 8 | 48.6 |
+    | R144 | 3× | 0.76 (38/50) | 7,9,9,5,8 | 2 / 10 | 42.9 |
+    | R173 | 5.2× | **0.82** (41/50) | 7,9,9,8,8 | 1 / 8 | 40.3 |
+    | (baseline, admm_decision) | 27× | 0.30 | | | |
+    | R144+Q | 3× | 0.24 (12/50) | 1,5,2,1,3 | 24 / 14 | 55.2 |
+    | I5R125 (5 rounds) | 3× | 0.58 (29/50) | 6,6,6,4,7 | 15 / 6 | 45.2 |
+
+    - **Some escalation is needed, but not 27×.** Without growth (R100) the final QP is weakly pinned and the push
+      stalls / wanders (0.25). From 3× to 5× it saturates (R144 and R173 differ by 3 goals, within seed noise ±1–2),
+      and at 27× (baseline) the stall comes back. Optimum between ~3× and <27×: R200 / R250 running (`rho_up`).
+    - **Q (g_ratio 20) is harmful once the rounds work:** R144+Q 0.24 vs R144 0.76, 24 stalls. Logging shows the
+      mechanism: Q makes round 1 almost always contact (knot-0 0.90) and then 75 % of endgame replans flip contact →
+      no-contact by round 3 (R144: 37 %); knot-0 contact after the last round falls to 0.18 near the goal. So in
+      MuJoCo Q only compensated for the 1-round case (A+Q); drop Q from the default.
+    - **5 rounds at the same final G lose to 3** (0.58 vs 0.76, 15 stalls): the extra rounds push knot-0 back into
+      contact near the goal (0.27 → 0.91 over rounds 2–5) — over-committed contact in the endgame stalls just like
+      too little. Number of rounds is not a free knob; 3 kept.
+    - **Remaining failures at R144/R173 are concentrated on goals 5 and 7** (7 fails on goal 7 across both, errors
+      50–260 mm and 0.3–1.4 rad: no progress, not stalls); goals 0–4 never fail. Goals 5/7 are the far +x / −y corner
+      (≈(0.61, −0.23), 25–26 cm, yaw −0.9 / −1.3). Suspect reach / wrist-yaw limit or a repositioning loop
+      (repos/goal ≈10); not investigated yet.
+  - Next: `rho_up` (R173 reference, R200, R250; 15 runs) → pick the default rho; then goal 5/7 failure mode; the yaw
+    misses; the MuJoCo→Isaac gap one lever at a time (latency first).
 
 - **2026-11-06 Direction change (user): after `combo_box` everything moves to Isaac Sim (one sim env).** Camera
   hardware from now on: a wrist bracket with **two Orbbec Gemini 305** (`docs/Franka D405 Wrist Mount.step`; designed

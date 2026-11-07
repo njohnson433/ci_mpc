@@ -35,6 +35,10 @@ CONFIGS = {
     "R173": ["--set", "c3.rho_scale=1.73"],
     "R144+Q": ["--set", "c3.rho_scale=1.4422", "--set", "cp.g_ratio=20.0"],
     "I5R125": ["--set", "c3.admm_iter=5", "--set", "c3.rho_scale=1.2457"],
+    # above R173 (rho_sweep 2026-11-07: R173 0.82 >= R144 0.76 > R120 0.70 >> R100 0.25; baseline rho 3 = 0.30): is the
+    # optimum between 1.73 and 3? final G = 8 / 15.6 x G0
+    "R200": ["--set", "c3.rho_scale=2.0"],
+    "R250": ["--set", "c3.rho_scale=2.5"],
 }
 COMMON = ["--goals-from", "configs_combo", "--reset-per-goal", "--timeout", "60",
           "--set", "cp.pos_tol=0.005", "--set", "cp.ang_tol=0.05"]
