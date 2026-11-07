@@ -88,7 +88,28 @@ Read this before starting work (and before re-investigating something "new").
       then the start move repeats. Tested (forced, `--reset-tol 0.0001`): ack, start reached to 0.5 mm.
     - Running: `reach78b` (R173 vs R173+RL78, seeds 5–9, with re-home + joint logs) → RL78 decision on 10 seeds and
       the stuck configuration from `reset_events`.
-  - Next: `reach78b`; if the corner still fails,
+  - **`reach78b` done (seeds 5–9, re-home on, 127 min): R173 0.82 (41/50; 8,8,8,9,8), R173+RL78 0.88 (44/50;
+    9,9,8,9,9).** Over 10 seeds without stuck goals: RL78 0.86 (80/93) vs R173 0.79 (79/100), ≈1.2 SE — favourable,
+    not decisive. 6 re-homes (RL78 5, R173 1), all recovered (≤ 1 mm after).
+    - **Root cause of the stuck resets: free null-space drift.** q at the stuck events, e.g. [−0.02, 1.35, 2.89,
+      −0.12, −2.87, 1.16, 0.80] (q3 / q5 at ±2.9, q4 at its −0.12 limit = arm fully stretched, cannot pull back)
+      or q1 ±1.2 with q3 / q5 ±1. Over every reach78b run max |q − home| reaches 2.9 rad on q1 and q3 (the FR3
+      self-motion), also for R173. The C++ controller has no posture term (commented out; only optional
+      `nullspace_damping`, 0 in sim). Real-robot relevant: same controller.
+    - **Controller change (opt-in, default off = unchanged):** `nullspace_posture_stiffness` (Nm/rad) +
+      `nullspace_q_d` (7 values; default the joint pose at activation): τ_ns = N (k (q_d − q) − d q̇), d =
+      `nullspace_damping` or 2√k. Sim configs `isaac_sim_controllers_spacer8_posture{5,20}.yaml`; batch configs
+      `R173+RL78+P5/P20` (per-config `CONFIG_ENV`).
+    - **First K 20 test failed (0/10): the projector leaked.** Hand 17–20 mm off pd (static, joints frozen), 24 mm
+      too high in C3, task force at its 18 N clamp. Cause: `pseudoInverse` damps with λ 0.2, comparable to J's
+      singular values (~0.3–1) → N ≠ exact projector, ~30 % of the posture torque reaches the task. Fix: λ 0.01 when
+      the posture spring is on (damping-only path keeps 0.2). Controller commit `bd47fa4` (local; **push to
+      `isaac-sim-pinocchio` blocked by the auto-mode classifier, needs the user**), `patches/` regenerated.
+    - **Fixed build, 1 seed, 30 s timeout, RL78:** K 0 1/10 (q1/q3 drift 2.9, 1 re-home), K 5 5/10 (drift 0.58/0.41,
+      tracking median 2.2 mm), K 20 3/10 (0.60/0.46, 2.2 mm); 0 re-homes with the spring. q2/q4 still move 1.6–1.8
+      (needed by the task).
+  - Running: `posture` batch (RL78 at K 0 / 5 / 20, seeds 5–9, 15 runs).
+  - Next: `posture` → default K; if the corner still fails,
     keep the box away from the reach edge (object-radius cost / goal sanity check); the yaw misses; the MuJoCo→Isaac
     gap one lever at a time (latency first).
 

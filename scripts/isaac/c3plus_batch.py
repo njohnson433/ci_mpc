@@ -42,6 +42,15 @@ CONFIGS = {
     # goals 5/7 fail with the box past r 0.73 from the base: dairlib radius_lim 0.75 rejects every sample on the faces that
     # push it back; the FR3 (spacer, hand down, table z 0.2) reaches r 0.78 at all yaws, none at 0.80 (2026-11-07 IK)
     "R173+RL78": ["--set", "c3.rho_scale=1.73", "--set", "cp.radius_lim=(0.28,0.78)"],
+    # + null-space posture spring in the impedance controller (opt-in nullspace_posture_stiffness, Nm/rad): the stuck
+    # resets (reach78b reset_events) had the self-motion drifted to joint limits (q4 at -0.12, q3/q5 at +-2.9)
+    "R173+RL78+P5": ["--set", "c3.rho_scale=1.73", "--set", "cp.radius_lim=(0.28,0.78)"],
+    "R173+RL78+P20": ["--set", "c3.rho_scale=1.73", "--set", "cp.radius_lim=(0.28,0.78)"],
+}
+CC = os.path.join(HERE, "controller_configs")
+CONFIG_ENV = {   # per-config environment overrides (on top of ENV)
+    "R173+RL78+P5": dict(CONTROLLER_CONFIG=os.path.join(CC, "isaac_sim_controllers_spacer8_posture5.yaml")),
+    "R173+RL78+P20": dict(CONTROLLER_CONFIG=os.path.join(CC, "isaac_sim_controllers_spacer8_posture20.yaml")),
 }
 COMMON = ["--goals-from", "configs_combo", "--reset-per-goal", "--timeout", "60",
           "--set", "cp.pos_tol=0.005", "--set", "cp.ang_tol=0.05"]
@@ -66,7 +75,7 @@ def main():
     mp_file = os.path.join(out, "max_parallel")
     if not os.path.exists(mp_file):
         open(mp_file, "w").write(f"{a.parallel}\n")
-    json.dump({c: COMMON + CONFIGS[c] for c in a.configs}, open(os.path.join(out, "jobs.json"), "w"), indent=1)
+    json.dump({c: COMMON + CONFIGS[c] + [f"{k}={v}" for k, v in CONFIG_ENV.get(c, {}).items()] for c in a.configs}, open(os.path.join(out, "jobs.json"), "w"), indent=1)
     jobs = [(c, s) for s in a.seeds for c in a.configs]
     todo = [j for j in jobs if not os.path.exists(os.path.join(out, j[0], f"s{j[1]}", "summary.json"))]
     log = open(os.path.join(out, "batch.log"), "a")
@@ -110,7 +119,7 @@ def main():
             slot = free_slots.pop(0)
             rd = os.path.join(out, c, f"s{s}")
             os.makedirs(rd, exist_ok=True)
-            env = dict(os.environ, **ENV, ROS_DOMAIN_ID=str(60 + slot), LOG=os.path.join(rd, "isaac.log"))
+            env = dict(os.environ, **{**ENV, **CONFIG_ENV.get(c, {})}, ROS_DOMAIN_ID=str(60 + slot), LOG=os.path.join(rd, "isaac.log"))
             cmd = [os.path.join(HERE, "run_impedance_test.sh"), "--out", rd, "--seed", str(s), *COMMON, *CONFIGS[c]]
             fh = open(os.path.join(rd, "run.log"), "w")
             fh.write(" ".join(cmd) + "\n")

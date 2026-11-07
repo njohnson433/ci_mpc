@@ -1,7 +1,7 @@
 From 8b4a7e26233de0ecf96989198f05eead07b242a0 Mon Sep 17 00:00:00 2001
 From: Nils Johnson <njohnson@ethz.ch>
 Date: Thu, 22 Oct 2026 11:27:20 +0200
-Subject: [PATCH 01/13] Pinocchio model source so the controller runs in Isaac
+Subject: [PATCH 01/14] Pinocchio model source so the controller runs in Isaac
  Sim
 
 model_source param (franka | pinocchio), optional input server, rate-independent
@@ -686,7 +686,7 @@ index 0000000..54b211a
 From ad90645480042edc63650cfd4afca5cdd261bf7e Mon Sep 17 00:00:00 2001
 From: Nils Johnson <njohnson@ethz.ch>
 Date: Thu, 22 Oct 2026 12:34:36 +0200
-Subject: [PATCH 02/13] Optional nullspace damping; Isaac config documents it
+Subject: [PATCH 02/14] Optional nullspace damping; Isaac config documents it
  as off
 
 - New parameter nullspace_damping [Nms/rad], default 0 (unchanged behavior):
@@ -770,7 +770,7 @@ index 2b2ee40..a97308b 100644
 From 0fe0271f4e82d4e5ebedbf35a5be34478d56a83a Mon Sep 17 00:00:00 2001
 From: Nils Johnson <njohnson@ethz.ch>
 Date: Thu, 22 Oct 2026 14:37:06 +0200
-Subject: [PATCH 03/13] Friction compensation and integrator as parameters
+Subject: [PATCH 03/14] Friction compensation and integrator as parameters
  (defaults unchanged)
 
 - integrator_weights / integrator_limits replace the hard-coded integral
@@ -956,7 +956,7 @@ index a97308b..1c6d626 100644
 From acc11b205e5d2750350b03179055f5ea90e1a846 Mon Sep 17 00:00:00 2001
 From: Nils Johnson <njohnson@ethz.ch>
 Date: Thu, 22 Oct 2026 15:04:02 +0200
-Subject: [PATCH 04/13] Conditional integration (anti-windup) as parameters;
+Subject: [PATCH 04/14] Conditional integration (anti-windup) as parameters;
  Isaac config uses it
 
 - integrator_windows, integrator_velocity_window, integrator_freeze_on_saturation,
@@ -1100,7 +1100,7 @@ index 1c6d626..639f311 100644
 From e6d5f8de57c0f76457c60dd36a908dd26270758d Mon Sep 17 00:00:00 2001
 From: Nils Johnson <njohnson@ethz.ch>
 Date: Thu, 22 Oct 2026 15:23:21 +0200
-Subject: [PATCH 05/13] MPC tracking interface (ci_mpc_msgs/MpcCommand)
+Subject: [PATCH 05/14] MPC tracking interface (ci_mpc_msgs/MpcCommand)
 
 - Subscribes /cartesian_impedance_controller/mpc_command through a realtime
   buffer. The newest command sets the pose directly (no reference filter),
@@ -1343,7 +1343,7 @@ index 639f311..5768c51 100644
 From 916e4dba2e1e5e7afff8853cd9c5c0be8011d3b5 Mon Sep 17 00:00:00 2001
 From: Nils Johnson <njohnson@ethz.ch>
 Date: Thu, 22 Oct 2026 15:46:37 +0200
-Subject: [PATCH 06/13] Optional joint armature in the Pinocchio model
+Subject: [PATCH 06/14] Optional joint armature in the Pinocchio model
 
 Parameter `armature` (7 values, default none): rotor inertia added to the
 mass matrix (Lambda, critical damping). Tested with the stage-1 MPC in sim:
@@ -1443,7 +1443,7 @@ index 8839acf..aa79ffd 100644
 From 153c12b96b8765e2c432e72beb2353e5765f234e Mon Sep 17 00:00:00 2001
 From: Nils Johnson <njohnson@ethz.ch>
 Date: Fri, 23 Oct 2026 13:42:28 +0200
-Subject: [PATCH 07/13] External wrench estimate: momentum observer on measured
+Subject: [PATCH 07/14] External wrench estimate: momentum observer on measured
  link torques (or commanded), ~/external_wrench
 
 Franka sign convention, fed into F_ext. Optional gravity (real FR3), observer-only armature, sim torque sensor
@@ -1763,7 +1763,7 @@ index aa79ffd..fe89454 100644
 From e56a1c5afbb27b498e0bc8c33e42fe81a7f699c3 Mon Sep 17 00:00:00 2001
 From: Nils Johnson <njohnson@ethz.ch>
 Date: Tue, 27 Oct 2026 15:14:12 +0100
-Subject: [PATCH 08/13] real_robot_controllers.yaml: full parameter set for the
+Subject: [PATCH 08/14] real_robot_controllers.yaml: full parameter set for the
  real FR3 (franka model, no friction compensation, input server off, Isaac
  integral settings)
 
@@ -1813,7 +1813,7 @@ index fd766c0..148007c 100644
 From d09356ac33c96ac785e4edb0a4333111e4faeb64 Mon Sep 17 00:00:00 2001
 From: Nils Johnson <njohnson@ethz.ch>
 Date: Wed, 28 Oct 2026 17:01:01 +0100
-Subject: [PATCH 09/13] Parameters: per-joint friction values, joint torque
+Subject: [PATCH 09/14] Parameters: per-joint friction values, joint torque
  offset, rotational damping scale / z floor; real config: half rotational
  damping
 
@@ -1920,7 +1920,7 @@ index f0a1e3a..b5fbc20 100644
 From 5c5749e3bd2172dbd23cbb51880aeb6dc4fc56f1 Mon Sep 17 00:00:00 2001
 From: Nils Johnson <njohnson@ethz.ch>
 Date: Wed, 28 Oct 2026 17:36:04 +0100
-Subject: [PATCH 10/13] Momentum observer on the real arm (model_source
+Subject: [PATCH 10/14] Momentum observer on the real arm (model_source
  franka): Pinocchio side model, franka mass / gravity; reset on activation
 
 observer_side_model (default false). Real config enables it. Isaac regression: run_impedance_test hold / reach PASS.
@@ -2041,7 +2041,7 @@ index b5fbc20..86bfd19 100644
 From 347044fd233d3f4425747bdc81373d1d55e9f6a6 Mon Sep 17 00:00:00 2001
 From: Nils Johnson <njohnson@ethz.ch>
 Date: Wed, 28 Oct 2026 17:38:15 +0100
-Subject: [PATCH 11/13] Hybrid friction compensation: velocity direction while
+Subject: [PATCH 11/14] Hybrid friction compensation: velocity direction while
  moving, torque direction (friction_scale_rest) at rest
 
 Real FR3 2026-10-28: velocity 0.75 tracks best, coulomb 0.5 halves the breakaway but wobbles in motion.
@@ -2120,7 +2120,7 @@ index 86bfd19..cc9288b 100644
 From 6bcebfa2028bf73a1a29777f519f8deb03802a1c Mon Sep 17 00:00:00 2001
 From: Nils Johnson <njohnson@ethz.ch>
 Date: Thu, 29 Oct 2026 08:53:50 +0100
-Subject: [PATCH 12/13] Real FR3 default: hybrid friction compensation (0.75
+Subject: [PATCH 12/14] Real FR3 default: hybrid friction compensation (0.75
  moving / 0.5 at rest, also in contact), identified joint values
 
 User decision 2026-10-29. Evidence, realfric Isaac scene vs no compensation: D1 30/30 vs 10/10 (16.9 vs 16.0 s);
@@ -2167,7 +2167,7 @@ index 4906306..dbb37a4 100644
 From 0bdcaf136f9f53b47bbd964ca8193353aa784cb3 Mon Sep 17 00:00:00 2001
 From: Nils Johnson <njohnson@ethz.ch>
 Date: Thu, 29 Oct 2026 16:34:08 +0100
-Subject: [PATCH 13/13] Real FR3: nullspace_damping 2.0 (hybrid compensation
+Subject: [PATCH 13/14] Real FR3: nullspace_damping 2.0 (hybrid compensation
  let the elbow swing at 1.7 Hz, 12 mrad; now 0.02 mrad)
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
@@ -2190,6 +2190,114 @@ index dbb37a4..1aa3713 100644
      observer_gain: 30.0
      observer_torque_source: measured
      observer_gravity: false
+-- 
+2.34.1
+
+
+From bd47fa4ab8e52ac6f9d9be41d4b284676de13b37 Mon Sep 17 00:00:00 2001
+From: Nils <njohnson@ethz.ch>
+Date: Sat, 7 Nov 2026 12:09:26 +0100
+Subject: [PATCH 14/14] Opt-in nullspace posture spring
+ (nullspace_posture_stiffness, nullspace_q_d), default off
+
+Without a posture term the self-motion drifts freely: in Isaac pushing, q1/q3 reached +-2.9 rad and q4 its
+-0.12 limit (arm stretched, cannot retract). tau_ns = N (k (q_d - q) - d dq), d = nullspace_damping or 2 sqrt(k);
+q_d defaults to the joint pose at activation. With the spring on, the projector uses a pseudo-inverse with
+lambda 0.01 (lambda 0.2 leaked ~30 % into the task: 17 mm static error at k 20). Damping-only path unchanged.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../cartesian_impedance_controller.hpp        |  5 +++
+ src/cartesian_impedance_controller.cpp        | 31 ++++++++++++++++---
+ 2 files changed, 31 insertions(+), 5 deletions(-)
+
+diff --git a/include/cartesian_impedance_control/cartesian_impedance_controller.hpp b/include/cartesian_impedance_control/cartesian_impedance_controller.hpp
+index e8a8283..d926599 100644
+--- a/include/cartesian_impedance_control/cartesian_impedance_controller.hpp
++++ b/include/cartesian_impedance_control/cartesian_impedance_controller.hpp
+@@ -172,6 +172,11 @@ public:
+     // Joint-space damping projected into the nullspace [Nms/rad]. 0 = off (real robot: joint
+     // friction damps the self-motion). The sim has no joint friction, so the elbow/wrist drift.
+     double nullspace_damping_{0.0};
++    // Joint posture spring in the nullspace [Nm/rad]. 0 = off (default, unchanged behaviour). Target: nullspace_q_d
++    // (7 values) or the joint pose at activation.
++    double nullspace_posture_stiffness_{0.0};
++    std::vector<double> nullspace_q_d_param_;
++    Eigen::Matrix<double, 7, 1> q_posture_d_ = Eigen::Matrix<double, 7, 1>::Zero();
+     // Friction compensation: "none" (default), "lugre" (the upstream model in calculate_tau_friction(),
+     // now scaled with dt), "coulomb" (Coulomb friction in the direction of the impedance torque plus
+     // viscous friction on the measured velocity), "velocity" (Coulomb + viscous friction from the
+diff --git a/src/cartesian_impedance_controller.cpp b/src/cartesian_impedance_controller.cpp
+index cc9288b..a1fbb47 100644
+--- a/src/cartesian_impedance_controller.cpp
++++ b/src/cartesian_impedance_controller.cpp
+@@ -36,8 +36,9 @@ std::ostream& operator<<(std::ostream& ostream, const std::array<T, N>& array) {
+ namespace cartesian_impedance_control {
+ 
+ 
+-inline void pseudoInverse(const Eigen::MatrixXd& M_, Eigen::MatrixXd& M_pinv_, bool damped = true) {
+-  double lambda_ = damped ? 0.2 : 0.0;
++inline void pseudoInverse(const Eigen::MatrixXd& M_, Eigen::MatrixXd& M_pinv_, bool damped = true,
++                          double lambda_damped = 0.2) {
++  double lambda_ = damped ? lambda_damped : 0.0;
+   Eigen::JacobiSVD<Eigen::MatrixXd> svd(M_, Eigen::ComputeFullU | Eigen::ComputeFullV);   
+   Eigen::JacobiSVD<Eigen::MatrixXd>::SingularValuesType sing_vals_ = svd.singularValues();
+   Eigen::MatrixXd S_ = M_;  // copying the dimensions of M_, its content is not needed.
+@@ -232,6 +233,8 @@ CallbackReturn CartesianImpedanceController::on_init() {
+      auto_declare<std::string>("ee_frame", "fr3_hand_tcp");
+      auto_declare<bool>("enable_input_server", true);
+      auto_declare<double>("nullspace_damping", 0.0);
++     auto_declare<double>("nullspace_posture_stiffness", 0.0);
++     auto_declare<std::vector<double>>("nullspace_q_d", std::vector<double>{});
+      auto_declare<std::vector<double>>("armature", std::vector<double>{});
+      auto_declare<std::vector<double>>("integrator_weights", {350, 350, 0, 50, 50, 50});
+      auto_declare<std::vector<double>>("integrator_limits", {2.5, 2.5, 2.5, 1.5, 1.5, 0.5});
+@@ -292,6 +295,12 @@ CallbackReturn CartesianImpedanceController::on_configure(const rclcpp_lifecycle
+     ee_frame_ = get_node()->get_parameter("ee_frame").as_string();
+     enable_input_server_ = get_node()->get_parameter("enable_input_server").as_bool();
+     nullspace_damping_ = get_node()->get_parameter("nullspace_damping").as_double();
++    nullspace_posture_stiffness_ = get_node()->get_parameter("nullspace_posture_stiffness").as_double();
++    nullspace_q_d_param_ = get_node()->get_parameter("nullspace_q_d").as_double_array();
++    if (!nullspace_q_d_param_.empty() && nullspace_q_d_param_.size() != 7) {
++      RCLCPP_ERROR(get_node()->get_logger(), "nullspace_q_d needs 7 entries (or none = joint pose at activation)");
++      return CallbackReturn::ERROR;
++    }
+     const auto weights = get_node()->get_parameter("integrator_weights").as_double_array();
+     const auto limits = get_node()->get_parameter("integrator_limits").as_double_array();
+     if (weights.size() != 6 || limits.size() != 6) {
+@@ -447,6 +456,11 @@ CallbackReturn CartesianImpedanceController::on_activate(
+   tau_J_d_M.setZero();
+   I_error.setZero();
+   observer_initialized_ = false;  // momentum observer restarts from the current state (also after re-activation)
++  if (nullspace_q_d_param_.size() == 7) {
++    for (int i = 0; i < 7; ++i) q_posture_d_(i) = nullspace_q_d_param_[i];
++  } else {
++    q_posture_d_ = q_;
++  }
+   position_d_ = initial_transform.translation();
+   orientation_d_ = Eigen::Quaterniond(initial_transform.rotation());
+   position_d_target_ = position_d_;
+@@ -737,10 +751,17 @@ controller_interface::return_type CartesianImpedanceController::update(const rcl
+   // tau_impedance = J.transpose() * Sm * (F_impedance /*+ F_repulsion + F_potential*/) + J.transpose() * Sf * F_cmd;
+   tau_impedance = J.transpose() * F_impedance;
+   tau_nullspace.setZero();
+-  if (nullspace_damping_ > 0.0) {
+-    pseudoInverse(J.transpose(), jacobian_transpose_pinv);
++  if (nullspace_damping_ > 0.0 || nullspace_posture_stiffness_ > 0.0) {
++    // posture spring towards q_posture_d_ (opt-in: without it the self-motion drifts freely; Isaac push 2026-11-07:
++    // q1 +-1.2, q3/q5 at +-2.9, q4 at its -0.12 limit after ~5 min of pushing -> arm stretched, cannot retract)
++    // + damping (nullspace_damping, or critical 2 sqrt(k) when only the stiffness is set)
++    const double d = nullspace_damping_ > 0.0 ? nullspace_damping_ : 2.0 * std::sqrt(nullspace_posture_stiffness_);
++    // the default damping (lambda 0.2) is comparable to J's singular values (~0.3-1) and leaks ~30 % of the posture
++    // torque into the task (Isaac K 20: 17 mm static error, task force at its 18 N clamp). With the posture spring on,
++    // project with lambda 0.01; damping-only keeps lambda 0.2 (unchanged, real-robot config)
++    pseudoInverse(J.transpose(), jacobian_transpose_pinv, true, nullspace_posture_stiffness_ > 0.0 ? 0.01 : 0.2);
+     tau_nullspace << (Eigen::MatrixXd::Identity(7, 7) - J.transpose() * jacobian_transpose_pinv) *
+-                     (-nullspace_damping_ * dq_);
++                     (nullspace_posture_stiffness_ * (q_posture_d_ - q_) - d * dq_);
+   }
+   //auto tau_d_placeholder = tau_impedance
+   tau_friction.setZero();
 -- 
 2.34.1
 
