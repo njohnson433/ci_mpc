@@ -117,7 +117,14 @@ Read this before starting work (and before re-investigating something "new").
     - Best Isaac result so far (baseline C3+ defaults 0.30, rho 1.73 alone 0.79–0.82).
   - Running: `posture2` (seeds 0–4): K 20 (reference), K 50 (one step up), K 20 with the dairlib radius_lim 0.75
     (is RL78 still needed once the arm does not drift?).
-  - Next: `posture2` → defaults (rho, radius, K); H1–H4 cross-task check of the posture spring before it goes near the
+  - **`posture2` done (seeds 0–4, 15 runs, 165 min): K 20 0.96 (48/50), K 50 0.98 (49/50), K 20 with radius_lim
+    0.75 0.92 (46/50; goal 7 2 misses).** 0 re-homes in all. K 20 over 10 seeds: 97/100.
+    - K 20–50 is a plateau (1 goal apart); RL78 still helps a little once the arm holds its posture (0.96 vs 0.92,
+      ≈1 SE; the misses are the far corner).
+    - **Push defaults now: rho_scale 1.73, radius_lim (0.28, 0.78), posture spring K 20** (lower end of the plateau:
+      less joint-space stiffness against the task, safer for the real robot). Batch name `R173+RL78+P20`.
+    - The combo_box benchmark is saturated (0.97); further levers need a harder benchmark (farther goals / bigger
+      rotations, other objects, perception noise). H1–H4 cross-task check of the posture spring before it goes near the
     real robot (controller change); if the corner still fails,
     keep the box away from the reach edge (object-radius cost / goal sanity check); the yaw misses; the MuJoCo→Isaac
     gap one lever at a time (latency first).
