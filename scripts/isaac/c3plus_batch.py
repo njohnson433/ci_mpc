@@ -39,6 +39,9 @@ CONFIGS = {
     # optimum between 1.73 and 3? final G = 8 / 15.6 x G0
     "R200": ["--set", "c3.rho_scale=2.0"],
     "R250": ["--set", "c3.rho_scale=2.5"],
+    # goals 5/7 fail with the box past r 0.73 from the base: dairlib radius_lim 0.75 rejects every sample on the faces that
+    # push it back; the FR3 (spacer, hand down, table z 0.2) reaches r 0.78 at all yaws, none at 0.80 (2026-11-07 IK)
+    "R173+RL78": ["--set", "c3.rho_scale=1.73", "--set", "cp.radius_lim=(0.28,0.78)"],
 }
 COMMON = ["--goals-from", "configs_combo", "--reset-per-goal", "--timeout", "60",
           "--set", "cp.pos_tol=0.005", "--set", "cp.ang_tol=0.05"]

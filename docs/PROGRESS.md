@@ -56,10 +56,18 @@ Read this before starting work (and before re-investigating something "new").
       too little. Number of rounds is not a free knob; 3 kept.
     - **Remaining failures at R144/R173 are concentrated on goals 5 and 7** (7 fails on goal 7 across both, errors
       50–260 mm and 0.3–1.4 rad: no progress, not stalls); goals 0–4 never fail. Goals 5/7 are the far +x / −y corner
-      (≈(0.61, −0.23), 25–26 cm, yaw −0.9 / −1.3). Suspect reach / wrist-yaw limit or a repositioning loop
-      (repos/goal ≈10); not investigated yet.
-  - Next: `rho_up` (R173 reference, R200, R250; 15 runs) → pick the default rho; then goal 5/7 failure mode; the yaw
-    misses; the MuJoCo→Isaac gap one lever at a time (latency first).
+      (≈(0.61, −0.23), 25–26 cm, yaw −0.9 / −1.3).
+    - **Cause (R173/s1 goal 7, traced):** the box overshoots to (0.70, −0.21), r 0.73 from the base, and must come back
+      9 cm in −x. The two faces that can push it that way have sample points at r 0.81 and 0.77; the sampler's
+      `radius_lim (0.28, 0.75)` (dairlib default, `mujoco_push/controller.py:96`) rejects both, so only far-side faces
+      remain: 40 s of c3 ↔ repos at 96 mm / 0.61 rad with the hand tracking every target to 1–3 mm but never
+      touching the box. Not a tracking or reach failure of the arm.
+    - **FR3 reach at table height (spacer URDF, hand down, TCP z 0.230, damped-LS IK, 8 yaws):** r 0.78 all yaws,
+      r 0.80 none. So 0.75 leaves 3 cm unused; the r 0.81 face is out of reach for the real robot too.
+    - Queued after `rho_up`: `reach78` = R173 vs R173+RL78 (`cp.radius_lim=(0.28,0.78)`), 5 seeds.
+  - Next: `rho_up` (R173 reference, R200, R250; 15 runs) → pick the default rho; `reach78`; if the corner still fails,
+    keep the box away from the reach edge (object-radius cost / goal sanity check); the yaw misses; the MuJoCo→Isaac
+    gap one lever at a time (latency first).
 
 - **2026-11-06 Direction change (user): after `combo_box` everything moves to Isaac Sim (one sim env).** Camera
   hardware from now on: a wrist bracket with **two Orbbec Gemini 305** (`docs/Franka D405 Wrist Mount.step`; designed
