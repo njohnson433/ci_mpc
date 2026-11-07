@@ -108,8 +108,17 @@ Read this before starting work (and before re-investigating something "new").
     - **Fixed build, 1 seed, 30 s timeout, RL78:** K 0 1/10 (q1/q3 drift 2.9, 1 re-home), K 5 5/10 (drift 0.58/0.41,
       tracking median 2.2 mm), K 20 3/10 (0.60/0.46, 2.2 mm); 0 re-homes with the spring. q2/q4 still move 1.6–1.8
       (needed by the task).
-  - Running: `posture` batch (RL78 at K 0 / 5 / 20, seeds 5–9, 15 runs).
-  - Next: `posture` → default K; if the corner still fails,
+  - **`posture` done (2026-11-07, 15 runs, 178 min, seeds 5–9, RL78 + rho 1.73): K 0 0.84 (42/50; 5 re-homes),
+    K 5 0.94 (47/50; 0 re-homes), K 20 0.98 (49/50; 10,9,10,10,10; 0 re-homes, 1 miss = 1 stall on goal 5).**
+    Mean time 40.1 / 35.0 / 36.5 s; tracking median 2.9 / 2.1 / 2.1 mm; max q1/q3 drift 2.9 → 0.6–0.7 rad.
+    - **The far-corner failures (goals 5/7) were mostly the drifting arm, not the planner:** goal 7 fails 3/5 at K 0,
+      1/5 at K 5, 0/5 at K 20. A drifted arm is near a joint limit / stretched and cannot produce the push forces at
+      the reach edge; the posture spring keeps it in the home branch.
+    - Best Isaac result so far (baseline C3+ defaults 0.30, rho 1.73 alone 0.79–0.82).
+  - Running: `posture2` (seeds 0–4): K 20 (reference), K 50 (one step up), K 20 with the dairlib radius_lim 0.75
+    (is RL78 still needed once the arm does not drift?).
+  - Next: `posture2` → defaults (rho, radius, K); H1–H4 cross-task check of the posture spring before it goes near the
+    real robot (controller change); if the corner still fails,
     keep the box away from the reach edge (object-radius cost / goal sanity check); the yaw misses; the MuJoCo→Isaac
     gap one lever at a time (latency first).
 

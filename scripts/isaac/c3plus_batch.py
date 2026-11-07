@@ -46,11 +46,16 @@ CONFIGS = {
     # resets (reach78b reset_events) had the self-motion drifted to joint limits (q4 at -0.12, q3/q5 at +-2.9)
     "R173+RL78+P5": ["--set", "c3.rho_scale=1.73", "--set", "cp.radius_lim=(0.28,0.78)"],
     "R173+RL78+P20": ["--set", "c3.rho_scale=1.73", "--set", "cp.radius_lim=(0.28,0.78)"],
+    # posture batch 2026-11-07: K 0 0.84, K 5 0.94, K 20 0.98 -> one step up (K 50), and K 20 without the radius change
+    "R173+RL78+P50": ["--set", "c3.rho_scale=1.73", "--set", "cp.radius_lim=(0.28,0.78)"],
+    "R173+P20": ["--set", "c3.rho_scale=1.73"],
 }
 CC = os.path.join(HERE, "controller_configs")
 CONFIG_ENV = {   # per-config environment overrides (on top of ENV)
     "R173+RL78+P5": dict(CONTROLLER_CONFIG=os.path.join(CC, "isaac_sim_controllers_spacer8_posture5.yaml")),
     "R173+RL78+P20": dict(CONTROLLER_CONFIG=os.path.join(CC, "isaac_sim_controllers_spacer8_posture20.yaml")),
+    "R173+RL78+P50": dict(CONTROLLER_CONFIG=os.path.join(CC, "isaac_sim_controllers_spacer8_posture50.yaml")),
+    "R173+P20": dict(CONTROLLER_CONFIG=os.path.join(CC, "isaac_sim_controllers_spacer8_posture20.yaml")),
 }
 COMMON = ["--goals-from", "configs_combo", "--reset-per-goal", "--timeout", "60",
           "--set", "cp.pos_tol=0.005", "--set", "cp.ang_tol=0.05"]
