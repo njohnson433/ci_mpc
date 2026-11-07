@@ -168,6 +168,8 @@ def main():
     ap.add_argument("--pusher-offset", type=float, default=TIP_Z - PAD_HALF - TCP_Z,
                     help="pusher centre beyond fr3_hand_tcp along the tool axis [m]")
     ap.add_argument("--table-z", type=float, default=0.2, help="table top in the world [m] (planner z = 0)")
+    ap.add_argument("--reset-tol", type=float, default=0.02, help="pusher error after the reset move that triggers a "
+                    "joint-space re-home in the sim (m)")
     ap.add_argument("--start", type=float, nargs=3, default=[0.38, 0.0, 0.10], help="pusher centre start (planner frame)")
     ap.add_argument("--period", type=float, default=0.07, help="replanning period [sim s]")
     ap.add_argument("--cmd-rate", type=float, default=200.0, help="command rate [Hz sim]")
@@ -353,12 +355,38 @@ def main():
             xs, _ = state()
             publish(np.r_[xs[IPE][:2], a.start[2]], np.zeros(3), R_yaw(psi), True)
         psi = face_yaw(obj0_xy, obj0_yaw, np.array(a.start[:2]), psi0)
-        move_to(a.start, R_yaw(psi), 3.0)
+        xs = move_to(a.start, R_yaw(psi), 3.0)
+        err = float(np.linalg.norm(xs[IPE] - np.asarray(a.start)))
+        if err > a.reset_tol:
+            # arm stuck (2026-11-07: 8 runs ended a goal at r ~0.75 and the reset slid along r ~0.75 instead of coming
+            # back): log the joints, then joint-space re-home in the sim (<sync>/home_robot -> set_home_pose)
+            q_now = [js[n][0] for n in ARM]
+            print(f"push_c3plus: RESET STUCK before goal {gi}: pusher {np.round(xs[IPE], 3).tolist()} err "
+                  f"{err * 1e3:.0f} mm, q {np.round(q_now, 3).tolist()}", flush=True)
+            hack = os.path.join(a.sync_dir, "home_robot_ack")
+            if os.path.exists(hack):
+                os.remove(hack)
+            open(os.path.join(a.sync_dir, "home_robot"), "w").close()
+            t0w = time.time()
+            while not os.path.exists(hack) and time.time() - t0w < 30:
+                rclpy.spin_once(node, timeout_sec=0.01)
+                xh, _ = state()
+                publish(xh[IPE], np.zeros(3), R_yaw(psi), True)
+            for _ in range(20):
+                rclpy.spin_once(node, timeout_sec=0.01)
+                xh, _ = state()
+                publish(xh[IPE], np.zeros(3), R_yaw(psi), True)
+            psi = face_yaw(obj0_xy, obj0_yaw, np.array(a.start[:2]), psi0)
+            xs = move_to(a.start, R_yaw(psi), 3.0)
+            err2 = float(np.linalg.norm(xs[IPE] - np.asarray(a.start)))
+            print(f"push_c3plus: re-homed, pusher err {err2 * 1e3:.0f} mm", flush=True)
+            reset_events.append(dict(goal=gi, err=err, q=q_now, ack=os.path.exists(hack), err_after=err2))
 
     # ---- C3+ loop
     log_fh = open(os.path.join(a.out, "log.jsonl"), "w")
-    tj = {k: [] for k in ("t", "goal", "t_goal", "obj", "yaw", "ee", "pd", "mode", "pos_err", "ang_err", "psi")}
+    tj = {k: [] for k in ("t", "goal", "t_goal", "obj", "yaw", "ee", "pd", "mode", "pos_err", "ang_err", "psi", "q")}
     results = []
+    reset_events = []
     gi = 0
     pool.submit(w_reset_goal, *goals[0]).result()
     t_goal0 = now()
@@ -419,14 +447,15 @@ def main():
                                ("yaw", float(yaw_of(xs[IQ]))), ("ee", xs[IPE].copy()), ("pd", np.array(p)),
                                ("mode", {"c3": 0, "repos": 1}.get(cmd["mode"], -1)),
                                ("pos_err", float(np.linalg.norm(xs[IPO][:2] - g))),
-                               ("ang_err", float(abs(wrap(yaw_of(xs[IQ]) - gyaw)))), ("psi", psi)):
+                               ("ang_err", float(abs(wrap(yaw_of(xs[IQ]) - gyaw)))), ("psi", psi),
+                               ("q", np.array([js[n][0] for n in ARM]))):
                     tj[k].append(val)
                 next_tj = t + a.traj_dt
     log_fh.close()
     np.savez(os.path.join(a.out, "traj.npz"), **{k: np.array(v) for k, v in tj.items()})
     n_ok = sum(r["success"] for r in results)
     times = [r["time"] for r in results if r["success"]]
-    json.dump(dict(args=vars(a), results=results), open(os.path.join(a.out, "summary.json"), "w"), indent=1)
+    json.dump(dict(args=vars(a), results=results, reset_events=reset_events), open(os.path.join(a.out, "summary.json"), "w"), indent=1)
     print(f"SUMMARY isaac c3plus box: {n_ok}/{len(results)} goals, mean time "
           f"{np.mean(times) if times else float('nan'):.1f} s sim, wall {time.time() - t_wall0:.0f} s -> {a.out}",
           flush=True)

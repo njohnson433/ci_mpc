@@ -71,7 +71,24 @@ Read this before starting work (and before re-investigating something "new").
     then a cliff between 8× and 15.6× back to the baseline's stall regime (27× → 0.30). **Default: rho_scale 1.73**
     (middle of the plateau, ×1.15 margin to its ends in rho, no stalls in 100 runs); R200 is not better beyond noise and
     sits closer to the cliff. Goal 7 still the most frequent miss at all plateau values (reach78 running).
-  - Next: `reach78`; if the corner still fails,
+  - **`reach78` done (10 runs, 133 min): R173 0.76 (38/50), R173+RL78 0.72 (36/50) raw — but exposed a harness bug.**
+    - **Reset-stuck bug:** in 8 runs over all batches the pusher ended a goal in repos at r ≈ 0.75–0.76 (not tracking
+      pd, or bouncing in z), and the next reset's `move_to(start)` slid tangentially along r ≈ 0.75 to (0.75, 0, 0.11)
+      instead of coming back to (0.38, 0, 0.10); the stuck state then persisted, losing every remaining goal of the run
+      (box never touched: errors = the goal offsets, e.g. 204 mm / 3.06 rad). Hit: RL78 3/5 runs (7 goals), baseline
+      2/5 (admm_decision), R144 1/5, R173 1/5 (rho_up), R200 1/5 (1 goal); 0 in the others.
+    - Not kinematic reach: IK at r 0.75–0.76 has q4 ≈ −1.0 to −1.2 (limit −0.12), well away from singularity, at
+      both z 0.23 and 0.31. So the arm must be in another joint configuration (joint limit / branch), unknown because
+      traj.npz had no joints.
+    - **Success without stuck goals:** R173+RL78 0.84 (36/43) vs R173 0.76; R173 rho_up 0.85 (39/46), R200 0.84,
+      R144 rho_sweep 0.81 (38/47), baseline admm_decision 0.33. Plateau conclusion unchanged.
+    - **Fix (harness):** `push_c3plus.py` logs joints (`traj.npz` `q`); if the pusher is > `--reset-tol` (2 cm) from
+      the start after the reset move, it logs `RESET STUCK` + q into `summary.json` `reset_events`, writes
+      `<sync>/home_robot`, and `headless_impedance_sim.py` calls `set_home_pose` (joint teleport, like the box reset),
+      then the start move repeats. Tested (forced, `--reset-tol 0.0001`): ack, start reached to 0.5 mm.
+    - Running: `reach78b` (R173 vs R173+RL78, seeds 5–9, with re-home + joint logs) → RL78 decision on 10 seeds and
+      the stuck configuration from `reset_events`.
+  - Next: `reach78b`; if the corner still fails,
     keep the box away from the reach edge (object-radius cost / goal sanity check); the yaw misses; the MuJoCo→Isaac
     gap one lever at a time (latency first).
 

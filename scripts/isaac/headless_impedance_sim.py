@@ -197,8 +197,13 @@ open(os.path.join(args.sync_dir, "home_done"), "w").close()
 t0_wall, t0_sim = time.time(), timeline.get_current_time()
 last = t0_wall
 done = os.path.join(args.sync_dir, "done")
+home_req = os.path.join(args.sync_dir, "home_robot")   # ROS side asks for a joint-space re-home (push_c3plus reset)
 while not os.path.exists(done) and time.time() - t0_wall < args.timeout:
     poll_wrench()
+    if os.path.exists(home_req):
+        os.remove(home_req)
+        home_lib["set_home_pose"]()
+        open(os.path.join(args.sync_dir, "home_robot_ack"), "w").close()
     if gripper:
         gripper.poll()
     if wrist_ft:
