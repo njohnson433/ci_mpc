@@ -53,7 +53,7 @@ def w_init(cfg):
                        ee_radius=cfg["ee_radius"])
     for k, v in cfg["over"]["pp"].items():
         setattr(pp, k, v)
-    geom = ObjectGeometry(make_object("box", pp.m_obj), pp.n_ground)
+    geom = ObjectGeometry(make_object(cfg.get("object", "box"), pp.m_obj), pp.n_ground)
     _C["ctrl"] = SamplingC3(geom, pp, C3Options(**{"N": cfg["N"], "admm_iter": cfg["admm"], **cfg["over"]["c3"]}),
                             ControllerParams(**{"n_samples_c3": cfg["samples"], "seed": cfg["seed"],
                                                 "g_scale": cfg["g_scale"], **cfg["over"]["cp"]}))
@@ -133,12 +133,23 @@ def wrap(a):
     return (a + np.pi) % (2 * np.pi) - np.pi
 
 
+OBJ_PARTS = [((0.0, 0.0), (0.05, 0.05))]   # (centre xy, half extents xy) per box part, set from --object in main
+
+
 def face_yaw(obj_xy, obj_yaw, target_xy, psi0):
-    """Hand yaw whose pad normal (hand x) is the normal of the box face nearest to target_xy; of the two (block
-    symmetric under 180 deg) the one closest to psi0."""
+    """Hand yaw whose pad normal (hand x) is the normal of the object face nearest to target_xy (all part faces are
+    axis-aligned in the body frame: body x or y, from the nearest part); of the two (block symmetric under 180 deg)
+    the one closest to psi0. Single box part = the original box rule."""
     c, s = np.cos(obj_yaw), np.sin(obj_yaw)
     d = np.array([[c, s], [-s, c]]) @ (np.asarray(target_xy) - np.asarray(obj_xy))
-    ang = obj_yaw + (0.0 if abs(d[0]) >= abs(d[1]) else np.pi / 2)
+    best = None
+    for ctr, half in OBJ_PARTS:
+        e = d - np.asarray(ctr)
+        o = np.abs(e) - np.asarray(half)
+        dist = np.linalg.norm(np.maximum(o, 0.0)) if (o > 0).any() else float(o.max())
+        if best is None or dist < best[0]:
+            best = (dist, 0 if o[0] >= o[1] else 1)
+    ang = obj_yaw + (0.0 if best[1] == 0 else np.pi / 2)
     return min((ang, ang + np.pi), key=lambda a: abs(wrap(a - psi0)))
 
 
@@ -162,6 +173,8 @@ def main():
     ap.add_argument("--samples", type=int, default=4)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--mass", type=float, default=0.05, help="planner object mass [kg]")
+    ap.add_argument("--object", default="box", help="mujoco_push/objects.make_object kind (box / rect / T / L); the sim "
+                    "needs the same PUSH_OBJECT")
     ap.add_argument("--mu-ee", type=float, default=0.42)
     ap.add_argument("--mu-ground", type=float, default=0.46)
     ap.add_argument("--ee-radius", type=float, default=PAD_HALF, help="pusher sphere radius [m] (pad half width)")
@@ -195,7 +208,10 @@ def main():
         import importlib
         sys.path.insert(0, os.path.join(MJP, "sweep"))
         goals = [(np.array(g[:2]), float(g[2])) for g in importlib.import_module(a.goals_from).GOALS]
-    cfg = dict(mass=a.mass, mu_ee=a.mu_ee, mu_ground=a.mu_ground, ee_radius=a.ee_radius, N=a.N, admm=a.admm,
+    global OBJ_PARTS
+    spec = make_object(a.object, a.mass)
+    OBJ_PARTS = [(tuple(p.pos[:2]), tuple(p.size[:2]) if p.kind == "box" else (p.size[0], p.size[0])) for p in spec.parts]
+    cfg = dict(object=a.object, mass=a.mass, mu_ee=a.mu_ee, mu_ground=a.mu_ground, ee_radius=a.ee_radius, N=a.N, admm=a.admm,
                samples=a.samples, seed=a.seed, g_scale=a.g_scale, over=over)
     z_push = ControllerParams(**over["cp"]).z_push
     pool = cf.ProcessPoolExecutor(max_workers=1, mp_context=mp.get_context("spawn"), initializer=w_init,

@@ -28,6 +28,8 @@ ROD_RADIUS, ROD_Z0, ROD_Z1 = 0.006, 0.07, 0.19  # in the fr3_hand frame (TCP at 
 HAND = ("/fr3/Geometry/base/fr3_link0/fr3_link1/fr3_link2/fr3_link3/fr3_link4/fr3_link5/fr3_link6/fr3_link7/"
         "fr3_link8/fr3_hand")
 OBJECT_SIZE = [0.08, 0.08, 0.05]
+OBJECT_HALF_H = None   # obj_kind objects: half height of the ObjectSpec (reset z)
+OBJECT_COM = None      # obj_kind objects: COM in the object frame (velocities are reported at the object origin)
 
 
 def _material(stage, path, mu, combine=None):
@@ -61,8 +63,46 @@ FINGER_TIP = {"half_x": 0.0088, "half_y": 0.0152, "tip_z": 0.1129}   # closed fi
 PUSHER = "rod"
 
 
+def _compound_slider(stage, obj_kind, xy, top, yaw_deg, surface):
+    """Rigid body made of the parts of mujoco_push/objects.make_object(obj_kind) (the planner's object): Xform at the
+    object origin (mid height, as ObjectSpec), one collider per part, uniform density (PhysX COM / inertia from the
+    colliders = the planner's volume-weighted ObjectGeometry)."""
+    import sys
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "mujoco_push"))
+    from objects import make_object
+    global OBJECT_HALF_H, OBJECT_COM
+    spec = make_object(obj_kind, SLIDER_MASS)
+    OBJECT_HALF_H = spec.half_height
+    xf = UsdGeom.Xform.Define(stage, SLIDER_PATH)
+    op = UsdGeom.Xformable(xf.GetPrim())
+    op.AddTranslateOp().Set(Gf.Vec3d(xy[0], xy[1], top + OBJECT_HALF_H))
+    op.AddRotateZOp().Set(float(yaw_deg))
+    vols = []
+    for i, part in enumerate(spec.parts):
+        path = f"{SLIDER_PATH}/part{i}"
+        if part.kind == "box":
+            prim = _box(stage, path, part.pos, [2 * v for v in part.size], (0.1, 0.35, 0.85))
+            vols.append(8 * np.prod(part.size))
+        else:
+            cyl = UsdGeom.Cylinder.Define(stage, path)
+            cyl.CreateRadiusAttr(part.size[0])
+            cyl.CreateHeightAttr(2 * part.size[1])
+            cyl.CreateAxisAttr("Z")
+            UsdGeom.Xformable(cyl.GetPrim()).AddTranslateOp().Set(Gf.Vec3d(*part.pos))
+            cyl.CreateDisplayColorAttr([Gf.Vec3f(0.1, 0.35, 0.85)])
+            prim = cyl.GetPrim()
+            UsdPhysics.CollisionAPI.Apply(prim)
+            vols.append(np.pi * part.size[0] ** 2 * 2 * part.size[1])
+        _bind(prim, surface)
+    vols = np.array(vols)
+    OBJECT_COM = (sum(v * np.array(pt.pos) for v, pt in zip(vols, spec.parts)) / vols.sum()).tolist()
+    return xf.GetPrim(), spec
+
+
 def add_objects(stage, size=(0.08, 0.08, 0.05), yaw_deg=90.0, xy=(0.55, -0.15), pusher_kind="rod", mass=None,
-                mu_table=None, mu_pusher=None, table_xy=None):
+                mu_table=None, mu_pusher=None, table_xy=None, obj_kind=None):
+    """obj_kind (C3+ only, e.g. rect / T / L): build the slider from the planner's ObjectSpec instead of a size box;
+    None keeps the original single-cube slider (box results stay comparable)."""
     global PUSHER, SLIDER_MASS, MU_TABLE, MU_PUSHER, OBJECT_SIZE, TABLE_SIZE
     if table_xy is not None:     # table top extent x, y [m] (centre stays at x 0.5); C3+ goals need 0.6 x 0.8
         TABLE_SIZE = (table_xy[0], table_xy[1], TABLE_SIZE[2])
@@ -74,11 +114,16 @@ def add_objects(stage, size=(0.08, 0.08, 0.05), yaw_deg=90.0, xy=(0.55, -0.15), 
     pusher = _material(stage, "/Push/PusherMaterial", MU_PUSHER, combine="min")
     table = _box(stage, "/Push/Table", TABLE_CENTER, TABLE_SIZE, (0.55, 0.45, 0.35))
     top = TABLE_CENTER[2] + TABLE_SIZE[2] / 2
-    slider = _box(stage, SLIDER_PATH, (xy[0], xy[1], top + size[2] / 2), size, (0.1, 0.35, 0.85), yaw_deg)
+    if obj_kind:
+        slider, spec = _compound_slider(stage, obj_kind, xy, top, yaw_deg, surface)
+        size = [0.0, 0.0, 2 * spec.half_height]
+    else:
+        slider = _box(stage, SLIDER_PATH, (xy[0], xy[1], top + size[2] / 2), size, (0.1, 0.35, 0.85), yaw_deg)
     UsdPhysics.RigidBodyAPI.Apply(slider)
     UsdPhysics.MassAPI.Apply(slider).CreateMassAttr(SLIDER_MASS)
     _bind(table, surface)
-    _bind(slider, surface)
+    if not obj_kind:
+        _bind(slider, surface)
     if pusher_kind == "fingers":
         for jn in ("fr3_finger_joint1", "fr3_finger_joint2"):
             d = UsdPhysics.DriveAPI.Apply(stage.GetPrimAtPath(f"/fr3/Physics/{jn}"), "linear")
@@ -89,7 +134,9 @@ def add_objects(stage, size=(0.08, 0.08, 0.05), yaw_deg=90.0, xy=(0.55, -0.15), 
         for f in ("fr3_leftfinger", "fr3_rightfinger"):
             _bind(stage.GetPrimAtPath(f"{HAND}/{f}"), pusher)
         OBJECT_SIZE = list(size)
-        print(f"[sim] push: table top z {top:.3f}, slider {[round(x * 100, 1) for x in size]} cm {SLIDER_MASS} kg, "
+        what = f"object {obj_kind} (COM {np.round(OBJECT_COM, 4).tolist()})" if obj_kind else \
+            f"slider {[round(x * 100, 1) for x in size]} cm"
+        print(f"[sim] push: table top z {top:.3f}, {what} {SLIDER_MASS} kg, "
               f"yaw {yaw_deg} deg at {xy}; mu table {MU_TABLE}, pusher {MU_PUSHER}; pusher = closed fingers "
               f"{FINGER_TIP}", flush=True)
         return
@@ -132,7 +179,7 @@ class Poller:
             except (OSError, ValueError):
                 r = None                                       # being written
             if r is not None:
-                z = TABLE_CENTER[2] + TABLE_SIZE[2] / 2 + OBJECT_SIZE[2] / 2
+                z = TABLE_CENTER[2] + TABLE_SIZE[2] / 2 + (OBJECT_HALF_H if OBJECT_HALF_H else OBJECT_SIZE[2] / 2)
                 yaw = float(r["yaw"])
                 self.body.set_world_poses(positions=[[r["xy"][0], r["xy"][1], z]],
                                           orientations=[[np.cos(yaw / 2), 0.0, 0.0, np.sin(yaw / 2)]])
@@ -154,8 +201,17 @@ class Poller:
             out = {"cube": p, "quat_wxyz": q, "size": OBJECT_SIZE}
             if self.body is not None:   # world-frame velocities + sim time (C3+ node state)
                 lin, ang = self.body.get_velocities()
-                out.update(lin_vel=np.asarray(lin).reshape(-1)[:3].tolist(),
-                           ang_vel=np.asarray(ang).reshape(-1)[:3].tolist(), t=float(self.timeline.get_current_time()))
+                lin = np.asarray(lin).reshape(-1)[:3]
+                ang = np.asarray(ang).reshape(-1)[:3]
+                if OBJECT_COM is not None and any(OBJECT_COM):
+                    # PhysX reports the COM velocity; the planner state wants the origin's: v_o = v_c - w x (R c)
+                    w_, x_, y_, z_ = q
+                    Rq = np.array([[1 - 2 * (y_ * y_ + z_ * z_), 2 * (x_ * y_ - z_ * w_), 2 * (x_ * z_ + y_ * w_)],
+                                   [2 * (x_ * y_ + z_ * w_), 1 - 2 * (x_ * x_ + z_ * z_), 2 * (y_ * z_ - x_ * w_)],
+                                   [2 * (x_ * z_ - y_ * w_), 2 * (y_ * z_ + x_ * w_), 1 - 2 * (x_ * x_ + y_ * y_)]])
+                    out["lin_vel_com"] = lin.tolist()
+                    lin = lin - np.cross(ang, Rq @ np.asarray(OBJECT_COM))
+                out.update(lin_vel=lin.tolist(), ang_vel=ang.tolist(), t=float(self.timeline.get_current_time()))
             tmp = os.path.join(self.sync_dir, "object.json.tmp")
             json.dump(out, open(tmp, "w"))
             os.replace(tmp, os.path.join(self.sync_dir, "object.json"))

@@ -50,6 +50,13 @@ CONFIGS = {
     "R173+RL78+P50": ["--set", "c3.rho_scale=1.73", "--set", "cp.radius_lim=(0.28,0.78)"],
     "R173+P20": ["--set", "c3.rho_scale=1.73"],
 }
+# push defaults since 2026-11-07 (PROGRESS: posture2, 97/100 on combo_box): rho 1.73, radius_lim 0.78, posture K 20
+DEFAULT = ["--set", "c3.rho_scale=1.73", "--set", "cp.radius_lim=(0.28,0.78)"]
+# shape benchmark (2026-11-09): the same goals / settings with other planner objects (mujoco_push/objects.py; the sim
+# builds the same parts: PUSH_OBJECT)
+for _k in ("rect", "T", "L"):
+    CONFIGS[f"D+{_k}"] = DEFAULT + ["--object", _k]
+CONFIGS["D+box"] = list(DEFAULT)
 CC = os.path.join(HERE, "controller_configs")
 CONFIG_ENV = {   # per-config environment overrides (on top of ENV)
     "R173+RL78+P5": dict(CONTROLLER_CONFIG=os.path.join(CC, "isaac_sim_controllers_spacer8_posture5.yaml")),
@@ -57,6 +64,10 @@ CONFIG_ENV = {   # per-config environment overrides (on top of ENV)
     "R173+RL78+P50": dict(CONTROLLER_CONFIG=os.path.join(CC, "isaac_sim_controllers_spacer8_posture50.yaml")),
     "R173+P20": dict(CONTROLLER_CONFIG=os.path.join(CC, "isaac_sim_controllers_spacer8_posture20.yaml")),
 }
+P20 = dict(CONTROLLER_CONFIG=os.path.join(CC, "isaac_sim_controllers_spacer8_posture20.yaml"))
+CONFIG_ENV["D+box"] = P20
+for _k in ("rect", "T", "L"):
+    CONFIG_ENV[f"D+{_k}"] = dict(P20, PUSH_OBJECT=_k)
 COMMON = ["--goals-from", "configs_combo", "--reset-per-goal", "--timeout", "60",
           "--set", "cp.pos_tol=0.005", "--set", "cp.ang_tol=0.05"]
 ENV = dict(PUSH="1", PUSH_PUSHER="fingers", PUSH_SIZE="0.10,0.10,0.06", PUSH_MASS="0.05", PUSH_MU="0.46,0.42",
