@@ -40,18 +40,33 @@ def main():
     ap.add_argument("--T", type=float, default=30.0)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--verbose", type=int, default=0)
+    ap.add_argument("--object", default="box")
+    ap.add_argument("--start", type=float, nargs=3, default=[0.5, 0.0, 0.0], help="object start x y yaw")
+    ap.add_argument("--plant-ground", default="3", help="plant support points: N (best-margin subset, as the planner) "
+                    "or 'all' (every candidate: part corners + edge midpoints; ~ Isaac's distributed patch)")
+    ap.add_argument("--planner-ground", default="best", choices=["best", "corners", "all"])
     ap.add_argument("--route-mode", default="pose", choices=["pose", "xy"])
     ap.add_argument("--route", type=int, default=0, help="1: run through scripts/isaac/push_c3plus worker (router + "
                     "obstacle contacts if --aware), the Isaac code path")
     a = ap.parse_args()
     pp = PlannerParams(m_obj=0.05, inertia=None, mu_ee=0.42, mu_ground=0.46, ee_radius=0.0088)
-    geom = ObjectGeometry(make_object("box", 0.05), 3)
+    pp.ground_support = a.planner_ground
+    geom = ObjectGeometry(make_object(a.object, 0.05), 3, a.planner_ground)
     discs = []
-    for it in a.obstacle.split(";"):
+    for it in filter(None, a.obstacle.split(";")):
         k, v = it.split(":")
         ox, oy, oyaw = (float(z) for z in v.split(","))
         discs += obstacle_discs(make_object(k), ox, oy, np.radians(oyaw))
-    plant = LCSFactory(geom, PlannerParams(**{**pp.__dict__, "dt": 0.01, "n_obstacle": 3}))
+    if a.plant_ground == "all":
+        gp = ObjectGeometry(make_object(a.object, 0.05), 3)
+        cand = []
+        for p in gp.obj.parts:
+            zb = p.pos[2] - p.size[2]
+            cand += [[p.pos[0] + sx * p.size[0], p.pos[1] + sy * p.size[1], zb] for sx in (-1, 0, 1) for sy in (-1, 0, 1)]
+        gp.ground_pts = np.array(cand)
+    else:
+        gp = ObjectGeometry(make_object(a.object, 0.05), int(a.plant_ground))
+    plant = LCSFactory(gp, PlannerParams(**{**pp.__dict__, "dt": 0.01, "n_obstacle": 3, "n_ground": len(gp.ground_pts)}))
     plant.obstacles = discs
     ctrl = SamplingC3(geom, pp, C3Options(N=7, admm_iter=3, rho_scale=1.73),
                       ControllerParams(n_samples_c3=4, seed=a.seed, g_scale=0.1, radius_lim=(0.28, 0.78),
@@ -60,7 +75,7 @@ def main():
         ctrl.set_obstacles(discs)
     ctrl.reset_goal(np.array(a.goal[:2]), a.goal[2])
     items = []
-    for it in a.obstacle.split(";"):
+    for it in filter(None, a.obstacle.split(";")):
         k, v = it.split(":")
         ox, oy, oyaw = (float(z) for z in v.split(","))
         items.append((k, ox, oy, np.radians(oyaw)))
@@ -68,16 +83,16 @@ def main():
     if a.route:
         sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "scripts", "isaac"))
         import push_c3plus as W
-        W.w_init(dict(object="box", mass=0.05, mu_ee=0.42, mu_ground=0.46, ee_radius=0.0088, N=7, admm=3, samples=4,
+        W.w_init(dict(object=a.object, mass=0.05, mu_ee=0.42, mu_ground=0.46, ee_radius=0.0088, N=7, admm=3, samples=4,
                       seed=a.seed, g_scale=0.1, aware=bool(a.aware), route=True, route_mode=a.route_mode,
                       over={"cp": {"radius_lim": (0.28, 0.78), "pos_tol": 0.005, "ang_tol": 0.05},
                             "c3": {"rho_scale": 1.73}, "pp": {}}))
         W.w_reset_goal(a.goal[:2], a.goal[2])
         ctrl = W._C["ctrl"]
     x = np.zeros(NX)
-    x[IPE] = [0.38, 0.0, 0.10]
-    x[IQ] = quat_yaw(0.0)
-    x[IPO] = [0.5, 0.0, geom.h]
+    x[IPE] = [a.start[0] - 0.12, a.start[1], 0.10]
+    x[IQ] = quat_yaw(a.start[2])
+    x[IPO] = [a.start[0], a.start[1], geom.h]
     t, dt, next_plan, cmd = 0.0, 0.01, 0.0, None
     K, Dd = 300.0, 2 * np.sqrt(300.0 * pp.m_ee)
     w0, min_gap = time.time(), np.inf

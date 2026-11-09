@@ -81,6 +81,11 @@ for _k in ("rect", "T", "L"):
     CONFIG_ENV[f"D+{_k}"] = dict(P20, PUSH_OBJECT=_k)
 for _k in OBS:
     CONFIG_ENV[f"D+obs{_k}"] = P20
+# distributed ground support (2026-11-09): T / L stalled ~12 mm short (0.22 / 0.56) - the 3-point support triangle
+# models the friction at the extremities; LCS plant with distributed support reproduces the stall, corners fixes it
+for _k in ("T", "L", "box"):
+    CONFIGS[f"D+{_k}c"] = DEFAULT + (["--object", _k] if _k != "box" else []) + ["--set", "pp.ground_support=corners"]
+    CONFIG_ENV[f"D+{_k}c"] = dict(P20, PUSH_OBJECT=_k) if _k != "box" else P20
 # far goals + clutter (2026-11-09, clutter_tasks.py): per seed 8 goals 25-32 cm away; D+clutter adds 3 free clutter
 # bodies (mug / tool / rect) on the straight push paths that the planner does not model. Same seed = same goals.
 import clutter_tasks  # noqa: E402

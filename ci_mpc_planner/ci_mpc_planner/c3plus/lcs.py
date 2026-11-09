@@ -61,6 +61,7 @@ class PlannerParams:
     ee_radius: float = 0.0195
     dt: float = 0.075
     n_ground: int = 3
+    ground_support: str = "best"   # ObjectGeometry support points: best n_ground subset | corners | all (see there)
     n_obstacle: int = 2      # object-obstacle pairs (nearest obstacle discs) when LCSFactory.obstacles is set
     mu_obstacle: float = 0.46
 
@@ -231,7 +232,7 @@ def object_pair(ga, Ra, pa, gb, Rb, pb):
 class ObjectGeometry:
     """Distance queries and support points for an object made of box / cylinder parts (body frame)."""
 
-    def __init__(self, obj: ObjectSpec, n_ground: int = 3):
+    def __init__(self, obj: ObjectSpec, n_ground: int = 3, support: str = "best"):
         self.obj = obj
         self.h = obj.half_height
         vols = []
@@ -240,7 +241,7 @@ class ObjectGeometry:
         vols = np.array(vols)
         self.com = sum(v * np.array(p.pos) for v, p in zip(vols, obj.parts)) / vols.sum()
         self.inertia = self._inertia(vols)
-        self.ground_pts = self._support_points(n_ground)
+        self.ground_pts = self._support_points(n_ground) if support == "best" else self._support_set(support)
 
     def _inertia(self, vols):
         m = self.obj.mass * vols / vols.sum()
@@ -255,6 +256,27 @@ class ObjectGeometry:
             r_ = np.array(p.pos) - self.com
             Ib += I + mi * (r_ @ r_ * np.eye(3) - np.outer(r_, r_))
         return Ib
+
+    def _support_set(self, support):
+        """distributed support (2026-11-09): 'corners' = the 4 bottom corners of every box part (8 rim points of a
+        cylinder), 'all' = corners + edge midpoints + part centres. The best-margin 3-point triangle puts the whole
+        friction at the extremities: right for a box, but a T / L then turns too little per push in the model vs a
+        distributed patch (Isaac) and stalls ~12 mm from the goal (mujoco_push/diag/obstacle_lcs_test.py
+        --plant-ground all)."""
+        pts = []
+        for p in self.obj.parts:
+            px, py, pz = p.pos
+            if p.kind == "box":
+                zb = pz - p.size[2]
+                grid = (-1, 1) if support == "corners" else (-1, 0, 1)
+                pts += [[px + sx * p.size[0], py + sy * p.size[1], zb] for sx in grid for sy in grid]
+            else:
+                zb = pz - p.size[1]
+                pts += [[px + p.size[0] * np.cos(t), py + p.size[0] * np.sin(t), zb]
+                        for t in np.linspace(0, 2 * np.pi, 8, endpoint=False)]
+                if support == "all":
+                    pts.append([px, py, zb])
+        return np.array(pts)
 
     def _support_points(self, n):
         cand = []

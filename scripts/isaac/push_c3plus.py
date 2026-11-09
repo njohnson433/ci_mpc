@@ -54,7 +54,7 @@ def w_init(cfg):
                        ee_radius=cfg["ee_radius"])
     for k, v in cfg["over"]["pp"].items():
         setattr(pp, k, v)
-    geom = ObjectGeometry(make_object(cfg.get("object", "box"), pp.m_obj), pp.n_ground)
+    geom = ObjectGeometry(make_object(cfg.get("object", "box"), pp.m_obj), pp.n_ground, pp.ground_support)
     _C["aware"], _C["route_on"] = cfg.get("aware", False), cfg.get("route", False)
     _C["multi"], _C["geoms"], _C["n_ground"] = cfg.get("multi", 0), {}, pp.n_ground
     _C["table_z"] = cfg.get("table_z", 0.2)
