@@ -5,6 +5,28 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+- **2026-11-09 Next steps after the posture spring (user: "lets start with the suggested next steps"; controller
+  branch pushed by the user, `bd47fa4` on origin).**
+  1. **Cross-task check of the posture spring (running):** `scripts/queue_cross_task_posture.sh
+     ~/ci_mpc_runs/cross_posture` (log `~/ci_mpc_runs/cross_posture.log`): H1 (5 peg conditions × 3 offsets), H2
+     (gear, 5), H3 (12 AutoMate) × arms plain (`isaac_pick_place.yaml`) / posture
+     (`ci_mpc_sim_gripper/config/isaac_pick_place_posture20.yaml`, + `nullspace_posture_stiffness 20`); identical
+     planner flags (= cross_c3 "plain"), wrist F/T logged. H4 is offline (no impedance controller). Not tuned on H.
+  2. **Shape benchmark (running):** Isaac push now builds composite objects from the planner's `ObjectSpec`
+     (`PUSH_OBJECT` / `--push-object`, `push_c3plus.py --object`; parts as colliders under one rigid body, uniform
+     density; PhysX COM velocity converted to the origin velocity the planner state uses; `face_yaw` from the nearest
+     part face). Box path unchanged. Smoke (T, 2 goals): runs; both goals stalled at 14–15 mm with yaw done.
+     Batch `~/ci_mpc_runs/isaac_c3plus/shapes`: D+box (reference) / D+rect / D+T / D+L, defaults (rho 1.73,
+     radius 0.78, posture K 20), combo goals, 5 seeds, 2 parallel on CPUs 0–15 (next to the cross-task queue).
+  3. **Perception stage 3a (code done, batch queued after shapes):** `push_c3plus.py` `ObsModel` (`--obs-pos-std`,
+     `--obs-yaw-std`, `--obs-latency`, `--obs-rate`, `--obs-vel gt|fd`, `--obs-tau`): the planner sees a delayed /
+     noisy / rate-limited object state, success and goal errors stay on ground truth (`w_cycle x_gt`). Offline
+     check: 100 ms / 15 Hz → 6 mm lag at 5 cm/s; 2 mm noise + fd velocity → velocity std 16 mm/s. Batch configs
+     `D+obs{L,V,N2,CAM,N5}`. 3b (the 2-Gemini pipeline from `box_detector.py`) after 3a says what accuracy it needs.
+  4. **C3+ core moved to `ci_mpc_planner.c3plus`** (objects, lcs, c3plus, controller); `mujoco_push/*.py` are
+     `sys.modules` aliases (run.py / sweep / diag / Isaac node unchanged). test_lcs_c3.py ALL OK (venv
+     `~/venvs/mjc3`), node worker solves box and T.
+
 - **2026-11-06 Isaac validation of the MuJoCo combo winner: A+Q 0.56 (28/50) vs baseline 0.34 (17/50) at 5 mm /
   0.05 rad. A+Q still wins (≈2.3 SE) but far below MuJoCo's 0.94; the baseline is about the same (MuJoCo 0.28).**
   `~/ci_mpc_runs/isaac_c3plus/val_aq` (combo_box goals, reset per goal, 5 seeds, 4 Isaac instances, RTF 0.27, 115 min,

@@ -97,6 +97,7 @@ def main():
     ap.add_argument("--parallel", type=int, default=4)
     ap.add_argument("--seeds", type=int, nargs="+", default=[0, 1, 2, 3, 4])
     ap.add_argument("--configs", nargs="+", default=list(CONFIGS))
+    ap.add_argument("--cpus", default="", help="taskset CPU list for the Isaac runs (e.g. 0-15 next to a pinned queue)")
     ap.add_argument("--job-timeout", type=float, default=5400.0, help="wall seconds per run")
     a = ap.parse_args()
     out = os.path.abspath(os.path.expanduser(a.out))
@@ -149,7 +150,7 @@ def main():
             rd = os.path.join(out, c, f"s{s}")
             os.makedirs(rd, exist_ok=True)
             env = dict(os.environ, **{**ENV, **CONFIG_ENV.get(c, {})}, ROS_DOMAIN_ID=str(60 + slot), LOG=os.path.join(rd, "isaac.log"))
-            cmd = [os.path.join(HERE, "run_impedance_test.sh"), "--out", rd, "--seed", str(s), *COMMON, *CONFIGS[c]]
+            cmd = (["taskset", "-c", a.cpus] if a.cpus else []) + [os.path.join(HERE, "run_impedance_test.sh"), "--out", rd, "--seed", str(s), *COMMON, *CONFIGS[c]]
             fh = open(os.path.join(rd, "run.log"), "w")
             fh.write(" ".join(cmd) + "\n")
             fh.flush()
