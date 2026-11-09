@@ -95,11 +95,15 @@ CONFIGS["D+clutterR"] = DEFAULT + ["--route"]
 CONFIGS["D+clutterRA"] = DEFAULT + ["--route", "--clutter-aware"]
 CONFIG_ENV["D+clutterR"] = P20
 CONFIG_ENV["D+clutterRA"] = P20
+# Push Anything multi-object LCS (arXiv 2510.19974 §IV-B): M1 = the nearest clutter item in the planner state as a free
+# body (object-object contact; the sampler picks the box or the item uniformly, then a face by area)
+CONFIGS["D+clutterM1"] = DEFAULT + ["--multi", "1"]
+CONFIG_ENV["D+clutterM1"] = P20
 
 
 def seed_extra(c, s):
     """(extra args, extra env) for config c, seed s: per-seed goal sets / clutter layouts."""
-    if c in ("D+far", "D+clutter", "D+clutterR", "D+clutterRA"):
+    if c in ("D+far", "D+clutter", "D+clutterR", "D+clutterRA", "D+clutterM1"):
         env = {"PUSH_CLUTTER": clutter_tasks.env_string(clutter_tasks.layout(s))} if c != "D+far" else {}
         return clutter_tasks.goal_args(clutter_tasks.far_goals(s)), env
     return [], {}

@@ -60,6 +60,23 @@ Read this before starting work (and before re-investigating something "new").
     is unreliable here (see above), so Isaac decides: configs `D+clutterR` (route) and `D+clutterRA` (route +
     contacts) run with D+far / D+clutter in `~/ci_mpc_runs/isaac_c3plus/clutter` (5 seeds each, after the shapes
     batch; queue restarted as `push_queue2.log`).
+  - **Push Anything multi-object LCS (user: use 2505.13350's sampling CI-MPC "with the added decisions" of
+    2510.19974; both PDFs in docs/research).** 2505.13350 = the sampling + local C3 framework (EE samples scored by
+    C3 cost + travel cost, contact-free / contact-rich switching with hysteresis, progress timeout, buffer, 15 cm /
+    2 rad lookahead) that our port already follows; 2510.19974 adds C3+ (have) and the multi-object part (new here):
+    every object in one LCS (nx 6 + 13 n), contacts pusher-NEAREST object + 3 ground per object + one per object pair
+    (+ walls), and the sampler decides which object to touch (object uniform, face by area, reject samples near any
+    object). Neither paper has an object-level router: clutter = more pushable objects. Implemented:
+    `lcs.LCSFactory.extras` (13 per extra object appended after the 19-dim state; generic `build` bit-identical to the
+    old one for 1 object: 4 shapes x 2 inertia settings, max diff 0; `object_pair` = planar footprint witness points
+    with SAT penetration), `SamplingC3.set_extras` (extras' cost towards their current pose, `w_extra` x `q_extra`
+    = velocity only by default, i.e. free to shove; `sample_objects` "uniform"), `c3plus` nx from the LCS. Two-object
+    push transfers correctly (box carries the rect, contact opens when A stops). LCS closed loop
+    (`mujoco_push/diag/multi_lcs_test.py`, box 0.45 → 0.65, rect free 100 g in between, 3 seeds): blind 1/3
+    (52 / 23 / 4 mm), multi 0/3 (9.1 / 6.9 / 186 mm; one pushed out of reach), both shove the rect 19–33 cm; solve
+    ~520 vs ~280 ms. Not separable on this plant; Isaac decides. `push_c3plus.py --multi K` (K nearest items each
+    replan, true kind / mass; object.json clutter now carries origin velocities); worker solve ~1.2 s wall at K 2
+    (load 37) → config `D+clutterM1` (K 1) added to the clutter batch (D+far / D+clutter / R / RA / M1, 5 seeds).
   - Next: if blind pushing shoves clutter a lot, put clutter in the LCS (static obstacles first, then free bodies);
     push-to-grasp scene (plate too wide for the 80 mm gripper → slide to overhang the y = ±0.4 table edge → grasp).
 

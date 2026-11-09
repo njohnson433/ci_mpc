@@ -10,8 +10,8 @@ B=~/ci_mpc_runs/isaac_c3plus
 [ -n "$WAIT_PID" ] && while kill -0 "$WAIT_PID" 2>/dev/null; do sleep 60; done
 log "push shapes (resume check)"
 python3 "$HERE/isaac/c3plus_batch.py" --out $B/shapes --configs D+box D+rect D+T D+L --parallel 3 >> $B/shapes.out 2>&1
-log "push far + clutter (blind / R / RA)"
-python3 "$HERE/isaac/c3plus_batch.py" --out $B/clutter --configs D+far D+clutter D+clutterR D+clutterRA --parallel 3 \
+log "push far + clutter (blind / R / RA / M1)"
+python3 "$HERE/isaac/c3plus_batch.py" --out $B/clutter --configs D+far D+clutter D+clutterR D+clutterRA D+clutterM1 --parallel 3 \
   > $B/clutter.out 2>&1
 log "push obs"
 mkdir -p $B/obs

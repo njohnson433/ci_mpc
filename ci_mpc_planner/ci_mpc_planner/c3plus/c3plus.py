@@ -77,7 +77,7 @@ class C3Plus:
         """Q / R may be (N, nx, nx) / (N, nu, nu) stacks or single matrices; xg (nx,) or (N+1, nx)."""
         t0 = time.perf_counter()
         o = self.o
-        N, nx, nu = o.N, NX, NU
+        N, nx, nu = o.N, lcs.A.shape[0], NU
         nl = lcs.D.shape[1]
         A, B, D, d, E, F, H, c = (lcs.A, lcs.B, lcs.D, lcs.d, lcs.E, lcs.F, lcs.H, lcs.c)
         s = 1.0

@@ -30,7 +30,7 @@ HAND = ("/fr3/Geometry/base/fr3_link0/fr3_link1/fr3_link2/fr3_link3/fr3_link4/fr
 OBJECT_SIZE = [0.08, 0.08, 0.05]
 OBJECT_HALF_H = None   # obj_kind objects: half height of the ObjectSpec (reset z)
 OBJECT_COM = None      # obj_kind objects: COM in the object frame (velocities are reported at the object origin)
-# clutter (2026-11-09): extra free rigid bodies the planner doesn't model; [(kind, path, xy, yaw_rad, half_h)]
+# clutter (2026-11-09): extra free rigid bodies; [(kind, path, xy, yaw_rad, half_h, com_body, mass)]
 CLUTTER = []
 CLUTTER_MASS, CLUTTER_COLOR = 0.1, (0.85, 0.45, 0.15)
 
@@ -105,6 +105,7 @@ def _compound_slider(stage, obj_kind, xy, top, yaw_deg, surface, path=None, colo
     com = (sum(v * np.array(pt.pos) for v, pt in zip(vols, spec.parts)) / vols.sum()).tolist()
     if is_slider:
         OBJECT_COM = com
+    spec.com = com
     return xf.GetPrim(), spec
 
 
@@ -143,7 +144,7 @@ def add_objects(stage, size=(0.08, 0.08, 0.05), yaw_deg=90.0, xy=(0.55, -0.15), 
         body, cspec = _compound_slider(stage, f[0], (cx, cy), top, cyaw, surface, path=cpath, color=CLUTTER_COLOR)
         UsdPhysics.RigidBodyAPI.Apply(body)
         UsdPhysics.MassAPI.Apply(body).CreateMassAttr(cm)
-        CLUTTER.append((f[0], cpath, (cx, cy), np.radians(cyaw), cspec.half_height))
+        CLUTTER.append((f[0], cpath, (cx, cy), np.radians(cyaw), cspec.half_height, cspec.com, cm))
         print(f"[sim] push: clutter {i} {f[0]} {cm} kg at {cx:.3f},{cy:.3f} yaw {cyaw:.0f} deg", flush=True)
     if pusher_kind == "fingers":
         for jn in ("fr3_finger_joint1", "fr3_finger_joint2"):
@@ -207,7 +208,7 @@ class Poller:
                                           orientations=[[np.cos(yaw / 2), 0.0, 0.0, np.sin(yaw / 2)]])
                 self.body.set_velocities(linear_velocities=[[0.0, 0.0, 0.0]], angular_velocities=[[0.0, 0.0, 0.0]])
                 ztop = TABLE_CENTER[2] + TABLE_SIZE[2] / 2
-                for body, (_, _, cxy, cyaw, chh) in zip(self.clutter, CLUTTER):   # clutter back to its layout
+                for body, (_, _, cxy, cyaw, chh, *_r) in zip(self.clutter, CLUTTER):   # clutter back to its layout
                     body.set_world_poses(positions=[[cxy[0], cxy[1], ztop + chh]],
                                          orientations=[[np.cos(cyaw / 2), 0.0, 0.0, np.sin(cyaw / 2)]])
                     body.set_velocities(linear_velocities=[[0.0, 0.0, 0.0]], angular_velocities=[[0.0, 0.0, 0.0]])
@@ -239,12 +240,20 @@ class Poller:
                     out["lin_vel_com"] = lin.tolist()
                     lin = lin - np.cross(ang, Rq @ np.asarray(OBJECT_COM))
                 out.update(lin_vel=lin.tolist(), ang_vel=ang.tolist(), t=float(self.timeline.get_current_time()))
-                if self.clutter:   # body origin poses (no velocities: the planner doesn't model them yet)
+                if self.clutter:   # body origin poses + origin velocities (multi-object planner state)
                     cl = []
                     for body, c in zip(self.clutter, CLUTTER):
                         cp, cq = body.get_world_poses()
-                        cl.append(dict(kind=c[0], pos=np.asarray(cp).reshape(-1)[:3].tolist(),
-                                       quat_wxyz=np.asarray(cq).reshape(-1)[:4].tolist()))
+                        cq = np.asarray(cq).reshape(-1)[:4]
+                        cv, cw = body.get_velocities()
+                        cv, cw = np.asarray(cv).reshape(-1)[:3], np.asarray(cw).reshape(-1)[:3]
+                        w_, x_, y_, z_ = cq
+                        Rc = np.array([[1 - 2 * (y_ * y_ + z_ * z_), 2 * (x_ * y_ - z_ * w_), 2 * (x_ * z_ + y_ * w_)],
+                                       [2 * (x_ * y_ + z_ * w_), 1 - 2 * (x_ * x_ + z_ * z_), 2 * (y_ * z_ - x_ * w_)],
+                                       [2 * (x_ * z_ - y_ * w_), 2 * (y_ * z_ + x_ * w_), 1 - 2 * (x_ * x_ + y_ * y_)]])
+                        cv = cv - np.cross(cw, Rc @ np.asarray(c[5]))       # COM -> origin velocity
+                        cl.append(dict(kind=c[0], pos=np.asarray(cp).reshape(-1)[:3].tolist(), quat_wxyz=cq.tolist(),
+                                       lin_vel=cv.tolist(), ang_vel=cw.tolist(), mass=c[6]))
                     out["clutter"] = cl
             tmp = os.path.join(self.sync_dir, "object.json.tmp")
             json.dump(out, open(tmp, "w"))

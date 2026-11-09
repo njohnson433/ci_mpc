@@ -7,6 +7,10 @@ Contacts (4 pairs, 4 friction-cone edges each -> n_lam = 16, = dairlib push_t C3
     pusher-object (nearest pair), 3 object-table pairs (support points of the bottom face).
     Optional (clutter-aware, 2026-11-09): + min(n_obstacle, #discs) object-obstacle pairs, the nearest static obstacle
     discs (LCSFactory.obstacles, vertical cylinders covering the clutter items, re-read every replan).
+Multi-object (Push Anything, arXiv 2510.19974 §IV-B.2 / Fig. 7; 2026-11-09): LCSFactory.extras = m more free objects,
+    appended to the state, 13 each: [q (4), p (3), w (3, world), v (3)] -> nx = 19 + 13 m (19 / 32 / 45 / 58 as the
+    paper's Table I). Contacts: pusher - NEAREST object (one pair), 3 ground pairs per object, one pair per object pair
+    (planar footprints, horizontal normal); the primary object keeps indices 3:10 / 13:19.
 
 Discrete dynamics (semi-implicit Euler, contact geometry and Jacobians frozen at the linearization point x0):
     v+ = v + dt M^-1 (f_g + B_u u + J^T lam)
@@ -114,6 +118,113 @@ def xi(q):
 
 def skew(v):
     return np.array([[0, -v[2], v[1]], [v[2], 0, -v[0]], [-v[1], v[0], 0]])
+
+
+def body_slices(b):
+    """state slices (q, p, w, v) of body b: 0 = the primary object, 1.. = LCSFactory.extras."""
+    if b == 0:
+        return IQ, IPO, IW, IVO
+    o = NX + 13 * (b - 1)
+    return slice(o, o + 4), slice(o + 4, o + 7), slice(o + 7, o + 10), slice(o + 10, o + 13)
+
+
+def _part_shapes_2d(geom, R, p_o):
+    """world footprint shapes of an object's parts: ("rect", centre, half, yaw) | ("disc", centre, r)."""
+    yaw = np.arctan2(R[1, 0], R[0, 0])
+    out = []
+    for p in geom.obj.parts:
+        ctr = (p_o + R @ np.array(p.pos))[:2]
+        out.append(("rect", ctr, np.array(p.size[:2]), yaw) if p.kind == "box" else ("disc", ctr, p.size[0]))
+    return out
+
+
+def _rect_axes(yaw):
+    c, s_ = np.cos(yaw), np.sin(yaw)
+    return np.array([c, s_]), np.array([-s_, c])
+
+
+def _rect_verts(ctr, half, yaw):
+    ax, ay = _rect_axes(yaw)
+    return np.array([ctr + sx * half[0] * ax + sy * half[1] * ay for sx, sy in ((1, 1), (-1, 1), (-1, -1), (1, -1))])
+
+
+def _closest_on_rect(p, ctr, half, yaw):
+    ax, ay = _rect_axes(yaw)
+    d = p - ctr
+    lx, ly = d @ ax, d @ ay
+    inside = abs(lx) <= half[0] and abs(ly) <= half[1]
+    if inside:      # push out through the nearest side
+        if half[0] - abs(lx) < half[1] - abs(ly):
+            lx = np.sign(lx) * half[0]
+        else:
+            ly = np.sign(ly) * half[1]
+    else:
+        lx, ly = np.clip(lx, -half[0], half[0]), np.clip(ly, -half[1], half[1])
+    return ctr + lx * ax + ly * ay, inside
+
+
+def _pair_shape(a, b):
+    """signed distance and witness points of two 2D convex shapes: (dist, pa, pb, n_ab) with n_ab the unit normal
+    from a to b (dist < 0: penetration depth along n_ab)."""
+    if a[0] == "disc" and b[0] == "disc":
+        d = b[1] - a[1]
+        L = np.linalg.norm(d)
+        n = d / L if L > 1e-9 else np.array([1.0, 0.0])
+        return L - a[2] - b[2], a[1] + a[2] * n, b[1] - b[2] * n, n
+    if a[0] == "disc":                       # flip so a is the rect
+        dist, pb, pa, n = _pair_shape(b, a)
+        return dist, pa, pb, -n
+    if b[0] == "disc":
+        q, inside = _closest_on_rect(b[1], *a[1:])
+        d = b[1] - q
+        L = np.linalg.norm(d)
+        if inside:
+            n = -d / max(L, 1e-9)
+            return -L - b[2], q, b[1] - b[2] * n, n
+        n = d / L if L > 1e-9 else (b[1] - a[1]) / max(np.linalg.norm(b[1] - a[1]), 1e-9)
+        return L - b[2], q, b[1] - b[2] * n, n
+    va, vb = _rect_verts(*a[1:]), _rect_verts(*b[1:])
+    axes = list(_rect_axes(a[3])) + list(_rect_axes(b[3]))
+    best_ov, best_n = np.inf, None
+    for ax in axes:                          # SAT
+        pa_, pb_ = va @ ax, vb @ ax
+        ov = min(pa_.max() - pb_.min(), pb_.max() - pa_.min())
+        if ov <= 0:
+            best_n = None
+            break
+        if ov < best_ov:
+            best_ov, best_n = ov, (ax if (b[1] - a[1]) @ ax >= 0 else -ax)
+    if best_n is not None:                   # overlapping: depth along the min-overlap axis
+        pb = vb[np.argmin(vb @ best_n)]
+        return -best_ov, pb + best_ov * best_n, pb, best_n
+    best = None                              # separated: min over vertex-to-rect distances (2D convex polygons)
+    for v in va:
+        q, _ = _closest_on_rect(v, *b[1:])
+        L = np.linalg.norm(q - v)
+        if best is None or L < best[0]:
+            best = (L, v, q)
+    for v in vb:
+        q, _ = _closest_on_rect(v, *a[1:])
+        L = np.linalg.norm(v - q)
+        if best is None or L < best[0]:
+            best = (L, q, v)
+    L, pa, pb = best
+    n = (pb - pa) / L if L > 1e-9 else (b[1] - a[1]) / max(np.linalg.norm(b[1] - a[1]), 1e-9)
+    return L, pa, pb, n
+
+
+def object_pair(ga, Ra, pa, gb, Rb, pb):
+    """nearest pair between two objects resting on the table (planar footprints): (phi, point on b (3D, at the lower
+    object's mid height), unit horizontal normal a -> b)."""
+    best = None
+    for sa in _part_shapes_2d(ga, Ra, pa):
+        for sb in _part_shapes_2d(gb, Rb, pb):
+            r = _pair_shape(sa, sb)
+            if best is None or r[0] < best[0]:
+                best = r
+    dist, _, wb, n = best
+    z = min(ga.h, gb.h)
+    return dist, np.array([wb[0], wb[1], z]), np.array([n[0], n[1], 0.0])
 
 
 # --------------------------------------------------------------------------------------------- geometry
@@ -228,21 +339,35 @@ class LCSFactory:
     def __init__(self, geom: ObjectGeometry, pp: PlannerParams):
         self.geom, self.pp = geom, pp
         self.obstacles = []          # [(centre_xy, r)] static obstacle discs (clutter-aware planning)
+        self.extras = []             # [ObjectGeometry] more free objects (multi-object state, Push Anything)
+
+    def geoms(self):
+        return [self.geom] + list(self.extras)
 
     def contacts(self, x):
-        """[(phi, point, normal a->b, mu, kind)] with kind 'ee' (a = pusher), 'ground' (a = table) or 'obs' (a = a
-        static obstacle disc; normal horizontal, at the object's origin height)."""
-        pp, g = self.pp, self.geom
-        q = x[IQ] / np.linalg.norm(x[IQ])
-        R = quat_to_mat(q)
-        p_o = x[IPO]
+        """[(phi, point, normal a->b, mu, kind, a, b)]: kind 'ee' (a = pusher, b = the nearest object), 'ground'
+        (a = table), 'obs' (a = a static obstacle disc; normal horizontal, at the object's origin height) or 'oo'
+        (a, b = two objects). a / b: "ee", body index (0 = primary, 1.. = extras) or None (static)."""
+        pp = self.pp
+        gs = self.geoms()
+        Rs, ps = [], []
+        for b in range(len(gs)):
+            sq, sp_, _, _ = body_slices(b)
+            Rs.append(quat_to_mat(x[sq] / np.linalg.norm(x[sq])))
+            ps.append(x[sp_])
         out = []
-        dist, pt, n = g.nearest_to_sphere(x[IPE], R, p_o)
-        out.append((dist - pp.ee_radius, pt, n, pp.mu_ee, "ee"))
-        for sp in g.ground_pts:
-            pw = p_o + R @ sp
-            out.append((pw[2], pw, np.array([0.0, 0, 1]), pp.mu_ground, "ground"))
+        best = None
+        for b, g in enumerate(gs):                       # pusher - nearest object
+            dist, pt, n = g.nearest_to_sphere(x[IPE], Rs[b], ps[b])
+            if best is None or dist < best[0]:
+                best = (dist, pt, n, b)
+        out.append((best[0] - pp.ee_radius, best[1], best[2], pp.mu_ee, "ee", "ee", best[3]))
+        for b, g in enumerate(gs):
+            for sp in g.ground_pts:
+                pw = ps[b] + Rs[b] @ sp
+                out.append((pw[2], pw, np.array([0.0, 0, 1]), pp.mu_ground, "ground", None, b))
         if self.obstacles and pp.n_obstacle > 0:
+            g, R, p_o = gs[0], Rs[0], ps[0]
             obs = []
             for c, r in self.obstacles:
                 cw = np.array([c[0], c[1], p_o[2]])
@@ -251,52 +376,71 @@ class LCSFactory:
                 n[2] = 0.0
                 nn = np.linalg.norm(n)
                 n = n / nn if nn > 1e-9 else np.array([1.0, 0.0, 0.0])
-                obs.append((dist - r, pt, n, pp.mu_obstacle, "obs"))
+                obs.append((dist - r, pt, n, pp.mu_obstacle, "obs", None, 0))
             out += sorted(obs, key=lambda o: o[0])[:pp.n_obstacle]
+        for i in range(len(gs)):                         # one pair per object pair
+            for j in range(i + 1, len(gs)):
+                dist, pt, n = object_pair(gs[i], Rs[i], ps[i], gs[j], Rs[j], ps[j])
+                out.append((dist, pt, n, pp.mu_ground, "oo", i, j))
         return out
 
     def build(self, x0, u0=None):
-        pp, g = self.pp, self.geom
+        pp = self.pp
         dt = pp.dt
-        q0 = x0[IQ] / np.linalg.norm(x0[IQ])
-        R = quat_to_mat(q0)
-        p_o = x0[IPO]
-        com_w = p_o + R @ g.com
-        Ib = np.diag(pp.inertia) if pp.inertia is not None else g.inertia
-        I_w = R @ Ib @ R.T
-        # velocity-space mass matrix [v_e, w, v_o]; the object's twist is taken about its COM
-        M = np.zeros((9, 9))
-        M[0:3, 0:3] = pp.m_ee * np.eye(3)
-        M[3:6, 3:6] = I_w
-        M[6:9, 6:9] = pp.m_obj * np.eye(3)
-        Minv = np.linalg.inv(M)
-        fg = np.zeros(9)
-        fg[8] = -pp.m_obj * G
+        gs = self.geoms()
+        nb = len(gs)
+        nx = NX + 13 * (nb - 1)
+        nv = 3 + 6 * nb                                  # [v_e, (w_b, v_com_b) per body]
+        Ms = np.zeros((nv, nv))
+        Ms[0:3, 0:3] = pp.m_ee * np.eye(3)
+        fg = np.zeros(nv)
         if pp.ee_gravity:
             fg[2] = -pp.m_ee * G
-        Bu = np.zeros((9, 3))
-        Bu[0:3] = np.eye(3)
-        # map state velocities to [v_e, w, v_com]: v_com = v_o + w x (com_w - p_o)
-        r_c = com_w - p_o
-        Tv = np.eye(9)
-        Tv[6:9, 3:6] = -skew(r_c)            # v_com = v_o - r_c x w ... (w x r_c = -r_c x w)
+        Tv = np.eye(nv)
+        com_w, Xq, vel_idx, pos_idx = [], [], list(range(10, 13)), list(range(0, 3))
+        for b, g in enumerate(gs):
+            sq, sp_, sw, sv = body_slices(b)
+            q0 = x0[sq] / np.linalg.norm(x0[sq])
+            R = quat_to_mat(q0)
+            cw = x0[sp_] + R @ g.com
+            com_w.append(cw)
+            Xq.append(xi(q0))
+            m_b = pp.m_obj if b == 0 else g.obj.mass
+            Ib = (np.diag(pp.inertia) if (pp.inertia is not None and b == 0) else g.inertia)
+            o = 3 + 6 * b
+            Ms[o:o + 3, o:o + 3] = R @ Ib @ R.T
+            Ms[o + 3:o + 6, o + 3:o + 6] = m_b * np.eye(3)
+            fg[o + 5] = -m_b * G
+            Tv[o + 3:o + 6, o:o + 3] = -skew(cw - x0[sp_])       # v_com = v_o - r_c x w
+            vel_idx += list(range(sw.start, sw.stop)) + list(range(sv.start, sv.stop))
+            pos_idx += list(range(sq.start, sq.stop)) + list(range(sp_.start, sp_.stop))
+        Minv = np.linalg.inv(Ms)
         Tv_inv = np.linalg.inv(Tv)
+        Bu = np.zeros((nv, 3))
+        Bu[0:3] = np.eye(3)
 
         cts = self.contacts(x0)
         nc = len(cts)
         nl = 4 * nc
-        Jrows = np.zeros((nl, 9))            # in [v_e, w, v_com]
-        Jn = np.zeros((nc, 9))
+        Jrows = np.zeros((nl, nv))                       # in [v_e, (w, v_com)] coordinates
+        Jn = np.zeros((nc, nv))
         phi = np.zeros(nc)
         pts, normals = np.zeros((nc, 3)), np.zeros((nc, 3))
-        for i, (ph, pt, n, mu, kind) in enumerate(cts):
-            Jb = np.zeros((3, 9))            # velocity of the object's material point at pt
-            Jb[:, 3:6] = -skew(pt - com_w)
-            Jb[:, 6:9] = np.eye(3)
-            Ja = np.zeros((3, 9))
-            if kind == "ee":
-                Ja[:, 0:3] = np.eye(3)
-            Jrel = Jb - Ja
+
+        def point_jac(who, pt):
+            J = np.zeros((3, nv))
+            if who == "ee":
+                J[:, 0:3] = np.eye(3)
+            elif who is not None:
+                o = 3 + 6 * who
+                J[:, o:o + 3] = -skew(pt - com_w[who])
+                J[:, o + 3:o + 6] = np.eye(3)
+            return J
+
+        for i, ct in enumerate(cts):
+            ph, pt, n, mu, kind = ct[:5]
+            a, b = ct[5:7] if len(ct) > 5 else (("ee", 0) if kind == "ee" else (None, 0))
+            Jrel = point_jac(b, pt) - point_jac(a, pt)
             t1 = np.cross(n, [0, 0, 1.0])
             if np.linalg.norm(t1) < 1e-6:
                 t1 = np.array([1.0, 0, 0])
@@ -307,53 +451,52 @@ class LCSFactory:
             Jn[i] = n @ Jrel
             phi[i] = ph
             pts[i], normals[i] = pt, n
-        # convert J to state velocity coordinates [v_e, w, v_o]
         J = Jrows @ Tv
         Jn_s = Jn @ Tv
-        # velocity update in state coordinates: v+ = v + dt Tv^-1 Minv (fg + Bu u + Jc^T lam), Jc in com coords
         Mi_s = Tv_inv @ Minv
-        Vv = np.eye(9)
         Vu = dt * Mi_s @ Bu
         Vl = dt * Mi_s @ Jrows.T
         Vc = dt * Mi_s @ fg
-        # positions: generalized position increments dP = [dp_e, dtheta, dp_o]; dtheta = 2 Xi(q0)^T dq
-        nxq = 10
-        A = np.zeros((NX, NX))
-        B = np.zeros((NX, NU))
-        D = np.zeros((NX, nl))
-        d = np.zeros(NX)
-        # velocity rows (state index 10:19)
-        A[10:19, 10:19] = Vv
-        B[10:19] = Vu
-        D[10:19] = Vl
-        d[10:19] = Vc
-        # position rows: p+ = p + dt v+
-        Xq = xi(q0)
-        for rows, vsl in ((IPE, slice(0, 3)), (IPO, slice(6, 9))):
+        A = np.zeros((nx, nx))
+        B = np.zeros((nx, NU))
+        D = np.zeros((nx, nl))
+        d = np.zeros(nx)
+        vi = np.array(vel_idx)
+        A[np.ix_(vi, vi)] = np.eye(nv)
+        B[vi] = Vu
+        D[vi] = Vl
+        d[vi] = Vc
+        # positions: p+ = p + dt v+ (pusher, every body), q+ = q + dt/2 Xi(q0) w+
+        lin = [(IPE, slice(0, 3))] + [(body_slices(b)[1], slice(3 + 6 * b + 3, 3 + 6 * b + 6)) for b in range(nb)]
+        for rows, vsl in lin:
             A[rows, rows] += np.eye(3)
-            A[rows, 10:19] += dt * Vv[vsl]
+            A[rows, vi] += dt * np.eye(nv)[vsl]
             B[rows] += dt * Vu[vsl]
             D[rows] += dt * Vl[vsl]
             d[rows] += dt * Vc[vsl]
-        # q+ = q + dt/2 Xi(q) w+ ; linearize at (q0, w0+)
-        A[IQ, IQ] += np.eye(4)                # Drake: q+ = q + dt N(q0) v+ (N not linearized in q)
-        A[IQ, 10:19] += dt / 2 * Xq @ Vv[3:6]
-        B[IQ] += dt / 2 * Xq @ Vu[3:6]
-        D[IQ] += dt / 2 * Xq @ Vl[3:6]
-        d[IQ] += dt / 2 * Xq @ Vc[3:6]
-        # complementarity: eta_i = phi(q_k)/dt + J_i v_{k+1}
-        # phi(q) ~ phi0 + Jn_s[pos part] dP,  dP = [dp_e, 2 Xi^T dq, dp_o]
-        Npos = np.zeros((9, nxq))
+        for b in range(nb):
+            sq = body_slices(b)[0]
+            wsl = slice(3 + 6 * b, 3 + 6 * b + 3)
+            A[sq, sq] += np.eye(4)
+            A[sq, vi] += dt / 2 * Xq[b] @ np.eye(nv)[wsl]
+            B[sq] += dt / 2 * Xq[b] @ Vu[wsl]
+            D[sq] += dt / 2 * Xq[b] @ Vl[wsl]
+            d[sq] += dt / 2 * Xq[b] @ Vc[wsl]
+        # complementarity: eta_i = phi(q_k)/dt + J_i v_{k+1}; phi(q) ~ phi0 + Jn_s[pos] dP, dP = [dp_e, (2 Xi^T dq, dp)]
+        pi = np.array(pos_idx)
+        Npos = np.zeros((nv, len(pi)))
         Npos[0:3, 0:3] = np.eye(3)
-        Npos[3:6, 3:7] = 2 * Xq.T
-        Npos[6:9, 7:10] = np.eye(3)
-        Jpos = np.repeat(Jn_s, 4, axis=0) @ Npos     # each edge row uses its pair's normal gap
-        E = np.zeros((nl, NX))
-        E[:, 0:10] = Jpos / dt
-        E[:, 10:19] = J @ Vv
+        for b in range(nb):
+            o, c0 = 3 + 6 * b, 3 + 7 * b
+            Npos[o:o + 3, c0:c0 + 4] = 2 * Xq[b].T
+            Npos[o + 3:o + 6, c0 + 4:c0 + 7] = np.eye(3)
+        Jpos = np.repeat(Jn_s, 4, axis=0) @ Npos
+        E = np.zeros((nl, nx))
+        E[:, pi] = Jpos / dt
+        E[:, vi] = J
         F = J @ Vl
         H = J @ Vu
-        c = np.repeat(phi, 4) / dt - Jpos @ x0[0:10] / dt + J @ Vc
+        c = np.repeat(phi, 4) / dt - Jpos @ x0[pi] / dt + J @ Vc
         return LCS(A, B, D, d, E, F, H, c, dt, phi, pts, normals)
 
 

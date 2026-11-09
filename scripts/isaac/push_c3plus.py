@@ -56,6 +56,8 @@ def w_init(cfg):
         setattr(pp, k, v)
     geom = ObjectGeometry(make_object(cfg.get("object", "box"), pp.m_obj), pp.n_ground)
     _C["aware"], _C["route_on"] = cfg.get("aware", False), cfg.get("route", False)
+    _C["multi"], _C["geoms"], _C["n_ground"] = cfg.get("multi", 0), {}, pp.n_ground
+    _C["table_z"] = cfg.get("table_z", 0.2)
     if _C["route_on"]:
         from ci_mpc_planner.c3plus.router import Router
         cpd = ControllerParams(**cfg["over"]["cp"])
@@ -121,6 +123,29 @@ def _clutter_update(x, clutter):
             break
 
 
+def _multi_state(x, clutter):
+    """--multi K (Push Anything multi-object LCS): the K clutter items nearest the object appended to the planner
+    state (13 each: q, p - table z, w, v); set_extras with their geometries (true kind / mass)."""
+    from lcs import NX as _NX
+    po = x[IPO][:2]
+    near = sorted(clutter, key=lambda c: np.hypot(c["pos"][0] - po[0], c["pos"][1] - po[1]))[:_C["multi"]]
+    xs = np.zeros(_NX + 13 * len(near))
+    xs[:_NX] = x[:_NX]
+    geoms = []
+    for i, c in enumerate(near):
+        o = _NX + 13 * i
+        xs[o:o + 4] = c["quat_wxyz"]
+        xs[o + 4:o + 7] = np.array(c["pos"]) - [0, 0, _C["table_z"]]
+        xs[o + 7:o + 10] = c["ang_vel"]
+        xs[o + 10:o + 13] = c["lin_vel"]
+        key = (c["kind"], c.get("mass", 0.1))
+        if key not in _C["geoms"]:
+            _C["geoms"][key] = ObjectGeometry(make_object(c["kind"], key[1]), _C["n_ground"])
+        geoms.append(_C["geoms"][key])
+    _C["ctrl"].set_extras(geoms)
+    return xs
+
+
 def w_cycle(x, t, last_solve, x_gt=None, clutter=None):
     """at-goal check, else one C3+ step. last_solve = previous solve's sim-time latency (for the knot timing).
     x = the state the planner sees (observed object with --obs-*); x_gt = ground truth for the goal errors / success
@@ -132,8 +157,11 @@ def w_cycle(x, t, last_solve, x_gt=None, clutter=None):
     ep, ea, done = _final_err(xg)
     if done:
         return dict(at_goal=True, pos_err=ep, ang_err=ea)
-    if clutter:
-        _clutter_update(x, clutter)
+    if clutter and (_C["aware"] or _C["route_on"]):
+        _clutter_update(x, [(k["kind"], k["pos"][0], k["pos"][1], 2 * np.arctan2(k["quat_wxyz"][3], k["quat_wxyz"][0]))
+                            for k in clutter])
+    if clutter and _C["multi"] > 0:
+        x = _multi_state(x, clutter)
     w0 = time.perf_counter()
     cmd = c.step(x, t)
     inf = cmd.info
@@ -303,6 +331,8 @@ def main():
                     "obstacle contacts in the LCS + sampler, updated every replan")
     ap.add_argument("--route", action="store_true", help="object-level router (c3plus.router) around the clutter: C3+ "
                     "gets intermediate waypoints")
+    ap.add_argument("--multi", type=int, default=0, help="Push Anything multi-object LCS: the K nearest clutter items "
+                    "in the planner state (free bodies with contacts; sampler picks an object uniformly)")
     ap.add_argument("--reset-tol", type=float, default=0.02, help="pusher error after the reset move that triggers a "
                     "joint-space re-home in the sim (m)")
     ap.add_argument("--start", type=float, nargs=3, default=[0.38, 0.0, 0.10], help="pusher centre start (planner frame)")
@@ -334,7 +364,8 @@ def main():
     spec = make_object(a.object, a.mass)
     OBJ_PARTS = [(tuple(p.pos[:2]), tuple(p.size[:2]) if p.kind == "box" else (p.size[0], p.size[0])) for p in spec.parts]
     cfg = dict(object=a.object, mass=a.mass, mu_ee=a.mu_ee, mu_ground=a.mu_ground, ee_radius=a.ee_radius, N=a.N, admm=a.admm,
-               samples=a.samples, seed=a.seed, g_scale=a.g_scale, over=over, aware=a.clutter_aware, route=a.route)
+               samples=a.samples, seed=a.seed, g_scale=a.g_scale, over=over, aware=a.clutter_aware, route=a.route,
+               multi=a.multi, table_z=a.table_z)
     z_push = ControllerParams(**over["cp"]).z_push
     pool = cf.ProcessPoolExecutor(max_workers=1, mp_context=mp.get_context("spawn"), initializer=w_init,
                                   initargs=(cfg,))
@@ -399,14 +430,14 @@ def main():
                          for c in o["clutter"]])
 
     def clutter_items():
-        """[(kind, x, y, yaw)] of the clutter (planner input with --clutter-aware / --route), else None."""
-        if not (a.clutter_aware or a.route):
+        """object.json clutter dicts (kind, pos, quat_wxyz, lin_vel, ang_vel, mass) as planner input with
+        --clutter-aware / --route / --multi, else None."""
+        if not (a.clutter_aware or a.route or a.multi > 0):
             return None
         o = obj_state()
         if o is None or not o.get("clutter"):
             return None
-        return [(c["kind"], c["pos"][0], c["pos"][1], 2 * np.arctan2(c["quat_wxyz"][3], c["quat_wxyz"][0]))
-                for c in o["clutter"]]
+        return o["clutter"]
 
     def clutter_disp(c0):
         """per clutter body: xy displacement [m], |yaw change| [rad] since c0."""

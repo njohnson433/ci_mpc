@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from .c3plus import C3Options, C3Plus, solve_lcp
-from .lcs import (IPE, IPO, IQ, IVE, LCSFactory, ObjectGeometry, PlannerParams, quat_mul, quat_to_mat, quat_yaw,
+from .lcs import (IPE, IPO, IQ, IVE, LCSFactory, body_slices, ObjectGeometry, PlannerParams, quat_mul, quat_to_mat, quat_yaw,
                  yaw_of)
 
 
@@ -95,6 +95,12 @@ class ControllerParams:
     ws_hi: tuple = (0.80, 0.507)
     radius_lim: tuple = (0.28, 0.75)
     seed: int = 0
+    # multi-object (Push Anything §IV-B; set_extras): cost on the extra objects (no goals of their own in the clutter
+    # task): w_extra x diag(q_extra) on [q (4), p (3), w (3), v (3)] towards their CURRENT pose (0 = free to shove)
+    w_extra: float = 1.0
+    q_extra: tuple = (0.0,) * 7 + (0.05,) * 6
+    sample_objects: str = "uniform"      # "uniform": pick an object uniformly, then a face by area (Push Anything
+                                         # §IV-B.1); "primary": faces of the goal object only
 
 
 @dataclass
@@ -148,7 +154,18 @@ class SamplingC3:
         self.rng = np.random.default_rng(self.cp.seed)
         self.faces = self._side_faces()
         self.obstacles = []
+        self.extras = []                  # [ObjectGeometry] (multi-object state)
+        self.extra_faces = []
         self.reset_goal(None, None)
+
+    def set_extras(self, geoms):
+        """More free objects in the planner state (Push Anything multi-object LCS), appended after the 19-dim
+        single-object state, 13 each; the count must match the state passed to step(). Call every replan (the
+        nearest clutter items can change)."""
+        self.extras = list(geoms)
+        self.fac.extras = self.extras
+        self.fac_fine.extras = self.extras
+        self.extra_faces = [self._faces_of(g) for g in self.extras]
 
     def set_obstacles(self, discs):
         """Static obstacle discs [(centre_xy, r)] (clutter items, lcs.obstacle_discs) for the LCS contacts and the
@@ -196,10 +213,13 @@ class SamplingC3:
         self.last_axis = axis
         angle = min(angle, cp.lookahead_angle)
         q_des = quat_mul(np.r_[np.cos(angle / 2), np.sin(angle / 2) * axis], q_cur)
-        xg = np.zeros(19)
+        xg = np.zeros(len(x))
         xg[IPE] = p_la + np.r_[0, 0, cp.ee_goal_z_offset]
         xg[IQ] = q_des
         xg[IPO] = p_la
+        for b in range(1, 1 + len(self.extras)):      # extra objects: their current pose, at rest
+            sq, sp_, _, _ = body_slices(b)
+            xg[sq], xg[sp_] = x[sq], x[sp_]
         return xg
 
     def _costs(self, x, xg):
@@ -216,6 +236,13 @@ class SamplingC3:
             Q[3:7, 3:7] = cp.quat_weight * (H + max(0.0, -lmin) * np.eye(4))
         else:
             Q = cp.w_Q_pos * np.diag(cp.q_position)
+        if self.extras:
+            Qx = np.zeros((len(x), len(x)))
+            Qx[:19, :19] = Q
+            for b in range(1, 1 + len(self.extras)):
+                o = 19 + 13 * (b - 1)
+                Qx[o:o + 13, o:o + 13] = cp.w_extra * np.diag(cp.q_extra)
+            Q = Qx
         R = (cp.w_R if self.crossed else cp.w_R_pos) * np.diag(cp.r)
         w = (cp.w_G if self.crossed else cp.w_G_pos) * cp.g_scale
         self.c3.o.g_lam, self.c3.o.g_eta = cp.g_ratio * w, w
@@ -238,9 +265,15 @@ class SamplingC3:
 
     # ------------------------------------------------------------------------------------------ sampling
     def _side_faces(self):
-        """Vertical side faces in the body frame: (kind, centre, normal, half-extent / radius, area)."""
+        """Vertical side faces of the primary object (sets face_w)."""
+        faces, self.face_w = self._faces_of(self.geom)
+        return faces
+
+    @staticmethod
+    def _faces_of(geom):
+        """Vertical side faces in the body frame: (kind, centre, normal, half-extent / radius, area), area weights."""
         faces = []
-        for p in self.geom.obj.parts:
+        for p in geom.obj.parts:
             c = np.array(p.pos)
             if p.kind == "box":
                 a, b, hz = p.size
@@ -253,17 +286,19 @@ class SamplingC3:
                 r, hz = p.size
                 faces.append(("cyl", c, r, None, 2 * np.pi * r * 2 * hz))
         w = np.array([f[4] for f in faces])
-        self.face_w = w / w.sum()
-        return faces
+        return faces, w / w.sum()
 
     def _sample_point(self, x):
         if self.cp.sampling == "perimeter":
             return self._sample_perimeter(x)
         cp = self.cp
-        R = quat_to_mat(x[IQ])
-        p_o = x[IPO]
         for _ in range(100):
-            f = self.faces[self.rng.choice(len(self.faces), p=self.face_w)]
+            b = 0 if (cp.sample_objects == "primary" or not self.extras) else int(self.rng.integers(1 + len(self.extras)))
+            faces, fw = (self.faces, self.face_w) if b == 0 else self.extra_faces[b - 1]
+            sq, sp_, _, _ = body_slices(b)
+            R = quat_to_mat(x[sq] / np.linalg.norm(x[sq]))
+            p_o = x[sp_]
+            f = faces[self.rng.choice(len(faces), p=fw)]
             if f[0] == "plane":
                 _, c, n, half, _ = f
                 t = np.cross([0, 0, 1.0], n)
@@ -332,9 +367,11 @@ class SamplingC3:
     def _acceptable(self, pw, x, check_clearance=True):
         cp = self.cp
         if check_clearance:
-            dist, _, _ = self.geom.nearest_to_sphere(pw, quat_to_mat(x[IQ]), x[IPO])
-            if dist <= cp.sample_clearance:
-                return False
+            for b, g in enumerate([self.geom] + self.extras):     # too close to any object (Push Anything)
+                sq, sp_, _, _ = body_slices(b)
+                dist, _, _ = g.nearest_to_sphere(pw, quat_to_mat(x[sq] / np.linalg.norm(x[sq])), x[sp_])
+                if dist <= cp.sample_clearance:
+                    return False
         r_e = self.pp.ee_radius + cp.sample_clearance
         if any(np.linalg.norm(pw[:2] - c) <= r + r_e for c, r in self.obstacles):
             return False                                  # pusher sample inside a clutter item
