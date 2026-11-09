@@ -89,12 +89,18 @@ CONFIGS["D+far"] = list(DEFAULT)
 CONFIGS["D+clutter"] = list(DEFAULT)
 CONFIG_ENV["D+far"] = P20
 CONFIG_ENV["D+clutter"] = P20
+# clutter-aware planning (2026-11-09): R = object-level router (c3plus.router) waypoints around the clutter;
+# RA = R + the clutter as static obstacle contacts in the LCS / sampler (--clutter-aware)
+CONFIGS["D+clutterR"] = DEFAULT + ["--route"]
+CONFIGS["D+clutterRA"] = DEFAULT + ["--route", "--clutter-aware"]
+CONFIG_ENV["D+clutterR"] = P20
+CONFIG_ENV["D+clutterRA"] = P20
 
 
 def seed_extra(c, s):
     """(extra args, extra env) for config c, seed s: per-seed goal sets / clutter layouts."""
-    if c in ("D+far", "D+clutter"):
-        env = {"PUSH_CLUTTER": clutter_tasks.env_string(clutter_tasks.layout(s))} if c == "D+clutter" else {}
+    if c in ("D+far", "D+clutter", "D+clutterR", "D+clutterRA"):
+        env = {"PUSH_CLUTTER": clutter_tasks.env_string(clutter_tasks.layout(s))} if c != "D+far" else {}
         return clutter_tasks.goal_args(clutter_tasks.far_goals(s)), env
     return [], {}
 

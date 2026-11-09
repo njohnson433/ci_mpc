@@ -40,6 +40,8 @@ def main():
     ap.add_argument("--T", type=float, default=30.0)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--verbose", type=int, default=0)
+    ap.add_argument("--route", type=int, default=0, help="1: run through scripts/isaac/push_c3plus worker (router + "
+                    "obstacle contacts if --aware), the Isaac code path")
     a = ap.parse_args()
     pp = PlannerParams(m_obj=0.05, inertia=None, mu_ee=0.42, mu_ground=0.46, ee_radius=0.0088)
     geom = ObjectGeometry(make_object("box", 0.05), 3)
@@ -56,6 +58,21 @@ def main():
     if a.aware:
         ctrl.set_obstacles(discs)
     ctrl.reset_goal(np.array(a.goal[:2]), a.goal[2])
+    items = []
+    for it in a.obstacle.split(";"):
+        k, v = it.split(":")
+        ox, oy, oyaw = (float(z) for z in v.split(","))
+        items.append((k, ox, oy, np.radians(oyaw)))
+    W = None
+    if a.route:
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "scripts", "isaac"))
+        import push_c3plus as W
+        W.w_init(dict(object="box", mass=0.05, mu_ee=0.42, mu_ground=0.46, ee_radius=0.0088, N=7, admm=3, samples=4,
+                      seed=a.seed, g_scale=0.1, aware=bool(a.aware), route=True,
+                      over={"cp": {"radius_lim": (0.28, 0.78), "pos_tol": 0.005, "ang_tol": 0.05},
+                            "c3": {"rho_scale": 1.73}, "pp": {}}))
+        W.w_reset_goal(a.goal[:2], a.goal[2])
+        ctrl = W._C["ctrl"]
     x = np.zeros(NX)
     x[IPE] = [0.38, 0.0, 0.10]
     x[IQ] = quat_yaw(0.0)
@@ -65,9 +82,22 @@ def main():
     w0, min_gap = time.time(), np.inf
     while t < a.T:
         if t >= next_plan:
-            if ctrl.at_goal(x):
-                break
-            cmd = ctrl.step(x, t)
+            if W is not None:
+                r = W.w_cycle(x, t, None, None, items)
+                if r["at_goal"]:
+                    break
+
+                class _C:
+                    pass
+                cmd = _C()
+                cmd.t, cmd.p, cmd.f, cmd.mode, cmd.info = r["t"], r["p"], r["f"], r["mode"], dict(reason=r["reason"])
+                if a.verbose and r.get("n_route") and abs(t / 0.5 - round(t / 0.5)) < 0.08:
+                    print(f"    route: {r['route_left']} waypoints left, goal {np.round(ctrl.goal_xy, 3).tolist()}, "
+                          f"replans {r['n_route']}", flush=True)
+            else:
+                if ctrl.at_goal(x):
+                    break
+                cmd = ctrl.step(x, t)
             next_plan = t + 0.07
         pd, ff = interp(cmd, t)
         u = K * (pd - x[IPE]) - Dd * x[IVE] + ff
@@ -83,7 +113,8 @@ def main():
                   f"reason {cmd.info.get('reason', '')}", flush=True)
     e = np.linalg.norm(x[IPO][:2] - np.array(a.goal[:2]))
     ea = abs((yaw_of(x[IQ]) - a.goal[2] + np.pi) % (2 * np.pi) - np.pi)
-    print(f"aware {a.aware} obstacle {a.obstacle} seed {a.seed}: {'REACHED' if ctrl.at_goal(x) else 'not reached'} "
+    done = W._final_err(x)[2] if W is not None else ctrl.at_goal(x)
+    print(f"route {a.route} aware {a.aware} obstacle {a.obstacle} seed {a.seed}: {'REACHED' if done else 'not reached'} "
           f"t {t:.1f} s, err {e * 1e3:.1f} mm / {ea:.3f} rad, box {np.round(x[IPO][:2], 3).tolist()}, min obstacle gap "
           f"{min_gap * 1e3:.1f} mm, wall {time.time() - w0:.0f} s", flush=True)
 

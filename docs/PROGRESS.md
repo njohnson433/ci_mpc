@@ -46,6 +46,20 @@ Read this before starting work (and before re-investigating something "new").
     which first raises the goal cost, leads around a 16 cm item. Local CI-MPC needs a global route (object-level
     waypoints around clutter) or a decision to shove the item. The LCS plant is not a reliable test here: once the
     pusher penetrates the box (repositioning lands inside after a rotation) nothing pushes it out. Isaac is the test.
+  - **Object-level router (user: "go ahead with clutter-aware planner")**: `ci_mpc_planner/c3plus/router.py`: A* over
+    the object's SE(2) pose (2 cm, 8 yaw bins), free = object footprint >= 2.5 cm from every item footprint (pusher
+    room) inside the workspace / reach (r <= 0.76); first move, final segment and the direct check only need 5 mm (else
+    goals 3 cm from an item have no free cell nearby: that bug made 22/40 clutter goals unroutable); line-of-sight
+    shortcut, segments <= 10 cm. Clutter tasks: 40/40 goals routed (none has a free straight path), median 0.85 s,
+    max 2.7 s. `push_c3plus.py --route` (worker: router waypoints as C3+ goals, advance within 3 cm / 0.35 rad,
+    replan when an item moves > 2 cm / 0.2 rad or the object leaves the route; success always on the FINAL goal, same
+    rule as `at_goal`) and `--clutter-aware` (obstacle contacts); clutter poses from object.json (ground truth).
+    LCS closed loop through the worker (the Isaac code path), rect across the path: **route only: the box goes
+    around without touching the rect (min gap 11 mm), then overshoots the goal at the end (x 0.81, 66 mm off);
+    route + obstacle contacts: the box ends up pressed against the rect and stays at the first waypoint.** The LCS plant
+    is unreliable here (see above), so Isaac decides: configs `D+clutterR` (route) and `D+clutterRA` (route +
+    contacts) run with D+far / D+clutter in `~/ci_mpc_runs/isaac_c3plus/clutter` (5 seeds each, after the shapes
+    batch; queue restarted as `push_queue2.log`).
   - Next: if blind pushing shoves clutter a lot, put clutter in the LCS (static obstacles first, then free bodies);
     push-to-grasp scene (plate too wide for the 80 mm gripper → slide to overhang the y = ±0.4 table edge → grasp).
 

@@ -39,6 +39,7 @@ sys.path.insert(0, MJP)
 from c3plus import C3Options  # noqa: E402
 from controller import ControllerParams, SamplingC3  # noqa: E402
 from lcs import IPE, IPO, IQ, NX, ObjectGeometry, PlannerParams, yaw_of  # noqa: E402
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), "ci_mpc_planner"))
 from objects import make_object  # noqa: E402
 
 ARM = [f"fr3_joint{i}" for i in range(1, 8)]
@@ -54,27 +55,85 @@ def w_init(cfg):
     for k, v in cfg["over"]["pp"].items():
         setattr(pp, k, v)
     geom = ObjectGeometry(make_object(cfg.get("object", "box"), pp.m_obj), pp.n_ground)
+    _C["aware"], _C["route_on"] = cfg.get("aware", False), cfg.get("route", False)
+    if _C["route_on"]:
+        from ci_mpc_planner.c3plus.router import Router
+        cpd = ControllerParams(**cfg["over"]["cp"])
+        _C["router"] = Router(make_object(cfg.get("object", "box")), radius_lim=(cpd.radius_lim[0], cpd.radius_lim[1] - 0.02))
     _C["ctrl"] = SamplingC3(geom, pp, C3Options(**{"N": cfg["N"], "admm_iter": cfg["admm"], **cfg["over"]["c3"]}),
                             ControllerParams(**{"n_samples_c3": cfg["samples"], "seed": cfg["seed"],
                                                 "g_scale": cfg["g_scale"], **cfg["over"]["cp"]}))
 
 
 def w_reset_goal(g, yaw):
+    _C["final"] = (np.asarray(g, float), float(yaw))
+    _C["route"], _C["route_items"], _C["n_route"] = None, None, 0
     _C["ctrl"].reset_goal(np.asarray(g, float), float(yaw))
 
 
-def w_cycle(x, t, last_solve, x_gt=None):
+def _final_err(x):
+    """(pos err, yaw err, at goal) w.r.t. the FINAL goal (the controller's goal may be a router waypoint); same rule
+    as SamplingC3.at_goal (tolerances, yaw symmetry)."""
+    c = _C["ctrl"]
+    gxy, gyaw = _C["final"]
+    ep = float(np.linalg.norm(x[IPO][:2] - gxy))
+    yaw, sym = yaw_of(x[IQ]), c.cp.yaw_symmetry
+    eff = gyaw if sym <= 0 else yaw + (wrap(gyaw - yaw) + sym / 2) % sym - sym / 2
+    ea = float(abs(wrap(yaw - eff)))
+    return ep, ea, ep < c.cp.pos_tol and (c.cp.position_only or ea < c.cp.ang_tol)
+
+
+def _clutter_update(x, clutter):
+    """clutter-aware planning: obstacle discs for the LCS / sampler (--clutter-aware) and the router's waypoints
+    (--route; replanned when an item moved > 2 cm / 0.2 rad since the last plan or the object left the route)."""
+    from ci_mpc_planner.c3plus.lcs import obstacle_discs
+    c = _C["ctrl"]
+    if _C["aware"]:
+        c.set_obstacles([d for k, ox, oy, oyaw in clutter for d in obstacle_discs(make_object(k), ox, oy, oyaw)])
+    if not _C["route_on"]:
+        return
+    pose = np.array([x[IPO][0], x[IPO][1], yaw_of(x[IQ])])
+    items = np.array([[ox, oy, oyaw] for _, ox, oy, oyaw in clutter])
+    moved = _C["route_items"] is None or np.any(np.linalg.norm(items[:, :2] - _C["route_items"][:, :2], axis=1) > 0.02) \
+        or np.any(np.abs(wrap(items[:, 2] - _C["route_items"][:, 2])) > 0.2)
+    off = _C["route"] is not None and len(_C["route"]) > 1 and \
+        np.linalg.norm(pose[:2] - np.array(_C["route"][0][:2])) > 0.15
+    if moved or off:
+        r = _C["router"]
+        r.set_items(clutter)
+        gxy, gyaw = _C["final"]
+        wps = r.plan(pose, (gxy[0], gxy[1], gyaw))
+        _C["route"] = wps if wps else [(gxy[0], gxy[1], gyaw)]
+        _C["route_items"] = items
+        _C["n_route"] += 1
+        c.reset_goal(np.array(_C["route"][0][:2]), _C["route"][0][2])
+    # advance through intermediate waypoints (loose tolerance; the last one is the final goal)
+    while len(_C["route"]) > 1:
+        wx, wy, wyaw = _C["route"][0]
+        sym = c.cp.yaw_symmetry
+        dyaw = wrap(pose[2] - wyaw)
+        if sym > 0:
+            dyaw = (dyaw + sym / 2) % sym - sym / 2
+        if np.hypot(pose[0] - wx, pose[1] - wy) < 0.03 and abs(dyaw) < 0.35:
+            _C["route"].pop(0)
+            c.reset_goal(np.array(_C["route"][0][:2]), _C["route"][0][2])
+        else:
+            break
+
+
+def w_cycle(x, t, last_solve, x_gt=None, clutter=None):
     """at-goal check, else one C3+ step. last_solve = previous solve's sim-time latency (for the knot timing).
     x = the state the planner sees (observed object with --obs-*); x_gt = ground truth for the goal errors / success
-    (None: x)."""
+    (None: x). clutter = [(kind, x, y, yaw)] item poses (clutter-aware planning; None = off)."""
     c = _C["ctrl"]
     if last_solve is not None:
         c.record_solve_time(last_solve)
     xg = x if x_gt is None else x_gt
-    ep = float(np.linalg.norm(xg[IPO][:2] - c.goal_xy))
-    ea = float(c.yaw_error(xg))
-    if c.at_goal(xg):
+    ep, ea, done = _final_err(xg)
+    if done:
         return dict(at_goal=True, pos_err=ep, ang_err=ea)
+    if clutter:
+        _clutter_update(x, clutter)
     w0 = time.perf_counter()
     cmd = c.step(x, t)
     inf = cmd.info
@@ -85,7 +144,8 @@ def w_cycle(x, t, last_solve, x_gt=None):
                 lam_ee0=None if lam is None else float(lam[0, list(c.c3.o.final_idx)].sum()),
                 repos_target=None if c.repos_target is None else np.array(c.repos_target),
                 wall_ms=(time.perf_counter() - w0) * 1e3, crossed=bool(inf.get("crossed", False)),
-                reason=inf.get("reason", ""), curr=float(inf.get("curr", np.nan)), best=float(inf.get("best", np.nan)))
+                reason=inf.get("reason", ""), curr=float(inf.get("curr", np.nan)), best=float(inf.get("best", np.nan)),
+                route_left=None if _C.get("route") is None else len(_C["route"]), n_route=_C.get("n_route", 0))
 
 
 # ------------------------------------------------------------------------------------------------ helpers
@@ -239,6 +299,10 @@ def main():
     ap.add_argument("--obs-vel", choices=["gt", "fd"], default="gt",
                     help="object velocity: delayed ground truth, or low-passed finite difference of the measurements")
     ap.add_argument("--obs-tau", type=float, default=0.05, help="--obs-vel fd low-pass time constant [s]")
+    ap.add_argument("--clutter-aware", action="store_true", help="clutter items (object.json clutter) as static "
+                    "obstacle contacts in the LCS + sampler, updated every replan")
+    ap.add_argument("--route", action="store_true", help="object-level router (c3plus.router) around the clutter: C3+ "
+                    "gets intermediate waypoints")
     ap.add_argument("--reset-tol", type=float, default=0.02, help="pusher error after the reset move that triggers a "
                     "joint-space re-home in the sim (m)")
     ap.add_argument("--start", type=float, nargs=3, default=[0.38, 0.0, 0.10], help="pusher centre start (planner frame)")
@@ -270,7 +334,7 @@ def main():
     spec = make_object(a.object, a.mass)
     OBJ_PARTS = [(tuple(p.pos[:2]), tuple(p.size[:2]) if p.kind == "box" else (p.size[0], p.size[0])) for p in spec.parts]
     cfg = dict(object=a.object, mass=a.mass, mu_ee=a.mu_ee, mu_ground=a.mu_ground, ee_radius=a.ee_radius, N=a.N, admm=a.admm,
-               samples=a.samples, seed=a.seed, g_scale=a.g_scale, over=over)
+               samples=a.samples, seed=a.seed, g_scale=a.g_scale, over=over, aware=a.clutter_aware, route=a.route)
     z_push = ControllerParams(**over["cp"]).z_push
     pool = cf.ProcessPoolExecutor(max_workers=1, mp_context=mp.get_context("spawn"), initializer=w_init,
                                   initargs=(cfg,))
@@ -333,6 +397,16 @@ def main():
             return None
         return np.array([[c["pos"][0], c["pos"][1], 2 * np.arctan2(c["quat_wxyz"][3], c["quat_wxyz"][0])]
                          for c in o["clutter"]])
+
+    def clutter_items():
+        """[(kind, x, y, yaw)] of the clutter (planner input with --clutter-aware / --route), else None."""
+        if not (a.clutter_aware or a.route):
+            return None
+        o = obj_state()
+        if o is None or not o.get("clutter"):
+            return None
+        return [(c["kind"], c["pos"][0], c["pos"][1], 2 * np.arctan2(c["quat_wxyz"][3], c["quat_wxyz"][0]))
+                for c in o["clutter"]]
 
     def clutter_disp(c0):
         """per clutter body: xy displacement [m], |yaw change| [rad] since c0."""
@@ -538,12 +612,13 @@ def main():
                                              ang_err=r["ang_err"], wall_ms=r["wall_ms"], solve_sim=last_solve,
                                              crossed=r["crossed"], reason=r["reason"], curr=r["curr"], best=r["best"],
                                              psi=psi, dec_contact=r["dec_contact"], dec_k0=r["dec_k0"],
-                                             viol=r["viol"], lam_ee0=r["lam_ee0"])) + "\n")
+                                             viol=r["viol"], lam_ee0=r["lam_ee0"], route_left=r.get("route_left"),
+                                             n_route=r.get("n_route"))) + "\n")
         if fut is None and t >= next_solve:
             xs, _ = state()
             xo, _ = state(observed=True)
             if xs is not None:
-                fut, fut_t = pool.submit(w_cycle, xo, t, last_solve, xs if obs.active else None), t
+                fut, fut_t = pool.submit(w_cycle, xo, t, last_solve, xs if obs.active else None, clutter_items()), t
                 next_solve = t + a.period
         if t >= next_pub:
             p, v = interp(cmd, t)
