@@ -1,0 +1,92 @@
+"""Closed-loop check of clutter-aware C3+ on the planner's own LCS as the plant (2026-11-09, no MuJoCo / Isaac).
+
+Plant = LCSFactory with static obstacle discs (always present), dt 0.01, the pusher tracking the plan with a PD
+(K 300, critical damping, + plan feed-forward). Planner = SamplingC3 with or without set_obstacles (same discs).
+Scenario: box (10 cm, 50 g) at (0.5, 0), goal (0.75, 0) / given yaw, obstacle item in between.
+
+    ~/venvs/mjc3/bin/python3 mujoco_push/diag/obstacle_lcs_test.py --aware 1 --obstacle rect:0.63,0,90
+"""
+import argparse
+import os
+import sys
+import time
+
+import numpy as np
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "ci_mpc_planner"))
+from ci_mpc_planner.c3plus.c3plus import C3Options, solve_lcp  # noqa: E402
+from ci_mpc_planner.c3plus.controller import ControllerParams, SamplingC3  # noqa: E402
+from ci_mpc_planner.c3plus.lcs import (IPE, IPO, IQ, IVE, NX, LCSFactory, ObjectGeometry, PlannerParams,  # noqa: E402
+                                       obstacle_discs, quat_yaw, yaw_of)
+from ci_mpc_planner.c3plus.objects import make_object  # noqa: E402
+
+
+def interp(cmd, t):
+    tk = cmd.t
+    if t <= tk[0]:
+        return cmd.p[0], cmd.f[0]
+    if t >= tk[-1]:
+        return cmd.p[-1], cmd.f[-1]
+    i = int(np.searchsorted(tk, t, side="right") - 1)
+    a = (t - tk[i]) / (tk[i + 1] - tk[i])
+    return (1 - a) * cmd.p[i] + a * cmd.p[i + 1], cmd.f[i]
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--aware", type=int, default=1)
+    ap.add_argument("--obstacle", default="rect:0.63,0,90", help="kind:x,y,yaw_deg[;...]")
+    ap.add_argument("--goal", type=float, nargs=3, default=[0.75, 0.0, 0.0])
+    ap.add_argument("--T", type=float, default=30.0)
+    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--verbose", type=int, default=0)
+    a = ap.parse_args()
+    pp = PlannerParams(m_obj=0.05, inertia=None, mu_ee=0.42, mu_ground=0.46, ee_radius=0.0088)
+    geom = ObjectGeometry(make_object("box", 0.05), 3)
+    discs = []
+    for it in a.obstacle.split(";"):
+        k, v = it.split(":")
+        ox, oy, oyaw = (float(z) for z in v.split(","))
+        discs += obstacle_discs(make_object(k), ox, oy, np.radians(oyaw))
+    plant = LCSFactory(geom, PlannerParams(**{**pp.__dict__, "dt": 0.01, "n_obstacle": 3}))
+    plant.obstacles = discs
+    ctrl = SamplingC3(geom, pp, C3Options(N=7, admm_iter=3, rho_scale=1.73),
+                      ControllerParams(n_samples_c3=4, seed=a.seed, g_scale=0.1, radius_lim=(0.28, 0.78),
+                                       pos_tol=0.005, ang_tol=0.05))
+    if a.aware:
+        ctrl.set_obstacles(discs)
+    ctrl.reset_goal(np.array(a.goal[:2]), a.goal[2])
+    x = np.zeros(NX)
+    x[IPE] = [0.38, 0.0, 0.10]
+    x[IQ] = quat_yaw(0.0)
+    x[IPO] = [0.5, 0.0, geom.h]
+    t, dt, next_plan, cmd = 0.0, 0.01, 0.0, None
+    K, Dd = 300.0, 2 * np.sqrt(300.0 * pp.m_ee)
+    w0, min_gap = time.time(), np.inf
+    while t < a.T:
+        if t >= next_plan:
+            if ctrl.at_goal(x):
+                break
+            cmd = ctrl.step(x, t)
+            next_plan = t + 0.07
+        pd, ff = interp(cmd, t)
+        u = K * (pd - x[IPE]) - Dd * x[IVE] + ff
+        L = plant.build(x)
+        lam = solve_lcp(L.F, L.E @ x + L.H @ u + L.c)
+        x = L.A @ x + L.B @ u + L.D @ lam + L.d
+        x[IQ] /= np.linalg.norm(x[IQ])
+        min_gap = min(min_gap, min(L.phi[4:])) if len(L.phi) > 4 else min_gap
+        t += dt
+        if a.verbose and abs(t / 0.5 - round(t / 0.5)) < 1e-6:
+            print(f"  t {t:4.1f} mode {cmd.mode:5s} box {np.round(x[IPO][:2], 3).tolist()} yaw {yaw_of(x[IQ]):+.2f} "
+                  f"ee {np.round(x[IPE], 3).tolist()} obs gaps {np.round(L.phi[4:] * 1e3, 1).tolist()} "
+                  f"reason {cmd.info.get('reason', '')}", flush=True)
+    e = np.linalg.norm(x[IPO][:2] - np.array(a.goal[:2]))
+    ea = abs((yaw_of(x[IQ]) - a.goal[2] + np.pi) % (2 * np.pi) - np.pi)
+    print(f"aware {a.aware} obstacle {a.obstacle} seed {a.seed}: {'REACHED' if ctrl.at_goal(x) else 'not reached'} "
+          f"t {t:.1f} s, err {e * 1e3:.1f} mm / {ea:.3f} rad, box {np.round(x[IPO][:2], 3).tolist()}, min obstacle gap "
+          f"{min_gap * 1e3:.1f} mm, wall {time.time() - w0:.0f} s", flush=True)
+
+
+if __name__ == "__main__":
+    main()

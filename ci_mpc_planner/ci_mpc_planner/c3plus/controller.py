@@ -147,7 +147,15 @@ class SamplingC3:
         self.fac_fine = LCSFactory(geom, fpp)
         self.rng = np.random.default_rng(self.cp.seed)
         self.faces = self._side_faces()
+        self.obstacles = []
         self.reset_goal(None, None)
+
+    def set_obstacles(self, discs):
+        """Static obstacle discs [(centre_xy, r)] (clutter items, lcs.obstacle_discs) for the LCS contacts and the
+        sampler; called every replan with the current clutter poses ([] = no obstacles)."""
+        self.obstacles = [(np.asarray(c, float), float(r)) for c, r in discs]
+        self.fac.obstacles = self.obstacles
+        self.fac_fine.obstacles = self.obstacles
 
     # ------------------------------------------------------------------------------------------ goal / cost
     def reset_goal(self, goal_xy, goal_yaw):
@@ -327,6 +335,9 @@ class SamplingC3:
             dist, _, _ = self.geom.nearest_to_sphere(pw, quat_to_mat(x[IQ]), x[IPO])
             if dist <= cp.sample_clearance:
                 return False
+        r_e = self.pp.ee_radius + cp.sample_clearance
+        if any(np.linalg.norm(pw[:2] - c) <= r + r_e for c, r in self.obstacles):
+            return False                                  # pusher sample inside a clutter item
         rr = np.linalg.norm(pw[:2])
         if not (cp.ws_lo[0] <= pw[0] <= cp.ws_hi[0] and cp.ws_lo[1] <= pw[1] <= cp.ws_hi[1]
                 and cp.radius_lim[0] <= rr <= cp.radius_lim[1]):

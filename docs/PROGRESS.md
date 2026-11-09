@@ -35,6 +35,17 @@ Read this before starting work (and before re-investigating something "new").
     Goal 6: the box itself shoved the rect 353 mm and still reached the goal. Goal 5 failed (110 mm) with no clutter
     motion: part of the failures are the farther goals themselves, so D+far is the baseline to compare against.
     Tall clutter vs the hand is a separate item (arm collision checking).
+  - **Clutter-aware LCS (code, opt-in, offline only):** `lcs.obstacle_discs` covers an item with discs (cylinder = 1;
+    box part = a row along its long side, radius = short half extent >= 12 mm, spacing <= radius: mug 1, rect 3, tool
+    15); `LCSFactory.obstacles` adds the `PlannerParams.n_obstacle` (2) nearest as static object-obstacle pairs (normal
+    horizontal, mu 0.46); `SamplingC3.set_obstacles` (every replan) also rejects pusher samples inside an item. Empty
+    list = old model (test_lcs_c3 ALL OK). Closed-loop check on the LCS as plant
+    (`mujoco_push/diag/obstacle_lcs_test.py`, box 0.5 → 0.75, rect across the path at 0.63): **neither variant gets
+    around.** Unaware shoves the box into the rect, then the box rotates off; aware pushes it flat against the rect
+    and parks (yaw right, 21 cm short). Mechanism: the 0.5 s horizon (7 × 75 ms) can't see that a sideways push,
+    which first raises the goal cost, leads around a 16 cm item. Local CI-MPC needs a global route (object-level
+    waypoints around clutter) or a decision to shove the item. The LCS plant is not a reliable test here: once the
+    pusher penetrates the box (repositioning lands inside after a rotation) nothing pushes it out. Isaac is the test.
   - Next: if blind pushing shoves clutter a lot, put clutter in the LCS (static obstacles first, then free bodies);
     push-to-grasp scene (plate too wide for the 80 mm gripper → slide to overhang the y = ±0.4 table edge → grasp).
 

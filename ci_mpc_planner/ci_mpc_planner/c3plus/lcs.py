@@ -5,6 +5,8 @@ State (nx = 19, as Push Anything's 1-object setting):
 Input u (3): Cartesian force on the pusher (pusher gravity is compensated by the low-level controller).
 Contacts (4 pairs, 4 friction-cone edges each -> n_lam = 16, = dairlib push_t C3 LCS resolve_contacts_to_lists [0, 1, 3, 0]):
     pusher-object (nearest pair), 3 object-table pairs (support points of the bottom face).
+    Optional (clutter-aware, 2026-11-09): + min(n_obstacle, #discs) object-obstacle pairs, the nearest static obstacle
+    discs (LCSFactory.obstacles, vertical cylinders covering the clutter items, re-read every replan).
 
 Discrete dynamics (semi-implicit Euler, contact geometry and Jacobians frozen at the linearization point x0):
     v+ = v + dt M^-1 (f_g + B_u u + J^T lam)
@@ -55,6 +57,29 @@ class PlannerParams:
     ee_radius: float = 0.0195
     dt: float = 0.075
     n_ground: int = 3
+    n_obstacle: int = 2      # object-obstacle pairs (nearest obstacle discs) when LCSFactory.obstacles is set
+    mu_obstacle: float = 0.46
+
+
+def obstacle_discs(spec: ObjectSpec, x: float, y: float, yaw: float, r_min: float = 0.012):
+    """Discs [(centre_xy, r)] covering the footprint of an object (clutter item) at (x, y, yaw): a cylinder part is one
+    disc; a box part is a row of discs along its long side, radius = the short half extent (>= r_min: thin parts are
+    inflated), centre spacing <= the radius (covers >= 0.87 of the width between centres)."""
+    c, s_ = np.cos(yaw), np.sin(yaw)
+    R = np.array([[c, -s_], [s_, c]])
+    out = []
+    for p in spec.parts:
+        ctr = np.array([x, y]) + R @ np.array(p.pos[:2])
+        if p.kind != "box":
+            out.append((ctr, float(p.size[0])))
+            continue
+        a, b = p.size[0], p.size[1]
+        long_ax = R @ (np.array([1.0, 0.0]) if a >= b else np.array([0.0, 1.0]))
+        r, L = max(min(a, b), r_min), max(a, b)
+        n = int(np.ceil(2 * (L - r) / r)) + 1 if L > r else 1     # centre spacing <= r
+        for t in (np.linspace(-(L - r), L - r, n) if n > 1 else [0.0]):
+            out.append((ctr + t * long_ax, float(r)))
+    return out
 
 
 # --------------------------------------------------------------------------------------------- quaternion helpers
@@ -202,9 +227,11 @@ def _tri_interior_margin(P, c):
 class LCSFactory:
     def __init__(self, geom: ObjectGeometry, pp: PlannerParams):
         self.geom, self.pp = geom, pp
+        self.obstacles = []          # [(centre_xy, r)] static obstacle discs (clutter-aware planning)
 
     def contacts(self, x):
-        """[(phi, point, normal a->b, mu, kind)] with kind 'ee' (a = pusher) or 'ground' (a = table)."""
+        """[(phi, point, normal a->b, mu, kind)] with kind 'ee' (a = pusher), 'ground' (a = table) or 'obs' (a = a
+        static obstacle disc; normal horizontal, at the object's origin height)."""
         pp, g = self.pp, self.geom
         q = x[IQ] / np.linalg.norm(x[IQ])
         R = quat_to_mat(q)
@@ -215,6 +242,17 @@ class LCSFactory:
         for sp in g.ground_pts:
             pw = p_o + R @ sp
             out.append((pw[2], pw, np.array([0.0, 0, 1]), pp.mu_ground, "ground"))
+        if self.obstacles and pp.n_obstacle > 0:
+            obs = []
+            for c, r in self.obstacles:
+                cw = np.array([c[0], c[1], p_o[2]])
+                dist, pt, n = g.nearest_to_sphere(cw, R, p_o)
+                n = n.copy()
+                n[2] = 0.0
+                nn = np.linalg.norm(n)
+                n = n / nn if nn > 1e-9 else np.array([1.0, 0.0, 0.0])
+                obs.append((dist - r, pt, n, pp.mu_obstacle, "obs"))
+            out += sorted(obs, key=lambda o: o[0])[:pp.n_obstacle]
         return out
 
     def build(self, x0, u0=None):
