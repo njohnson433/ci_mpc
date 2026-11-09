@@ -27,6 +27,14 @@ Read this before starting work (and before re-investigating something "new").
     `clutter`); `c3plus_analyze.py` adds a disturbance table. Batch configs `D+far` (same goals, no clutter) vs
     `D+clutter`: the difference is the cost of unmodeled clutter. Queue `scripts/queue_push_after_cross.sh`
     (log `~/ci_mpc_runs/push_queue.log`): clutter smoke (seed 0) → shapes → far + clutter (5 seeds each) → obs 3a.
+  - **Clutter smoke (seed 0, `~/ci_mpc_runs/isaac_c3plus/clutter_smoke_mug9`): 2/8 goals; scene, logging and
+    reset work** (items back at the layout within 0.1 mm before each goal; one 4.5 mm). The 9 cm mug started moving
+    0.5–0.9 s into 6 of 8 goals with the box 72–80 mm and the fingertip pusher 86–93 mm away (fingertips at z 27–34
+    mm): the hand / camera bracket (~7 cm above the table) hit it, not the fingers. Arm-object collisions are outside
+    the push planner's model, so the first clutter version uses low items: mug now 6 cm tall (layouts unchanged).
+    Goal 6: the box itself shoved the rect 353 mm and still reached the goal. Goal 5 failed (110 mm) with no clutter
+    motion: part of the failures are the farther goals themselves, so D+far is the baseline to compare against.
+    Tall clutter vs the hand is a separate item (arm collision checking).
   - Next: if blind pushing shoves clutter a lot, put clutter in the LCS (static obstacles first, then free bodies);
     push-to-grasp scene (plate too wide for the 80 mm gripper → slide to overhang the y = ±0.4 table edge → grasp).
 
