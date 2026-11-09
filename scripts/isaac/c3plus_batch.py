@@ -57,6 +57,17 @@ DEFAULT = ["--set", "c3.rho_scale=1.73", "--set", "cp.radius_lim=(0.28,0.78)"]
 for _k in ("rect", "T", "L"):
     CONFIGS[f"D+{_k}"] = DEFAULT + ["--object", _k]
 CONFIGS["D+box"] = list(DEFAULT)
+# perception stage 3a (2026-11-09): the defaults with a degraded object state (push_c3plus ObsModel; success still on
+# ground truth). L = camera-like delay (100 ms, 15 Hz, true velocity); V = velocity from finite differences of exact
+# poses at 30 Hz; N2 = 2 mm / 2 deg noise + fd velocity; CAM = N2 + L (a plausible 2-camera pipeline); N5 = 5 mm / 5 deg
+OBS = {"L": ["--obs-latency", "0.1", "--obs-rate", "15"],
+       "V": ["--obs-rate", "30", "--obs-vel", "fd", "--obs-tau", "0.1"],
+       "N2": ["--obs-pos-std", "0.002", "--obs-yaw-std", "0.035", "--obs-rate", "30", "--obs-vel", "fd", "--obs-tau", "0.1"],
+       "CAM": ["--obs-pos-std", "0.002", "--obs-yaw-std", "0.035", "--obs-latency", "0.1", "--obs-rate", "15",
+               "--obs-vel", "fd", "--obs-tau", "0.1"],
+       "N5": ["--obs-pos-std", "0.005", "--obs-yaw-std", "0.087", "--obs-rate", "30", "--obs-vel", "fd", "--obs-tau", "0.1"]}
+for _k, _v in OBS.items():
+    CONFIGS[f"D+obs{_k}"] = DEFAULT + _v
 CC = os.path.join(HERE, "controller_configs")
 CONFIG_ENV = {   # per-config environment overrides (on top of ENV)
     "R173+RL78+P5": dict(CONTROLLER_CONFIG=os.path.join(CC, "isaac_sim_controllers_spacer8_posture5.yaml")),
@@ -68,6 +79,8 @@ P20 = dict(CONTROLLER_CONFIG=os.path.join(CC, "isaac_sim_controllers_spacer8_pos
 CONFIG_ENV["D+box"] = P20
 for _k in ("rect", "T", "L"):
     CONFIG_ENV[f"D+{_k}"] = dict(P20, PUSH_OBJECT=_k)
+for _k in OBS:
+    CONFIG_ENV[f"D+obs{_k}"] = P20
 COMMON = ["--goals-from", "configs_combo", "--reset-per-goal", "--timeout", "60",
           "--set", "cp.pos_tol=0.005", "--set", "cp.ang_tol=0.05"]
 ENV = dict(PUSH="1", PUSH_PUSHER="fingers", PUSH_SIZE="0.10,0.10,0.06", PUSH_MASS="0.05", PUSH_MU="0.46,0.42",

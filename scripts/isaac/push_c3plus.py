@@ -63,14 +63,17 @@ def w_reset_goal(g, yaw):
     _C["ctrl"].reset_goal(np.asarray(g, float), float(yaw))
 
 
-def w_cycle(x, t, last_solve):
-    """at-goal check, else one C3+ step. last_solve = previous solve's sim-time latency (for the knot timing)."""
+def w_cycle(x, t, last_solve, x_gt=None):
+    """at-goal check, else one C3+ step. last_solve = previous solve's sim-time latency (for the knot timing).
+    x = the state the planner sees (observed object with --obs-*); x_gt = ground truth for the goal errors / success
+    (None: x)."""
     c = _C["ctrl"]
     if last_solve is not None:
         c.record_solve_time(last_solve)
-    ep = float(np.linalg.norm(x[IPO][:2] - c.goal_xy))
-    ea = float(c.yaw_error(x))
-    if c.at_goal(x):
+    xg = x if x_gt is None else x_gt
+    ep = float(np.linalg.norm(xg[IPO][:2] - c.goal_xy))
+    ea = float(c.yaw_error(xg))
+    if c.at_goal(xg):
         return dict(at_goal=True, pos_err=ep, ang_err=ea)
     w0 = time.perf_counter()
     cmd = c.step(x, t)
@@ -86,6 +89,54 @@ def w_cycle(x, t, last_solve):
 
 
 # ------------------------------------------------------------------------------------------------ helpers
+class ObsModel:
+    """Object state as a camera pipeline would deliver it (perception stage 3a, 2026-11-09), from the ground-truth
+    readings of object.json (sim time t): a measurement every 1/rate s of the pose `latency` s old, plus Gaussian
+    xy / yaw noise; velocity = the delayed ground truth (vel "gt") or a first-order low-pass (tau) of the finite
+    difference of the noisy measurements (vel "fd"). All defaults = ground truth, unchanged."""
+
+    def __init__(self, pos_std=0.0, yaw_std=0.0, latency=0.0, rate=0.0, vel="gt", tau=0.05, seed=0):
+        self.pos_std, self.yaw_std, self.latency, self.rate, self.vel, self.tau = pos_std, yaw_std, latency, rate, vel, tau
+        self.rng = np.random.default_rng(1000 + seed)
+        self.hist = []          # (t, pos, quat_wxyz, lin, ang) ground truth
+        self.meas = None        # (t, pos, yaw, quat) last measurement
+        self.v = np.zeros(3)
+        self.w = np.zeros(3)
+
+    @property
+    def active(self):
+        return self.pos_std > 0 or self.yaw_std > 0 or self.latency > 0 or self.rate > 0 or self.vel != "gt"
+
+    def reset(self):
+        self.hist, self.meas = [], None
+        self.v, self.w = np.zeros(3), np.zeros(3)
+
+    def update(self, o):
+        """o = object.json dict; returns (pos, quat_wxyz, lin, ang) observed."""
+        t = float(o["t"])
+        if not self.hist or t > self.hist[-1][0]:
+            self.hist.append((t, np.array(o["cube"]), np.array(o["quat_wxyz"]), np.array(o["lin_vel"]),
+                              np.array(o["ang_vel"])))
+            self.hist = [h for h in self.hist if h[0] >= t - self.latency - 1.0]
+        if self.meas is None or self.rate <= 0 or t - self.meas[0] >= 1.0 / self.rate - 1e-6:
+            ts = t - self.latency
+            h = max((h for h in self.hist if h[0] <= ts + 1e-9), key=lambda h: h[0], default=self.hist[0])
+            pos = h[1].copy()
+            pos[:2] += self.rng.normal(0.0, self.pos_std, 2) if self.pos_std > 0 else 0.0
+            yaw = 2 * np.arctan2(h[2][3], h[2][0]) + (self.rng.normal(0.0, self.yaw_std) if self.yaw_std > 0 else 0.0)
+            if self.vel == "fd" and self.meas is not None and t > self.meas[0]:
+                dt = t - self.meas[0]
+                a = dt / (self.tau + dt)
+                self.v = (1 - a) * self.v + a * (pos - self.meas[1]) / dt
+                self.v[2] = 0.0
+                wz = wrap(yaw - self.meas[2]) / dt
+                self.w = (1 - a) * self.w + a * np.array([0.0, 0.0, wz])
+            elif self.vel == "gt":
+                self.v, self.w = h[3], h[4]
+            self.meas = (t, pos, yaw, np.array([np.cos(yaw / 2), 0.0, 0.0, np.sin(yaw / 2)]))
+        return self.meas[1], self.meas[3], self.v, self.w
+
+
 def interp(c, t):
     """First-order hold of the plan knots (as mujoco_push/run.py): position, velocity."""
     tk = c["t"]
@@ -181,6 +232,13 @@ def main():
     ap.add_argument("--pusher-offset", type=float, default=TIP_Z - PAD_HALF - TCP_Z,
                     help="pusher centre beyond fr3_hand_tcp along the tool axis [m]")
     ap.add_argument("--table-z", type=float, default=0.2, help="table top in the world [m] (planner z = 0)")
+    ap.add_argument("--obs-pos-std", type=float, default=0.0, help="observed object xy noise std [m] (0 = truth)")
+    ap.add_argument("--obs-yaw-std", type=float, default=0.0, help="observed object yaw noise std [rad]")
+    ap.add_argument("--obs-latency", type=float, default=0.0, help="observed object pose age [s]")
+    ap.add_argument("--obs-rate", type=float, default=0.0, help="object measurement rate [Hz] (0 = every reading, 30 Hz)")
+    ap.add_argument("--obs-vel", choices=["gt", "fd"], default="gt",
+                    help="object velocity: delayed ground truth, or low-passed finite difference of the measurements")
+    ap.add_argument("--obs-tau", type=float, default=0.05, help="--obs-vel fd low-pass time constant [s]")
     ap.add_argument("--reset-tol", type=float, default=0.02, help="pusher error after the reset move that triggers a "
                     "joint-space re-home in the sim (m)")
     ap.add_argument("--start", type=float, nargs=3, default=[0.38, 0.0, 0.10], help="pusher centre start (planner frame)")
@@ -268,7 +326,14 @@ def main():
             return None
         return o
 
-    def state():
+    obs = ObsModel(a.obs_pos_std, a.obs_yaw_std, a.obs_latency, a.obs_rate, a.obs_vel, a.obs_tau, a.seed)
+    if obs.active:
+        print(f"push_c3plus: observed object state: pos std {a.obs_pos_std * 1e3:.1f} mm, yaw std "
+              f"{np.degrees(a.obs_yaw_std):.1f} deg, latency {a.obs_latency * 1e3:.0f} ms, rate {a.obs_rate:.0f} Hz, "
+              f"velocity {a.obs_vel}", flush=True)
+
+    def state(observed=False):
+        """ground-truth state (default) or, with observed=True, the --obs-* observed object (planner input)."""
         e, o = ee_state(), obj_state()
         if e is None or o is None:
             return None, None
@@ -280,6 +345,9 @@ def main():
         x[10:13] = v
         x[13:16] = o["ang_vel"]
         x[16:19] = o["lin_vel"]
+        if observed and obs.active:
+            po, qo, lo, ao = obs.update(o)
+            x[3:7], x[7:10], x[13:16], x[16:19] = qo, po - [0, 0, a.table_z], ao, lo
         return x, R
 
     def publish(p_centre, v, R_des, integral):
@@ -427,6 +495,7 @@ def main():
                     break
                 if a.reset_per_goal:
                     reset_episode()
+                    obs.reset()
                     psi_pending = None
                     xs, _ = state()
                     cmd = dict(mode="hold", t=np.array([now()]), p=xs[IPE][None].copy(), f=np.zeros((1, 3)))
@@ -447,8 +516,9 @@ def main():
                                              viol=r["viol"], lam_ee0=r["lam_ee0"])) + "\n")
         if fut is None and t >= next_solve:
             xs, _ = state()
+            xo, _ = state(observed=True)
             if xs is not None:
-                fut, fut_t = pool.submit(w_cycle, xs, t, last_solve), t
+                fut, fut_t = pool.submit(w_cycle, xo, t, last_solve, xs if obs.active else None), t
                 next_solve = t + a.period
         if t >= next_pub:
             p, v = interp(cmd, t)
