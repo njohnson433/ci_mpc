@@ -49,4 +49,14 @@ def make_object(kind: str, mass: float = 0.4) -> ObjectSpec:
     if kind == "L":
         return ObjectSpec("L", [Part("box", (0.08, 0.025, 0.03), (0.03, -0.055, 0.0)),
                                 Part("box", (0.025, 0.08, 0.03), (-0.025, 0.0, 0.0))], mass=mass)
+    # clutter objects (2026-11-09, Isaac clutter scenes; tool-like table items)
+    if kind == "mug":
+        # 7 cm diameter, 6 cm tall (a short cup / tape roll): kept below the hand + camera bracket, which clear the
+        # table by ~7 cm while the fingertips push at z ~2-3 cm. A 9 cm mug was hit by the hand, not the fingers
+        # (clutter smoke 2026-11-09): arm-object collisions are outside the push planner's model.
+        return ObjectSpec("mug", [Part("cylinder", (0.035, 0.03))], mass=mass)
+    if kind == "tool":
+        # screwdriver-like: handle 9 x 3 x 3 cm, shaft 13 x 1.2 x 1.2 cm on the table (origin = handle mid height)
+        return ObjectSpec("tool", [Part("box", (0.045, 0.015, 0.015), (-0.045, 0.0, 0.0)),
+                                   Part("box", (0.065, 0.006, 0.006), (0.065, 0.0, -0.009))], mass=mass)
     raise ValueError(f"unknown object kind {kind}")

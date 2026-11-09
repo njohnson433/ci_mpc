@@ -48,6 +48,8 @@ parser.add_argument("--push-mass", type=float, default=None, help="push slider m
 parser.add_argument("--push-mu", default="", help="push: mu table,pusher (default 0.5,0.3; C3+ box 0.46,0.42)")
 parser.add_argument("--push-object", default="", help="push (C3+): slider from mujoco_push/objects.make_object(kind), "
                     "e.g. rect / T / L (default: the --push-size box)")
+parser.add_argument("--push-clutter", default="", help="push (C3+): extra free bodies 'kind:x,y,yaw_deg[:mass];...' "
+                    "(push_scene.add_objects clutter)")
 parser.add_argument("--push-table", default="", help="push: table top x,y extent [m] (default 0.4,0.6; C3+ 0.6,0.8)")
 args = parser.parse_args()
 args.camera = args.camera or bool(args.camera_config) or bool(args.camera_snapshot)
@@ -114,7 +116,7 @@ if push_lib:
                             xy=[float(x) for x in args.push_xy.split(",")], pusher_kind=args.push_pusher,
                             mass=args.push_mass, mu_table=mu[0], mu_pusher=mu[1],
                             table_xy=[float(x) for x in args.push_table.split(",")] if args.push_table else None,
-                            obj_kind=args.push_object or None)
+                            obj_kind=args.push_object or None, clutter=args.push_clutter or None)
 
 # Play first and let SimulationManager initialize physics. If the ros2_control graph already
 # exists at Play, its first tick runs before physics is set up and createArticulationView fails.

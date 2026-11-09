@@ -30,6 +30,9 @@ HAND = ("/fr3/Geometry/base/fr3_link0/fr3_link1/fr3_link2/fr3_link3/fr3_link4/fr
 OBJECT_SIZE = [0.08, 0.08, 0.05]
 OBJECT_HALF_H = None   # obj_kind objects: half height of the ObjectSpec (reset z)
 OBJECT_COM = None      # obj_kind objects: COM in the object frame (velocities are reported at the object origin)
+# clutter (2026-11-09): extra free rigid bodies the planner doesn't model; [(kind, path, xy, yaw_rad, half_h)]
+CLUTTER = []
+CLUTTER_MASS, CLUTTER_COLOR = 0.1, (0.85, 0.45, 0.15)
 
 
 def _material(stage, path, mu, combine=None):
@@ -63,46 +66,54 @@ FINGER_TIP = {"half_x": 0.0088, "half_y": 0.0152, "tip_z": 0.1129}   # closed fi
 PUSHER = "rod"
 
 
-def _compound_slider(stage, obj_kind, xy, top, yaw_deg, surface):
+def _compound_slider(stage, obj_kind, xy, top, yaw_deg, surface, path=None, color=(0.1, 0.35, 0.85)):
     """Rigid body made of the parts of mujoco_push/objects.make_object(obj_kind) (the planner's object): Xform at the
     object origin (mid height, as ObjectSpec), one collider per part, uniform density (PhysX COM / inertia from the
-    colliders = the planner's volume-weighted ObjectGeometry)."""
+    colliders = the planner's volume-weighted ObjectGeometry). path None = the slider (sets OBJECT_HALF_H / OBJECT_COM);
+    else a clutter body at path (returns its spec, globals untouched)."""
     import sys
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "mujoco_push"))
     from objects import make_object
     global OBJECT_HALF_H, OBJECT_COM
     spec = make_object(obj_kind, SLIDER_MASS)
-    OBJECT_HALF_H = spec.half_height
-    xf = UsdGeom.Xform.Define(stage, SLIDER_PATH)
+    is_slider = path is None
+    path = SLIDER_PATH if is_slider else path
+    if is_slider:
+        OBJECT_HALF_H = spec.half_height
+    xf = UsdGeom.Xform.Define(stage, path)
     op = UsdGeom.Xformable(xf.GetPrim())
-    op.AddTranslateOp().Set(Gf.Vec3d(xy[0], xy[1], top + OBJECT_HALF_H))
+    op.AddTranslateOp().Set(Gf.Vec3d(xy[0], xy[1], top + spec.half_height))
     op.AddRotateZOp().Set(float(yaw_deg))
     vols = []
     for i, part in enumerate(spec.parts):
-        path = f"{SLIDER_PATH}/part{i}"
+        ppath = f"{path}/part{i}"
         if part.kind == "box":
-            prim = _box(stage, path, part.pos, [2 * v for v in part.size], (0.1, 0.35, 0.85))
+            prim = _box(stage, ppath, part.pos, [2 * v for v in part.size], color)
             vols.append(8 * np.prod(part.size))
         else:
-            cyl = UsdGeom.Cylinder.Define(stage, path)
+            cyl = UsdGeom.Cylinder.Define(stage, ppath)
             cyl.CreateRadiusAttr(part.size[0])
             cyl.CreateHeightAttr(2 * part.size[1])
             cyl.CreateAxisAttr("Z")
             UsdGeom.Xformable(cyl.GetPrim()).AddTranslateOp().Set(Gf.Vec3d(*part.pos))
-            cyl.CreateDisplayColorAttr([Gf.Vec3f(0.1, 0.35, 0.85)])
+            cyl.CreateDisplayColorAttr([Gf.Vec3f(*color)])
             prim = cyl.GetPrim()
             UsdPhysics.CollisionAPI.Apply(prim)
             vols.append(np.pi * part.size[0] ** 2 * 2 * part.size[1])
         _bind(prim, surface)
     vols = np.array(vols)
-    OBJECT_COM = (sum(v * np.array(pt.pos) for v, pt in zip(vols, spec.parts)) / vols.sum()).tolist()
+    com = (sum(v * np.array(pt.pos) for v, pt in zip(vols, spec.parts)) / vols.sum()).tolist()
+    if is_slider:
+        OBJECT_COM = com
     return xf.GetPrim(), spec
 
 
 def add_objects(stage, size=(0.08, 0.08, 0.05), yaw_deg=90.0, xy=(0.55, -0.15), pusher_kind="rod", mass=None,
-                mu_table=None, mu_pusher=None, table_xy=None, obj_kind=None):
+                mu_table=None, mu_pusher=None, table_xy=None, obj_kind=None, clutter=None):
     """obj_kind (C3+ only, e.g. rect / T / L): build the slider from the planner's ObjectSpec instead of a size box;
-    None keeps the original single-cube slider (box results stay comparable)."""
+    None keeps the original single-cube slider (box results stay comparable).
+    clutter: "kind:x,y,yaw_deg[:mass];..." extra free bodies (objects.make_object kinds, e.g. mug / tool / rect), table
+    material, default CLUTTER_MASS; reported in object.json "clutter" and put back on every reset_box.json."""
     global PUSHER, SLIDER_MASS, MU_TABLE, MU_PUSHER, OBJECT_SIZE, TABLE_SIZE
     if table_xy is not None:     # table top extent x, y [m] (centre stays at x 0.5); C3+ goals need 0.6 x 0.8
         TABLE_SIZE = (table_xy[0], table_xy[1], TABLE_SIZE[2])
@@ -124,6 +135,16 @@ def add_objects(stage, size=(0.08, 0.08, 0.05), yaw_deg=90.0, xy=(0.55, -0.15), 
     _bind(table, surface)
     if not obj_kind:
         _bind(slider, surface)
+    for i, item in enumerate([c for c in (clutter or "").split(";") if c.strip()]):
+        f = item.strip().split(":")
+        cx, cy, cyaw = (float(v) for v in f[1].split(","))
+        cm = float(f[2]) if len(f) > 2 else CLUTTER_MASS
+        cpath = f"/Push/Clutter{i}"
+        body, cspec = _compound_slider(stage, f[0], (cx, cy), top, cyaw, surface, path=cpath, color=CLUTTER_COLOR)
+        UsdPhysics.RigidBodyAPI.Apply(body)
+        UsdPhysics.MassAPI.Apply(body).CreateMassAttr(cm)
+        CLUTTER.append((f[0], cpath, (cx, cy), np.radians(cyaw), cspec.half_height))
+        print(f"[sim] push: clutter {i} {f[0]} {cm} kg at {cx:.3f},{cy:.3f} yaw {cyaw:.0f} deg", flush=True)
     if pusher_kind == "fingers":
         for jn in ("fr3_finger_joint1", "fr3_finger_joint2"):
             d = UsdPhysics.DriveAPI.Apply(stage.GetPrimAtPath(f"/fr3/Physics/{jn}"), "linear")
@@ -169,6 +190,7 @@ class Poller:
             from isaacsim.core.experimental.prims import RigidPrim
             self.every, self.body = 2, RigidPrim(SLIDER_PATH)
             self.timeline = omni.timeline.get_timeline_interface()
+            self.clutter = [RigidPrim(c[1]) for c in CLUTTER]
 
     def poll(self):
         self.frame += 1
@@ -184,6 +206,11 @@ class Poller:
                 self.body.set_world_poses(positions=[[r["xy"][0], r["xy"][1], z]],
                                           orientations=[[np.cos(yaw / 2), 0.0, 0.0, np.sin(yaw / 2)]])
                 self.body.set_velocities(linear_velocities=[[0.0, 0.0, 0.0]], angular_velocities=[[0.0, 0.0, 0.0]])
+                ztop = TABLE_CENTER[2] + TABLE_SIZE[2] / 2
+                for body, (_, _, cxy, cyaw, chh) in zip(self.clutter, CLUTTER):   # clutter back to its layout
+                    body.set_world_poses(positions=[[cxy[0], cxy[1], ztop + chh]],
+                                         orientations=[[np.cos(cyaw / 2), 0.0, 0.0, np.sin(cyaw / 2)]])
+                    body.set_velocities(linear_velocities=[[0.0, 0.0, 0.0]], angular_velocities=[[0.0, 0.0, 0.0]])
                 os.remove(reset)
                 open(os.path.join(self.sync_dir, "reset_ack"), "w").close()
                 print(f"[sim] box reset to {r}", flush=True)
@@ -212,6 +239,13 @@ class Poller:
                     out["lin_vel_com"] = lin.tolist()
                     lin = lin - np.cross(ang, Rq @ np.asarray(OBJECT_COM))
                 out.update(lin_vel=lin.tolist(), ang_vel=ang.tolist(), t=float(self.timeline.get_current_time()))
+                if self.clutter:   # body origin poses (no velocities: the planner doesn't model them yet)
+                    cl = []
+                    for body, c in zip(self.clutter, CLUTTER):
+                        cp, cq = body.get_world_poses()
+                        cl.append(dict(kind=c[0], pos=np.asarray(cp).reshape(-1)[:3].tolist(),
+                                       quat_wxyz=np.asarray(cq).reshape(-1)[:4].tolist()))
+                    out["clutter"] = cl
             tmp = os.path.join(self.sync_dir, "object.json.tmp")
             json.dump(out, open(tmp, "w"))
             os.replace(tmp, os.path.join(self.sync_dir, "object.json"))

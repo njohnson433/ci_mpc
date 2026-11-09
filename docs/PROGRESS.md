@@ -5,6 +5,31 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+- **2026-11-09 afternoon: CI-MPC benchmark = contact-rich rearrangement, not assembly (user decision; CLAUDE.md
+  "What CI-MPC is benchmarked on", commit 06f5ee4).** Assembly tasks avoid contact and go to other methods; CI-MPC
+  should *use* contact (tool clutter on a table, push-to-grasp), target "rearrange anything" on the real FR3. H1–H4 now
+  gate only the assembly stack and shared controller defaults.
+  - **Posture spring cross-task result (informational, `~/ci_mpc_runs/cross_posture`):** H1 plain 8/8 vs posture 7/7
+    (median contact 12.6 vs 9.1 s); H2 1/2 vs 2/4; H3 6/11 vs 5/12, paired on 11 parts 6 vs 5 with 3 flips (00016,
+    00028 lost: xy error 7.0 / 5.4 mm after 133–152 s contact and half the engaged wrist force, 12–13 N vs 17–26 N;
+    00700 gained) — within H3's noise (7/36 flips with identical code). Not significant either way; the many
+    OOM-crashed H1/H2 runs were not re-run (assembly no longer the CI-MPC benchmark). The spring stays opt-in
+    (push configs only); the assembly config keeps it off. Open hypothesis for the two H3 losses: the spring absorbs
+    part of the search force — check commanded vs measured force if the spring is ever wanted in the assembly stack.
+  - **Clutter scenes (code, Isaac smoke running):** `PUSH_CLUTTER='kind:x,y,yaw_deg[:mass];...'` (push_scene
+    `add_objects(clutter=)`, `--push-clutter`): free rigid bodies from `objects.make_object` (new kinds `mug`
+    cylinder 3.5 x 9 cm, `tool` handle + shaft), 100 g, table material, reported in object.json `clutter`, put back on
+    every reset. The planner still models only the pushed box. `scripts/isaac/clutter_tasks.py`: per seed 8 box goals
+    25–32 cm away (combo goals 18–27 cm leave no room for an item between start and goal) + 3 items (mug, tool, rect)
+    on straight start→goal paths, clear of the start pose, every goal footprint (exact oriented-rect / disc
+    footprints; circumscribed circles never fit rect / tool), each other, the table edge; seeds 0–4: 8/8 goals have an
+    item on the straight path. `push_c3plus.py` logs per-goal clutter displacement (summary results[].clutter, traj
+    `clutter`); `c3plus_analyze.py` adds a disturbance table. Batch configs `D+far` (same goals, no clutter) vs
+    `D+clutter`: the difference is the cost of unmodeled clutter. Queue `scripts/queue_push_after_cross.sh`
+    (log `~/ci_mpc_runs/push_queue.log`): clutter smoke (seed 0) → shapes → far + clutter (5 seeds each) → obs 3a.
+  - Next: if blind pushing shoves clutter a lot, put clutter in the LCS (static obstacles first, then free bodies);
+    push-to-grasp scene (plate too wide for the 80 mm gripper → slide to overhang the y = ±0.4 table edge → grasp).
+
 - **2026-11-09 Next steps after the posture spring (user: "lets start with the suggested next steps"; controller
   branch pushed by the user, `bd47fa4` on origin).**
   1. **Cross-task check of the posture spring (running):** `scripts/queue_cross_task_posture.sh

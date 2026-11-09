@@ -81,6 +81,24 @@ for _k in ("rect", "T", "L"):
     CONFIG_ENV[f"D+{_k}"] = dict(P20, PUSH_OBJECT=_k)
 for _k in OBS:
     CONFIG_ENV[f"D+obs{_k}"] = P20
+# far goals + clutter (2026-11-09, clutter_tasks.py): per seed 8 goals 25-32 cm away; D+clutter adds 3 free clutter
+# bodies (mug / tool / rect) on the straight push paths that the planner does not model. Same seed = same goals.
+import clutter_tasks  # noqa: E402
+
+CONFIGS["D+far"] = list(DEFAULT)
+CONFIGS["D+clutter"] = list(DEFAULT)
+CONFIG_ENV["D+far"] = P20
+CONFIG_ENV["D+clutter"] = P20
+
+
+def seed_extra(c, s):
+    """(extra args, extra env) for config c, seed s: per-seed goal sets / clutter layouts."""
+    if c in ("D+far", "D+clutter"):
+        env = {"PUSH_CLUTTER": clutter_tasks.env_string(clutter_tasks.layout(s))} if c == "D+clutter" else {}
+        return clutter_tasks.goal_args(clutter_tasks.far_goals(s)), env
+    return [], {}
+
+
 COMMON = ["--goals-from", "configs_combo", "--reset-per-goal", "--timeout", "60",
           "--set", "cp.pos_tol=0.005", "--set", "cp.ang_tol=0.05"]
 ENV = dict(PUSH="1", PUSH_PUSHER="fingers", PUSH_SIZE="0.10,0.10,0.06", PUSH_MASS="0.05", PUSH_MU="0.46,0.42",
@@ -149,8 +167,12 @@ def main():
             slot = free_slots.pop(0)
             rd = os.path.join(out, c, f"s{s}")
             os.makedirs(rd, exist_ok=True)
-            env = dict(os.environ, **{**ENV, **CONFIG_ENV.get(c, {})}, ROS_DOMAIN_ID=str(60 + slot), LOG=os.path.join(rd, "isaac.log"))
-            cmd = (["taskset", "-c", a.cpus] if a.cpus else []) + [os.path.join(HERE, "run_impedance_test.sh"), "--out", rd, "--seed", str(s), *COMMON, *CONFIGS[c]]
+            xargs, xenv = seed_extra(c, s)
+            common = COMMON[2:] if xargs else COMMON      # per-seed --goal-seq replaces --goals-from configs_combo
+            env = dict(os.environ, **{**ENV, **CONFIG_ENV.get(c, {}), **xenv}, ROS_DOMAIN_ID=str(60 + slot),
+                       LOG=os.path.join(rd, "isaac.log"))
+            cmd = (["taskset", "-c", a.cpus] if a.cpus else []) + [os.path.join(HERE, "run_impedance_test.sh"), "--out", rd,
+                                                                    "--seed", str(s), *common, *CONFIGS[c], *xargs]
             fh = open(os.path.join(rd, "run.log"), "w")
             fh.write(" ".join(cmd) + "\n")
             fh.flush()

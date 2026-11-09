@@ -326,6 +326,21 @@ def main():
             return None
         return o
 
+    def clutter_poses():
+        """(n, 3) x, y, yaw of the clutter bodies (object.json "clutter"), or None without clutter."""
+        o = obj_state()
+        if o is None or not o.get("clutter"):
+            return None
+        return np.array([[c["pos"][0], c["pos"][1], 2 * np.arctan2(c["quat_wxyz"][3], c["quat_wxyz"][0])]
+                         for c in o["clutter"]])
+
+    def clutter_disp(c0):
+        """per clutter body: xy displacement [m], |yaw change| [rad] since c0."""
+        c1 = clutter_poses()
+        if c0 is None or c1 is None:
+            return None
+        return [dict(d=float(np.linalg.norm(b[:2] - a_[:2])), dyaw=float(abs(wrap(b[2] - a_[2])))) for a_, b in zip(c0, c1)]
+
     obs = ObsModel(a.obs_pos_std, a.obs_yaw_std, a.obs_latency, a.obs_rate, a.obs_vel, a.obs_tau, a.seed)
     if obs.active:
         print(f"push_c3plus: observed object state: pos std {a.obs_pos_std * 1e3:.1f} mm, yaw std "
@@ -468,12 +483,16 @@ def main():
 
     # ---- C3+ loop
     log_fh = open(os.path.join(a.out, "log.jsonl"), "w")
-    tj = {k: [] for k in ("t", "goal", "t_goal", "obj", "yaw", "ee", "pd", "mode", "pos_err", "ang_err", "psi", "q")}
+    tj = {k: [] for k in ("t", "goal", "t_goal", "obj", "yaw", "ee", "pd", "mode", "pos_err", "ang_err", "psi", "q",
+                          "clutter")}
     results = []
     reset_events = []
     gi = 0
     pool.submit(w_reset_goal, *goals[0]).result()
     t_goal0 = now()
+    clutter0 = clutter_poses()
+    if clutter0 is not None:
+        print(f"push_c3plus: {len(clutter0)} clutter bodies at {np.round(clutter0, 3).tolist()}", flush=True)
     fut, fut_t, last_solve = None, None, None
     cmd = dict(mode="hold", t=np.array([now()]), p=x[IPE][None].copy(), f=np.zeros((1, 3)))
     psi_pending = None
@@ -487,9 +506,14 @@ def main():
             fut = None
             if r["at_goal"] or t - t_goal0 > a.timeout:
                 ok = bool(r["at_goal"])
-                results.append(dict(goal=gi, success=ok, time=t - t_goal0, pos_err=r["pos_err"], ang_err=r["ang_err"]))
+                res = dict(goal=gi, success=ok, time=t - t_goal0, pos_err=r["pos_err"], ang_err=r["ang_err"])
+                cd = clutter_disp(clutter0)
+                if cd is not None:
+                    res["clutter"] = cd
+                results.append(res)
+                ctxt = "" if cd is None else ", clutter moved " + " ".join(f"{c['d'] * 1e3:.0f}" for c in cd) + " mm"
                 print(f"push_c3plus: goal {gi} {'reached' if ok else 'TIMEOUT'} in {t - t_goal0:.1f} s sim, "
-                      f"err {r['pos_err'] * 1e3:.1f} mm / {r['ang_err']:.3f} rad", flush=True)
+                      f"err {r['pos_err'] * 1e3:.1f} mm / {r['ang_err']:.3f} rad{ctxt}", flush=True)
                 gi += 1
                 if gi >= len(goals):
                     break
@@ -501,6 +525,7 @@ def main():
                     cmd = dict(mode="hold", t=np.array([now()]), p=xs[IPE][None].copy(), f=np.zeros((1, 3)))
                 pool.submit(w_reset_goal, *goals[gi]).result()
                 t_goal0, last_solve = now(), None
+                clutter0 = clutter_poses() if a.reset_per_goal else clutter0
                 next_solve = now()
             else:
                 cmd = r
@@ -536,6 +561,8 @@ def main():
                                ("ang_err", float(abs(wrap(yaw_of(xs[IQ]) - gyaw)))), ("psi", psi),
                                ("q", np.array([js[n][0] for n in ARM]))):
                     tj[k].append(val)
+                cp_ = clutter_poses()
+                tj["clutter"].append(cp_ if cp_ is not None else np.zeros((0, 3)))
                 next_tj = t + a.traj_dt
     log_fh.close()
     np.savez(os.path.join(a.out, "traj.npz"), **{k: np.array(v) for k, v in tj.items()})

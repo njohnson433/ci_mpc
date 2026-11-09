@@ -8,6 +8,8 @@ yaw error: "stall" = yaw done (< 0.05 rad) but position > 5 mm), repositions and
 time (solve_sim), and, where logged (dec_contact), the ADMM projection decision per round: mean share of horizon
 knots projected to pusher contact, and the rate at which the knot-0 decision flips between round 1 and the last round,
 split by distance to the goal (< 3 cm = endgame).
+Clutter runs (results[].clutter, D+clutter): per goal the largest clutter displacement; share of goals that moved any
+item > 1 cm / > 5 cm, median and max displacement, success with vs without a > 1 cm shove.
 Writes <dir>/analysis.md.
 """
 import json
@@ -30,7 +32,7 @@ def main(d):
     out("| config | runs | success | mean time s | fail: stall / other | fail pos err mm (med) | repos/goal | c3 share | "
         "latency ms med (p90) |")
     out("|---|---|---|---|---|---|---|---|---|")
-    dec_rows = []
+    dec_rows, clutter_rows = [], []
     for c in jobs:
         res, L, nrun = [], [], 0
         for sd in sorted(os.listdir(os.path.join(d, c))) if os.path.isdir(os.path.join(d, c)) else []:
@@ -57,6 +59,14 @@ def main(d):
         out(f"| {c} | {nrun} | {succ.mean():.2f} ({int(succ.sum())}/{len(succ)}) | {tm.mean():.1f} | {stall} / "
             f"{len(fails) - stall} | {fpe:.1f} | {rep / len(res):.1f} | {c3s:.2f} | {np.median(lat):.0f} "
             f"({np.percentile(lat, 90):.0f}) |")
+        cl = [r for r in res if r.get("clutter")]
+        if cl:
+            dm = np.array([max(c["d"] for c in r["clutter"]) for r in cl]) * 1e3
+            mv = dm > 10
+            s_mv = np.mean([r["success"] for r, m in zip(cl, mv) if m]) if mv.any() else np.nan
+            s_st = np.mean([r["success"] for r, m in zip(cl, mv) if not m]) if (~mv).any() else np.nan
+            clutter_rows.append(f"| {c} | {len(cl)} | {mv.mean():.2f} | {(dm > 50).mean():.2f} | {np.median(dm):.0f} | "
+                                f"{dm.max():.0f} | {s_mv:.2f} ({int(mv.sum())}) | {s_st:.2f} ({int((~mv).sum())}) |")
         D = [x for x in L if x.get("dec_contact") and x["mode"] == "c3"]
         for name, sel in (("all", D), ("endgame <3cm", [x for x in D if x["pos_err"] < 0.03]),
                           ("far >=3cm", [x for x in D if x["pos_err"] >= 0.03])):
@@ -68,6 +78,12 @@ def main(d):
             c2n = np.mean(k0[:, 0] & ~k0[:, -1]) if k0.shape[1] > 1 else np.nan
             dec_rows.append(f"| {c} | {name} | {len(sel)} | {' / '.join(f'{v:.2f}' for v in dc.mean(0))} | "
                             f"{' / '.join(f'{v:.2f}' for v in k0.mean(0))} | {flip:.2f} | {c2n:.2f} |")
+    if clutter_rows:
+        out("\nClutter disturbance (largest item displacement per goal, mm):\n")
+        out("| config | goals | moved >1 cm | moved >5 cm | median | max | success if moved (n) | success if not (n) |")
+        out("|---|---|---|---|---|---|---|---|")
+        for r in clutter_rows:
+            out(r)
     if dec_rows:
         out("\nADMM projection decision per round (C3 mode replans with logging):\n")
         out("| config | subset | replans | contact share of knots per round | knot-0 contact per round | "
