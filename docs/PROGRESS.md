@@ -5,6 +5,24 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+- **2026-11-09 evening: T/L stall = 3-point ground support model; router too slow in Isaac.**
+  - **Shapes batch complete (`~/ci_mpc_runs/isaac_c3plus/shapes`, defaults, combo goals, 5 seeds × 10):** box 0.94,
+    rect 0.92, **T 0.22, L 0.56**. T/L failures are stalls (T 37/39, L 19/22): yaw done, position 7–17 mm short
+    (median 12 mm), object moving < 2 mm in the last 15 s while C3 mode still runs ~45 % of the time (same share as
+    successes).
+  - **Mechanism (LCS plant, `mujoco_push/diag/obstacle_lcs_test.py --object T`, two combo goals that failed in
+    Isaac):** 3-point plant = planner model → reached (1.7 / 4.8 mm, 15–22 s). Plant with distributed support
+    (`--plant-ground all`: corners + edge midpoints + centres, ~ Isaac's patch), planner still on the best 3-point
+    triangle → **stalls at 10.2 / 14.1 mm, as in Isaac**. Planner on the 8 part corners (`pp.ground_support=corners`)
+    → reached (4.8 / 5.0 mm, 15–21 s). The triangle puts all ground friction at the extremities, so the model's
+    turn/slide split per push is wrong for a T/L near the goal. Cost: step time T 408 → 748 ms wall (loaded machine).
+    Isaac check queued: D+Tc / D+Lc / D+boxc (commit 01fa88f).
+  - **Clutter seed 0 (partial):** D+far 6/8, D+clutter (blind) 5/8, **D+clutterR 1/8**. Blind shoves items
+    (mug 92 cm once, 5 other goals moved an item 14–32 cm); R keeps them still (7/8 goals < 1.5 cm) but routes are ~2×
+    the straight length (0.5 vs 0.27 m) with 7–11 waypoints, each a full pose goal at a 45° grid yaw → stop-and-turn,
+    60 s timeout. Fix: `--route-mode xy` (waypoints steer position only, final yaw throughout, advance within 4 cm);
+    LCS plant, 3 seed-0 goals: xy 2/3 vs pose 1/3 (commit 13b496a). Isaac D+clutterRxy queued after the clutter batch
+    (`scripts/queue_push_rxy.sh`: Rxy → shapes Tc/Lc/boxc → obs).
 - **2026-11-09 afternoon: CI-MPC benchmark = contact-rich rearrangement, not assembly (user decision; CLAUDE.md
   "What CI-MPC is benchmarked on", commit 06f5ee4).** Assembly tasks avoid contact and go to other methods; CI-MPC
   should *use* contact (tool clutter on a table, push-to-grasp), target "rearrange anything" on the real FR3. H1–H4 now
