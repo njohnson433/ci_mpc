@@ -1,52 +1,14 @@
-"""Object descriptions shared by the planner (lcs.py) and the simulators (MuJoCo scene.py, Isaac push C3+ node).
+"""Alias of ci_mpc_planner.c3plus.objects (the C3+ core moved to ci_mpc_planner on 2026-11-09).
 
-Pure Python / numpy (no mujoco), so the ROS side can import the planner. Moved out of scene.py on 2026-11-06;
-scene.py re-exports these names.
+`import objects` from mujoco_push (run.py, sweep, diag, scripts/isaac/push_c3plus.py) returns that module itself, so
+classes and module state are shared, not copied.
 """
-from __future__ import annotations
+import os
+import sys
 
-from dataclasses import dataclass
+_PKG = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "ci_mpc_planner")
+if _PKG not in sys.path:
+    sys.path.insert(0, _PKG)
+from ci_mpc_planner.c3plus import objects as _m  # noqa: E402
 
-
-@dataclass
-class Part:
-    kind: str                      # "box" (size = half extents) | "cylinder" (size = [radius, half height])
-    size: tuple
-    pos: tuple = (0.0, 0.0, 0.0)   # in the object frame; the object frame origin is at the bottom-face level + h/2
-
-
-@dataclass
-class ObjectSpec:
-    name: str
-    parts: list
-    mass: float = 0.4              # [kg]
-    mu_ground: float = 0.35        # object-table friction (sim truth)
-    mu_ee: float = 0.5             # object-pusher friction (sim truth)
-    rgba: tuple = (0.85, 0.45, 0.15, 1.0)
-    arrow: bool = False            # draw a heading arrow (body +x) on the top face; visual only
-
-    @property
-    def half_height(self) -> float:
-        return max(p.size[2] if p.kind == "box" else p.size[1] for p in self.parts)
-
-
-def make_object(kind: str, mass: float = 0.4) -> ObjectSpec:
-    if kind == "box":
-        return ObjectSpec("box", [Part("box", (0.05, 0.05, 0.03))], mass=mass)
-    if kind == "rect":
-        return ObjectSpec("rect", [Part("box", (0.08, 0.04, 0.03))], mass=mass)
-    if kind == "cylinder":
-        return ObjectSpec("cylinder", [Part("cylinder", (0.05, 0.03))], mass=mass)
-    if kind == "T":
-        # Push-T: bar 0.20 x 0.05, stem 0.05 x 0.15, origin at the bar/stem junction centroid-ish
-        return ObjectSpec("T", [Part("box", (0.10, 0.025, 0.03), (0.0, 0.05, 0.0)),
-                                Part("box", (0.025, 0.075, 0.03), (0.0, -0.05, 0.0))], mass=mass)
-    if kind == "pusht":
-        # dairlib examples/sampling_c3/urdf/push_t.sdf: two 0.16 x 0.04 x 0.04 boxes, 0.5 kg each; the crossbar
-        # (rotated 90 deg) centred at x = -0.10, the stem along x through the origin. Same file for the controller.
-        return ObjectSpec("pusht", [Part("box", (0.08, 0.02, 0.02), (0.0, 0.0, 0.0)),
-                                    Part("box", (0.02, 0.08, 0.02), (-0.10, 0.0, 0.0))], mass=mass)
-    if kind == "L":
-        return ObjectSpec("L", [Part("box", (0.08, 0.025, 0.03), (0.03, -0.055, 0.0)),
-                                Part("box", (0.025, 0.08, 0.03), (-0.025, 0.0, 0.0))], mass=mass)
-    raise ValueError(f"unknown object kind {kind}")
+sys.modules[__name__] = _m

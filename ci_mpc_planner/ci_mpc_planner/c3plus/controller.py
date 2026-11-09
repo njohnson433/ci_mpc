@@ -1,0 +1,539 @@
+"""Sampling-based C3+ controller after Push Anything (dairlib push_anything_dev, systems/controllers/
+sampling_based_c3_controller.cc; parameters from examples/sampling_c3/anything/parameters/*.yaml).
+
+Each control loop:
+  1. lookahead goal (<= 0.15 m, <= 2 rad from the current object pose toward the final goal);
+  2. cost: "position" weights until the object is within 5 cm of the goal (latched), then "pose" weights with the
+     quaternion block = 1000 (H + max(0, -lmin(H)) I), H = Hessian of the squared angle error at the current q;
+  3. candidates: the current pusher location + new samples (C3 mode: 4 + best buffered; repos mode: previous
+     target + 3), each = side-face point pushed out 3.5 cm along the face normal at the pushing height, rejected if
+     closer than 2.7 cm to the object;
+  4. per candidate: LCS at that state, C3+ plan, cost = object-only cost of a PD + feed-forward rollout of the plan
+     on a finer LCS (dt / 4, true LCP per step: no relaxation "cheating");
+  5. mode switch with relative hysteresis (C3 -> repos if best < 0.4 curr or no 50 % config-cost drop over 16
+     loops; repos keeps its target unless a new one is < 0.3 x its cost; repos -> C3 once at the target);
+  6. output: time-stamped pusher position knots + feed-forward force (C3), or a piecewise-linear lift-move-lower
+     path at 0.18 m/s (repos), for the low-level OSC.
+"""
+from __future__ import annotations
+
+from collections import deque
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from .c3plus import C3Options, C3Plus, solve_lcp
+from .lcs import (IPE, IPO, IQ, IVE, LCSFactory, ObjectGeometry, PlannerParams, quat_mul, quat_to_mat, quat_yaw,
+                 yaw_of)
+
+
+@dataclass
+class ControllerParams:
+    # costs (w x diag(q_vector), dairlib sampling_c3plus_options.yaml, 1-object slice)
+    w_Q: float = 80.0
+    q_pose: tuple = (0.01, 0.01, 0.01, 0.1, 0.1, 0.1, 0.1, 150, 150, 120, 15, 15, 10) + (0.05,) * 6
+    w_Q_pos: float = 50.0
+    q_position: tuple = (0.01, 0.01, 0.01, 0, 0, 0, 0, 200, 200, 120, 15, 15, 10) + (0.05,) * 6
+    w_R: float = 10.0
+    w_R_pos: float = 10.0                # w_R_position
+    w_G: float = 0.2                     # pose phase: G_lam = 2 w_G, G_eta = w_G (g_lambda 2, g_eta 1)
+    w_G_pos: float = 0.2                 # position phase (w_G_position)
+    g_scale: float = 1.0                 # multiplies both (my deviation; 1 = PA)
+    g_ratio: float = 2.0                 # G_lam / G_eta (dairlib g_lambda 2 / g_eta 1)
+    sampling: str = "mesh_normal"        # "mesh_normal" (strategy 7, anything) | "perimeter" (strategy 4, push_t)
+    grid_x: tuple = (-0.12, 0.08)        # perimeter: body-frame sampling grid (push_t)
+    grid_y: tuple = (-0.08, 0.08)
+    ee_z_close: bool = True              # require the EE near z_push before entering C3
+    r: tuple = (0.01, 0.01, 1.0)
+    quat_weight: float = 1000.0
+    switch_dist: float = 0.05            # cost_switching_threshold_distance
+    # goal
+    lookahead_step: float = 0.15
+    lookahead_angle: float = 2.0
+    pos_tol: float = 0.02
+    ang_tol: float = 0.1
+    position_only: bool = False          # goal is (x, y) only; stay in the position cost, ignore yaw
+    yaw_symmetry: float = 0.0            # object rotational symmetry [rad] (square box pi/2); 0 = none
+    # sampling
+    n_samples_c3: int = 4
+    n_samples_repos: int = 3
+    buffer_distance: float = 0.035
+    sample_clearance: float = 0.027
+    face_margin: float = 0.0             # keep samples this far from a face's ends (0 = dairlib: whole face)
+    z_push: float = 0.031                # z_height 0.002 in dairlib's frame (table top at -0.029) -> 31 mm here
+    ee_goal_z_offset: float = 0.06       # ee_target_z_offset_above_object
+    angle_hysteresis: float = 0.4
+    c3_min_clearance: float = 0.01
+    buffer_size: int = 200
+    buffer_pos_tol: float = 0.004
+    buffer_ang_tol: float = 0.05
+    unsucc_size: int = 10
+    unsucc_radius: float = 0.01
+    # switching
+    c3_to_repos_frac: float = 0.6        # pose phase (progress_params_c3plus hyst_*_frac)
+    repos_to_c3_frac: float = 0.9
+    repos_to_repos_frac: float = 0.7
+    c3_to_repos_frac_pos: float = 0.7    # position phase (hyst_*_frac_position)
+    repos_to_c3_frac_pos: float = 0.5
+    repos_to_repos_frac_pos: float = 0.7
+    progress_drop: float = 0.5
+    progress_loops: int = 16
+    finished_repos_cost: float = 1e9
+    # reposition path
+    repos_speed: float = 0.18
+    repos_height: float = 0.1064         # pwl_waypoint_height 0.0774 + 0.029
+    repos_zmin: float = 0.019            # zmin + margin = -0.01 + 0.029
+    repos_straight_xy: float = 0.008
+    # rollout
+    kp_roll: tuple = (100.0, 100.0, 50.0)
+    kd_roll: tuple = (0.5, 0.5, 0.5)
+    roll_resolution: int = 4
+    solve_time_alpha: float = 0.95       # solve_time_filter_alpha
+    nominal_solve_time: float = 0.07     # lockstep (sim paused while solving): stands in for the filtered solve
+                                         # time in the x0 prediction clamp (their loop ran at ~14 Hz)
+    ws_lo: tuple = (0.23, -0.507)
+    ws_hi: tuple = (0.80, 0.507)
+    radius_lim: tuple = (0.28, 0.75)
+    seed: int = 0
+
+
+@dataclass
+class Command:
+    mode: str
+    t: np.ndarray                 # knot times (sim time)
+    p: np.ndarray                 # (K, 3) pusher-centre positions
+    f: np.ndarray                 # (K, 3) feed-forward force on the pusher (planner convention, incl. m_ee g)
+    info: dict = field(default_factory=dict)
+
+
+def wrap(a):
+    return (a + np.pi) % (2 * np.pi) - np.pi
+
+
+def quat_angle_sq(q, qg):
+    p = quat_mul(q, qg * np.array([1, -1, -1, -1]))
+    return (2 * np.arctan2(np.linalg.norm(p[1:]), q @ qg)) ** 2
+
+
+def quat_angle_hessian(q, qg, h=1e-5):
+    """Hessian of (2 atan2(|vec(q (x) r*)|, q . r))^2 in q (c3 systems/common/quaternion_error_hessian.cc; the
+    closed form there, here by central differences, with c3's small-angle branch)."""
+    if np.linalg.norm(q - qg) < 1e-3 or abs(q @ qg - 1) < 1e-3:
+        w, x, y, z = q
+        M = 0.5 * np.array([[-x, -y, -z], [w, -z, y], [z, w, -x], [-y, x, w]])
+        Mp = np.linalg.pinv(M)
+        return 2 * Mp.T @ Mp
+    H = np.zeros((4, 4))
+    E = np.eye(4) * h
+    for i in range(4):
+        for j in range(i, 4):
+            fpp = quat_angle_sq(q + E[i] + E[j], qg)
+            fpm = quat_angle_sq(q + E[i] - E[j], qg)
+            fmp = quat_angle_sq(q - E[i] + E[j], qg)
+            fmm = quat_angle_sq(q - E[i] - E[j], qg)
+            H[i, j] = H[j, i] = (fpp - fpm - fmp + fmm) / (4 * h * h)
+    return H
+
+
+class SamplingC3:
+    def __init__(self, geom: ObjectGeometry, pp: PlannerParams, c3o: C3Options | None = None,
+                 cp: ControllerParams | None = None):
+        self.geom, self.pp = geom, pp
+        self.cp = cp or ControllerParams()
+        self.c3o = c3o or C3Options()
+        self.c3 = C3Plus(self.c3o)
+        self.fac = LCSFactory(geom, pp)
+        fpp = PlannerParams(**{**pp.__dict__, "dt": pp.dt / self.cp.roll_resolution})
+        self.fac_fine = LCSFactory(geom, fpp)
+        self.rng = np.random.default_rng(self.cp.seed)
+        self.faces = self._side_faces()
+        self.reset_goal(None, None)
+
+    # ------------------------------------------------------------------------------------------ goal / cost
+    def reset_goal(self, goal_xy, goal_yaw):
+        self.goal_xy = None if goal_xy is None else np.asarray(goal_xy, float)
+        self.goal_yaw = goal_yaw
+        self.mode = "c3"
+        self.repos_target = None
+        self.repos_finished = False
+        self.crossed = False
+        self.buffer = []                  # (ee_xyz, cost, obj_xy, obj_yaw)
+        self.unsucc = deque(maxlen=self.cp.unsucc_size)
+        self.progress = deque(maxlen=self.cp.progress_loops)
+        self.last_axis = None
+        self.last_cmd = None
+        if not hasattr(self, "fst"):
+            self.fst = 0.0
+
+    def _goal_state(self, x):
+        """goal_generator.cc: 3D position lookahead <= 0.15 m; orientation = axis-angle of q_goal q_cur^-1 with
+        axis hysteresis (flip if the axis reverses and pi - angle < 0.4), angle <= 2 rad; EE = object + 6 cm z."""
+        cp = self.cp
+        p = x[IPO]
+        g = np.r_[self.goal_xy, self.geom.h]
+        dp = g - p
+        n = np.linalg.norm(dp)
+        p_la = p + (dp / n * min(cp.lookahead_step, n) if n > 1e-12 else 0.0)
+        q_cur = x[IQ] / np.linalg.norm(x[IQ])
+        q_goal = quat_yaw(self._eff_goal_yaw(x))
+        qe = quat_mul(q_goal, q_cur * np.array([1, -1, -1, -1]))
+        if qe[0] < 0:
+            qe = -qe
+        vn = np.linalg.norm(qe[1:])
+        angle = 2 * np.arctan2(vn, qe[0])
+        axis = qe[1:] / vn if vn > 1e-12 else (self.last_axis if self.last_axis is not None else np.r_[0, 0, 1.0])
+        if self.last_axis is not None and axis @ self.last_axis < 0 and np.pi - angle < cp.angle_hysteresis:
+            angle = 2 * np.pi - angle
+            axis = -axis
+        self.last_axis = axis
+        angle = min(angle, cp.lookahead_angle)
+        q_des = quat_mul(np.r_[np.cos(angle / 2), np.sin(angle / 2) * axis], q_cur)
+        xg = np.zeros(19)
+        xg[IPE] = p_la + np.r_[0, 0, cp.ee_goal_z_offset]
+        xg[IQ] = q_des
+        xg[IPO] = p_la
+        return xg
+
+    def _costs(self, x, xg):
+        cp = self.cp
+        if (not cp.position_only and not self.crossed
+                and np.linalg.norm(x[IPO][:2] - self.goal_xy) < cp.switch_dist):
+            self.crossed = True
+            self.buffer = []
+            self.progress.clear()        # dairlib ResetProgressMetrics at the crossing: cost scales change
+        if self.crossed:
+            Q = cp.w_Q * np.diag(cp.q_pose)
+            H = quat_angle_hessian(x[IQ], xg[IQ])
+            lmin = np.linalg.eigvalsh(H).min()
+            Q[3:7, 3:7] = cp.quat_weight * (H + max(0.0, -lmin) * np.eye(4))
+        else:
+            Q = cp.w_Q_pos * np.diag(cp.q_position)
+        R = (cp.w_R if self.crossed else cp.w_R_pos) * np.diag(cp.r)
+        w = (cp.w_G if self.crossed else cp.w_G_pos) * cp.g_scale
+        self.c3.o.g_lam, self.c3.o.g_eta = cp.g_ratio * w, w
+        return Q, R
+
+    def _eff_goal_yaw(self, x):
+        """Goal yaw; with a symmetric object, the equivalent goal yaw (goal + k * symmetry) nearest the current yaw."""
+        s = self.cp.yaw_symmetry
+        if s <= 0:
+            return self.goal_yaw
+        yaw = yaw_of(x[IQ])
+        return yaw + (wrap(self.goal_yaw - yaw) + s / 2) % s - s / 2
+
+    def yaw_error(self, x):
+        return abs(wrap(yaw_of(x[IQ]) - self._eff_goal_yaw(x)))
+
+    def at_goal(self, x):
+        return (np.linalg.norm(x[IPO][:2] - self.goal_xy) < self.cp.pos_tol and
+                (self.cp.position_only or self.yaw_error(x) < self.cp.ang_tol))
+
+    # ------------------------------------------------------------------------------------------ sampling
+    def _side_faces(self):
+        """Vertical side faces in the body frame: (kind, centre, normal, half-extent / radius, area)."""
+        faces = []
+        for p in self.geom.obj.parts:
+            c = np.array(p.pos)
+            if p.kind == "box":
+                a, b, hz = p.size
+                for n, half, area in (((1, 0, 0), b, 4 * b * hz), ((-1, 0, 0), b, 4 * b * hz),
+                                      ((0, 1, 0), a, 4 * a * hz), ((0, -1, 0), a, 4 * a * hz)):
+                    n = np.array(n, float)
+                    off = a if n[0] != 0 else b
+                    faces.append(("plane", c + n * off, n, half, area))
+            else:
+                r, hz = p.size
+                faces.append(("cyl", c, r, None, 2 * np.pi * r * 2 * hz))
+        w = np.array([f[4] for f in faces])
+        self.face_w = w / w.sum()
+        return faces
+
+    def _sample_point(self, x):
+        if self.cp.sampling == "perimeter":
+            return self._sample_perimeter(x)
+        cp = self.cp
+        R = quat_to_mat(x[IQ])
+        p_o = x[IPO]
+        for _ in range(100):
+            f = self.faces[self.rng.choice(len(self.faces), p=self.face_w)]
+            if f[0] == "plane":
+                _, c, n, half, _ = f
+                t = np.cross([0, 0, 1.0], n)
+                h_ = max(half - self.cp.face_margin, 0.0)
+                pb = c + t * self.rng.uniform(-h_, h_)
+            else:
+                _, c, r, _, _ = f
+                th = self.rng.uniform(0, 2 * np.pi)
+                n = np.array([np.cos(th), np.sin(th), 0.0])
+                pb = c + r * n
+            pw = p_o + R @ pb + cp.buffer_distance * (R @ n)
+            pw[2] = cp.z_push
+            if self._acceptable(pw, x):
+                return pw
+        return None
+
+    def _sample_perimeter(self, x):
+        """generate_samples.cc PerimeterSampling (strategy 4): uniform body-frame (x, y) in the grid until the
+        pusher sphere there overlaps the object; move it to the nearest surface point + (r + clearance) along
+        the outward horizontal normal; reject if any part of the object is then closer than the clearance."""
+        cp, r = self.cp, self.pp.ee_radius
+        R = quat_to_mat(x[IQ])
+        p_o = x[IPO]
+        for _ in range(500):
+            pb = np.array([self.rng.uniform(*cp.grid_x), self.rng.uniform(*cp.grid_y), 0.0])
+            pw = p_o + R @ pb
+            pw[2] = cp.z_push
+            d, q, _ = self.geom.nearest_to_sphere(pw, R, p_o)
+            if d - r > 0:
+                continue                                  # not in collision with the object
+            out = self._outward_from_inside(pb)
+            if out is None:
+                continue
+            qb, nb = out
+            cand = p_o + R @ (qb + (r + cp.sample_clearance) * nb)
+            cand[2] = cp.z_push
+            dd, _, _ = self.geom.nearest_to_sphere(cand, R, p_o)
+            if dd - r < cp.sample_clearance - 1e-4:
+                continue
+            if self._acceptable(cand, x, check_clearance=False):
+                return cand
+        return None
+
+    def _outward_from_inside(self, pb):
+        """Nearest horizontal surface point of the part containing body point pb (or nearest part), + normal."""
+        best = None
+        for p in self.geom.obj.parts:
+            c = np.array(p.pos)
+            loc = pb[:2] - c[:2]
+            if p.kind == "box":
+                a, b = p.size[0], p.size[1]
+                for k, (gap, nrm) in enumerate(((a - loc[0], (1, 0)), (a + loc[0], (-1, 0)),
+                                                (b - loc[1], (0, 1)), (b + loc[1], (0, -1)))):
+                    if best is None or abs(gap) < best[0]:
+                        nb = np.array([nrm[0], nrm[1], 0.0])
+                        qb = pb + nb * gap
+                        best = (abs(gap), qb, nb)
+            else:
+                rr = np.linalg.norm(loc)
+                nb = np.r_[loc / max(rr, 1e-9), 0.0] if rr > 1e-9 else np.array([1.0, 0, 0])
+                gap = p.size[0] - rr
+                if best is None or abs(gap) < best[0]:
+                    best = (abs(gap), np.r_[c[:2] + nb[:2] * p.size[0], pb[2]], nb)
+        return None if best is None else (best[1], best[2])
+
+    def _acceptable(self, pw, x, check_clearance=True):
+        cp = self.cp
+        if check_clearance:
+            dist, _, _ = self.geom.nearest_to_sphere(pw, quat_to_mat(x[IQ]), x[IPO])
+            if dist <= cp.sample_clearance:
+                return False
+        rr = np.linalg.norm(pw[:2])
+        if not (cp.ws_lo[0] <= pw[0] <= cp.ws_hi[0] and cp.ws_lo[1] <= pw[1] <= cp.ws_hi[1]
+                and cp.radius_lim[0] <= rr <= cp.radius_lim[1]):
+            return False
+        return all(np.linalg.norm(pw[:2] - u[:2]) > cp.unsucc_radius for u in self.unsucc)
+
+    def _prune_buffer(self, x):
+        cp = self.cp
+        yaw, pxy = yaw_of(x[IQ]), x[IPO][:2]
+        self.buffer = [b for b in self.buffer if np.linalg.norm(b[2] - pxy) <= cp.buffer_pos_tol and
+                       abs(wrap(b[3] - yaw)) <= cp.buffer_ang_tol]
+
+    # ------------------------------------------------------------------------------------------ evaluation
+    def _evaluate(self, x, Q, R, xg):
+        L = self.fac.build(x)
+        plan = self.c3.solve(L, x, Q, R, Q, xg)
+        if not plan["ok"]:
+            return np.inf, plan
+        plan["cost_roll"] = self._rollout_cost(x, plan, Q, xg)
+        return plan["cost_roll"], plan
+
+    def _rollout_cost(self, x0, plan, Q, xg):
+        """traj_eval.cc SimulatePDControlWithLCS on the fine LCS (dt / 4, built at the sample state):
+        plan = GetFullSolution (x of the final QP + appended x_N, u and lam of the last projection), knots held
+        (zero-order hold) over the 4 fine steps, u = Kp (p_plan - p) + Kd (v_plan - v) + u_plan, Lemke per step;
+        cost on the N+1 coarse knots x_fine[4 i] with the EE blocks of Q zeroed and R = 0."""
+        cp = self.cp
+        res = cp.roll_resolution
+        L = self.fac_fine.build(x0)
+        Qo = Q.copy()
+        Qo[0:3, 0:3] = 0
+        Qo[10:13, 10:13] = 0
+        Xp, Up = plan["X_full"], plan["U_full"]
+        N = len(Up)
+        kp, kd = np.array(cp.kp_roll), np.array(cp.kd_roll)
+        x = Xp[0].copy()
+        cost = (x - xg) @ Qo @ (x - xg)
+        for i in range(N):
+            for _ in range(res):
+                u = kp * (Xp[i][IPE] - x[IPE]) + kd * (Xp[i][IVE] - x[IVE]) + Up[i]
+                lam = solve_lcp(L.F, L.E @ x + L.H @ u + L.c)
+                x = L.A @ x + L.B @ u + L.D @ lam + L.d
+            cost += (x - xg) @ Qo @ (x - xg)
+        return float(cost)
+
+    def _config_cost(self, x, xg, Q):
+        """Progress metric against the final goal (dairlib x_lcs_final_des), not the lookahead goal xg."""
+        xg = xg.copy()
+        xg[IPO][:2] = self.goal_xy
+        xg[IQ] = quat_yaw(self._eff_goal_yaw(x))
+        e = np.r_[x[IQ] - xg[IQ], x[IPO] - xg[IPO]]
+        return float(e @ Q[3:10, 3:10] @ e)
+
+    # ------------------------------------------------------------------------------------------ main
+    def predict_x0(self, x, t):
+        """ResolvePredictedEEState (use_predicted_x0_c3 / _repos: true): EE p, v from the last plan (C3 or
+        reposition) at the new plan's start t + fst, clamped to cur +- 2 dt^2 / cur +- 2 dt with
+        dt = min(0.1, fst). Anchoring each new plan at the previous plan, not at the measurement, keeps tracking
+        errors from accumulating loop after loop. Lockstep runs have fst = 0, which would shrink the clamp to zero
+        and disable this; they use nominal_solve_time for dt instead."""
+        if self.last_cmd is None or self.last_cmd.mode not in ("c3", "repos"):
+            return x
+        c = self.last_cmd
+        tq = t + self.fst
+        p = np.array([np.interp(tq, c.t, c.p[:, j]) for j in range(3)])
+        i = int(np.clip(np.searchsorted(c.t, tq) - 1, 0, len(c.t) - 2))
+        v = (c.p[i + 1] - c.p[i]) / (c.t[i + 1] - c.t[i]) if tq < c.t[-1] else np.zeros(3)
+        dt = min(0.1, self.fst if self.fst > 0 else self.cp.nominal_solve_time)
+        xp = x.copy()
+        xp[IPE] = np.clip(p, x[IPE] - 2 * dt * dt, x[IPE] + 2 * dt * dt)
+        xp[IVE] = np.clip(v, x[IVE] - 2 * dt, x[IVE] + 2 * dt)
+        return xp
+
+    def record_solve_time(self, seconds):
+        a = self.cp.solve_time_alpha
+        self.fst = (1 - a) * seconds + a * self.fst
+
+    def step(self, x, t):
+        cp = self.cp
+        x = self.predict_x0(x, t)
+        xg = self._goal_state(x)
+        Q, R = self._costs(x, xg)
+        self._prune_buffer(x)
+
+        cands = [x[IPE].copy()]
+        tags = ["curr"]
+        if self.mode == "repos" and self.repos_target is not None:
+            cands.append(self.repos_target.copy())
+            tags.append("target")
+        n_new = cp.n_samples_c3 if self.mode == "c3" else cp.n_samples_repos
+        for _ in range(n_new):
+            s = self._sample_point(x)
+            if s is not None:
+                cands.append(s)
+                tags.append("new")
+        if self.mode == "c3" and self.buffer:
+            b = min(self.buffer, key=lambda b: b[1])
+            if np.linalg.norm(b[0] - x[IPE]) > 1e-3:
+                cands.append(b[0].copy())
+                tags.append("buffer")
+
+        costs, plans = [], []
+        for pe, tag in zip(cands, tags):
+            xs = x.copy()
+            xs[IPE] = pe
+            c, plan = self._evaluate(xs, Q, R, xg)
+            if tag == "target" and self.repos_finished:
+                c += cp.finished_repos_cost
+            costs.append(c)
+            plans.append(plan)
+        costs = np.array(costs)
+        # buffer: every non-current candidate (dairlib keeps them with the object pose they were scored at)
+        for pe, c, tag in zip(cands[1:], costs[1:], tags[1:]):
+            if np.isfinite(c) and tag != "target":
+                self.buffer.append((pe, c, x[IPO][:2].copy(), yaw_of(x[IQ])))
+        self.buffer = self.buffer[-cp.buffer_size:]
+
+        curr = costs[0]
+        others = np.arange(1, len(costs))
+        ib = int(others[np.argmin(costs[1:])]) if len(others) else 0
+        best = costs[ib] if len(others) else np.inf
+        prev_mode = self.mode
+        reason = ""
+        f_c3r, f_rc3, f_rr = ((cp.c3_to_repos_frac, cp.repos_to_c3_frac, cp.repos_to_repos_frac) if self.crossed
+                              else (cp.c3_to_repos_frac_pos, cp.repos_to_c3_frac_pos, cp.repos_to_repos_frac_pos))
+
+        cfg = self._config_cost(x, xg, Q)
+        if self.mode == "c3":
+            self.progress.append(cfg)
+            prog_fail = False
+            if len(self.progress) == self.progress.maxlen:
+                c_old = self.progress[0]
+                prog_fail = (cfg - c_old) / max(c_old, 1e-12) > -cp.progress_drop
+            if prog_fail:
+                reason = "progress"
+            elif curr > best + f_c3r * curr:
+                reason = "cheaper sample"
+            if reason and len(others):
+                self.mode = "repos"
+                self.repos_target = cands[ib].copy()
+                self.repos_finished = False
+                if tags[ib] == "buffer":
+                    self.buffer = [b for b in self.buffer if np.linalg.norm(b[0] - cands[ib]) > 1e-9]
+        else:
+            if "target" in tags:
+                it = tags.index("target")
+                repos_cost = costs[it]
+                new = [i for i in others if i != it]
+                if new:
+                    ib = int(new[np.argmin(costs[new])])
+                    best = costs[ib]
+                if not new or repos_cost < best + f_rr * repos_cost:
+                    ib, best = it, repos_cost
+                else:
+                    best += f_rr * repos_cost
+                    self.repos_target = cands[ib].copy()
+                    self.repos_finished = False
+            if best > curr + f_rc3 * best and (not cp.ee_z_close or
+                                                                  x[IPE][2] < cp.z_push + cp.c3_min_clearance):
+                self.mode = "c3"
+                self.unsucc.append(x[IPE].copy())
+                self.progress.clear()
+                reason = "at target"
+        cmd = self._command(x, t, plans[0])
+        cmd.info.update(dict(costs=costs, tags=tags, cands=np.array(cands), curr=curr, best=best,
+                             mode_prev=prev_mode, reason=reason, xg=xg, crossed=self.crossed, cfg_cost=cfg,
+                             solve_ms=np.array([p.get("time", np.nan) for p in plans]) * 1e3))
+        return cmd
+
+    def _command(self, x, t, plan_curr):
+        """N knots x_sol[0..N-1] at t + filtered_solve_time + i dt (planar_demo: z = z_height); forces u_sol[i].
+        Repos: piecewise-linear knots, zero force (here f = m_ee g so the OSC feed-forward J^T (f - m_ee g) = 0)."""
+        cp, dt = self.cp, self.pp.dt
+        N = self.c3o.N
+        tk = t + self.fst + dt * np.arange(N)
+        if self.mode == "c3":
+            P = plan_curr["X"][:N, IPE].copy()
+            P[:, 2] = cp.z_push
+            cmd = Command("c3", tk, P, plan_curr["U"][:N].copy(), {"plan": plan_curr})
+        else:
+            P = self._repos_path(x[IPE], self.repos_target, N)
+            if np.linalg.norm(P[1] - self.repos_target) < 1e-4:
+                self.repos_finished = True
+            F = np.zeros((N, 3))
+            F[:, 2] = self.pp.m_ee * 9.81
+            cmd = Command("repos", tk, P, F, {"plan": plan_curr})
+        self.last_cmd = cmd
+        return cmd
+
+    def _repos_path(self, ee, target, K):
+        cp = self.cp
+        step = cp.repos_speed * self.pp.dt
+        if np.linalg.norm(target[:2] - ee[:2]) < cp.repos_straight_xy:
+            wps = [ee, target]
+        else:
+            h = cp.repos_height
+            wps = [ee, np.r_[ee[:2], max(h, ee[2])], np.r_[target[:2], h], target]
+        wps = [np.asarray(w, float) for w in wps]
+        seg = np.array([np.linalg.norm(b - a) for a, b in zip(wps[:-1], wps[1:])])
+        cum = np.r_[0, np.cumsum(seg)]
+        out = []
+        for k in range(K):
+            s = min(k * step, cum[-1])
+            i = min(np.searchsorted(cum, s, side="right") - 1, len(seg) - 1)
+            a = 0.0 if seg[i] < 1e-12 else (s - cum[i]) / seg[i]
+            out.append(wps[i] + a * (wps[i + 1] - wps[i]))
+        out = np.array(out)
+        if len(wps) > 2:
+            out[:, 2] = np.maximum(out[:, 2], cp.repos_zmin)
+        return out
