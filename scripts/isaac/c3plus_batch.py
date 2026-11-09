@@ -95,6 +95,10 @@ CONFIGS["D+clutterR"] = DEFAULT + ["--route"]
 CONFIGS["D+clutterRA"] = DEFAULT + ["--route", "--clutter-aware"]
 CONFIG_ENV["D+clutterR"] = P20
 CONFIG_ENV["D+clutterRA"] = P20
+# Rxy: router waypoints steer the position only (final yaw throughout, advance within 4 cm) - R stopped and turned to a
+# 45-deg grid yaw at each of 7-11 waypoints and timed out (seed 0: 1/8 vs blind 5/8)
+CONFIGS["D+clutterRxy"] = DEFAULT + ["--route", "--route-mode", "xy"]
+CONFIG_ENV["D+clutterRxy"] = P20
 # Push Anything multi-object LCS (arXiv 2510.19974 §IV-B): M1 = the nearest clutter item in the planner state as a free
 # body (object-object contact; the sampler picks the box or the item uniformly, then a face by area)
 CONFIGS["D+clutterM1"] = DEFAULT + ["--multi", "1"]
@@ -103,7 +107,7 @@ CONFIG_ENV["D+clutterM1"] = P20
 
 def seed_extra(c, s):
     """(extra args, extra env) for config c, seed s: per-seed goal sets / clutter layouts."""
-    if c in ("D+far", "D+clutter", "D+clutterR", "D+clutterRA", "D+clutterM1"):
+    if c in ("D+far", "D+clutter", "D+clutterR", "D+clutterRA", "D+clutterM1", "D+clutterRxy"):
         env = {"PUSH_CLUTTER": clutter_tasks.env_string(clutter_tasks.layout(s))} if c != "D+far" else {}
         return clutter_tasks.goal_args(clutter_tasks.far_goals(s)), env
     return [], {}

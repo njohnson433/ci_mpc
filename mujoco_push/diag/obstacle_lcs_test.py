@@ -40,6 +40,7 @@ def main():
     ap.add_argument("--T", type=float, default=30.0)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--verbose", type=int, default=0)
+    ap.add_argument("--route-mode", default="pose", choices=["pose", "xy"])
     ap.add_argument("--route", type=int, default=0, help="1: run through scripts/isaac/push_c3plus worker (router + "
                     "obstacle contacts if --aware), the Isaac code path")
     a = ap.parse_args()
@@ -68,7 +69,7 @@ def main():
         sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "scripts", "isaac"))
         import push_c3plus as W
         W.w_init(dict(object="box", mass=0.05, mu_ee=0.42, mu_ground=0.46, ee_radius=0.0088, N=7, admm=3, samples=4,
-                      seed=a.seed, g_scale=0.1, aware=bool(a.aware), route=True,
+                      seed=a.seed, g_scale=0.1, aware=bool(a.aware), route=True, route_mode=a.route_mode,
                       over={"cp": {"radius_lim": (0.28, 0.78), "pos_tol": 0.005, "ang_tol": 0.05},
                             "c3": {"rho_scale": 1.73}, "pp": {}}))
         W.w_reset_goal(a.goal[:2], a.goal[2])
@@ -83,7 +84,8 @@ def main():
     while t < a.T:
         if t >= next_plan:
             if W is not None:
-                r = W.w_cycle(x, t, None, None, items)
+                r = W.w_cycle(x, t, None, None, [dict(kind=k, pos=[ox, oy, 0.0], quat_wxyz=list(quat_yaw(oyaw)))
+                                                 for k, ox, oy, oyaw in items])
                 if r["at_goal"]:
                     break
 

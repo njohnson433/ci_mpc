@@ -58,6 +58,7 @@ def w_init(cfg):
     _C["aware"], _C["route_on"] = cfg.get("aware", False), cfg.get("route", False)
     _C["multi"], _C["geoms"], _C["n_ground"] = cfg.get("multi", 0), {}, pp.n_ground
     _C["table_z"] = cfg.get("table_z", 0.2)
+    _C["route_mode"] = cfg.get("route_mode", "pose")
     if _C["route_on"]:
         from ci_mpc_planner.c3plus.router import Router
         cpd = ControllerParams(**cfg["over"]["cp"])
@@ -108,7 +109,7 @@ def _clutter_update(x, clutter):
         _C["route"] = wps if wps else [(gxy[0], gxy[1], gyaw)]
         _C["route_items"] = items
         _C["n_route"] += 1
-        c.reset_goal(np.array(_C["route"][0][:2]), _C["route"][0][2])
+        c.reset_goal(*_wp_goal())
     # advance through intermediate waypoints (loose tolerance; the last one is the final goal)
     while len(_C["route"]) > 1:
         wx, wy, wyaw = _C["route"][0]
@@ -116,11 +117,25 @@ def _clutter_update(x, clutter):
         dyaw = wrap(pose[2] - wyaw)
         if sym > 0:
             dyaw = (dyaw + sym / 2) % sym - sym / 2
-        if np.hypot(pose[0] - wx, pose[1] - wy) < 0.03 and abs(dyaw) < 0.35:
+        if _C["route_mode"] == "xy":
+            ok = np.hypot(pose[0] - wx, pose[1] - wy) < 0.04
+        else:
+            ok = np.hypot(pose[0] - wx, pose[1] - wy) < 0.03 and abs(dyaw) < 0.35
+        if ok:
             _C["route"].pop(0)
-            c.reset_goal(np.array(_C["route"][0][:2]), _C["route"][0][2])
+            c.reset_goal(*_wp_goal())
         else:
             break
+
+
+def _wp_goal():
+    """controller goal for the current route waypoint: --route-mode pose = the waypoint pose (router yaw, grid-snapped
+    45 deg bins); xy = the waypoint position with the FINAL yaw (intermediate waypoints only steer the position; no
+    stop-and-turn at each one)."""
+    wx, wy, wyaw = _C["route"][0]
+    if _C["route_mode"] == "xy":
+        wyaw = _C["final"][1]
+    return np.array([wx, wy]), wyaw
 
 
 def _multi_state(x, clutter):
@@ -331,6 +346,9 @@ def main():
                     "obstacle contacts in the LCS + sampler, updated every replan")
     ap.add_argument("--route", action="store_true", help="object-level router (c3plus.router) around the clutter: C3+ "
                     "gets intermediate waypoints")
+    ap.add_argument("--route-mode", choices=["pose", "xy"], default="pose", help="pose: each waypoint is a full goal "
+                    "(router yaw, advance within 3 cm / 0.35 rad); xy: waypoints steer the position only (final yaw "
+                    "throughout, advance within 4 cm)")
     ap.add_argument("--multi", type=int, default=0, help="Push Anything multi-object LCS: the K nearest clutter items "
                     "in the planner state (free bodies with contacts; sampler picks an object uniformly)")
     ap.add_argument("--reset-tol", type=float, default=0.02, help="pusher error after the reset move that triggers a "
@@ -365,7 +383,7 @@ def main():
     OBJ_PARTS = [(tuple(p.pos[:2]), tuple(p.size[:2]) if p.kind == "box" else (p.size[0], p.size[0])) for p in spec.parts]
     cfg = dict(object=a.object, mass=a.mass, mu_ee=a.mu_ee, mu_ground=a.mu_ground, ee_radius=a.ee_radius, N=a.N, admm=a.admm,
                samples=a.samples, seed=a.seed, g_scale=a.g_scale, over=over, aware=a.clutter_aware, route=a.route,
-               multi=a.multi, table_z=a.table_z)
+               route_mode=a.route_mode, multi=a.multi, table_z=a.table_z)
     z_push = ControllerParams(**over["cp"]).z_push
     pool = cf.ProcessPoolExecutor(max_workers=1, mp_context=mp.get_context("spawn"), initializer=w_init,
                                   initargs=(cfg,))
