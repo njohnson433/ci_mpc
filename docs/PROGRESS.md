@@ -23,6 +23,13 @@ Read this before starting work (and before re-investigating something "new").
      noisy / rate-limited object state, success and goal errors stay on ground truth (`w_cycle x_gt`). Offline
      check: 100 ms / 15 Hz → 6 mm lag at 5 cm/s; 2 mm noise + fd velocity → velocity std 16 mm/s. Batch configs
      `D+obs{L,V,N2,CAM,N5}`. 3b (the 2-Gemini pipeline from `box_detector.py`) after 3a says what accuracy it needs.
+  - **10:20 GPU OOM (my mistake):** the shape batch (2 instances) next to the cross-task queue (3) and a foreign
+    IsaacLab job (12.6 GB) over-filled the 24 GB GPU at Isaac start-up peaks (kernel `NVRM ... Out of memory`; the
+    "Remapped Rows Uncorrectable 4" in the crash dumps is old history, not the cause). Lost: 12 shape runs and
+    H1 7 plain / 3 posture + H2 plain runs (no res.json). Shape batch stopped; `scripts/queue_posture_resume.sh`
+    waits for the cross-task queue, re-runs the missing runs (same offsets / arms, SKIP_DONE), then runs the shape
+    and obs batches one at a time (log `~/ci_mpc_runs/cross_posture_resume.log`). Rule: one Isaac job family at a
+    time on this GPU while a foreign job holds 12.6 GB (steady 2.8 GB per instance is not the start-up peak).
   4. **C3+ core moved to `ci_mpc_planner.c3plus`** (objects, lcs, c3plus, controller); `mujoco_push/*.py` are
      `sys.modules` aliases (run.py / sweep / diag / Isaac node unchanged). test_lcs_c3.py ALL OK (venv
      `~/venvs/mjc3`), node worker solves box and T.
