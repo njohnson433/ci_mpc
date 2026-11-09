@@ -17,10 +17,18 @@ Contact-implicit MPC on a Franka FR3, Isaac Sim first, then the real robot. See 
   `create-readme` skill (`.claude/skills/create-readme`) and follow it.
 - Commit and push this repo when the user asks (they asked for regular backup commits on 2026-10-22).
 
-## Don't overfit to the peg (user rule, 2026-10-28)
-- The controller must generalize across assembly tasks, not just the 8 mm peg. D1 / R / R2 are tuning and
-  validation sets on the peg only.
-- Before a change becomes a default or goes to the real robot, run it on the held-out set: H1 (peg conditions),
+## What CI-MPC is benchmarked on (user decision, 2026-11-09)
+- CI-MPC is for tasks that *use* contact: rearranging tool clutter on a table, pushing objects into graspable poses
+  (pre-grasp), "rearrange anything" on the real FR3. Assembly avoids contact where it can and is left to other
+  methods, so it is not the CI-MPC benchmark.
+- Planner changes (C3+ / ADMM, sampler, cost, perception input) are judged on the Isaac rearrangement suite:
+  push shapes (`scripts/isaac/c3plus_batch.py`), farther goals, clutter, push-to-grasp, perception noise. Keep tuning
+  and held-out splits apart (e.g. tune on combo_box goals, report on new goal sets / scenes).
+
+## Don't overfit to the peg (user rule, 2026-10-28; scope narrowed 2026-11-09)
+- Applies to the **assembly stack** (peg / gear / AutoMate) and to changes of **shared low-level controller
+  defaults** it uses. Per-task opt-in settings (e.g. `nullspace_posture_stiffness` only in the push configs) don't need it.
+- Before such a change becomes a default or goes to the real robot, run it on the held-out set: H1 (peg conditions),
   H2 (gear), H3 (AutoMate), and offline H4. Use `scripts/queue_cross_task.sh`, comparing base vs new. Report the result
   per task in PROGRESS.md. Read H3 against its run-to-run noise (7/36 flips with identical code).
 - Don't tune parameters (feedforward, gates, thresholds) on H1–H4. Only tune on D1 / R, otherwise H stops being
