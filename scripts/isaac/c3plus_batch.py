@@ -129,6 +129,9 @@ CONFIGS["D+camZrS"], CONFIG_ENV["D+camZrS"] = CONFIGS["D+camZr"] + SYM, CONFIG_E
 CONFIGS["D+boxS"], CONFIG_ENV["D+boxS"] = DEFAULT + SYM, P20
 # + ZED re-seat (D+camZrS s0 g0: clean ZED fits 13 cm from the planner's stale track for 1.5 s after an occlusion)
 CONFIGS["D+camZrSA"], CONFIG_ENV["D+camZrSA"] = CONFIGS["D+camZrS"], dict(CONFIG_ENV["D+camZrS"], PERC_ANCHOR="zed")
+# + track hand-over (tracking.Tracker, active with anchor cams; the re-seat alone never fired: 34 new tracks in s0)
+CONFIGS["D+camZrSH"], CONFIG_ENV["D+camZrSH"] = CONFIGS["D+camZrS"], dict(CONFIG_ENV["D+camZrS"], PERC_ANCHOR="zed",
+                                                                          TRACK_HANDOVER="1")
 
 
 def seed_extra(c, s):

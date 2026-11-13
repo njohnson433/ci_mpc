@@ -193,6 +193,7 @@ class Track:
         self.size_cam = {}              # edge dropout ~2 px = 6 mm wrist / 13 mm ZED)
         self.last_ext = np.array(ext)
         self.last_seen = t
+        self.last_meas = t              # last measurement actually added (last_seen also counts dropped partial views)
         self.n_meas = 1
         self.dropped_late = 0
         self.gated = []                 # consecutive yaw-gated measurements (aligned yaw)
@@ -231,6 +232,7 @@ class Track:
         self.pending.append((t, np.array([xy[0], xy[1], yaw]), R))
         self.pending.sort(key=lambda m: m[0])
         self.last_seen = max(self.last_seen, t)
+        self.last_meas = max(self.last_meas, t)
         self.n_meas += 1
         if ext is not None:
             self.last_ext = np.array(ext)
@@ -416,6 +418,28 @@ class Tracker:
         for tid in [k for k, tr in self.tracks.items() if t - tr.last_seen > self.lost_after]:
             del self.tracks[tid]
             self.stats["deleted"] += 1
+        if self.anchor_cams and os.environ.get("TRACK_HANDOVER", "1") == "1":
+            # hand-over: the box moved while occluded and came back outside the gate, so a new track picked it up while
+            # the old one (followed by id by the planner) coasts on stale state until lost_after. Give the old id the
+            # new track's state (D+camZrSA s0, 2026-11-13: 34 new tracks, re-seat never fired; D+camZrS s0 g0: planner
+            # 13 cm off for 1.5 s with clean ZED fits)
+            for a_ in sorted(self.tracks, key=lambda k: -self.tracks[k].n_meas):
+                ta = self.tracks.get(a_)
+                if ta is None or t - ta.last_meas < 0.3:
+                    continue
+                xa = ta.estimate(t)[1][:2]
+                cand = [k for k, tb in self.tracks.items() if k != a_ and t - tb.last_meas < 0.1 and tb.n_meas >= 3
+                        and np.linalg.norm(tb.estimate(t)[1][:2] - xa) < self.anchor_reseat]
+                if not cand:
+                    continue
+                b_ = min(cand, key=lambda k: np.linalg.norm(self.tracks[k].estimate(t)[1][:2] - xa))
+                tb = self.tracks.pop(b_)
+                ta.x, ta.P, ta.t, ta.pending = tb.x.copy(), tb.P.copy(), tb.t, list(tb.pending)
+                ta.last_seen, ta.last_meas = max(ta.last_seen, tb.last_seen), tb.last_meas
+                ta.n_meas += tb.n_meas
+                for cam_, lst in tb.sizes.items():
+                    ta.sizes.setdefault(cam_, []).extend(lst)
+                self.stats["handover"] = self.stats.get("handover", 0) + 1
         # duplicates (two tracks on one object, e.g. one started from a bad early fit): keep the better-supported one
         ids = sorted(self.tracks, key=lambda k: -self.tracks[k].n_meas)
         for i, a in enumerate(ids):
