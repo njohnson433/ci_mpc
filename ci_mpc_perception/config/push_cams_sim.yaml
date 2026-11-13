@@ -2,8 +2,9 @@
 # wrist_mount_2x_gemini_sim.yaml) + a STATIC ZED that sees the table and the robot (user, 2026-11-13).
 # Read by scripts/isaac/wrist_camera.py (Isaac side, --camera-config) and by ci_mpc_perception object_tracker /
 # depth_noise (ROS side).
-# OPEN (user): ZED model and mount pose. Assumed here: ZED 2i, 2.1 mm lens (110 x 70 deg at 16:9), HD720 rendered at
-# 960 x 540, about 1 m from the table centre, opposite the robot and to its left, looking down at ~40 deg.
+# ZED model: ZED 2i (confirmed by the user 2026-11-13). Still assumed: the 2.1 mm lens (110 x 70 deg at 16:9; the 4 mm
+# option is 72 x 44 deg) and the mount pose: HD720 rendered at 960 x 540, about 1 m from the table centre, opposite the
+# robot and to its left, looking down at ~40 deg. Replace by the real pose (calibration) once mounted.
 mount:
   parent_frame: fr3_hand
   mesh: /home/njohnson/franka_ros2_ws/src/ci_mpc/ci_mpc_perception/meshes/wrist_mount_2x_gemini.stl
