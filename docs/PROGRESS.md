@@ -5,6 +5,22 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-13 late: geometry switched to the 3 mm bracket plate + calibrated wrist cameras; re-baseline
+- Sim now: hand_spacer 0.003 (fr3_spacer3.urdf, isaac_sim_controllers_spacer3{,_posture20}.yaml as the D+ default P20 / ENV),
+  wrist colour cameras at src-5d's calibrated hand-frame poses (image x-axis = the CAD guess made perpendicular to the
+  calibrated view), ZED at the real pose (preliminary HD2K fit). Commit 99ffd40. Results before this use spacer8.
+- Re-baseline (combo_box goals, seeds 0-2, symmetric goal), batch `cam3mm`:
+  | config | goals | time med / mean s | track pos med / p90 mm | frames > 30 mm | failures |
+  |---|---|---|---|---|---|
+  | D+boxS (GT) | 30/30 | 20.4 / 20.9 | - | - | - |
+  | D+camZrSH (ZED only + hand-over) | 29/30 | 31.8 / 30.9 | 5.5 / 28 | 9.3 % | s0 g2 27 mm |
+  On spacer8: GT 29/30, camera 27/30. Camera-fed is within one goal of GT but ~10 s slower per goal (track noise in
+  contact; cf. 3a: 2 mm noise +5 s).
+- **Where to resume:** (1) ZED HD720 calibration from src-5d (the tracker must use a pose at its own resolution), real
+  ZED depth noise (replaces the assumed 0.15 px disparity std); (2) the 10 s slowdown: track smoothing in contact
+  (yaw-rate limit PERC_YAW_RATE untested live; KF q_acc); (3) wrist cameras: fused they hurt (18-30 mm in contact); use
+  them only when the ZED is occluded, or drop; (4) real-FR3 transfer of the ZED-only pipeline.
+
 ### 2026-11-13 3a obs batch final (combo_box goals, seeds 0-4, absolute goal yaw, noise on the TRUE continuous yaw)
 | config | goals | per seed | mean time s |
 |---|---|---|---|
