@@ -18,6 +18,7 @@ uncommitted measurements and replays them in stamp order whenever it is read.
 Assumes objects lie flat (yaw only) and are box-like (stage 3b-1: boxes; meshes come with 3b-2).
 """
 import math
+import os
 
 import cv2
 import numpy as np
@@ -195,6 +196,8 @@ class Track:
         self.n_meas = 1
         self.dropped_late = 0
         self.gated = []                 # consecutive yaw-gated measurements (aligned yaw)
+        self.anchor_t, self.anchor_xy = -1e9, None   # last measurement from an anchor camera (static ZED)
+        self.anchor_miss = []           # consecutive box-sized anchor fits outside the gate (track lost the box)
 
     @staticmethod
     def _predict(x, P, dt, q_acc):
@@ -265,11 +268,18 @@ class Tracker:
     """Nearest-neighbour association of per-camera box measurements to tracks."""
 
     def __init__(self, gate=0.04, lost_after=3.0, q_acc=(0.3, 3.0), window=0.25, oversize=0.008, yaw_gate=0.26,
-                 inside_margin=0.015, inside_frac=0.85):
+                 inside_margin=0.015, inside_frac=0.85, anchor_cams=(), anchor_window=0.5, anchor_tol=0.025,
+                 anchor_reseat=0.15, anchor_reseat_n=3):
         self.gate, self.lost_after, self.q_acc, self.window = gate, lost_after, q_acc, window
         self.oversize, self.yaw_gate = oversize, yaw_gate
         self.inside_margin, self.inside_frac = inside_margin, inside_frac
         self.min_extent, self.merge_dist = 0.02, 0.03
+        # anchor cameras (the static ZED): it sees the box from outside while the wrist pair, in contact, returns
+        # box-sized fits 5-10 cm off that dragged the track away (smoke 4 goal 1, 2026-11-13: ZED near the true box in
+        # most frames t 32-52 s, track 8-22 cm off). Wrist fits that disagree with a recent anchor fit are vetoed, and
+        # n agreeing anchor fits outside the gate re-seat the track position.
+        self.anchor_cams, self.anchor_window, self.anchor_tol = set(anchor_cams), anchor_window, anchor_tol
+        self.anchor_reseat, self.anchor_reseat_n = anchor_reseat, anchor_reseat_n
         self.tracks = {}
         self.next_id = 0
         self.stats = dict(meas=0, new=0, deleted=0, rejected_oversize=0, yaw_gated=0)
@@ -308,6 +318,30 @@ class Tracker:
                     d -= 0.06
                 if d < bd:
                     best, bd = tid, d
+            if best is None and cam in self.anchor_cams and self.tracks:
+                tid_n = min(self.tracks, key=lambda k: np.linalg.norm(self.tracks[k].estimate(t)[1][:2] - f["xy"]))
+                tr = self.tracks[tid_n]
+                ts_ = next(iter(tr.size_cam.values()), None)
+                if ts_ is not None and bool(np.all(np.abs(np.sort(f["ext"]) - np.sort(ts_)) < 0.015)) and \
+                        np.linalg.norm(tr.estimate(t)[1][:2] - f["xy"]) < self.anchor_reseat:
+                    tr.anchor_miss = [m for m in tr.anchor_miss if np.linalg.norm(m - f["xy"]) < 0.015] + [f["xy"].copy()]
+                    if len(tr.anchor_miss) >= self.anchor_reseat_n:
+                        xy_ = np.mean(tr.anchor_miss, axis=0)
+                        tr.x[:2], tr.x[3:5] = xy_, 0.0
+                        tr.P[:2, :2], tr.P[3:5, 3:5] = np.eye(2) * 1e-4, np.eye(2) * 1e-2
+                        tr.pending, tr.t = [], max(tr.t, t)
+                        tr.anchor_t, tr.anchor_xy, tr.anchor_miss = t, xy_, []
+                        tr.last_seen = max(tr.last_seen, t)
+                        self.stats["anchor_reseat"] = self.stats.get("anchor_reseat", 0) + 1
+                    used.add(tid_n)
+                    continue
+            if best is None and self.anchor_cams and cam not in self.anchor_cams and \
+                    os.environ.get("SPAWN_ANY", "0") != "1":
+                # with a static anchor camera only it starts tracks: in contact the wrist pair sees fingers / box
+                # fragments as box-sized clusters and spawned 4-8 extra tracks the planner's selection hopped between
+                # (smoke 4 replay, goal 1)
+                self.stats["spawn_blocked"] = self.stats.get("spawn_blocked", 0) + 1
+                continue
             if best is None:
                 tid = self.next_id
                 self.next_id += 1
@@ -343,6 +377,15 @@ class Tracker:
                 self.stats["partial_dropped"] = self.stats.get("partial_dropped", 0) + 1
                 used.add(best)
                 continue
+            if cam in self.anchor_cams:
+                tr.anchor_t, tr.anchor_xy, tr.anchor_miss = t, np.array(xy, float), []
+            elif tr.anchor_xy is not None and 0 <= t - tr.anchor_t < self.anchor_window:
+                v = np.linalg.norm(tr.estimate(t)[1][3:5])
+                if np.linalg.norm(np.asarray(xy) - tr.anchor_xy) > self.anchor_tol + v * (t - tr.anchor_t):
+                    tr.last_seen = max(tr.last_seen, t)
+                    self.stats["anchor_veto"] = self.stats.get("anchor_veto", 0) + 1
+                    used.add(best)
+                    continue
             R = R_cam.copy()
             if abs(wrap(yaw - yaw_pred)) > self.yaw_gate:
                 tr.gated.append(yaw)

@@ -158,8 +158,9 @@ def add_static_cameras(stage, cfg):
         _xform(UsdGeom.Xform.Define(stage, base).GetPrim(), static_optical_pose(k))
         _usd_camera(stage, base + "/camera", k)
         paths.append(base + "/camera")
-        print(f"[sim] static camera {k['name']}: {k['width']}x{k['height']}, HFOV {k['hfov_deg']} deg, eye {k['eye']} "
-              f"-> {k['target']}", flush=True)
+        print(f"[sim] static camera {k['name']}: {k['width']}x{k['height']}, HFOV {k['hfov_deg']} deg, pose "
+              f"{('eye ' + str(k['eye']) + ' -> ' + str(k['target'])) if 'eye' in k else 'T_base_optical (calibrated)'}",
+              flush=True)
     return paths
 
 

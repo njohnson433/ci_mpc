@@ -346,7 +346,10 @@ def start_perception(cfg_path, out, seed, table_z, table_xy):
                                    "-p", f"debug_log:={os.path.join(out, 'perception_meas.jsonl')}"]
                                   + (["-p", f"dump_dir:={os.path.join(out, 'clouds')}",
                                       "-p", f"dump_every:={int(os.environ.get('PERC_DUMP_EVERY', '15'))}"]
-                                     if os.environ.get("PERC_DUMP") else []),
+                                     if os.environ.get("PERC_DUMP") else [])
+                                  # PERC_CAMERAS=zed: tracker on a subset (ablation; all cameras still render)
+                                  + (["-p", f"cameras:=[{os.environ['PERC_CAMERAS']}]"]
+                                     if os.environ.get("PERC_CAMERAS") else []),
                                   stdout=log, stderr=subprocess.STDOUT, env=env))
     print(f"push_c3plus: perception started (cameras {names}) -> {log.name}", flush=True)
     return procs

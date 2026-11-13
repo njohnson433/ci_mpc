@@ -66,19 +66,20 @@ def main():
         fits = [g for g in (T.fit_top(c) for c in T.clusters(Q)) if g is not None and g["top"] > a.table_z + 0.015]
         for g in fits:
             g["edges"] = T.edge_support(g, table)
-        per.setdefault(cam, []).append((ts, obj[i, :2], yaw[i], fits, np.linalg.norm(d["T_hand"][:2, 3] - obj[i, :2])))
+        per.setdefault(cam, []).append((ts, obj[i, :2], yaw[i], fits, np.linalg.norm(d["T_hand"][:2, 3] - obj[i, :2]),
+                                        float(d["t_recv"]) if "t_recv" in d else ts))
     if a.track:
         track_replay(a.run, per)
     for cam, rows in per.items():
         full = []
-        for ts, g, gy, fits, _ in rows:
+        for ts, g, gy, fits, *_ in rows:
             if fits:
                 k = int(np.argmin([np.linalg.norm(f["xy"] - g) for f in fits]))
                 ya, ext = T.align_yaw(fits[k]["yaw"], fits[k]["ext"], gy)
                 full.append(ext)
         size = np.percentile(np.array(full), 90, axis=0) if full else None   # full views are the largest
         en, ea, used, unres, nfit, near = [], [], 0, 0, 0, []
-        for ts, g, gy, fits, dh in rows:
+        for ts, g, gy, fits, dh, *_ in rows:
             if not fits:
                 continue
             k = int(np.argmin([np.linalg.norm(f["xy"] - g) for f in fits]))
@@ -107,11 +108,21 @@ def track_replay(run, per):
     """per: cam -> [(ts, gt xy, gt yaw, fits, _)] -> the Tracker on all cameras in stamp order (one target track)."""
     R = {"zed": np.diag([0.003 ** 2, 0.003 ** 2, 0.05 ** 2])}
     Rw = np.diag([0.0015 ** 2, 0.0015 ** 2, 0.026 ** 2])
-    ev = sorted((r[0], cam, r) for cam, rows in per.items() for r in rows)
-    tr = T.Tracker()
-    pe, ye = [], []
-    for ts, cam, (_, g, gy, fits, _) in ev:
+    # ORDER=recv: process in arrival order (as the live node; the ZED arrives ~370 ms late in the 3-camera sim)
+    key = 5 if os.environ.get("ORDER", "recv") == "recv" else 0
+    ev = [(r[0], cam, r) for _, cam, r in sorted((r[key], cam, r) for cam, rows in per.items() for r in rows)]
+    tr = T.Tracker(anchor_cams=("zed",) if os.environ.get("ANCHOR", "1") == "1" else (),
+                   window=float(os.environ.get("WINDOW", "0.25")))
+    z = np.load(os.path.join(run, "traj.npz"), allow_pickle=True)
+    tt, obj = z["t"], z["obj"]
+    jump = np.r_[0, np.cumsum(np.linalg.norm(np.diff(obj[:, :2], axis=0), axis=1) > 0.05)]   # resets: the box teleports
+    pe, ye, pe_sel, sel, last, gprev = [], [], [], None, None, None
+    for ts, cam, (_, g, gy, fits, *_) in ev:
         tr.step(ts, fits, R.get(cam, Rw), cam=cam, full_only=cam != "zed" and FULL_ONLY)
+        i = np.searchsorted(tt, ts).clip(0, len(tt) - 1)
+        if gprev is None or jump[i] != gprev:          # reset: the harness put the box at a known pose
+            gprev, sel, last = jump[i], None, None
+            hint, t_reset = obj[i, :2], ts + 0.3
         if not tr.tracks:
             continue
         k = min(tr.tracks, key=lambda k: np.linalg.norm(tr.tracks[k].estimate()[1][:2] - g))
@@ -119,9 +130,30 @@ def track_replay(run, per):
         pe.append(np.linalg.norm(x[:2] - g))
         d = T.wrap(x[2] - gy)
         ye.append(abs(np.degrees((d + np.pi / 4) % (np.pi / 2) - np.pi / 4)))   # square box: yaw mod 90 (observable)
+        # as push_c3plus PerceptionSource: sticky id, reselect nearest to the last estimate within 15 cm
+        fresh = {k: v for k, v in tr.tracks.items() if v.last_seen > max(t_reset, ts - 1.0)}
+        if sel not in fresh:
+            sel = None if last is None else sel
+        if not fresh:
+            continue
+        if sel not in fresh:
+            ref = hint if sel is None or last is None else last
+            c = min(fresh, key=lambda k: np.linalg.norm(fresh[k].estimate()[1][:2] - ref))
+            if np.linalg.norm(fresh[c].estimate()[1][:2] - ref) < (0.10 if last is None else 0.15):
+                sel = c
+        if sel in fresh:
+            last = fresh[sel].estimate()[1][:2]
+        if last is not None:
+            pe_sel.append(np.linalg.norm(last - g))
+            if os.environ.get("VERBOSE") and int(ts * 10) % 20 == 0:
+                print(f"  t {ts:6.2f} {cam:8s} sel {sel} tracks {len(tr.tracks)} last {np.round(last, 3)} gt {np.round(g, 3)} "
+                      f"err {pe_sel[-1] * 1e3:.0f} mm")
+    pe_sel = np.array(pe_sel)
+    print(f"SELECTED track (as the planner): pos med / p90 / max {np.median(pe_sel) * 1e3:.1f} / "
+          f"{np.percentile(pe_sel, 90) * 1e3:.1f} / {pe_sel.max() * 1e3:.0f} mm; > 30 mm {np.mean(pe_sel > 0.03):.2f}")
     pe, ye = np.array(pe), np.array(ye)
     print(f"TRACK replay: pos med / p90 {np.median(pe) * 1e3:.1f} / {np.percentile(pe, 90) * 1e3:.1f} mm; yaw med / p90 "
-          f"{np.median(ye):.1f} / {np.percentile(ye, 90):.1f} deg; yaw (mod 90) > 10 deg {np.mean(ye > 10):.2f}; stats {tr.stats}")
+          f"{np.median(ye):.1f} / {np.percentile(ye, 90):.1f} deg; yaw (mod 90) > 10 deg {np.mean(ye > 10):.2f}; stats {tr.stats}; dropped late {sum(t_.dropped_late for t_ in tr.tracks.values())} (live tracks)")
 
 
 if __name__ == "__main__":
