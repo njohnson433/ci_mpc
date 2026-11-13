@@ -122,6 +122,11 @@ CONFIG_ENV["D+camZ"] = dict(CONFIG_ENV["D+cam"], PERC_CAMERAS="zed")
 CAMS_ZR = os.path.join(ROOT, "ci_mpc_perception/config/push_cams_sim_zedreal.yaml")
 CONFIGS["D+camZr"] = DEFAULT + ["--obs-source", "perception", "--perception-config", CAMS_ZR]
 CONFIG_ENV["D+camZr"] = dict(P20, CAMERA_CONFIG=CAMS_ZR, CAMERA_NO_RENDER="", PERC_CAMERAS="zed")
+# square box goal up to its 90 deg symmetry (planner goal + success): the quadrant is not observable from images, and
+# D+camZr s0 (absolute goal yaw) lost 9/10 to quadrant slips that sent the planner on an extra 90 deg rotation
+SYM = ["--set", "cp.yaw_symmetry=1.5707963267948966"]
+CONFIGS["D+camZrS"], CONFIG_ENV["D+camZrS"] = CONFIGS["D+camZr"] + SYM, CONFIG_ENV["D+camZr"]
+CONFIGS["D+boxS"], CONFIG_ENV["D+boxS"] = DEFAULT + SYM, P20
 
 
 def seed_extra(c, s):

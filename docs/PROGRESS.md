@@ -23,7 +23,13 @@ Read this before starting work (and before re-investigating something "new").
     (t 48 s, arm occluding) moved the planner's mod-90 unwrap one quadrant, and from then on it saw the box 90 deg off
     (true -1.40 vs +0.17 rad). The goal yaw is absolute, so the planner chased a wrong rotation and stalled.
     Candidate fix (not yet tried): a yaw-rate limit in the unwrap, so a transient can't change the quadrant.
-- Running: batch `cam` = D+camZr (ZED only, real pose), seeds 0-2, parallel 1, --domain-base 70, next to the 3a batch.
+- **D+camZr s0 (ZED only, real pose, combo_box goals, absolute goal yaw): 1/10** (GT D+box 10/10 on s0-s2). Position
+  med 5-9 mm per goal, but in 8/10 goals the planner's yaw slipped a quadrant (|err| > 45 deg, 4-15 s into the goal).
+  combo goals rotate up to ~145 deg. Rescored mod 90 only 2/10: the slip makes the planner chase an extra 90 deg rotation
+  until the timeout. The 3a obs rows (noise on the true, continuous yaw) never had this failure mode.
+  The quadrant of a square box is not observable from images, so the goal is now defined up to its 90 deg symmetry
+  (cp.yaw_symmetry = pi/2: planner goal + success; the planner already supported it). New batch `cam`: D+camZrS vs
+  D+boxS (GT, same symmetric goal), seeds 0-2, parallel 1, --domain-base 70. D+camZr s1 was killed (abs goal: known).
 
 ### 2026-11-13 hand spacer 3 mm, not 8 mm (pending switch)
 - User via src-5d: the bracket plate between flange and hand is 3 mm. The 8 mm came from misreading the STEP, where the
