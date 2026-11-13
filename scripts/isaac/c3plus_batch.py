@@ -127,6 +127,8 @@ CONFIG_ENV["D+camZr"] = dict(P20, CAMERA_CONFIG=CAMS_ZR, CAMERA_NO_RENDER="", PE
 SYM = ["--set", "cp.yaw_symmetry=1.5707963267948966"]
 CONFIGS["D+camZrS"], CONFIG_ENV["D+camZrS"] = CONFIGS["D+camZr"] + SYM, CONFIG_ENV["D+camZr"]
 CONFIGS["D+boxS"], CONFIG_ENV["D+boxS"] = DEFAULT + SYM, P20
+# + ZED re-seat (D+camZrS s0 g0: clean ZED fits 13 cm from the planner's stale track for 1.5 s after an occlusion)
+CONFIGS["D+camZrSA"], CONFIG_ENV["D+camZrSA"] = CONFIGS["D+camZrS"], dict(CONFIG_ENV["D+camZrS"], PERC_ANCHOR="zed")
 
 
 def seed_extra(c, s):

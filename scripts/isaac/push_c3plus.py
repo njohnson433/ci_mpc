@@ -360,7 +360,10 @@ def start_perception(cfg_path, out, seed, table_z, table_xy):
                                      if os.environ.get("PERC_DUMP") else [])
                                   # PERC_CAMERAS=zed: tracker on a subset (ablation; all cameras still render)
                                   + (["-p", f"cameras:=[{os.environ['PERC_CAMERAS']}]"]
-                                     if os.environ.get("PERC_CAMERAS") else []),
+                                     if os.environ.get("PERC_CAMERAS") else [])
+                                  # PERC_ANCHOR=zed: re-seat a track on repeated box-sized ZED fits outside its gate
+                                  + (["-p", f"anchor_cams:=[{os.environ['PERC_ANCHOR']}]"]
+                                     if os.environ.get("PERC_ANCHOR") else []),
                                   stdout=log, stderr=subprocess.STDOUT, env=env))
     print(f"push_c3plus: perception started (cameras {names}) -> {log.name}", flush=True)
     return procs
