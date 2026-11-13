@@ -24,6 +24,8 @@ def main():
     ap.add_argument("run")
     ap.add_argument("--table-z", type=float, default=0.2)
     ap.add_argument("--table", type=float, nargs=4, default=[0.2, -0.4, 0.8, 0.4])
+    ap.add_argument("--track", action="store_true", help="also run the full Tracker over all dumps in stamp order and "
+                    "score its estimate (position, yaw incl. 90 deg flips) against ground truth")
     a = ap.parse_args()
     z = np.load(os.path.join(a.run, "traj.npz"), allow_pickle=True)
     t, obj, yaw = z["t"], z["obj"], z["yaw"]
@@ -44,6 +46,8 @@ def main():
         for g in fits:
             g["edges"] = T.edge_support(g, table)
         per.setdefault(cam, []).append((ts, obj[i, :2], yaw[i], fits, np.linalg.norm(d["T_hand"][:2, 3] - obj[i, :2])))
+    if a.track:
+        track_replay(a.run, per)
     for cam, rows in per.items():
         full = []
         for ts, g, gy, fits, _ in rows:
@@ -73,6 +77,27 @@ def main():
         if near.any():
             print(f"    hand within 15 cm of the box: n {near.sum()}, naive med {np.median(en[near]) * 1e3:.1f} -> anchored "
                   f"{np.median(ea[near]) * 1e3:.1f} mm (p90 {np.percentile(ea[near], 90) * 1e3:.1f})")
+
+
+def track_replay(run, per):
+    """per: cam -> [(ts, gt xy, gt yaw, fits, _)] -> the Tracker on all cameras in stamp order (one target track)."""
+    R = {"zed": np.diag([0.003 ** 2, 0.003 ** 2, 0.05 ** 2])}
+    Rw = np.diag([0.0015 ** 2, 0.0015 ** 2, 0.026 ** 2])
+    ev = sorted((r[0], cam, r) for cam, rows in per.items() for r in rows)
+    tr = T.Tracker()
+    pe, ye = [], []
+    for ts, cam, (_, g, gy, fits, _) in ev:
+        tr.step(ts, fits, R.get(cam, Rw), cam=cam)
+        if not tr.tracks:
+            continue
+        k = min(tr.tracks, key=lambda k: np.linalg.norm(tr.tracks[k].estimate()[1][:2] - g))
+        _, x, _ = tr.tracks[k].estimate()
+        pe.append(np.linalg.norm(x[:2] - g))
+        d = T.wrap(x[2] - gy)
+        ye.append(abs(np.degrees((d + np.pi / 4) % (np.pi / 2) - np.pi / 4)))   # square box: yaw mod 90 (observable)
+    pe, ye = np.array(pe), np.array(ye)
+    print(f"TRACK replay: pos med / p90 {np.median(pe) * 1e3:.1f} / {np.percentile(pe, 90) * 1e3:.1f} mm; yaw med / p90 "
+          f"{np.median(ye):.1f} / {np.percentile(ye, 90):.1f} deg; yaw (mod 90) > 10 deg {np.mean(ye > 10):.2f}; stats {tr.stats}")
 
 
 if __name__ == "__main__":

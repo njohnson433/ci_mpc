@@ -171,7 +171,7 @@ class Track:
     def __init__(self, tid, t, xy, yaw, ext, q_acc=(1.0, 10.0), window=0.25):
         self.id, self.q_acc, self.window = tid, q_acc, window
         self.x = np.array([xy[0], xy[1], yaw, 0.0, 0.0, 0.0])
-        self.P = np.diag([1e-4, 1e-4, 1e-2, 0.01, 0.01, 0.1])
+        self.P = np.diag([1e-4, 1e-4, 1e-2, 0.01, 0.01, 0.01])
         self.t = t                      # committed state time
         self.pending = []               # (t, z(3), R(3x3)) not yet committed
         self.sizes = {}                 # camera -> recent full-view extents (each camera shrinks the top differently:
@@ -249,21 +249,46 @@ class Track:
 class Tracker:
     """Nearest-neighbour association of per-camera box measurements to tracks."""
 
-    def __init__(self, gate=0.04, lost_after=0.6, q_acc=(1.0, 10.0), window=0.25):
+    def __init__(self, gate=0.04, lost_after=3.0, q_acc=(0.3, 3.0), window=0.25, oversize=0.008, yaw_gate=0.26,
+                 inside_margin=0.015, inside_frac=0.85):
         self.gate, self.lost_after, self.q_acc, self.window = gate, lost_after, q_acc, window
+        self.oversize, self.yaw_gate = oversize, yaw_gate
+        self.inside_margin, self.inside_frac = inside_margin, inside_frac
+        self.min_extent, self.merge_dist = 0.02, 0.03
         self.tracks = {}
         self.next_id = 0
-        self.stats = dict(meas=0, new=0, deleted=0)
+        self.stats = dict(meas=0, new=0, deleted=0, rejected_oversize=0, yaw_gated=0)
+
+    def _inside(self, tr, t, f):
+        """Fraction of the fit's top-face points inside the track's predicted footprint (size + margin)."""
+        size = next(iter(tr.size_cam.values()), None)
+        if size is None:
+            return 0.0
+        x = tr.estimate(t)[1]
+        c, s_ = math.cos(x[2]), math.sin(x[2])
+        loc = (f["face"][:, :2] - x[:2]) @ np.array([[c, -s_], [s_, c]])
+        return float(np.mean(np.all(np.abs(loc) < size / 2 + self.inside_margin, axis=1)))
 
     def step(self, t, fits, R_cam, cam=""):
-        """fits: fit_top() results of one camera frame at stamp t; R_cam: 3x3 measurement noise (x, y, yaw)."""
+        """fits: fit_top() results of one camera frame at stamp t; R_cam: 3x3 measurement noise (x, y, yaw).
+        Association: a fit whose visible top-face points lie inside a track's predicted footprint belongs to it (works
+        for partial views, whose raw centre can be 5 cm off: smoke 2 re-created the box track 333 times in 126 s with a
+        centre-distance gate); else the nearest track centre within `gate`."""
         used = set()
+        fits = [f for f in fits if f["ext"].min() >= self.min_extent]   # slivers (an edge strip): no orientation
         for f in fits:
             best, bd = None, self.gate
             for tid, tr in self.tracks.items():
                 if tid in used:
                     continue
+                inside = self._inside(tr, t, f)
                 d = np.linalg.norm(tr.estimate(t)[1][:2] - f["xy"])
+                if inside >= self.inside_frac:
+                    d = min(d, 0.0)            # footprint match wins over any centre-distance match
+                # unseen > 0.3 s (occluded in contact): wider gate, so the box keeps its track (yaw history, sizes)
+                # instead of a new one that starts its yaw in [-45, 45) deg (smoke 2 replay: re-created track spun)
+                if t - tr.last_seen > 0.3:
+                    d -= 0.06
                 if d < bd:
                     best, bd = tid, d
             if best is None:
@@ -276,10 +301,28 @@ class Tracker:
                 continue
             tr = self.tracks[best]
             size = tr.size(cam)
-            yaw, ext = align_yaw(f["yaw"], f["ext"], tr.predicted_yaw(t), size)
+            any_size = next(iter(tr.size_cam.values()), None)
+            yaw_pred = tr.predicted_yaw(t)
+            yaw, ext = align_yaw(f["yaw"], f["ext"], yaw_pred, size)
+            ref_size = size if size is not None else any_size
+            if ref_size is not None and ext.max() > ref_size.max() + self.oversize + (0 if size is not None else 0.006):
+                # a partly hidden top face is not a rectangle; its min-area rectangle can be rotated (up to the
+                # diagonal) with a yaw > 45 deg off, which the 90 deg symmetry turns into a quadrant flip (smoke 2,
+                # 2026-11-13: camera_2 29 % of fits > 110 mm, planner saw the box 90 deg off 49 % of the time)
+                self.stats["rejected_oversize"] += 1
+                used.add(best)
+                continue
             full = size is None or bool(np.all(ext > size - 0.006))
-            xy, n_anch, n_unres = anchored_center(f, yaw, ext, size, f.get("edges"))
+            # no own size prior yet: detect a cut face with another camera's (each camera shrinks the top a little
+            # differently, so 6 mm extra tolerance) and anchor with it
+            xy, n_anch, n_unres = anchored_center(f, yaw, ext, size if size is not None else any_size, f.get("edges"),
+                                                  short_tol=0.006 if size is not None else 0.012)
+            if size is None and any_size is not None and bool(np.any(ext < any_size - 0.012)):
+                full = False
             R = R_cam.copy()
+            if abs(wrap(yaw - yaw_pred)) > self.yaw_gate:
+                R[2, 2] = 1e2                      # yaw jump: position only
+                self.stats["yaw_gated"] += 1
             if n_anch:
                 R[:2, :2] *= 4.0                   # anchored centres are less certain
             if n_unres:
@@ -290,3 +333,13 @@ class Tracker:
         for tid in [k for k, tr in self.tracks.items() if t - tr.last_seen > self.lost_after]:
             del self.tracks[tid]
             self.stats["deleted"] += 1
+        # duplicates (two tracks on one object, e.g. one started from a bad early fit): keep the better-supported one
+        ids = sorted(self.tracks, key=lambda k: -self.tracks[k].n_meas)
+        for i, a in enumerate(ids):
+            if a not in self.tracks:
+                continue
+            xa = self.tracks[a].estimate(t)[1][:2]
+            for b in ids[i + 1:]:
+                if b in self.tracks and np.linalg.norm(self.tracks[b].estimate(t)[1][:2] - xa) < self.merge_dist:
+                    del self.tracks[b]
+                    self.stats["merged"] = self.stats.get("merged", 0) + 1

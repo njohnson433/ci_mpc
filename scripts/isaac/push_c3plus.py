@@ -249,10 +249,15 @@ class PerceptionSource:
 
     active = True
 
-    def __init__(self, node, hint_xy, z_obj):
+    def __init__(self, node, hint_xy, z_obj, hint_yaw=0.0, sym=2 * np.pi):
+        """sym: yaw symmetry of the object (pi/2 square box, pi rectangle, 2 pi otherwise). Its yaw quadrant is not
+        observable from images, so the tracked yaw is unwrapped modulo sym to the value nearest the previous output,
+        starting from the known reset yaw (smoke 2, 2026-11-13: the track sat 90 deg off half the time and the sampler
+        pushed on the wrong faces; observable error mod 90 was < 1 deg p90)."""
         from nav_msgs.msg import Odometry
         self.tracks = {}        # id -> (stamp, xy, yaw, v xy, wz, recv wall time)
         self.hint, self.z, self.sel, self.t_reset = np.asarray(hint_xy, float), z_obj, None, -1.0
+        self.hint_yaw, self.sym, self.yaw_prev = float(hint_yaw), float(sym), float(hint_yaw)
         self.last = None
         self.stats = dict(no_track=0, reselect=0, used=0)
         self.reselect_r = 0.15
@@ -266,8 +271,11 @@ class PerceptionSource:
                                          np.array([m.twist.twist.linear.x, m.twist.twist.linear.y]),
                                          m.twist.twist.angular.z, time.time())
 
-    def reset(self, t_sim=None, hint_xy=None):
+    def reset(self, t_sim=None, hint_xy=None, hint_yaw=None):
         self.sel, self.last = None, None
+        if hint_yaw is not None:
+            self.hint_yaw = float(hint_yaw)
+        self.yaw_prev = self.hint_yaw
         self.t_reset = -1.0 if t_sim is None else t_sim
         if hint_xy is not None:
             self.hint = np.asarray(hint_xy, float)
@@ -291,14 +299,16 @@ class PerceptionSource:
                 self.sel = cand[0]
         if self.sel in tr:
             _, xy, yaw, v, w, _ = tr[self.sel]
+            d = (yaw - self.yaw_prev + self.sym / 2) % self.sym - self.sym / 2
+            yaw = self.yaw_prev = self.yaw_prev + d
             self.last = (np.array([xy[0], xy[1], self.z]), np.array([np.cos(yaw / 2), 0.0, 0.0, np.sin(yaw / 2)]),
                          np.array([v[0], v[1], 0.0]), np.array([0.0, 0.0, w]))
             self.stats["used"] += 1
         else:
             self.stats["no_track"] += 1
             if self.last is None:      # before the first track: the known reset pose, at rest
-                self.last = (np.array([self.hint[0], self.hint[1], self.z]), np.array([1.0, 0, 0, 0]), np.zeros(3),
-                             np.zeros(3))
+                self.last = (np.array([self.hint[0], self.hint[1], self.z]),
+                             np.array([np.cos(self.hint_yaw / 2), 0, 0, np.sin(self.hint_yaw / 2)]), np.zeros(3), np.zeros(3))
         return self.last
 
     def wait(self, node, rclpy, timeout=90.0):
@@ -663,7 +673,10 @@ def main():
     procs = []
     if a.obs_source == "perception":
         procs = start_perception(a.perception_config, a.out, a.seed, a.table_z, a.table_xy)
-        obs = PerceptionSource(node, obj0_xy, a.table_z + spec.parts[0].size[2])
+        p0 = spec.parts[0]
+        sym = (np.pi / 2 if abs(p0.size[0] - p0.size[1]) < 1e-6 else np.pi) if len(spec.parts) == 1 and p0.kind == "box" \
+            else 2 * np.pi
+        obs = PerceptionSource(node, obj0_xy, a.table_z + p0.size[2], obj0_yaw, sym)
         if not obs.wait(node, rclpy):
             print("push_c3plus: FAIL: no perception track within 90 s (see perception.log)", flush=True)
             for pr in procs:
@@ -757,7 +770,7 @@ def main():
                 if a.reset_per_goal:
                     reset_episode()
                     if a.obs_source == "perception":
-                        obs.reset(now(), obj0_xy)
+                        obs.reset(now(), obj0_xy, obj0_yaw)
                         if not obs.wait(node, rclpy, 15.0):
                             print("push_c3plus: no fresh perception track after the reset", flush=True)
                     else:
