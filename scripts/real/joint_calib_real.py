@@ -330,7 +330,8 @@ def auto_plan(per_cam):
     for n in cams:
         if n not in plan_cams:
             plan_cams[n] = fixed.get(n, nom[[m for m in sorted(nom) if m not in used][0]])
-    pl = bc.plan(xy, per_cam, cams=plan_cams, board_yaw=yaw, p_home=P_HOME, r_home=R_HOME)
+    pl = bc.plan(xy, per_cam, cams=plan_cams, board_yaw=yaw, p_home=P_HOME, r_home=R_HOME,
+                 masks=dict(np.load(a.masks)) if a.masks else None)
     pl["found"] = {"board_centre": ctr.mean(0).tolist(), "yaw": yaw, "T_ee_cam_est": {n: T.tolist() for n, T in T_ec.items()}}
     move_to(pik.Q_HOME, "auto_home")
     return pl, plan_cams
