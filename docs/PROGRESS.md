@@ -50,6 +50,16 @@ Read this before starting work (and before re-investigating something "new").
   (max 63-135 mm) from ~4 s in, i.e. once contact starts and the arm occludes the box from the ZED. Yaw mod 90 med < 1 deg.
   Next lever: occlusion in contact (the yaw-rate limit PERC_YAW_RATE; holding the estimate while occluded instead of
   following partial fits).
+- **Track hand-over (D+camZrSH) vs none (D+camZrS), seeds 0-2, symmetric goal:**
+  | config | goals | time med / mean s | track pos med / p90 mm | frames > 30 mm | failures (seed, goal, mm) |
+  |---|---|---|---|---|---|
+  | D+boxS (GT) | 29/30 | 21.3 / 21.7 | - | - | (0,2,8) |
+  | D+camZrS | 27/30 | 30.6 / 31.8 | 5.5 / 33 | 11.0 % | (0,0,40) (2,5,22) (2,7,67) |
+  | D+camZrSH | 27/30 | 31.0 / 31.9 | 5.6 / 26 | 8.5 % | (0,0,91) (1,0,53) (2,9,54) |
+  - The hand-over fixes part of the tracking (outlier frames 11 -> 8.5 %, p90 33 -> 26 mm; 21 hand-overs in s0) but not
+    the goals: same 27/30 and the same ~10 s slower than GT. In s0 goal 0 with the hand-over, tracking was good (p90 6 mm)
+    and the goal still failed, so part of the remaining gap is the planner under small tracking errors (cf. 3a: 2 mm noise
+    +5 s, 5 mm 42/50). The ZED re-seat alone (D+camZrSA) never fired (archived). Hand-over kept (opt-in via PERC_ANCHOR).
 - Infra: 4 runs failed "Error loading controller" on the first joint_state_broadcaster load, each on a ROS domain with
   a stale ros2 CLI daemon from an earlier run (about 20 such daemons were alive). Fix: push_c3plus stops this domain's
   daemon before bring-up and retries the load 3x (e0deee2, ef9ca77); after it the next 6 runs started fine.
