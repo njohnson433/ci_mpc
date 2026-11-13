@@ -23,6 +23,10 @@
 #             then the first --cam-topic frame received after it + q at that moment (arm static, so no time sync
 #             needed). Saves <out>/handeye/img_NN.png, poses.json (q, base-T-EE of the --ee-profile frame, set-point),
 #             camera_info.json. Calibrate offline with handeye_calib.py.
+#             --cam-topic a,b (several cameras, e.g. both wrist Geminis): one image per camera per pose,
+#             img_NN_<cam>.png + camera_info_<cam>.json (<cam> = first topic component), poses.json "cams" / "imgs".
+#             --he-plan plan.json: absolute TCP set-points instead of the offsets about home (board_calib.py --plan;
+#             boardcal preset); every set-point must lie within --box of home.
 #   push      stage-2 pushing on the real arm (pusher_slider.PushingMpc): a red --cube-size cube on the table, gripper
 #             closed (session script GRIPPER=1). Look: from home, red mask (compact blob) -> contour rays (factory
 #             intrinsics, --handeye EE-T-cam, FK at the frame) cut with the plane table + cube size -> centre, yaw
@@ -95,7 +99,14 @@ p.add_argument("--touch-speed", type=float, default=0.01, help="touch: descent s
 p.add_argument("--touch-depth", type=float, default=0.06, help="touch: give up below this descent [m]")
 p.add_argument("--press-forces", default="0,1,2,3,0", help="touch: set-point presses [N] (K_z dz)")
 p.add_argument("--force-abort", type=float, default=8.0, help="touch: retract above this 50 ms -Fz [N]")
-p.add_argument("--cam-topic", default="/camera/color", help="handeye: <topic>/image_raw + <topic>/camera_info")
+p.add_argument("--cam-topic", default="/camera/color",
+               help="handeye: <topic>/image_raw + <topic>/camera_info; comma-separated for several cameras (push: first)")
+p.add_argument("--he-plan", default="",
+               help="handeye: JSON with absolute set-points {poses: [{p, R}]} (board_calib.py), or auto[:N]: find the "
+                    "board with the wrist cameras, plan N poses per camera over it (board_calib.plan), IK-check, run")
+p.add_argument("--he-handeye", default="", help="handeye auto: saved EE-T-cam per serial (wrist_gemini_handeye.yaml): "
+               "board found from one view, no rotation-finding moves")
+p.add_argument("--he-serials", default="", help="handeye auto: file '<topic cam> <serial>' per line (session script)")
 p.add_argument("--he-poses", type=int, default=0, help="handeye: use only the first N poses (0 = all)")
 p.add_argument("--handeye", default=os.path.expanduser("~/ci_mpc_runs/real/mpc_free/handeye_1737/handeye/handeye.json"))
 p.add_argument("--cube-size", type=float, default=0.05, help="push: cube edge [m]")
@@ -194,20 +205,27 @@ def on_obs(m):
 node.create_subscription(JointState, "/joint_states", on_js, qos_profile_sensor_data)
 node.create_subscription(FrankaRobotState, "/franka_robot_state_broadcaster/robot_state", on_rs, 100)
 node.create_subscription(WrenchStamped, "/cartesian_impedance_controller/external_wrench", on_obs, 100)
-cam = {"msg": None, "t": None, "info": None, "shots": []}
+CAM_TOPICS = [t for t in args.cam_topic.split(",") if t]
+MULTI = len(CAM_TOPICS) > 1
+cams = {(t.strip("/").split("/")[0] if MULTI else "camera"): {"msg": None, "t": None, "info": None}
+        for t in CAM_TOPICS}
+cam = cams[next(iter(cams))]  # the first camera (push mode, single-camera handeye)
+cam["shots"] = []  # (messages {cam: Image}, q, base-T-EE, set-point) per pose
 if args.mode in ("handeye", "push"):
     from sensor_msgs.msg import CameraInfo, Image
 
-    def on_img(m):  # keep the message; decoding / PNG writing waits for finish() (the 500 Hz sender must not stall)
-        cam["msg"], cam["t"] = m, time.monotonic()
+    def subscribe(topic, c):
+        def on_img(m):  # keep the message; decoding / PNG writing waits for finish() (the 500 Hz sender must not stall)
+            c["msg"], c["t"] = m, time.monotonic()
 
-    def on_info(m):
-        if cam["info"] is None:
-            cam["info"] = {"width": m.width, "height": m.height, "K": list(m.k), "D": list(m.d),
-                           "distortion_model": m.distortion_model, "frame_id": m.header.frame_id}
-
-    node.create_subscription(Image, args.cam_topic + "/image_raw", on_img, qos_profile_sensor_data)
-    node.create_subscription(CameraInfo, args.cam_topic + "/camera_info", on_info, qos_profile_sensor_data)
+        def on_info(m):
+            if c["info"] is None:
+                c["info"] = {"width": m.width, "height": m.height, "K": list(m.k), "D": list(m.d),
+                             "distortion_model": m.distortion_model, "frame_id": m.header.frame_id}
+        node.create_subscription(Image, topic + "/image_raw", on_img, qos_profile_sensor_data)
+        node.create_subscription(CameraInfo, topic + "/camera_info", on_info, qos_profile_sensor_data)
+    for topic, c in zip(CAM_TOPICS, cams.values()):
+        subscribe(topic, c)
 pub = node.create_publisher(MpcCommand, "/cartesian_impedance_controller/mpc_command", qos_profile_sensor_data)
 out = {"mode": args.mode, "args": vars(args), "K": K, "D": D, "integral_enabled": integral, "config": cfg,
        "segments": []}
@@ -244,17 +262,32 @@ def save_shots(d):
     os.makedirs(d, exist_ok=True)
     conv = {"rgb8": cv2.COLOR_RGB2BGR, "yuv422_yuy2": cv2.COLOR_YUV2BGR_YUY2, "yuv422": cv2.COLOR_YUV2BGR_UYVY}
     poses = []
-    for i, (m, q, T, d6) in enumerate(cam["shots"]):
-        ch = 1 if m.encoding in ("mono8", "8UC1") else (2 if m.encoding.startswith("yuv422") else 3)
-        img = np.frombuffer(bytes(m.data), np.uint8).reshape(m.height, m.step)[:, :m.width * ch]
-        img = img.reshape(m.height, m.width, ch) if ch > 1 else img
-        if m.encoding in conv:
-            img = cv2.cvtColor(img, conv[m.encoding])
-        cv2.imwrite(os.path.join(d, f"img_{i:02d}.png"), img)
-        poses.append({"img": f"img_{i:02d}.png", "q": q.tolist(), "T_base_ee": T.tolist(), "setpoint_d6": list(d6),
-                      "stamp": m.header.stamp.sec + 1e-9 * m.header.stamp.nanosec, "encoding": m.encoding})
-    json.dump({"ee_profile": args.ee_profile, "poses": poses}, open(os.path.join(d, "poses.json"), "w"), indent=1)
-    json.dump(cam["info"], open(os.path.join(d, "camera_info.json"), "w"), indent=1)
+    for i, (msgs, q, T, d6) in enumerate(cam["shots"]):
+        files, stamps = {}, {}
+        for name, m in msgs.items():
+            ch = 1 if m.encoding in ("mono8", "8UC1") else (2 if m.encoding.startswith("yuv422") else 3)
+            img = np.frombuffer(bytes(m.data), np.uint8).reshape(m.height, m.step)[:, :m.width * ch]
+            img = img.reshape(m.height, m.width, ch) if ch > 1 else img
+            if m.encoding in conv:
+                img = cv2.cvtColor(img, conv[m.encoding])
+            files[name] = f"img_{i:02d}_{name}.png" if MULTI else f"img_{i:02d}.png"
+            stamps[name] = m.header.stamp.sec + 1e-9 * m.header.stamp.nanosec
+            cv2.imwrite(os.path.join(d, files[name]), img)
+        pose = {"q": q.tolist(), "T_base_ee": T.tolist(), "setpoint_d6": list(d6)}
+        if MULTI:
+            pose.update(imgs=files, stamps=stamps)
+        else:
+            m = msgs["camera"]
+            pose.update(img=files["camera"], stamp=stamps["camera"], encoding=m.encoding)
+        poses.append(pose)
+    meta = {"ee_profile": args.ee_profile, "poses": poses}
+    if MULTI:
+        meta["cams"] = list(cams)
+        meta["cam_topics"] = CAM_TOPICS
+    json.dump(meta, open(os.path.join(d, "poses.json"), "w"), indent=1)
+    for name, c in cams.items():
+        json.dump(c["info"], open(os.path.join(d, f"camera_info_{name}.json" if MULTI else "camera_info.json"), "w"),
+                  indent=1)
     print(f"handeye: {len(poses)} images -> {d}", flush=True)
 
 
@@ -727,6 +760,134 @@ if args.mode == "push":
     print("RESULT DONE", flush=True)
     finish(0)
 
+def gray(m):
+    import cv2
+    conv = {"rgb8": cv2.COLOR_RGB2GRAY, "bgr8": cv2.COLOR_BGR2GRAY, "yuv422_yuy2": cv2.COLOR_YUV2GRAY_YUY2,
+            "yuv422": cv2.COLOR_YUV2GRAY_UYVY}
+    ch = 1 if m.encoding in ("mono8", "8UC1") else (2 if m.encoding.startswith("yuv422") else 3)
+    img = np.frombuffer(bytes(m.data), np.uint8).reshape(m.height, m.step)[:, :m.width * ch]
+    img = img.reshape(m.height, m.width, ch) if ch > 1 else img
+    return cv2.cvtColor(img, conv[m.encoding]) if m.encoding in conv else img
+
+
+he_at = {"p": None, "R": None}
+
+
+def he_goto(p1, R1, name):
+    """Cosine move from the current set-point (<= ~5 cm/s, 0.4 rad/s peak), then 1 s settle."""
+    p0, R0_ = (he_at["p"], he_at["R"]) if he_at["p"] is not None else (P_HOME, R_HOME)
+    dp_, dr_ = p1 - p0, pin.log3(R1 @ R0_.T)
+    T = max(2.0, np.linalg.norm(dp_) / 0.03, np.linalg.norm(dr_) / 0.25)
+
+    def move(t, p0=p0, R0_=R0_, dp_=dp_, dr_=dr_, T=T):
+        s_ = min(t / T, 1.0)
+        a_ = 0.5 - 0.5 * np.cos(np.pi * s_)
+        da = 0.5 * np.pi / T * np.sin(np.pi * s_) if s_ < 1 else 0.0
+        return p0 + a_ * dp_, pin.exp3(a_ * dr_) @ R0_, da * dp_, da * dr_
+    run(f"{name}_move", T, move)
+    run(f"{name}_settle", 1.0, lambda t: (p1, R1, np.zeros(3), np.zeros(3)))
+    he_at["p"], he_at["R"] = p1, R1
+
+
+def he_snap(name):
+    """Fresh frame from every camera at the current (static) set-point -> ({cam: grey image}, base-T-EE measured)."""
+    p1, R1 = he_at["p"], he_at["R"]
+    t_req = time.monotonic()
+
+    def fresh():
+        return all(c["t"] is not None and c["t"] > t_req + 0.1 for c in cams.values())
+    run(f"{name}_snap", 4.0, lambda t: (p1, R1, np.zeros(3), np.zeros(3)), until=fresh)
+    if not fresh():
+        abort(f"{name}: no camera frame within 4 s")
+    pe, Re = fk(state["q"].copy())
+    T_be = np.eye(4)
+    T_be[:3, :3], T_be[:3, 3] = Re, pe
+    return {n: gray(c["msg"]) for n, c in cams.items()}, T_be
+
+
+def auto_plan(per_cam):
+    """Find the board with the wrist cameras, plan per_cam poses per camera over it, IK-check; returns the plan file."""
+    sys.path.insert(0, HERE)
+    import board_calib as bc
+    import plan_ik_check
+    import cv2
+    KD = {n: (np.array(c["info"]["K"]).reshape(3, 3), np.array(c["info"]["D"], float)) for n, c in cams.items()}
+    nom = bc.nominal_mount()
+    serials = dict(line.split()[:2] for line in open(args.he_serials) if line.strip()) if args.he_serials else {}
+    fixed = bc.load_handeye(args.he_handeye, serials) if args.he_handeye else {}
+    if args.he_handeye:
+        print(f"auto: saved hand-eye for {sorted(fixed)} ({args.he_handeye})", flush=True)
+    # 1. look for the board: home, then tilts / turns / a step forward
+    LOOK = [(0, 0, 0, 0, 0, 0), (0, 0, 0, .3, 0, 0), (0, 0, 0, -.3, 0, 0), (0, 0, 0, 0, .3, 0), (0, 0, 0, 0, -.3, 0),
+            (0, 0, 0, 0, 0, .6), (0, 0, 0, 0, 0, -.6), (.1, 0, -.05, 0, 0, 0), (.1, 0, -.05, 0, .3, 0)]
+    seen = {}
+    for k, d6 in enumerate(LOOK):
+        p1, R1 = offset(np.array(d6, float))
+        he_goto(p1, R1, f"look_{k}")
+        imgs, T_be = he_snap(f"look_{k}")
+        seen = {n: u for n, u in ((n, bc.detect(img)) for n, img in imgs.items()) if u is not None}
+        print(f"auto look {k} {list(d6)}: board seen by {sorted(seen) or 'no camera'}", flush=True)
+        if seen:
+            break
+    if not seen:
+        abort("auto: no wrist camera sees the whole board from the look poses (board on the table near the arm, in "
+              "full view of the ZED?); or give BOARD_XY")
+    p_ref, R_ref = he_at["p"], he_at["R"]
+    T_be0 = T_be
+    T_ec = {}
+    if all(n in fixed for n in seen):
+        T_ec = {n: fixed[n] for n in seen}
+    else:  # 2. camera rotations from three 3 cm EE translations (the CAD image orientation is a guess)
+        tc = {n: [cv2.solvePnP(bc.OBJ, u, *KD[n])[2].ravel()] for n, u in seen.items()}
+        Tb = {n: [T_be0] for n in seen}
+        for j, dpos in enumerate(([0.03, 0, 0], [0, 0.03, 0], [0, 0, 0.03])):
+            he_goto(p_ref + np.array(dpos), R_ref, f"rotfind_{j}")
+            imgs, T_be = he_snap(f"rotfind_{j}")
+            for n in seen:
+                u = bc.detect(imgs[n])
+                if u is not None:
+                    tc[n].append(cv2.solvePnP(bc.OBJ, u, *KD[n])[2].ravel())
+                    Tb[n].append(T_be)
+        he_goto(p_ref, R_ref, "rotfind_back")
+        for n in seen:
+            if len(tc[n]) < 3:
+                continue
+            R_ec, fit = bc.cam_rotation_from_moves(Tb[n], tc[n])
+            match = min(nom, key=lambda m: bc.rot_err(nom[m][:3, :3] @ R_ec.T))
+            T_ec[n] = bc.Tmat(R_ec, nom[match][:3, 3])
+            print(f"auto: {n} rotation from moves (fit {fit * 1000:.1f} mm): mount position {match}, "
+                  f"{np.degrees(bc.rot_err(nom[match][:3, :3] @ R_ec.T)):.1f} deg from the CAD orientation", flush=True)
+        if not T_ec:
+            abort("auto: lost the board during the rotation-finding moves")
+    # 3. board pose in base (mean over the cameras that see it)
+    Ts = [bc.board_from_view(T_be0, T_ec[n], seen[n], *KD[n]) for n in T_ec]
+    ctr = np.array([bc.tf(T, bc.BOARD_CENTRE[None])[0] for T in Ts])
+    xy, z = ctr.mean(0)[:2], ctr.mean(0)[2]
+    Rb = Ts[0][:3, :3]
+    yaw = float(np.arctan2(Rb[1, 0], Rb[0, 0]))
+    spread_ = float(np.linalg.norm(ctr - ctr.mean(0), axis=1).max()) if len(ctr) > 1 else 0.0
+    print(f"auto: board centre ({xy[0]:.3f}, {xy[1]:.3f}, {z:.3f}) m, yaw {np.degrees(yaw):.0f} deg, normal z "
+          f"{abs(Rb[2, 2]):.2f}" + (f", cameras agree within {spread_ * 1000:.0f} mm" if len(ctr) > 1 else ""), flush=True)
+    if abs(z) > 0.08 or abs(Rb[2, 2]) < 0.9 or spread_ > 0.05:
+        abort("auto: board estimate implausible (not flat on the table near z 0, or cameras disagree > 5 cm)")
+    # 4. plan with the measured mount, IK check, write
+    plan_cams = dict(T_ec)
+    for n in cams:
+        if n not in plan_cams:  # not seen: its CAD mount (the other position than the seen camera's)
+            used = [min(nom, key=lambda m: np.linalg.norm(nom[m][:3, 3] - T[:3, 3])) for T in T_ec.values()]
+            plan_cams[n] = fixed.get(n, nom[[m for m in sorted(nom) if m not in used][0]])
+    pl = bc.plan(xy, per_cam, cams=plan_cams, board_yaw=yaw)
+    pl["found"] = {"look": he_at["p"].tolist(), "board_centre": ctr.mean(0).tolist(), "yaw": yaw,
+                   "T_ee_cam_est": {n: T.tolist() for n, T in T_ec.items()}}
+    path = os.path.join(args.out, "plan.json")
+    os.makedirs(args.out, exist_ok=True)
+    json.dump(pl, open(path, "w"), indent=1)
+    if not plan_ik_check.check(pl, 0.25, args.urdf, args.ee_profile):
+        abort("auto: plan too close to the joint limits (plan.json kept)")
+    he_goto(P_HOME, R_HOME, "auto_home")
+    return path
+
+
 if args.mode == "handeye":
     # (translation [m], world-frame rotation vector [rad]) about home; checkerboard ~0.55 m under the camera, so a 0.25 rad
     # tilt moves the view ~14 cm (board half-width 0.19 m, half field of view ~0.55 m). Rotations about 3 axes for AX=XB.
@@ -738,17 +899,30 @@ if args.mode == "handeye":
           (.04, -.04, .03, -.15, -.15, -.3), (-.04, -.04, .03, -.15, .15, .3),
           (.03, 0, -.02, 0, .25, .2), (-.03, 0, -.02, 0, -.25, -.2),
           (0, .03, -.02, .25, 0, .2), (0, -.03, -.02, -.25, 0, -.2), (0, 0, 0, 0, 0, 0)]
-    HE = HE[:args.he_poses] if args.he_poses > 0 else HE
-    t_end = time.monotonic() + 5
-    while cam["msg"] is None and time.monotonic() < t_end:
+    t_end = time.monotonic() + 8
+    while any(c["msg"] is None or c["info"] is None for c in cams.values()) and time.monotonic() < t_end:
         hold(0.2, "wait_camera")
-    if cam["msg"] is None:
-        abort(f"no image on {args.cam_topic}/image_raw (camera driver running, ROS_DOMAIN_ID?)")
-    d_prev = np.zeros(6)
-    for i, d6 in enumerate(HE):
-        d6 = np.array(d6, dtype=float)
-        p0, R0_ = offset(d_prev)
-        p1, R1 = offset(d6)
+    missing = [n for n, c in cams.items() if c["msg"] is None or c["info"] is None]
+    if missing:
+        abort(f"no image / camera_info from {missing} ({args.cam_topic}; camera drivers running, ROS_DOMAIN_ID?)")
+    if args.he_plan.startswith("auto"):
+        args.he_plan = auto_plan(int(args.he_plan.split(":")[1]) if ":" in args.he_plan else 12)
+    # target i -> (position, rotation, d6 for the log); --he-plan: absolute set-points (d6 = offset from home)
+    if args.he_plan:
+        TGT = []
+        for ps in json.load(open(args.he_plan))["poses"]:
+            p_, R_ = np.array(ps["p"], float), np.array(ps["R"], float)
+            if np.linalg.norm(p_ - P_HOME) > args.box - 0.01:
+                abort(f"--he-plan set-point {p_.round(3).tolist()} is > {args.box - 0.01:.2f} m from home (--box)")
+            if abs(np.linalg.det(R_) - 1) > 1e-3 or np.abs(R_.T @ R_ - np.eye(3)).max() > 1e-3:
+                abort(f"--he-plan rotation of {p_.round(3).tolist()} is not a rotation matrix")
+            TGT.append((p_, R_, np.r_[p_ - P_HOME, pin.log3(R_ @ R_HOME.T)]))
+    else:
+        TGT = [(*offset(np.array(d6, float)), np.array(d6, float)) for d6 in HE]
+    TGT = TGT[:args.he_poses] if args.he_poses > 0 else TGT
+    p_prev, R_prev = (he_at["p"], he_at["R"]) if he_at["p"] is not None else (P_HOME, R_HOME)
+    for i, (p1, R1, d6) in enumerate(TGT):
+        p0, R0_ = p_prev, R_prev
         dp_, dr_ = p1 - p0, pin.log3(R1 @ R0_.T)
         T = max(2.0, np.linalg.norm(dp_) / 0.03, np.linalg.norm(dr_) / 0.25)  # <= ~5 cm/s, ~0.4 rad/s peak
 
@@ -760,19 +934,21 @@ if args.mode == "handeye":
         run(f"he_move_{i}", T, move)
         run(f"he_settle_{i}", 1.0, lambda t: (p1, R1, np.zeros(3), np.zeros(3)))
         t_req = time.monotonic()
-        run(f"he_capture_{i}", 2.0, lambda t: (p1, R1, np.zeros(3), np.zeros(3)),
-            until=lambda: cam["t"] is not None and cam["t"] > t_req + 0.1)
-        if cam["t"] is None or cam["t"] <= t_req + 0.1:
-            abort(f"pose {i}: no camera frame within 2 s")
+
+        def fresh(t_req=t_req):
+            return all(c["t"] is not None and c["t"] > t_req + 0.1 for c in cams.values())
+        run(f"he_capture_{i}", 4.0, lambda t: (p1, R1, np.zeros(3), np.zeros(3)), until=fresh)
+        if not fresh():
+            abort(f"pose {i}: no frame within 4 s from {[n for n, c in cams.items() if not c['t'] or c['t'] <= t_req + 0.1]}")
         q = state["q"].copy()
         dq = max(abs(np.array(rs[-1][10:17]))) if rs else float("nan")
         pe, Re = fk(q)
         T_be = np.eye(4)
         T_be[:3, :3], T_be[:3, 3] = Re, pe
-        cam["shots"].append((cam["msg"], q, T_be, d6.tolist()))
+        cam["shots"].append(({n: c["msg"] for n, c in cams.items()}, q, T_be, d6.tolist()))
         print(f"pose {i}: set-point {np.round(d6, 3).tolist()}, TCP off by "
               f"{np.linalg.norm(pe - p1) * 1000:.1f} mm, max |dq| {dq:.4f} rad/s", flush=True)
-        d_prev = d6
+        p_prev, R_prev = p1, R1
     print("RESULT DONE", flush=True)
     finish(0)
 

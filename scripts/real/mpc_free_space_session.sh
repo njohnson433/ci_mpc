@@ -18,6 +18,25 @@
 #           presses 0/1/2/3/0 N, back up (--reps N)
 #   handeye no MPC: arm_id_real.py handeye: also starts the Orbbec driver (~/orbbec_ws, Gemini 305 colour 1280x800,
 #           no depth); 22 poses around home over the checkerboard, image + q each; then handeye_calib.py   ~3 min
+#   boardcal no MPC: full calibration with the 9x12 / 30 mm checkerboard flat on the table, in full view of the ZED
+#           (board_calib.py): (1) wrist Geminis -> EE (hand-eye), (2) board -> base, (3) ZED -> base, one run.
+#           The board is found automatically: wrist cameras look from home (+ tilts), three 3 cm moves measure each
+#           camera's orientation, then ~24 poses are planned over the board (TCP <= 0.35 m from home, IK-checked
+#           before moving; BOARD_XY=x,y skips the search and plans from that centre). Starts both Gemini drivers
+#           (serials auto-detected or GEMINI_SERIALS=s1,s2) and zed_capture.py (HD2K, every 0.5 s); back home, 6 ZED
+#           frames at HD720, robot off, solve. The hand-eye is saved to ci_mpc_perception/config/
+#           wrist_gemini_handeye.yaml (by serial) if every rms <= 2.5 mm. Output: <run>/zed_static_camera.yaml,
+#           board_calib.json, wrist_gemini_handeye.yaml                                                       ~6 min
+#   boardguide  like boardcal, but YOU move the arm: it floats (gravity_compensation_example_controller) and
+#           guided_capture.py tells you live when a view is good (whole board in a wrist camera, arm still, new view):
+#           Enter = capture, u = undo, q = finish; then step out of the ZED's view; robot off; solve + save hand-eye
+#   ringtest  no MPC, no cameras: hold-controller ring test (joint_calib_real.py --ring 8): 8 joint-space moves around
+#           home (move_to_start), each followed by 3 s of cartesian_impedance_controller hold; prints how long until
+#           the arm is still and the residual ringing. Compare controller variants: PARAMS=scripts/real/ring_variants/
+#           v1_rotdamp1.0.yaml mpc_free_space_session.sh ringtest                                            ~1.5 min
+#   zedcal  no MPC: (2)+(3) only, with the saved hand-eye: board found from one view, ~10 poses, ZED -> base. Run it
+#           when the ZED or the board moved. Two runs with the board moved in between: board_calib.py RUN1/handeye
+#           RUN2/handeye --fixed-handeye <yaml> gives the hold-out ZED-vs-wrist bias                          ~3 min
 #   push    no MPC node: arm_id_real.py push: camera + gripper (closed before the push); look at the red cube from home,
 #           push it --push-length along --push-dir with the stage-2 pushing MPC, look again (correction push);
 #           --push-ctrl ci --ci-cores N: the pushing CI-MPC (solver process pinned to core N)
@@ -37,6 +56,8 @@ case "$PRESET" in
   approach) DRIVER=approach ;;
   touch) DRIVER=touch ;;
   handeye) DRIVER=handeye; CAMERA=1 ;;
+  boardcal|zedcal|boardguide) DRIVER=handeye; CAMERA=2; ZED=1 ;;
+  ringtest) DRIVER=ring; [ "${RING_LOAD:-0}" = 1 ] && { CAMERA=2; ZED=1; } ;;
   push) DRIVER=push; CAMERA=1; GRIPPER=1 ;;
   *) sed -n 2,20p "$0"; exit 1 ;;
 esac
@@ -64,13 +85,17 @@ uptime | grep -q "load average: [0-3][.,]" || echo "WARNING: machine load $(upti
 LAUNCH_PID=
 REC=
 CAM_PID=
+CAM2_PID=
+ZED_PIDFILE=
 cleanup() {
   trap - EXIT INT TERM
+  [ -n "$ZED_PIDFILE" ] && [ -f "$ZED_PIDFILE" ] && kill -INT "$(cat "$ZED_PIDFILE")" 2>/dev/null
   [ -n "$CAM_PID" ] && kill -INT -- "-$CAM_PID" 2>/dev/null
+  [ -n "$CAM2_PID" ] && kill -INT -- "-$CAM2_PID" 2>/dev/null
   [ -n "$REC" ] && kill -INT "$REC" 2>/dev/null && wait "$REC" 2>/dev/null && tail -1 "$LOG/state_recorder.log"
   if [ -n "$LAUNCH_PID" ] && kill -0 "$LAUNCH_PID" 2>/dev/null; then
     echo "--- deactivating the controllers, stopping the launch"
-    for c in cartesian_impedance_controller move_to_start_example_controller; do
+    for c in cartesian_impedance_controller move_to_start_example_controller gravity_compensation_example_controller; do
       timeout 10 ros2 control set_controller_state $c inactive > /dev/null 2>&1
     done
     kill -INT -- "-$LAUNCH_PID" 2>/dev/null   # the launch's own process group (setsid)
@@ -95,7 +120,27 @@ for i in $(seq 60); do
 done
 grep -q joint_state_broadcaster "$LOG/controllers.txt" || { echo "controller manager not up after 60 s"; exit 1; }
 
-if [ -n "$CAMERA" ]; then
+if [ "$CAMERA" = 2 ]; then  # both wrist Geminis: one driver each, by serial (device_num 2), 2 s apart
+  source ~/orbbec_ws/install/local_setup.bash
+  if [ -z "$GEMINI_SERIALS" ]; then
+    timeout 15 ros2 run orbbec_camera list_devices_node > "$LOG/orbbec_devices.txt" 2>&1
+    GEMINI_SERIALS=$(grep -o "serial: [A-Za-z0-9]*" "$LOG/orbbec_devices.txt" | awk '{print $2}' | sort -u | paste -sd,)
+  fi
+  IFS=, read -r SER1 SER2 <<< "$GEMINI_SERIALS"
+  [ -n "$SER1" ] && [ -n "$SER2" ] || { echo "need 2 Gemini cameras, found '$GEMINI_SERIALS' (USB? $LOG/orbbec_devices.txt)"; exit 1; }
+  echo "--- cameras: camera_1 = Gemini $SER1, camera_2 = Gemini $SER2 (logs $LOG/camera_{1,2}.log)"
+  echo "camera_1 $SER1
+camera_2 $SER2" > "$LOG/gemini_serials.txt"
+  setsid ros2 launch orbbec_camera gemini_301_series.launch.py camera_name:=camera_1 serial_number:="$SER1" device_num:=2 \
+    color_width:=1280 color_height:=800 color_fps:=${CAM_FPS:-15} enable_depth:=false enable_point_cloud:=false \
+    > "$LOG/camera_1.log" 2>&1 &
+  CAM_PID=$!
+  sleep 2
+  setsid ros2 launch orbbec_camera gemini_301_series.launch.py camera_name:=camera_2 serial_number:="$SER2" device_num:=2 \
+    color_width:=1280 color_height:=800 color_fps:=${CAM_FPS:-15} enable_depth:=false enable_point_cloud:=false \
+    > "$LOG/camera_2.log" 2>&1 &
+  CAM2_PID=$!
+elif [ -n "$CAMERA" ]; then
   source ~/orbbec_ws/install/local_setup.bash
   echo "--- camera: orbbec_camera gemini_301_series (Gemini 305), log $LOG/camera.log"
   setsid ros2 launch orbbec_camera gemini_301_series.launch.py color_width:=1280 color_height:=800 color_fps:=${CAM_FPS:-30} \
@@ -123,7 +168,7 @@ EOF
 # (move_to_start then commands zero torque and joint 2 sinks under the robot's own gravity compensation, 2026-10-28)
 ros2 run controller_manager spawner cartesian_impedance_controller -c /controller_manager --param-file "$PARAMS" \
   --inactive >> "$LOG/spawner.log" 2>&1 || { echo "spawner (inactive) failed:"; tail -5 "$LOG/spawner.log"; exit 1; }
-python3 -u "$HERE/move_monitor.py" --target 0.0,-0.7854,0.0,-2.3562,0.0,1.5708,0.7854 --out "$LOG/move_home.npz" \
+python3 -u "$HERE/move_monitor.py" --target 0.0,-0.7854,0.0,-2.3562,0.0,1.5708,0.7854 --tol 0.04 --out "$LOG/move_home.npz" \
   --switch-to cartesian_impedance_controller &
 MON=$!
 sleep 1
@@ -142,6 +187,69 @@ if [ "$PRESET" = push ]; then
   timeout 30 ros2 action send_goal /franka_gripper/move franka_msgs/action/Move "{width: 0.0, speed: 0.03}" \
     > "$LOG/gripper.txt" 2>&1 && grep -q SUCCEEDED "$LOG/gripper.txt" \
     || { echo "gripper close failed:"; tail -5 "$LOG/gripper.txt"; exit 1; }
+fi
+HANDEYE_CFG=$(cd "$HERE/../../ci_mpc_perception/config" && pwd)/wrist_gemini_handeye.yaml
+if [ "$PRESET" = ringtest ]; then
+  echo "--- 4. ring test: joint_calib_real.py --ring 8 (controller params: $PARAMS) -> $D"
+  mkdir -p "$D"; cp "$PARAMS" "$D/params.yaml"
+  if [ "${RING_LOAD:-0}" = 1 ]; then  # same machine load as boardcal: both Geminis + ZED HD2K PNGs every 0.5 s
+    ZED_PIDFILE=$D/zed.pid
+    sg zed -c "env -u PYTHONPATH python3 -u $HERE/zed_capture.py --out $D/zed --pidfile $ZED_PIDFILE" > "$LOG/zed.log" 2>&1 &
+    sleep 3
+  fi
+  PARAMS="$PARAMS" python3 -u "$HERE/joint_calib_real.py" --out "$D" --cam-topic "" --ring 8 "$@" 2>&1 | tee -i "$LOG/arm_id.out"
+  exit
+fi
+if [ "$PRESET" = boardcal ] || [ "$PRESET" = zedcal ] || [ "$PRESET" = boardguide ]; then
+  mkdir -p "$D"
+  cp "$LOG/gemini_serials.txt" "$D/"
+  if [ "$PRESET" = zedcal ]; then
+    [ -f "$HANDEYE_CFG" ] || { echo "zedcal: no saved hand-eye $HANDEYE_CFG: run boardcal first"; exit 1; }
+    PLAN_ARGS=(--plan auto:5 --handeye "$HANDEYE_CFG" --serials "$D/gemini_serials.txt")
+    SOLVE_ARGS=(--fixed-handeye "$HANDEYE_CFG")
+  elif [ -n "$BOARD_XY" ]; then  # BOARD_XY=x,y[,yaw_deg[,per_cam]]; PLAN_HANDEYE=<rough hand-eye yaml> (optional)
+    PLAN_ARGS=(--plan "xy:$BOARD_XY" --serials "$D/gemini_serials.txt")
+    [ -n "$PLAN_HANDEYE" ] && PLAN_ARGS+=(--handeye "$PLAN_HANDEYE")
+    SOLVE_ARGS=(--save-handeye "$HANDEYE_CFG")
+  else
+    PLAN_ARGS=(--plan auto:12 --serials "$D/gemini_serials.txt")
+    SOLVE_ARGS=(--save-handeye "$HANDEYE_CFG")
+  fi
+  [ "$PRESET" = boardguide ] && SOLVE_ARGS=(--save-handeye "$HANDEYE_CFG")
+  ZED_PIDFILE=$D/zed.pid
+  echo "--- ZED capture (HD2K, every 0.5 s) -> $D/zed, log $LOG/zed.log"
+  sg zed -c "env -u PYTHONPATH python3 -u $HERE/zed_capture.py --out $D/zed --pidfile $ZED_PIDFILE" > "$LOG/zed.log" 2>&1 &
+  for _ in $(seq 20); do [ -f "$D/zed/zed_0000.png" ] && break; sleep 0.5; done
+  [ -f "$D/zed/zed_0000.png" ] || { echo "no ZED frame after 10 s:"; tail -5 "$LOG/zed.log"; exit 1; }
+  if [ "$PRESET" = boardguide ]; then
+    echo "--- 4. free float: gravity_compensation_example_controller (hold the arm!)"
+    timeout 15 ros2 control set_controller_state cartesian_impedance_controller inactive > /dev/null 2>&1
+    ros2 run controller_manager spawner gravity_compensation_example_controller -c /controller_manager \
+      >> "$LOG/spawner.log" 2>&1 || { echo "gravity compensation spawner failed:"; tail -5 "$LOG/spawner.log"; exit 1; }
+    python3 -u "$HERE/guided_capture.py" --out "$D" --cam-topic /camera_1/color,/camera_2/color "$@" \
+      2>&1 | tee -i "$LOG/arm_id.out"
+    echo "--- step OUT of the ZED's view now: last ZED frames for 8 s"
+    sleep 8
+  else
+  echo "--- 4. joint_calib_real.py ${PLAN_ARGS[*]} (joint-space moves, move_to_start) -> $D"
+  python3 -u "$HERE/joint_calib_real.py" --out "$D" --cam-topic /camera_1/color,/camera_2/color \
+    "${PLAN_ARGS[@]}" "$@" 2>&1 | tee -i "$LOG/arm_id.out"
+  fi
+  kill -INT "$(cat "$ZED_PIDFILE")" 2>/dev/null
+  for _ in $(seq 20); do [ -f "$D/zed/frames.json" ] && break; sleep 0.5; done
+  ZED_PIDFILE=
+  grep -q "RESULT DONE" "$LOG/arm_id.out" || { echo "arm run did not finish: no solve"; exit 1; }
+  echo "--- ZED at HD720 (the tracker's resolution), 6 frames"
+  sg zed -c "env -u PYTHONPATH python3 -u $HERE/zed_capture.py --out $D/zed_hd720 --resolution HD720 --count 6" \
+    >> "$LOG/zed.log" 2>&1
+  cleanup  # robot off before the solve (~1 min)
+  echo "--- solve: board_calib.py $D/handeye"
+  RUNS=("$D/handeye")
+  # BOARD_SAME_AS=<earlier boardguide dir>: same board placement, merge (e.g. camera_1 there, camera_2 here)
+  [ -n "$BOARD_SAME_AS" ] && RUNS=("$BOARD_SAME_AS/handeye" "$D/handeye") && SOLVE_ARGS+=(--same-board)
+  env -u PYTHONPATH python3 -u "$HERE/board_calib.py" "${RUNS[@]}" --out "$D" "${SOLVE_ARGS[@]}" 2>&1 \
+    | tee "$LOG/board_calib.out"
+  exit
 fi
 if [ -n "$DRIVER" ]; then
   echo "--- 4. arm_id_real.py $DRIVER (set-points straight to the controller, no MPC) -> $D"

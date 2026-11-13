@@ -1,0 +1,1 @@
+{"id":"78b7717d-ba46-466f-8536-7ae09c5a48c5","name":"fr3_hand_2x_gemini_bracket_v1","inertial":{"mass":0.973,"centerOfMass":{"x":-0.0075,"y":0.0,"z":0.03402},"inertia":{"x11":0.003218,"x12":1.6e-05,"x13":2.9e-05,"x22":0.002648,"x23":-0.0,"x33":0.0039}},"tcp":{"rotation":{"pitch":0,"roll":0,"yaw":-0.7853981633974483},"translation":{"x":0,"y":0,"z":0.1114}},"deviceId":"ee-gripper"}

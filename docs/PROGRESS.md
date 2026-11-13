@@ -5,6 +5,12 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+- **2026-11-13 ~16:35 (src-5d): board calibration + hold ringing, robot session still open.** ZED pose in base:
+  `~/ci_mpc_runs/real/mpc_free/boardcal_1554/zed_static_camera.yaml` (1 placement, no hold-out bias yet). Wrist
+  hand-eye 2.9-4.1 mm (not saved to config): next = kinematic calibration with more poses. Controller candidate:
+  rotational_damping_scale 1.0 (halves hold ringing, entry below); repeat once before adopting. Log entry "2026-11-13
+  afternoon (src-5d)".
+
 - **2026-11-13 afternoon: camera-fed C3+ (3b-1) smoke tests: 0/2, 0/2, 1/2; GT control on the same 2 goals 2/2
   (18.3 / 29.4 s). The planner is not the problem; the tracker's systematic errors in contact are.** PAUSED 14:25 for
   the src-5d boardcal robot session (obs batch + smoke 4 killed by PID, `obs/max_parallel` 0; resume: set it to 2 and
@@ -1257,6 +1263,38 @@ Read this before starting work (and before re-investigating something "new").
   `cd ~/franka_ros2_ws/src/cartesian_impedance_control && git format-patch main..isaac-sim-pinocchio --stdout > ../ci_mpc/patches/cartesian_impedance_control_isaac-sim-pinocchio.patch`
 
 ## Log
+
+### 2026-11-13 afternoon (src-5d): wrist Gemini + ZED board calibration on the real FR3; hold-controller ringing
+Tooling (scripts/real, all new unless noted): `board_calib.py` (plan / solve / selftest: joint hand-eye of both
+Geminis + base-T-board + ZED pose; corner order made unique by cell colour; hold-out ZED-vs-wrist bias with >= 2
+placements; `--same-board` merges runs; `--fixed-handeye` / `--save-handeye` with a 2.5 mm gate),
+`joint_calib_real.py` (captures with JOINT-SPACE moves: move_to_start per pose, cartesian_impedance_controller only
+holds; IK-chained targets, `plan_ik_check.py` joint-limit / table / fingertip clearance; stillness gate; `--ring` hold
+test), `guided_capture.py` (hand-guided, gravity-comp free float, live OpenCV window, one camera at a time),
+`zed_capture.py` (pyzed direct, `sg zed`), `make_desk_ee_profile.py` (Desk EE profile from the bracket STL + hand +
+cameras: hand version 0.973 kg, no-hand 0.243 kg). Session presets: boardcal / boardguide / zedcal / ringtest.
+- Frame check: the Desk TCP is no longer the v0.1 profile (arm moved 8.8 mm along the tool axis on the first
+  command); calibration now runs in the FLANGE frame (`desk_ee_none_flange` profile = scripts' default), independent
+  of the Desk profile. arm_id_real.py presets still default to v0.1: pass --ee-profile.
+- Hand-eye: every image fits the board to 0.08-0.13 px (PnP), but the chain scatters 2.75-4.1 mm rms (gate 2.5 mm),
+  camera_1 vs camera_2 board 3.0-6.1 mm, hand-guided (boardguide_1537+1543) AND robot-driven without contact
+  (boardcal_1554). Ruled out with leave-one-out: hand flex (robot-driven equally bad), intrinsics refinement (LOO
+  worse, fits inconsistent), gravity-linear bracket sag (LOO worse, absurd tilts). Most likely: FR3 absolute kinematic
+  error over the wide pose set (10-29: 1.36 mm with poses within +-6 cm / 0.25 rad of home); joint offsets cut the LOO
+  median 3.0 -> 1.18 px but with implausible values. Next: kinematic calibration (joint offsets + hand-eye) with more
+  poses. Not saved to config; run-dir results only.
+- ZED: board at 1.03 m, 0.17-0.19 px; pose t (1.144, 0.450, 0.487) m (boardcal_1554/zed_static_camera.yaml), agrees
+  with the hand-guided solve within ~8 mm; HD720 vs HD2K pose differ 2.1 mm. Hold-out bias not measured (1 placement).
+- Hardware: camera_2 (CV2R46P000M6) dropped off USB while moving; camera_1 came up USB 2 on 3 ports (cable); both USB
+  3.2 after reseating. The hand was removed and put back (Desk profile switched in between).
+- Hold ringing (cartesian_impedance_controller after a move_to_start switch): 2.5 Hz j1/j3 nullspace mode (zeta ~0.46)
+  and 3.3-4 Hz j5/j7 rotational mode (zeta ~0.31). Pose-dependent and repeatable (same poses ring), NOT machine load
+  (calibration poses with / without Geminis + ZED: mean 0.95 / 1.19 mrad, max 5.9 / 6.8). Variants at the 26
+  calibration poses, one lever each (ringtest_1614/1619/1625/1630): **rotational_damping_scale 0.65 -> 1.0: mean 0.63,
+  max 3.87 mrad, slowest settle 1.0 s (base 2.5-2.8 s), no 25-60 Hz buzz (j5 dq 0.37 vs 0.45-0.47)**;
+  friction_scale_rest 0.5 -> 0: worse (mean 1.53, max 14.1, 6 never still: rest compensation helps). Near home all
+  variants settle in <= 0.5 s (test insensitive there). Candidate: rotational_damping_scale 1.0 in
+  real_robot_controllers.yaml (n = 1 run; repeat before adopting; the MPC's own D in mpc_real.yaml is unaffected).
 
 ### 2026-11-04: MuJoCo assembly tasks: IndustReal + Factory peg/hole (24) and Factory M16 nut/bolt (`mujoco_assembly/`)
 - **Why:** more held-out assembly geometry for MuJoCo (user asked for IndustReal, Factory, FMB). Sim only, no robot.
