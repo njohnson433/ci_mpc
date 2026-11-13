@@ -34,9 +34,10 @@
 #           home (move_to_start), each followed by 3 s of cartesian_impedance_controller hold; prints how long until
 #           the arm is still and the residual ringing. Compare controller variants: PARAMS=scripts/real/ring_variants/
 #           v1_rotdamp1.0.yaml mpc_free_space_session.sh ringtest                                            ~1.5 min
-#   zedcal  no MPC: (2)+(3) only, with the saved hand-eye: board found from one view, ~10 poses, ZED -> base. Run it
-#           when the ZED or the board moved. Two runs with the board moved in between: board_calib.py RUN1/handeye
-#           RUN2/handeye --fixed-handeye <yaml> gives the hold-out ZED-vs-wrist bias                          ~3 min
+#   zedcal  no MPC: (2)+(3) only, with the saved hand-eye + joint offsets (ci_mpc_perception/config/
+#           wrist_gemini_handeye.yaml): board found from one view, AUTO_PER_CAM (8) views per camera, ZED (HD720) ->
+#           base with kin_calib.py. Run it when the ZED moved: 3-4 runs, board moved between them, ZED untouched; pass
+#           the earlier runs' dirs as ZEDCAL_WITH="dir1 dir2" for one fit over all placements with hold-out bias  ~4 min
 #   push    no MPC node: arm_id_real.py push: camera + gripper (closed before the push); look at the red cube from home,
 #           push it --push-length along --push-dir with the stage-2 pushing MPC, look again (correction push);
 #           --push-ctrl ci --ci-cores N: the pushing CI-MPC (solver process pinned to core N)
@@ -205,7 +206,8 @@ if [ "$PRESET" = boardcal ] || [ "$PRESET" = zedcal ] || [ "$PRESET" = boardguid
   cp "$LOG/gemini_serials.txt" "$D/"
   if [ "$PRESET" = zedcal ]; then
     [ -f "$HANDEYE_CFG" ] || { echo "zedcal: no saved hand-eye $HANDEYE_CFG: run boardcal first"; exit 1; }
-    PLAN_ARGS=(--plan auto:5 --handeye "$HANDEYE_CFG" --serials "$D/gemini_serials.txt")
+    PLAN_ARGS=(--plan "auto:${AUTO_PER_CAM:-8}" --handeye "$HANDEYE_CFG" --serials "$D/gemini_serials.txt")
+    [ -n "$PLAN_MASKS" ] && PLAN_ARGS+=(--masks "$PLAN_MASKS")
     SOLVE_ARGS=(--fixed-handeye "$HANDEYE_CFG")
   elif [ -n "$BOARD_XY" ]; then  # BOARD_XY=x,y[,yaw_deg[,per_cam]] or zed[:per_cam]; PLAN_HANDEYE=<rough hand-eye>
     if [[ "$BOARD_XY" == zed* ]]; then  # locate the board with the ZED (ZED_POSE: its pose in base)
@@ -258,6 +260,13 @@ if [ "$PRESET" = boardcal ] || [ "$PRESET" = zedcal ] || [ "$PRESET" = boardguid
   sg zed -c "env -u PYTHONPATH python3 -u $HERE/zed_capture.py --out $D/zed_hd720 --resolution HD720 --count 6" \
     >> "$LOG/zed.log" 2>&1
   cleanup  # robot off before the solve (~1 min)
+  if [ "$PRESET" = zedcal ]; then  # saved hand-eye + joint offsets (kin_calib.py); earlier zedcal runs with the same
+    # ZED: ZEDCAL_WITH="<dir> <dir> ..." -> one fit over all placements, each held out once
+    echo "--- solve: kin_calib.py --calib (hand-eye + joint offsets) ${ZEDCAL_WITH} $D"
+    PYTHONPATH=~/.local/ros_numpy1:$PYTHONPATH python3 -u "$HERE/kin_calib.py" $ZEDCAL_WITH "$D" --calib "$HANDEYE_CFG" \
+      --out "$D/zed_static_camera.yaml" 2>&1 | grep -v "^ZED:" | tee "$LOG/kin_calib.out"
+    exit
+  fi
   echo "--- solve: board_calib.py $D/handeye"
   RUNS=("$D/handeye")
   # BOARD_SAME_AS=<earlier boardguide dir>: same board placement, merge (e.g. camera_1 there, camera_2 here)
