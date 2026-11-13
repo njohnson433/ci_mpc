@@ -40,6 +40,8 @@ p.add_argument("--cam-topic", default="/camera_1/color,/camera_2/color")
 p.add_argument("--plan", default="auto:12")
 p.add_argument("--handeye", default="", help="auto: saved hand-eye (by serial): board from one view")
 p.add_argument("--serials", default="", help="file '<topic cam> <serial>' per line")
+p.add_argument("--masks", default="", help="static_masks.npz (board_calib.py --make-masks): views where the board "
+               "touches a finger / the bracket are not planned")
 p.add_argument("--ee-profile", default=pik.DEFAULT_PROFILE)
 p.add_argument("--urdf", default=pik.URDF)
 p.add_argument("--hold", default="cartesian_impedance_controller", help="controller that holds between moves")
@@ -401,8 +403,9 @@ elif a.plan.startswith("xy:"):  # known board: xy:x,y[,yaw_deg[,per_cam]] (e.g. 
     plan_cams = dict(nom)
     if a.handeye:  # an earlier (even rough) hand-eye: better visibility prediction than the CAD
         plan_cams.update(bc.load_handeye(a.handeye, serials))
+    masks = dict(np.load(a.masks)) if a.masks else None
     pl = bc.plan(v[:2], int(v[3]) if len(v) > 3 else 12, cams=plan_cams,
-                 board_yaw=np.radians(v[2]) if len(v) > 2 else None, p_home=P_HOME, r_home=R_HOME)
+                 board_yaw=np.radians(v[2]) if len(v) > 2 else None, p_home=P_HOME, r_home=R_HOME, masks=masks)
     print(f"plan: board at ({v[0]:.3f}, {v[1]:.3f}), {len(pl['poses'])} set-points "
           f"({'saved hand-eye' if a.handeye else 'CAD mount'})", flush=True)
 else:

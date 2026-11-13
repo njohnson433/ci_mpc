@@ -128,9 +128,34 @@ def detect(img):
     return c.reshape(-1, 2)
 
 
+# ---------------------------------------------------------------- static-pixel masks (fingers / bracket in view)
+def static_masks(run_dir, out_npz, thresh=6.0, dilate=25):
+    """Per wrist camera: pixels that barely change over all captured images (rigid to the camera: hand fingers,
+    bracket) -> mask (True = blocked), dilated. Saved as npz {cam: mask}."""
+    meta = json.load(open(os.path.join(run_dir, "poses.json")))
+    masks = {}
+    for c in meta.get("cams", []):
+        ims = [cv2.imread(os.path.join(run_dir, p["imgs"][c]), cv2.IMREAD_GRAYSCALE) for p in meta["poses"]
+               if p.get("imgs", {}).get(c)]
+        if len(ims) < 8:
+            continue
+        sd = np.std(np.array(ims, np.float32), axis=0)
+        m = (cv2.GaussianBlur(sd, (21, 21), 0) < thresh).astype(np.uint8)
+        n, lab, stats, _ = cv2.connectedComponentsWithStats(m)
+        keep = np.zeros_like(m)
+        for k in range(1, n):  # only sizeable blobs (fingers, bracket): drop small static texture patches
+            if stats[k, cv2.CC_STAT_AREA] > 4000:
+                keep[lab == k] = 1
+        keep = cv2.dilate(keep, np.ones((dilate, dilate), np.uint8))
+        masks[c] = keep.astype(bool)
+        print(f"{c}: static region {keep.mean() * 100:.1f} % of the image", file=sys.stderr)
+    np.savez_compressed(out_npz, **masks)
+    return masks
+
+
 # ---------------------------------------------------------------- planning
 def plan(board_xy, per_cam, table_z=0.0, margin=0.15, box=0.35, seed=0, cams=None, board_yaw=None, p_home=None,
-         r_home=None):
+         r_home=None, masks=None):
     """Wrist set-points (TCP position + world rotation) where a camera sees the whole board.
     cams: EE-T-cam per camera (default: nominal mount); board_yaw: board x axis in base [rad] (default: either way)."""
     cams = cams or nominal_mount()
@@ -171,6 +196,14 @@ def plan(board_xy, per_cam, table_z=0.0, margin=0.15, box=0.35, seed=0, cams=Non
                                 if not ((u[:, 0] > mx) & (u[:, 0] < NOM_SIZE[0] - mx) & (u[:, 1] > my)
                                         & (u[:, 1] < NOM_SIZE[1] - my)).all():
                                     continue
+                                if masks and n in masks:  # board outline must not touch the static region
+                                    mk = masks[n]
+                                    poly = u[:4].round().astype(np.int32) if len(u) >= 4 else None
+                                    canvas = np.zeros(mk.shape, np.uint8)
+                                    for kk in range(0, len(u), 4):
+                                        cv2.fillConvexPoly(canvas, u[kk:kk + 4].round().astype(np.int32), 1)
+                                    if (canvas.astype(bool) & mk).any():
+                                        continue
                                 ray = centre - T_bc[:3, 3]
                                 dist = np.linalg.norm(ray)
                                 if not 0.25 <= dist <= 0.65 or -ray[2] / dist < np.cos(np.radians(50)):
@@ -179,12 +212,15 @@ def plan(board_xy, per_cam, table_z=0.0, margin=0.15, box=0.35, seed=0, cams=Non
     chosen = []
     for n in names:
         C = cand[n]
-        if len(C) < per_cam:
+        if len(C) < min(8, per_cam):
             sys.exit(f"plan: only {len(C)} candidate poses for {n} (board at {board_xy})")
+        k_cam = min(per_cam, len(C))
+        if k_cam < per_cam:
+            print(f"plan: {n}: only {len(C)} candidate poses, using all (wanted {per_cam})", file=sys.stderr)
         feat = np.array([np.r_[c[2] / 0.1, c[3] / 0.15, cv2.Rodrigues(c[1])[0].ravel() / 0.3] for c in C])
         sel = [int(np.argmin(np.linalg.norm(feat - feat.mean(0), axis=1)))]
         d = np.linalg.norm(feat - feat[sel[0]], axis=1)
-        while len(sel) < per_cam:  # farthest-point sampling: spread positions, view directions, rotations
+        while len(sel) < k_cam:  # farthest-point sampling: spread positions, view directions, rotations
             i = int(np.argmax(d))
             sel.append(i)
             d = np.minimum(d, np.linalg.norm(feat - feat[i], axis=1))
@@ -213,7 +249,12 @@ def load_run(d):
         info = json.load(open(fn))
         K, D = np.array(info["K"]).reshape(3, 3), np.array(info["D"], float)
         dets = []
+        jc = os.path.join(os.path.dirname(os.path.abspath(d)), "joint_calib.json")
+        moving = {int(k.split("_")[1]) for k, v in (json.load(open(jc)).get("still_mrad", {}).items()
+                                                     if os.path.isfile(jc) else []) if k.startswith("pose_") and v > 1.0}
         for i, p in enumerate(meta["poses"]):
+            if i in moving:  # arm still ringing at the capture (> 1 mrad joint p2p over 0.5 s)
+                continue
             f = p["imgs"].get(c) if "imgs" in p else p["img"]
             if f is None:  # this camera had no (fresh) board image at this pose
                 continue
@@ -226,7 +267,8 @@ def load_run(d):
             if u is not None:
                 dets.append((i, u))
         run["cams"][c] = {"K": K, "D": D, "dets": dets}
-        print(f"{d}: {c}: board in {len(dets)}/{len(meta['poses'])} images", flush=True)
+        print(f"{d}: {c}: board in {len(dets)}/{len(meta['poses'])} images"
+              + (f" ({len(moving)} poses skipped: arm still moving)" if moving else ""), flush=True)
     run["T_flange_ee"] = np.array(meta["T_flange_ee"]) if "T_flange_ee" in meta else None
     sf = os.path.join(os.path.dirname(os.path.abspath(d)), "gemini_serials.txt")
     run["serials"] = dict(line.split()[:2] for line in open(sf) if line.strip()) if os.path.isfile(sf) else {}
@@ -707,9 +749,13 @@ def main():
                    "between them, e.g. camera_1 in one boardguide run, camera_2 in the next): merged before the solve")
     p.add_argument("--board-from-zed", default="", help="ZED frames dir (zed_capture.py): print the board centre in "
                    "base as 'x,y,yaw_deg' using --zed-pose (for BOARD_XY=zed)")
+    p.add_argument("--make-masks", default="", help="<run>/handeye: write <run>/static_masks.npz (fingers in view)")
     p.add_argument("--zed-pose", default="", help="zed_static_camera.yaml or board_calib.json with T_base_zed_optical")
     p.add_argument("--selftest", action="store_true")
     a = p.parse_args()
+    if a.make_masks:
+        static_masks(a.make_masks, os.path.join(os.path.dirname(os.path.abspath(a.make_masks)), "static_masks.npz"))
+        return 0
     if a.board_from_zed:
         import contextlib
         with contextlib.redirect_stdout(sys.stderr):  # stdout = only the result line (read by the session script)

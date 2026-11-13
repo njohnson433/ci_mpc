@@ -220,6 +220,7 @@ if [ "$PRESET" = boardcal ] || [ "$PRESET" = zedcal ] || [ "$PRESET" = boardguid
     fi
     PLAN_ARGS=(--plan "xy:$BOARD_XY" --serials "$D/gemini_serials.txt")
     [ -n "$PLAN_HANDEYE" ] && PLAN_ARGS+=(--handeye "$PLAN_HANDEYE")
+    [ -n "$PLAN_MASKS" ] && PLAN_ARGS+=(--masks "$PLAN_MASKS")  # board_calib.py --make-masks (fingers in view)
     SOLVE_ARGS=(--save-handeye "$HANDEYE_CFG")
   else
     PLAN_ARGS=(--plan auto:12 --serials "$D/gemini_serials.txt")
