@@ -1285,6 +1285,19 @@ cameras: hand version 0.973 kg, no-hand 0.243 kg). Session presets: boardcal / b
   poses. Not saved to config; run-dir results only.
 - ZED: board at 1.03 m, 0.17-0.19 px; pose t (1.144, 0.450, 0.487) m (boardcal_1554/zed_static_camera.yaml), agrees
   with the hand-guided solve within ~8 mm; HD720 vs HD2K pose differ 2.1 mm. Hold-out bias not measured (1 placement).
+- **Kinematic error confirmed (16:47 + 16:57 runs, kin_calib.py):** trained on placement A (boardcal_1647, 17 + 8
+  images after skipping 5 ringing captures), predicting placement B (boardcal_1657, partial: user stop at pose 22; 12
+  camera_2 images): hand-eye only 2.62 px fit, held-out camera_2 scatter **3.56 mm**; hand-eye + joint offsets j2-j6
+  0.82 px, held-out scatter **0.45 mm** (offsets +12.2 / +10.0 / +3.1 / +17.3 / -4.3 mrad: large, may absorb other
+  model errors, but they generalise to the new placement). Only camera_2 tested held-out (partial B has 1 camera_1
+  image); ZED numbers invalid (ZED bumped during B, board centre shifted ~5 mm in its view). Next: one full run at a
+  new placement (both cameras, both folds), then save offsets + hand-eye, then zedcal x2 for the moved ZED.
+- **Bracket plate between flange and hand is 3 mm (user), not 8 mm** (the sim config's hand_spacer 0.008 /
+  fr3_spacer8.urdf came from misreading the STEP: the +-8 mm is a sleeve around the flange; the centre plate is thin).
+  Desk profile regenerated: desk_ee_hand_2x_gemini_v2 (TCP 106.4 mm, CoM z 29.2 mm, 0.973 kg). The calibration is in
+  the flange frame and unaffected. Sim spacer: src-f0 informed.
+- Finger occlusion: camera_2 lost 11/20 views in run A to a hand finger over the board corner; planning now avoids a
+  static-pixel mask (board_calib.py --make-masks; camera_1's automatic mask was wrong = a uniform band, not used).
 - Hardware: camera_2 (CV2R46P000M6) dropped off USB while moving; camera_1 came up USB 2 on 3 ports (cable); both USB
   3.2 after reseating. The hand was removed and put back (Desk profile switched in between).
 - Hold ringing (cartesian_impedance_controller after a move_to_start switch): 2.5 Hz j1/j3 nullspace mode (zeta ~0.46)

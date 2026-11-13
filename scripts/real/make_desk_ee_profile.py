@@ -8,7 +8,7 @@ Everything in the FLANGE frame (fr3_link8): mass, centre of mass, inertia about 
             x along the hand x = flange yaw -45 deg), uniform density scaled to --bracket-mass
   cameras   2 x Gemini 305 as solid 42 x 42 x 23 mm boxes at the cradles (wrist_mount_2x_gemini_sim.yaml)
   extra     --extra-mass (cables, screws) as a point mass at --extra-at (flange frame)
-TCP = Franka Hand TCP (103.4 mm) + 8 mm ring = 111.4 mm, yaw -45 deg (between the fingertips).
+TCP = Franka Hand TCP (103.4 mm) + 3 mm bracket plate = 106.4 mm, yaw -45 deg (between the fingertips).
 The masses are estimates (bracket from volume x PETG density x infill; camera from the sim config): weigh the
 bracket + cameras and pass --bracket-mass / --camera-mass. Import the JSON in Desk (end-effector settings), select it,
 and use the same file as --ee-profile for the ROS scripts (arm_id_real.py, joint_calib_real.py, guided_capture.py).
@@ -27,7 +27,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..", "..")
 STL = os.path.join(ROOT, "ci_mpc_perception", "meshes", "wrist_mount_2x_gemini.stl")
 CFG = os.path.join(ROOT, "ci_mpc_perception", "config", "wrist_mount_2x_gemini_sim.yaml")
-SPACER = 0.008
+SPACER = 0.003  # bracket plate between flange and hand: 3 mm (user, 2026-11-13; the sim config's 8 mm is wrong)
 YAW = -np.pi / 4
 
 
@@ -53,6 +53,7 @@ def box_I(m, dims):
 
 
 def main():
+    global SPACER
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--bracket-mass", type=float, default=0.077, help="[kg] 101 cm^3 PETG x ~60 %% (estimate)")
     p.add_argument("--camera-mass", type=float, default=0.068, help="[kg] each (sim config; weigh it)")
@@ -62,8 +63,10 @@ def main():
     p.add_argument("--tcp-z", type=float, default=None, help="TCP from the flange [m] (default: hand TCP 103.4 mm + "
                    "8 mm ring; without the hand: the ring's outer face, 8 mm)")
     p.add_argument("--name", default="")
+    p.add_argument("--spacer", type=float, default=SPACER, help="[m] bracket plate between flange and hand")
     p.add_argument("--out", default=os.path.join(HERE, "desk_ee_hand_2x_gemini_v1.endeffector-profile.json"))
     a = p.parse_args()
+    SPACER = a.spacer
 
     Rz = np.array([[np.cos(YAW), -np.sin(YAW), 0], [np.sin(YAW), np.cos(YAW), 0], [0, 0, 1]])  # flange <- hand / M
     parts = []  # (name, mass, CoM in flange, inertia about CoM in flange)
@@ -95,7 +98,7 @@ def main():
     print(f"total {M:.3f} kg, CoM {np.round(com * 1000, 1).tolist()} mm (flange frame), inertia about CoM [kg m^2]:\n"
           f"{np.round(I, 5)}")
     tcp_z = a.tcp_z if a.tcp_z is not None else (0.1034 + SPACER if a.hand_mass > 0 else SPACER)
-    prof = {"name": a.name or ("fr3_hand_2x_gemini_bracket_v1" if a.hand_mass > 0 else "fr3_2x_gemini_bracket_nohand_v1"),
+    prof = {"name": a.name or ("fr3_hand_2x_gemini_bracket_v2" if a.hand_mass > 0 else "fr3_2x_gemini_bracket_nohand_v1"),
             "inertial": {"mass": round(M, 4),
                          "centerOfMass": {"x": round(com[0], 5), "y": round(com[1], 5), "z": round(com[2], 5)},
                          "inertia": {"x11": round(I[0, 0], 6), "x12": round(I[0, 1], 6), "x13": round(I[0, 2], 6),

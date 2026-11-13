@@ -39,7 +39,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 MOUNT_CFG = os.path.join(HERE, "..", "..", "ci_mpc_perception", "config", "wrist_mount_2x_gemini_sim.yaml")
 COLS, ROWS, SQ = 11, 8, 0.03
 EE_TCP_Z = 0.1114      # EE TCP from the flange: Franka Hand 103.4 mm + 8 mm ring (desk_ee_hand_2x_gemini_v1); planning
-SPACER = 0.008         # mount frame M = hand mounting face = flange + 8 mm ring
+SPACER = 0.003         # mount frame M = hand mounting face = flange + 3 mm bracket plate (user 2026-11-13)
 R_HOME = np.diag([1.0, -1.0, -1.0])  # EE orientation at home (fr3 ready pose, EE x forward, z down)
 
 
@@ -277,7 +277,7 @@ def load_run(d):
     if run["zed"] is None:
         print(f"{d}: no ZED frames ({zd})")
     run["zed_alt"] = {}  # e.g. zed_hd720: a few frames at the tracker's resolution after the arm run (same board)
-    for zd2 in sorted(glob.glob(zd + "_*")):
+    for zd2 in sorted(g for g in glob.glob(zd + "_*") if os.path.isdir(g)):
         z2 = load_zed(zd2)
         if z2 is not None:
             run["zed_alt"][os.path.basename(zd2)] = z2
