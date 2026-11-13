@@ -30,6 +30,15 @@ Read this before starting work (and before re-investigating something "new").
   The quadrant of a square box is not observable from images, so the goal is now defined up to its 90 deg symmetry
   (cp.yaw_symmetry = pi/2: planner goal + success; the planner already supported it). New batch `cam`: D+camZrS vs
   D+boxS (GT, same symmetric goal), seeds 0-2, parallel 1, --domain-base 70. D+camZr s1 was killed (abs goal: known).
+- **Result (combo_box goals, seeds 0-2, symmetric goal): ZED-only camera-fed planner 27/30 vs GT 29/30.** Time med 30.6 vs
+  21.3 s. GT D+box with the absolute goal: 50/50 (s0-s4), 29.4 s mean on s0. Camera failures: s0 g0 40 mm / 0.63 rad,
+  s2 g5 22 mm / 0.05 rad, s2 g7 67 mm / 0.49 rad. Perception in these goals: pos med 5-8 mm, but 9-11 % of frames > 30 mm
+  (max 63-135 mm) from ~4 s in, i.e. once contact starts and the arm occludes the box from the ZED. Yaw mod 90 med < 1 deg.
+  Next lever: occlusion in contact (the yaw-rate limit PERC_YAW_RATE; holding the estimate while occluded instead of
+  following partial fits).
+- Infra: 4 runs failed "Error loading controller" on the first joint_state_broadcaster load, each on a ROS domain with
+  a stale ros2 CLI daemon from an earlier run (about 20 such daemons were alive). Fix: push_c3plus stops this domain's
+  daemon before bring-up and retries the load 3x (e0deee2, ef9ca77); after it the next 6 runs started fine.
 
 ### 2026-11-13 hand spacer 3 mm, not 8 mm (pending switch)
 - User via src-5d: the bracket plate between flange and hand is 3 mm. The 8 mm came from misreading the STEP, where the
