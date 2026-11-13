@@ -10,8 +10,8 @@ Per camera frame:
   3. cluster on a 2D xy occupancy grid (connected components);
   4. per cluster, a box fit of the top face (points within `top_band` of its 98th height percentile): centre, yaw
      (mod 90 deg) and xy extents from the minimum-area rectangle. With a size prior (the track's extents, median of
-     unoccluded views), an axis seen shorter than the prior is anchored at the side away from the occluder (the
-     fingers), not centred, so a partly hidden top face does not pull the centre.
+     unoccluded views per camera), an axis seen shorter than the prior is anchored at the edge this camera sees
+     table beyond (the real edge), not centred, so a partly hidden top face does not pull the centre.
 Measurements of all cameras feed one constant-velocity Kalman filter per track (x, y, yaw, vx, vy, wz). Measurements
 arrive late and out of order across cameras (render + depth latency), so the filter keeps a short window of
 uncommitted measurements and replays them in stamp order whenever it is read.
@@ -56,7 +56,7 @@ def robot_mask(P, T_hand, margin=0.008):
     return m
 
 
-def object_points(P, table_z, table_lo, table_hi, T_hand=None, z_min=0.006, z_max=0.15):
+def object_points(P, table_z, table_lo, table_hi, T_hand=None, z_min=0.010, z_max=0.15):
     keep = ((P[:, 2] > table_z + z_min) & (P[:, 2] < table_z + z_max) & (P[:, 0] > table_lo[0]) & (P[:, 0] < table_hi[0])
             & (P[:, 1] > table_lo[1]) & (P[:, 1] < table_hi[1]))
     P = P[keep]
@@ -65,15 +65,19 @@ def object_points(P, table_z, table_lo, table_hi, T_hand=None, z_min=0.006, z_ma
     return P
 
 
-def clusters(P, cell=0.004, min_points=40):
-    """Connected components on an xy occupancy grid -> list of point arrays."""
+def clusters(P, cell=0.004, min_points=40, close_iter=3):
+    """Connected components on an xy occupancy grid -> list of point arrays. close_iter closes gaps up to
+    ~2 x close_iter cells (24 mm): the fingers hide a strip of the top face from the wrist cameras, which split the box
+    into two clusters / tracks (smoke 2026-11-13)."""
     if len(P) < min_points:
         return []
     lo = P[:, :2].min(axis=0)
     ij = np.floor((P[:, :2] - lo) / cell).astype(int)
     grid = np.zeros(ij.max(axis=0) + 1, bool)
     grid[ij[:, 0], ij[:, 1]] = True
-    grid = ndimage.binary_closing(grid, iterations=1)
+    grid = np.pad(grid, close_iter)
+    grid = ndimage.binary_closing(grid, structure=np.ones((3, 3)), iterations=close_iter)[close_iter:-close_iter,
+                                                                                        close_iter:-close_iter]
     lab, n = ndimage.label(grid, structure=np.ones((3, 3)))
     pl = lab[ij[:, 0], ij[:, 1]]
     out = [P[pl == k] for k in range(1, n + 1)]
@@ -110,23 +114,55 @@ def align_yaw(meas_yaw, ext, ref_yaw, size=None):
     return best[1], best[2]
 
 
-def anchored_center(fit, yaw, ext, size, occluder_xy=None, short_tol=0.006):
-    """Centre from the top face with the size prior: an axis seen > short_tol shorter than the prior keeps the face
-    side away from the occluder and puts the centre size / 2 in from it. Returns (xy, n_anchored_axes)."""
+def edge_support(fit, table_pts, strip=0.015, min_pts=8):
+    """Which top-face edges are real: an edge is supported if this camera sees table points in a strip just beyond it
+    (the face really ends there); a hidden edge (fingers in the line of sight, or no depth) has none. Computed in the
+    fit's own frame; returns [(unit normal xy, offset from fit centre along it, supported)] for the 4 edges."""
+    c, a = fit["xy"], fit["yaw"]
+    R = np.array([[math.cos(a), -math.sin(a)], [math.sin(a), math.cos(a)]])
+    local = (fit["face"][:, :2] - c) @ R
+    tl = (table_pts[:, :2] - c) @ R if len(table_pts) else np.zeros((0, 2))
+    out = []
+    for i in range(2):
+        j = 1 - i
+        lo, hi = np.percentile(local[:, i], 1), np.percentile(local[:, i], 99)
+        lo_j, hi_j = np.percentile(local[:, j], 5), np.percentile(local[:, j], 95)
+        across = (tl[:, j] > lo_j) & (tl[:, j] < hi_j)
+        for sgn, d in ((1.0, hi), (-1.0, -lo)):
+            beyond = sgn * tl[:, i] - d
+            out.append((sgn * R[:, i], d, int(np.sum(across & (beyond > 0.003) & (beyond < strip))) >= min_pts))
+    return out
+
+
+def anchored_center(fit, yaw, ext, size, edges=None, short_tol=0.006):
+    """Centre from the top face with the size prior: on an axis seen > short_tol shorter than the prior, the face is
+    cut by an occlusion; keep the edge that is supported (table seen beyond it) and put the centre size / 2 in from it.
+    Both or neither edge supported: no anchoring on that axis (returned in n_unresolved).
+    (2026-11-13 smoke: the earlier rule "keep the side away from the fingertips" was wrong for the wrist cameras: the
+    fingers hide the FAR side of the box from them, which biased the estimate 40 mm toward the robot.)
+    Returns (xy, n_anchored_axes, n_unresolved_axes)."""
     c = fit["xy"].copy()
     if size is None:
-        return c, 0
+        return c, 0, 0
     R = np.array([[math.cos(yaw), -math.sin(yaw)], [math.sin(yaw), math.cos(yaw)]])
-    local = (fit["face"][:, :2] - c) @ R
-    n = 0
+    n = nu = 0
     for i in range(2):
-        if ext[i] < size[i] - short_tol:
-            lo, hi = np.percentile(local[:, i], 1), np.percentile(local[:, i], 99)
-            occ = 0.0 if occluder_xy is None else ((np.asarray(occluder_xy) - c) @ R)[i]
-            mid = lo + size[i] / 2 if occ > 0 else hi - size[i] / 2   # occluder on + side: keep the - side (lo)
-            c = c + R[:, i] * mid
+        if ext[i] >= size[i] - short_tol:
+            continue
+        if not edges:
+            nu += 1
+            continue
+        plus = max(edges, key=lambda e: e[0] @ R[:, i])
+        minus = min(edges, key=lambda e: e[0] @ R[:, i])
+        if plus[2] and not minus[2]:
+            c = c + R[:, i] * (plus[1] - size[i] / 2)
             n += 1
-    return c, n
+        elif minus[2] and not plus[2]:
+            c = c + R[:, i] * (-minus[1] + size[i] / 2)
+            n += 1
+        else:
+            nu += 1
+    return c, n, nu
 
 
 class Track:
@@ -138,8 +174,9 @@ class Track:
         self.P = np.diag([1e-4, 1e-4, 1e-2, 0.01, 0.01, 0.1])
         self.t = t                      # committed state time
         self.pending = []               # (t, z(3), R(3x3)) not yet committed
-        self.sizes = [np.array(ext)]
-        self.size = None
+        self.sizes = {}                 # camera -> recent full-view extents (each camera shrinks the top differently:
+        self.size_cam = {}              # edge dropout ~2 px = 6 mm wrist / 13 mm ZED)
+        self.last_ext = np.array(ext)
         self.last_seen = t
         self.n_meas = 1
         self.dropped_late = 0
@@ -166,7 +203,10 @@ class Track:
         x[2] = wrap(x[2])
         return x, (np.eye(6) - K @ H) @ P
 
-    def add(self, t, xy, yaw, R, ext=None, full_view=False):
+    def size(self, cam):
+        return self.size_cam.get(cam)
+
+    def add(self, t, xy, yaw, R, ext=None, full_view=False, cam=""):
         if t < self.t:
             self.dropped_late += 1
             return
@@ -174,11 +214,14 @@ class Track:
         self.pending.sort(key=lambda m: m[0])
         self.last_seen = max(self.last_seen, t)
         self.n_meas += 1
+        if ext is not None:
+            self.last_ext = np.array(ext)
         if ext is not None and full_view:
-            self.sizes.append(np.array(ext))
-            self.sizes = self.sizes[-60:]
-            if len(self.sizes) >= 5:
-                self.size = np.median(np.array(self.sizes), axis=0)
+            lst = self.sizes.setdefault(cam, [])
+            lst.append(np.array(ext))
+            del lst[:-60]
+            if len(lst) >= 5:
+                self.size_cam[cam] = np.median(np.array(lst), axis=0)
         # commit what is older than the window behind the newest measurement
         t_new = self.pending[-1][0]
         while self.pending and self.pending[0][0] < t_new - self.window:
@@ -212,7 +255,7 @@ class Tracker:
         self.next_id = 0
         self.stats = dict(meas=0, new=0, deleted=0)
 
-    def step(self, t, fits, R_cam, occluder_xy=None):
+    def step(self, t, fits, R_cam, cam=""):
         """fits: fit_top() results of one camera frame at stamp t; R_cam: 3x3 measurement noise (x, y, yaw)."""
         used = set()
         for f in fits:
@@ -232,13 +275,16 @@ class Tracker:
                 used.add(tid)
                 continue
             tr = self.tracks[best]
-            yaw, ext = align_yaw(f["yaw"], f["ext"], tr.predicted_yaw(t), tr.size)
-            full = tr.size is None or bool(np.all(ext > tr.size - 0.006))
-            xy, n_anch = anchored_center(f, yaw, ext, tr.size, occluder_xy)
+            size = tr.size(cam)
+            yaw, ext = align_yaw(f["yaw"], f["ext"], tr.predicted_yaw(t), size)
+            full = size is None or bool(np.all(ext > size - 0.006))
+            xy, n_anch, n_unres = anchored_center(f, yaw, ext, size, f.get("edges"))
             R = R_cam.copy()
             if n_anch:
                 R[:2, :2] *= 4.0                   # anchored centres are less certain
-            tr.add(t, xy, yaw, R, ext, full_view=full and n_anch == 0)
+            if n_unres:
+                R[:2, :2] *= 100.0                 # cut face, no evidence which side: position nearly ignored
+            tr.add(t, xy, yaw, R, ext, full_view=full and n_anch == 0, cam=cam)
             used.add(best)
             self.stats["meas"] += 1
         for tid in [k for k, tr in self.tracks.items() if t - tr.last_seen > self.lost_after]:

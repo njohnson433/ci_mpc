@@ -49,6 +49,8 @@ def mount_optical_in_hand(cfg, k):
 
 
 def static_optical_pose(k):
+    if "T_base_optical" in k:          # calibrated pose (scripts/real calibration session), overrides eye / target
+        return np.array(k["T_base_optical"], float)
     eye, tgt = np.array(k["eye"], float), np.array(k["target"], float)
     z = tgt - eye
     z /= np.linalg.norm(z)
@@ -75,6 +77,8 @@ class ObjectTracker(Node):
         dp("joint_stamp", "arrival")               # "arrival" (Isaac: /joint_states stamps ~0.24 s behind) | "header"
         dp("cameras", [""])                        # subset of camera names ("" = all in the config)
         dp("debug_log", "")
+        dp("dump_dir", "")                         # every dump_every-th frame per camera: raw world points + poses (npz)
+        dp("dump_every", 15)
         gp = lambda n: self.get_parameter(n).value  # noqa: E731
         cfg = yaml.safe_load(open(gp("config")))
         self.table_z, self.lo, self.hi, self.stride = gp("table_z"), gp("table_lo"), gp("table_hi"), gp("stride")
@@ -107,6 +111,10 @@ class ObjectTracker(Node):
         self.drops = collections.Counter()
         self.proc_ms = collections.deque(maxlen=200)
         self.log = open(gp("debug_log"), "a") if gp("debug_log") else None
+        self.dump_dir, self.dump_every = gp("dump_dir"), gp("dump_every")
+        if self.dump_dir:
+            import os
+            os.makedirs(self.dump_dir, exist_ok=True)
         self.create_timer(5.0, self.report)
         self.get_logger().info(f"object tracker: cameras {list(self.cams)} (wrist: "
                                f"{[n for n, c in self.cams.items() if c['wrist']]})")
@@ -151,14 +159,24 @@ class ObjectTracker(Node):
         k = c["info"].k
         z = np.frombuffer(msg.data, np.uint16).reshape(msg.height, msg.width).astype(np.float64) / 1000.0
         P = T.backproject(z, (k[0], k[4], k[2], k[5]), T_wc, self.stride)
+        if self.dump_dir and self.counts[name] % self.dump_every == 0:
+            import os
+            np.savez_compressed(os.path.join(self.dump_dir, f"{name}_{t:09.3f}.npz"), P=P[::2].astype(np.float32), T_wc=T_wc,
+                                T_hand=Th, t=t, t_recv=self.get_clock().now().nanoseconds * 1e-9, K=np.array(k))
+        table = P[(np.abs(P[:, 2] - self.table_z) < 0.006) & (P[:, 0] > self.lo[0]) & (P[:, 0] < self.hi[0])
+                  & (P[:, 1] > self.lo[1]) & (P[:, 1] < self.hi[1])]
         P = T.object_points(P, self.table_z, self.lo, self.hi, Th)
-        fits = [f for f in (T.fit_top(cl) for cl in T.clusters(P)) if f is not None]
-        tip_xy = (Th[:3, 3] + Th[:3, 2] * 0.1129)[:2]
-        self.tracker.step(t, fits, c["R"], occluder_xy=tip_xy)
+        fits = [f for f in (T.fit_top(cl) for cl in T.clusters(P))
+                if f is not None and f["top"] > self.table_z + 0.015]          # objects >= 15 mm tall
+        for f in fits:
+            f["edges"] = T.edge_support(f, table)
+        self.tracker.step(t, fits, c["R"], cam=name)
         self.counts[name] += 1
         if self.log:
             self.log.write(json.dumps(dict(t=t, cam=name, fits=[dict(xy=f["xy"].tolist(), yaw=f["yaw"], ext=f["ext"].tolist(),
-                                                                     top=f["top"], n=f["n"]) for f in fits])) + "\n")
+                                                                     top=f["top"], n=f["n"],
+                                                                     edges=[bool(e[2]) for e in f["edges"]])
+                                                                for f in fits])) + "\n")
         self.publish(msg.header)
         self.proc_ms.append(1e3 * (time.perf_counter() - t0))
 
@@ -170,7 +188,7 @@ class ObjectTracker(Node):
             if tr.n_meas < 3:
                 continue
             te, x, P = tr.estimate()
-            size = tr.size if tr.size is not None else tr.sizes[-1]
+            size = next(iter(tr.size_cam.values()), tr.last_ext)
             o = Odometry()
             o.header.frame_id = "base"
             o.header.stamp.sec = int(te)

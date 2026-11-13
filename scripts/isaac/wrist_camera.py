@@ -137,6 +137,8 @@ def add_mount_cameras(stage, cfg):
 
 def static_optical_pose(k):
     """4x4 optical-frame pose (z forward, x right, y down) of a static camera from eye / target (world up = +z)."""
+    if "T_base_optical" in k:          # calibrated pose (scripts/real calibration session), overrides eye / target
+        return np.array(k["T_base_optical"], float)
     eye, tgt = np.array(k["eye"], float), np.array(k["target"], float)
     z = tgt - eye
     z /= np.linalg.norm(z)

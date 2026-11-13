@@ -6,7 +6,7 @@ import sys
 import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-from ci_mpc_perception.tracking import Tracker, align_yaw, anchored_center, clusters, fit_top, wrap  # noqa: E402
+from ci_mpc_perception.tracking import Tracker, align_yaw, anchored_center, clusters, edge_support, fit_top, wrap  # noqa: E402
 
 TZ = 0.2
 
@@ -42,15 +42,23 @@ f = fit_top(cl[0])
 ok &= check("full view", len(cl) == 1 and np.linalg.norm(f["xy"] - [0.55, 0.05]) < 0.002 and
             abs(wrap(f["yaw"] - math.radians(20))) < math.radians(2) and np.all(np.abs(f["ext"] - 0.1) < 0.006),
             f"err {np.linalg.norm(f['xy'] - [0.55, 0.05]) * 1e3:.2f} mm, yaw {math.degrees(f['yaw']):.1f}, ext {f['ext']}")
-# 2. occluded: 3 cm of the top hidden on the +x side (fingers at +x); naive centre is off, anchored is not
+# 2. occluded: the fingers hide the far (+x) 3 cm of the top from the camera; table points are seen all around the box
+#    except beyond the hidden edge -> anchored at the supported (-x) edge (the old "away from the fingers" rule was wrong)
 yaw = math.radians(10)
-P = box_cloud(np.array([0.5, 0.0]), yaw, cut=(0, 0.02), noise=0.0005)
+c0 = np.array([0.5, 0.0])
+P = box_cloud(c0, yaw, cut=(0, 0.02), noise=0.0005)
 f = fit_top(P)
+gx, gy = np.meshgrid(np.arange(0.38, 0.62, 0.004), np.arange(-0.12, 0.12, 0.004))
+tab = np.stack([gx.ravel(), gy.ravel(), np.full(gx.size, TZ)], 1)
+Rb = np.array([[math.cos(yaw), -math.sin(yaw)], [math.sin(yaw), math.cos(yaw)]])
+loc = (tab[:, :2] - c0) @ Rb
+tab = tab[~((np.abs(loc[:, 1]) < 0.05) & (loc[:, 0] > -0.05)) & ~((np.abs(loc[:, 0]) < 0.05) & (np.abs(loc[:, 1]) < 0.05))]
 ya, ext = align_yaw(f["yaw"], f["ext"], yaw)
-occ = np.array([0.5, 0.0]) + 0.07 * np.array([math.cos(yaw), math.sin(yaw)])
-xy, n = anchored_center(f, ya, ext, np.array([0.1, 0.1]), occ)
-ok &= check("occluded, anchored", n == 1 and np.linalg.norm(xy - [0.5, 0.0]) < 0.002,
-            f"naive {np.linalg.norm(f['xy'] - [0.5, 0]) * 1e3:.1f} mm -> anchored {np.linalg.norm(xy - [0.5, 0]) * 1e3:.2f} mm")
+xy, n, nu = anchored_center(f, ya, ext, np.array([0.1, 0.1]), edge_support(f, tab))
+ok &= check("occluded, anchored", n == 1 and nu == 0 and np.linalg.norm(xy - c0) < 0.002,
+            f"naive {np.linalg.norm(f['xy'] - c0) * 1e3:.1f} mm -> anchored {np.linalg.norm(xy - c0) * 1e3:.2f} mm")
+xy2, n2, nu2 = anchored_center(f, ya, ext, np.array([0.1, 0.1]), None)
+ok &= check("occluded, no edge evidence", n2 == 0 and nu2 == 1, "unresolved axis reported, not anchored")
 # 3. yaw ambiguity for a 10 x 6 rect near 45 deg
 yaw = math.radians(50)
 P = box_cloud(np.array([0.5, 0.1]), yaw, size=(0.10, 0.06, 0.04))

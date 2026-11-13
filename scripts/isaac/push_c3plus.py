@@ -255,6 +255,7 @@ class PerceptionSource:
         self.hint, self.z, self.sel, self.t_reset = np.asarray(hint_xy, float), z_obj, None, -1.0
         self.last = None
         self.stats = dict(no_track=0, reselect=0, used=0)
+        self.reselect_r = 0.15
         node.create_subscription(Odometry, "/perception/tracks", self._on, 50)
 
     def _on(self, m):
@@ -277,11 +278,16 @@ class PerceptionSource:
     def update(self, o=None):
         tr = self.fresh()
         if self.sel not in tr:
+            # lost (occluded in contact, or the tracker re-created it under a new id): nearest fresh track to the last
+            # estimate within reselect_r. The first smoke (2026-11-13) only allowed 5 cm and then returned the stale
+            # pose for 40 s: the box had moved further while hidden, so the planner pushed a frozen box.
             ref = self.hint if self.sel is None or self.last is None else self.last[0][:2]
             cand = sorted(tr, key=lambda k: np.linalg.norm(tr[k][1] - ref))
-            if cand and (self.sel is None or np.linalg.norm(tr[cand[0]][1] - ref) < 0.05):
+            if cand and (self.sel is None or np.linalg.norm(tr[cand[0]][1] - ref) < self.reselect_r):
                 if self.sel is not None:
                     self.stats["reselect"] += 1
+                    self.stats["reselect_d_max"] = max(self.stats.get("reselect_d_max", 0.0),
+                                                       float(np.linalg.norm(tr[cand[0]][1] - ref)))
                 self.sel = cand[0]
         if self.sel in tr:
             _, xy, yaw, v, w, _ = tr[self.sel]
@@ -324,7 +330,8 @@ def start_perception(cfg_path, out, seed, table_z, table_xy):
     procs.append(subprocess.Popen([os.path.join(exe, "object_tracker"), "--ros-args", "-p", "use_sim_time:=true",
                                    "-p", f"config:={cfg_path}", "-p", f"table_z:={table_z}",
                                    "-p", f"table_lo:={lo}", "-p", f"table_hi:={hi}",
-                                   "-p", f"debug_log:={os.path.join(out, 'perception_meas.jsonl')}"],
+                                   "-p", f"debug_log:={os.path.join(out, 'perception_meas.jsonl')}"]
+                                  + (["-p", f"dump_dir:={os.path.join(out, 'clouds')}"] if os.environ.get("PERC_DUMP") else []),
                                   stdout=log, stderr=subprocess.STDOUT))
     print(f"push_c3plus: perception started (cameras {names}) -> {log.name}", flush=True)
     return procs
@@ -801,10 +808,10 @@ def main():
                 tj["clutter"].append(cp_ if cp_ is not None else np.zeros((0, 3)))
                 po = (getattr(obs, "last", None) if a.obs_source == "perception" else
                       (obs.meas[1], obs.meas[3], obs.v, obs.w) if obs.active and obs.meas is not None else None)
-                if po is not None:                                         # what the planner saw (3a / 3b)
-                    tj["obs_obj"].append(np.array(po[0]))
-                    tj["obs_yaw"].append(float(2 * np.arctan2(po[1][3], po[1][0])))
-                    tj["obs_v"].append(np.array(po[2]))
+                if obs.active:                     # what the planner saw (3a / 3b); NaN rows keep it aligned with t
+                    tj["obs_obj"].append(np.array(po[0]) if po is not None else np.full(3, np.nan))
+                    tj["obs_yaw"].append(float(2 * np.arctan2(po[1][3], po[1][0])) if po is not None else np.nan)
+                    tj["obs_v"].append(np.array(po[2]) if po is not None else np.full(3, np.nan))
                 next_tj = t + a.traj_dt
     log_fh.close()
     np.savez(os.path.join(a.out, "traj.npz"), **{k: np.array(v) for k, v in tj.items()})

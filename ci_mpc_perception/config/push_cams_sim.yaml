@@ -2,9 +2,10 @@
 # wrist_mount_2x_gemini_sim.yaml) + a STATIC ZED that sees the table and the robot (user, 2026-11-13).
 # Read by scripts/isaac/wrist_camera.py (Isaac side, --camera-config) and by ci_mpc_perception object_tracker /
 # depth_noise (ROS side).
-# ZED model: ZED 2i (confirmed by the user 2026-11-13). Still assumed: the 2.1 mm lens (110 x 70 deg at 16:9; the 4 mm
-# option is 72 x 44 deg) and the mount pose: HD720 rendered at 960 x 540, about 1 m from the table centre, opposite the
-# robot and to its left, looking down at ~40 deg. Replace by the real pose (calibration) once mounted.
+# ZED: ZED 2i S/N 36829049, 4 mm lens, read from the camera's factory calibration (2026-11-13, SDK 5.3): HD720 fx 959.8 px
+# (HFOV 67.4 deg), baseline 120.1 mm. Rendered at 960 x 540 (same FOV). Mount pose still ASSUMED (not mounted yet):
+# 1.2 m from the box, opposite the robot and to its left; whole 0.6 x 0.8 m table in view, box ~62 px wide.
+# Replace by the calibrated pose once mounted.
 mount:
   parent_frame: fr3_hand
   mesh: /home/njohnson/franka_ros2_ws/src/ci_mpc/ci_mpc_perception/meshes/wrist_mount_2x_gemini.stl
@@ -44,16 +45,16 @@ depth_noise:
 # Static cameras in the world (= robot base) frame. eye / target [m]; image x is horizontal (up = world +z).
 static_cameras:
   - name: zed
-    eye: [1.20, 0.45, 0.90]
-    target: [0.55, 0.0, 0.20]
+    eye: [1.30, 0.40, 1.00]
+    target: [0.50, 0.0, 0.20]
     width: 960
     height: 540
-    hfov_deg: 110.0
+    hfov_deg: 67.4
     near: 0.3
     far: 3.0
     rate: 30.0
-    depth_noise:                  # ZED 2i: 120 mm baseline; neural depth assumed ~0.15 px disparity std at 1280 px
-      baseline: 0.12
+    depth_noise:                  # ZED 2i: 120.1 mm baseline (calibration); disparity std 0.15 px at 1280 px ASSUMED
+      baseline: 0.1201
       disparity_std_px: 0.15
       edge_holes_px: 2
       edge_jump: 0.02
