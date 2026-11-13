@@ -18,12 +18,12 @@ Read this before starting work (and before re-investigating something "new").
   (src-5d): cam1 [-85.9, 66.9, 20.1] mm, cam2 [82.0, -69.5, 19.4] mm. That is 8-13 mm from CAD (the colour sensor is off the
   body centre); view dirs within 1.5 deg of CAD. Final values come at the end of the robot session; merge then.
 
-- **2026-11-13 ~16:35 (src-5d): board calibration + hold ringing, robot session still open.** ZED pose in base:
-  `~/ci_mpc_runs/real/mpc_free/boardcal_1554/zed_static_camera.yaml` (1 placement, no hold-out bias yet). Wrist
-  hand-eye 2.9-4.1 mm (not saved to config): next = kinematic calibration with more poses. Controller candidate:
-  rotational_damping_scale 1.0 (halves hold ringing, entry below); repeat once before adopting. Log entry "2026-11-13
-  afternoon (src-5d)".
-
+- **2026-11-13 ~17:50 (src-5d): robot session ENDED (src-f0 told).** Wrist Geminis calibrated and SAVED:
+  `ci_mpc_perception/config/wrist_gemini_handeye.yaml` = hand-eye (flange frame) + FR3 joint offsets (REQUIRED in FK);
+  held-out 0.4-1.5 mm, camera_1 vs camera_2 0.7-1.1 mm. ZED was bumped: best pose after it =
+  `~/ci_mpc_runs/real/mpc_free/boardcal_1721/zed_static_camera_kin.yaml` (HD2K, ~2 mm hold-out). Next: `zedcal` x3-4
+  at HD720 (ZED untouched, ZEDCAL_WITH), then refit offsets + hand-eye on all placements; user to activate Desk profile
+  v2 (3 mm plate). Hold ringing 3.3-4 Hz parked (1/3 of views skipped). Log entry "2026-11-13 afternoon (src-5d)".
 - **2026-11-13 afternoon: camera-fed C3+ (3b-1) smoke tests: 0/2, 0/2, 1/2; GT control on the same 2 goals 2/2
   (18.3 / 29.4 s). The planner is not the problem; the tracker's systematic errors in contact are.** PAUSED 14:25 for
   the src-5d boardcal robot session (obs batch + smoke 4 killed by PID, `obs/max_parallel` 0; resume: set it to 2 and
