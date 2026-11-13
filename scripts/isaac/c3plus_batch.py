@@ -115,6 +115,13 @@ CONFIG_ENV["D+clutterM1"] = P20
 CAMS = os.path.join(ROOT, "ci_mpc_perception/config/push_cams_sim.yaml")
 CONFIGS["D+cam"] = DEFAULT + ["--obs-source", "perception", "--perception-config", CAMS]
 CONFIG_ENV["D+cam"] = dict(P20, CAMERA_CONFIG=CAMS, CAMERA_NO_RENDER="")
+# tracker on the static ZED only (smoke 5, 2026-11-13: 2/2 vs 1/2 with the wrist pair fused in)
+CONFIGS["D+camZ"] = CONFIGS["D+cam"]
+CONFIG_ENV["D+camZ"] = dict(CONFIG_ENV["D+cam"], PERC_CAMERAS="zed")
+# ... with the ZED at its real calibrated pose (src-5d boardcal_1721, preliminary; 17 deg grazing view)
+CAMS_ZR = os.path.join(ROOT, "ci_mpc_perception/config/push_cams_sim_zedreal.yaml")
+CONFIGS["D+camZr"] = DEFAULT + ["--obs-source", "perception", "--perception-config", CAMS_ZR]
+CONFIG_ENV["D+camZr"] = dict(P20, CAMERA_CONFIG=CAMS_ZR, CAMERA_NO_RENDER="", PERC_CAMERAS="zed")
 
 
 def seed_extra(c, s):
@@ -142,6 +149,8 @@ def main():
     ap.add_argument("--seeds", type=int, nargs="+", default=[0, 1, 2, 3, 4])
     ap.add_argument("--configs", nargs="+", default=list(CONFIGS))
     ap.add_argument("--cpus", default="", help="taskset CPU list for the Isaac runs (e.g. 0-15 next to a pinned queue)")
+    ap.add_argument("--domain-base", type=int, default=60, help="ROS_DOMAIN_ID = base + slot (another batch next to "
+                    "this one needs a different base)")
     ap.add_argument("--job-timeout", type=float, default=5400.0, help="wall seconds per run")
     a = ap.parse_args()
     out = os.path.abspath(os.path.expanduser(a.out))
@@ -195,7 +204,7 @@ def main():
             os.makedirs(rd, exist_ok=True)
             xargs, xenv = seed_extra(c, s)
             common = COMMON[2:] if xargs else COMMON      # per-seed --goal-seq replaces --goals-from configs_combo
-            env = dict(os.environ, **{**ENV, **CONFIG_ENV.get(c, {}), **xenv}, ROS_DOMAIN_ID=str(60 + slot),
+            env = dict(os.environ, **{**ENV, **CONFIG_ENV.get(c, {}), **xenv}, ROS_DOMAIN_ID=str(a.domain_base + slot),
                        LOG=os.path.join(rd, "isaac.log"))
             cmd = (["taskset", "-c", a.cpus] if a.cpus else []) + [os.path.join(HERE, "run_impedance_test.sh"), "--out", rd,
                                                                     "--seed", str(s), *common, *CONFIGS[c], *xargs]
