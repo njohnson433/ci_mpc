@@ -123,12 +123,69 @@ def board_by_cam(model, k, ci, Tec, delta, T0):
     return T, np.array(per)
 
 
+def zed_only(a, runs):
+    """Fixed wrist calibration: each run's board from the wrist cameras (FK with the joint offsets), ZED pose fitted on
+    all runs, and every run held out once (ZED fitted on the others vs the wrist board)."""
+    import yaml
+    cfg = yaml.safe_load(open(a.calib))
+    off = np.array(cfg["joint_offsets_rad"], float)[JOFF]
+    serials = runs[0].get("serials", {})
+    fixed = bc.load_handeye(a.calib, serials)
+    cams = sorted(fixed)
+    arm = pik.Arm(ee_profile=runs[0]["profile"])
+    m = Model(runs, cams, arm, False)
+    Tec = [fixed[c] for c in cams]
+    boards = []
+    for k, r in enumerate(runs):
+        T0 = bc.board_init(r, cams, fixed)
+        by = [board_by_cam(m, k, ci, Tec, off, T0) for ci in range(len(cams))]
+        ok = [b for b in by if b[0] is not None]
+        P = np.mean([bc.tf(b[0], bc.OBJ) for b in ok], 0)  # wrist board corners (mean over cameras)
+        # rigid board pose through those corners (Kabsch) for the ZED fit
+        A_, B_ = bc.OBJ - bc.OBJ.mean(0), P - P.mean(0)
+        U, _, Vt = np.linalg.svd(B_.T @ A_)
+        Rb = U @ np.diag([1, 1, np.sign(np.linalg.det(U @ Vt))]) @ Vt
+        boards.append(bc.Tmat(Rb, P.mean(0) - Rb @ bc.OBJ.mean(0)))
+        msg = f"{os.path.basename(a.runs[k])}: wrist board from " + ", ".join(
+            f"{cams[ci]} ({len(b[1])} img, scatter {np.sqrt((b[1] ** 2).mean()) * 1000:.2f} mm)" for ci, b in enumerate(by)
+            if b[0] is not None)
+        if len(ok) == 2:
+            msg += f"; camera_1 vs camera_2 rms {bc.corner_diff(ok[0][0], ok[1][0])['rms_mm']:.2f} mm"
+        print(msg, flush=True)
+    T_bz, zr = bc.zed_fit(runs, boards, range(len(runs)))
+    print(f"ZED pose (all {len(runs)} placements): t {np.round(T_bz[:3, 3], 4).tolist()} m, reprojection {zr:.3f} px")
+    out = {"T_base_zed_optical": T_bz.tolist(), "reproj_px": zr, "heldout": []}
+    for k in range(len(runs)):
+        others = [j for j in range(len(runs)) if j != k]
+        if not others:
+            break
+        T_k, _ = bc.zed_fit([runs[j] for j in others], [boards[j] for j in others], range(len(others)))
+        d = bc.corner_diff(T_k @ runs[k]["zed"]["T_zb"], boards[k])
+        out["heldout"].append({"run": a.runs[k], **d})
+        print(f"  HOLD-OUT {os.path.basename(a.runs[k])}: ZED vs wrist board bias {d['mean_offset_mm']} mm (base x/y/z), "
+              f"rms {d['rms_mm']:.2f}, in-plane |bias| {np.linalg.norm(d['mean_offset_mm'][:2]):.2f} mm", flush=True)
+    rows = ",\n".join("        [" + ", ".join(f"{v: .6f}" for v in row) + "]" for row in T_bz)
+    o = a.out or os.path.join(a.runs[-1], "zed_static_camera_kin.yaml")
+    ho = max((np.linalg.norm(h["mean_offset_mm"][:2]) for h in out["heldout"]), default=float("nan"))
+    open(o, "w").write(f"# kin_calib.py --calib {a.calib} {' '.join(a.runs)}\n# ZED 2i left rectified optical frame "
+                       f"(z fwd, x right, y down) in the robot base frame; wrist chain with joint offsets.\n"
+                       f"# reprojection {zr:.3f} px; worst hold-out in-plane bias {ho:.2f} mm\n"
+                       f"static_cameras:\n  - name: zed\n    T_base_optical:\n      [\n{rows}\n      ]\n")
+    json.dump(out, open(o.replace(".yaml", ".json"), "w"), indent=1)
+    print(f"-> {o}")
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("runs", nargs="+")
     ap.add_argument("--out", default="")
+    ap.add_argument("--calib", default="", help="ZED-only mode: saved wrist_gemini_handeye.yaml (hand-eye + joint "
+                    "offsets, fixed); runs = placements seen by the SAME (unmoved) ZED")
     a = ap.parse_args()
     runs = [load(r) for r in a.runs]
+    if a.calib:
+        return zed_only(a, runs)
     cams = sorted({c for r in runs for c in r["cams"]})
     arm = pik.Arm(ee_profile=runs[0]["profile"])
     report = {"runs": a.runs, "models": {}}

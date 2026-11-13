@@ -1305,6 +1305,13 @@ cameras: hand version 0.973 kg, no-hand 0.243 kg). Session presets: boardcal / b
   model errors, but they generalise to the new placement). Only camera_2 tested held-out (partial B has 1 camera_1
   image); ZED numbers invalid (ZED bumped during B, board centre shifted ~5 mm in its view). Next: one full run at a
   new placement (both cameras, both folds), then save offsets + hand-eye, then zedcal x2 for the moved ZED.
+- **Wrist calibration SAVED (17:40): ci_mpc_perception/config/wrist_gemini_handeye.yaml = hand-eye (flange frame) +
+  FR3 joint offsets j2-j6 +14.1 / +9.1 / +3.4 / +17.4 / -3.9 mrad (consumers: FK_flange(q + offsets) * T_ee_cam).**
+  Three placements (boardcal_1647 / 1657 partial / 1721 at (0.451, -0.174), yaw 140), every one held out once:
+  hand-eye only: scatter 1.9-5.7 mm, camera_1 vs camera_2 2.6-3.8 mm; with offsets: scatter 0.4-1.5 mm, camera_1 vs
+  camera_2 **0.72 / 1.14 mm**; fit 3.08 -> 0.85 px; offsets reproduce across folds (2-run fit +12.2/+10.0/+3.1/+17.3/
+  -4.3). Run 1721: 8/42 poses still ringing after 7 s (4-10 mrad, skipped). ZED after the bump, corrected chain, run
+  1721 only: t (1.140, 0.464, 0.490) m, 0.23 px (boardcal_1721/zed_static_camera_kin.yaml; hold-out pending).
 - **Bracket plate between flange and hand is 3 mm (user), not 8 mm** (the sim config's hand_spacer 0.008 /
   fr3_spacer8.urdf came from misreading the STEP: the +-8 mm is a sleeve around the flange; the centre plate is thin).
   Desk profile regenerated: desk_ee_hand_2x_gemini_v2 (TCP 106.4 mm, CoM z 29.2 mm, 0.973 kg). The calibration is in
