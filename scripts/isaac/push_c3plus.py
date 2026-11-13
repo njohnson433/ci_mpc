@@ -331,10 +331,13 @@ def start_perception(cfg_path, out, seed, table_z, table_xy):
     names = [k["name"] for k in cfg.get("cameras", [])] + [k["name"] for k in cfg.get("static_cameras", [])]
     log = open(os.path.join(out, "perception.log"), "w")
     procs = []
+    # one BLAS / OpenMP thread per node: numpy's threaded BLAS ran object_tracker at 1133 % CPU on small matrices
+    # (2026-11-13; same finding as the push solver on 2026-10-30), load 99 on 32 cores
+    env = dict(os.environ, OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1", MKL_NUM_THREADS="1")
     for i, n in enumerate(names):
         procs.append(subprocess.Popen([os.path.join(exe, "depth_noise"), "--ros-args", "-r", f"__node:=depth_noise_{n}",
                                        "-p", "use_sim_time:=true", "-p", f"config:={cfg_path}", "-p", f"camera:={n}",
-                                       "-p", f"seed:={seed * 10 + i}"], stdout=log, stderr=subprocess.STDOUT))
+                                       "-p", f"seed:={seed * 10 + i}"], stdout=log, stderr=subprocess.STDOUT, env=env))
     lo = [0.5 - table_xy[0] / 2, -table_xy[1] / 2]
     hi = [0.5 + table_xy[0] / 2, table_xy[1] / 2]
     procs.append(subprocess.Popen([os.path.join(exe, "object_tracker"), "--ros-args", "-p", "use_sim_time:=true",
@@ -344,7 +347,7 @@ def start_perception(cfg_path, out, seed, table_z, table_xy):
                                   + (["-p", f"dump_dir:={os.path.join(out, 'clouds')}",
                                       "-p", f"dump_every:={int(os.environ.get('PERC_DUMP_EVERY', '15'))}"]
                                      if os.environ.get("PERC_DUMP") else []),
-                                  stdout=log, stderr=subprocess.STDOUT))
+                                  stdout=log, stderr=subprocess.STDOUT, env=env))
     print(f"push_c3plus: perception started (cameras {names}) -> {log.name}", flush=True)
     return procs
 

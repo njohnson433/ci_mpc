@@ -5,6 +5,30 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+- **2026-11-13 afternoon: camera-fed C3+ (3b-1) smoke tests: 0/2, 0/2, 1/2; GT control on the same 2 goals 2/2
+  (18.3 / 29.4 s). The planner is not the problem; the tracker's systematic errors in contact are.** PAUSED 14:25 for
+  the src-5d boardcal robot session (obs batch + smoke 4 killed by PID, `obs/max_parallel` 0; resume: set it to 2 and
+  restart `c3plus_batch.py --out ~/ci_mpc_runs/isaac_c3plus/obs --configs D+box D+obsL D+obsV D+obsN2 D+obsCAM
+  D+obsN5 --parallel 2`, skips done runs; then rerun `~/ci_mpc_runs/isaac_c3plus/cam_smoke4/run.sh`).
+  - **3a so far (seed 0 all configs + D+box s1, D+obsL s1 killed): every run 10/10**, incl. N5 (5 mm / 5 deg noise) and
+    CAM (2 mm, 100 ms, 15 Hz, fd velocity): the planner tolerates random error well; what breaks it is systematic.
+  - Smoke 1 (0/2): wrist cameras -40 mm biased (fingers hide the FAR side; old anchoring kept the wrong edge), planner
+    saw a stale pose 40 s (5 cm reselect). Smoke 2 (0/2): box never moved; yaw 90 deg off 49 % (a cut top face gives a
+    rotated min-area rect; the square box's quadrant is unobservable) -> pusher stuck on top of the box. Smoke 3 (1/2,
+    goal 1 2.8 mm): goal 0 lost to a yaw-gate lock-out (457 gated, 54 deg off) and the box track latching onto the
+    forearm 30 cm away. Fixes, each committed: edge-support anchoring, footprint association, oversize / sliver
+    rejection, yaw gate + reseat, 3 s track survival with a box-sized widened gate, duplicate merge, arm-link capsule
+    mask, yaw unwrap mod object symmetry in `PerceptionSource` (from the known reset yaw), wrist full-view-only option,
+    one BLAS thread per perception node (tracker ran at 1133 % CPU, load 99: earlier smokes ran on an overloaded box).
+  - Offline replay (`scripts/perception_replay.py RUN --track`, needs ROS python for pinocchio): smoke 2 1.1 / 6.5 mm,
+    yaw (mod 90) p90 0.9 deg; smoke 3 (box actually pushed) 4.2 / 22.5 mm, yaw > 10 deg 17 % - but the dumps are ~2 Hz per
+    camera, too coarse for a moving box; smoke 4 dumps at 10 Hz (`PERC_DUMP_EVERY=3`).
+  - ZED 2i S/N 36829049 has the 4 mm lens (fx 959.8 @ HD720, baseline 120.1 mm); sim updated, mount pose assumed. The
+    board calibration of the ZED pose in base (+ both wrist Gemini hand-eye) is src-5d's (handed over); it will hand back
+    a `T_base_optical` for `static_cameras: zed`, which sim + tracker already read.
+  - GPU rule: 2 batch runs + 1 camera smoke (3 cameras rendering) is the max next to the foreign 12.6 GB job; a 4th
+    instance OOMed (smoke 4 first try).
+
 - **2026-11-13: scope = box pushing on the table only (user); camera-fed planner = perception stage 3b-1 (code done,
   Isaac smoke test pending).** Clutter / router / multi-object / T-L shape work parked (queued Tc/Lc/boxc + clutterRxy
   dropped; the 11-09 queue had died at 21:15 mid-clutter batch, cause not checked).
