@@ -1293,8 +1293,10 @@ cameras: hand version 0.973 kg, no-hand 0.243 kg). Session presets: boardcal / b
   calibration poses, one lever each (ringtest_1614/1619/1625/1630): **rotational_damping_scale 0.65 -> 1.0: mean 0.63,
   max 3.87 mrad, slowest settle 1.0 s (base 2.5-2.8 s), no 25-60 Hz buzz (j5 dq 0.37 vs 0.45-0.47)**;
   friction_scale_rest 0.5 -> 0: worse (mean 1.53, max 14.1, 6 never still: rest compensation helps). Near home all
-  variants settle in <= 0.5 s (test insensitive there). Candidate: rotational_damping_scale 1.0 in
-  real_robot_controllers.yaml (n = 1 run; repeat before adopting; the MPC's own D in mpc_real.yaml is unaffected).
+  variants settle in <= 0.5 s (test insensitive there). **V1 repeat (ringtest_1640) did NOT replicate: mean 1.03,
+  max 6.42 mrad, 7 holds > 1 mrad, 4 never still = inside the baseline spread** (worst poses 10/20/24 still a bit
+  lower, 2.8-3.5 vs 4.3-6.8). Not adopted; controller tuning parked (user, 2026-11-13: camera calibration first). The
+  ring metric is noisy at n = 26 holds: next time >= 2 runs per variant.
 
 ### 2026-11-04: MuJoCo assembly tasks: IndustReal + Factory peg/hole (24) and Factory M16 nut/bolt (`mujoco_assembly/`)
 - **Why:** more held-out assembly geometry for MuJoCo (user asked for IndustReal, Factory, FMB). Sim only, no robot.

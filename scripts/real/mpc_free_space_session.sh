@@ -207,7 +207,17 @@ if [ "$PRESET" = boardcal ] || [ "$PRESET" = zedcal ] || [ "$PRESET" = boardguid
     [ -f "$HANDEYE_CFG" ] || { echo "zedcal: no saved hand-eye $HANDEYE_CFG: run boardcal first"; exit 1; }
     PLAN_ARGS=(--plan auto:5 --handeye "$HANDEYE_CFG" --serials "$D/gemini_serials.txt")
     SOLVE_ARGS=(--fixed-handeye "$HANDEYE_CFG")
-  elif [ -n "$BOARD_XY" ]; then  # BOARD_XY=x,y[,yaw_deg[,per_cam]]; PLAN_HANDEYE=<rough hand-eye yaml> (optional)
+  elif [ -n "$BOARD_XY" ]; then  # BOARD_XY=x,y[,yaw_deg[,per_cam]] or zed[:per_cam]; PLAN_HANDEYE=<rough hand-eye>
+    if [[ "$BOARD_XY" == zed* ]]; then  # locate the board with the ZED (ZED_POSE: its pose in base)
+      PER=${BOARD_XY#zed}; PER=${PER#:}
+      sg zed -c "env -u PYTHONPATH python3 -u $HERE/zed_capture.py --out $D/zed_find --count 4" > "$LOG/zed_find.log" 2>&1
+      BOARD_XY=$(env -u PYTHONPATH python3 "$HERE/board_calib.py" --board-from-zed "$D/zed_find" \
+        --zed-pose "${ZED_POSE:?set ZED_POSE=<zed_static_camera.yaml>}" 2>>"$LOG/zed_find.log") \
+        || { echo "ZED could not locate the board:"; tail -3 "$LOG/zed_find.log"; exit 1; }
+      tail -1 "$LOG/zed_find.log"
+      [ -n "$PER" ] && BOARD_XY="$BOARD_XY,$PER"
+      echo "--- board from the ZED: BOARD_XY=$BOARD_XY"
+    fi
     PLAN_ARGS=(--plan "xy:$BOARD_XY" --serials "$D/gemini_serials.txt")
     [ -n "$PLAN_HANDEYE" ] && PLAN_ARGS+=(--handeye "$PLAN_HANDEYE")
     SOLVE_ARGS=(--save-handeye "$HANDEYE_CFG")

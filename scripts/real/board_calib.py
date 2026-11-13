@@ -129,7 +129,7 @@ def detect(img):
 
 
 # ---------------------------------------------------------------- planning
-def plan(board_xy, per_cam, table_z=0.0, margin=0.08, box=0.35, seed=0, cams=None, board_yaw=None, p_home=None,
+def plan(board_xy, per_cam, table_z=0.0, margin=0.15, box=0.35, seed=0, cams=None, board_yaw=None, p_home=None,
          r_home=None):
     """Wrist set-points (TCP position + world rotation) where a camera sees the whole board.
     cams: EE-T-cam per camera (default: nominal mount); board_yaw: board x axis in base [rad] (default: either way)."""
@@ -705,8 +705,27 @@ def main():
                    "camera_1-vs-camera_2 rms are below this [mm]")
     p.add_argument("--same-board", action="store_true", help="the runs are ONE board placement (board not moved "
                    "between them, e.g. camera_1 in one boardguide run, camera_2 in the next): merged before the solve")
+    p.add_argument("--board-from-zed", default="", help="ZED frames dir (zed_capture.py): print the board centre in "
+                   "base as 'x,y,yaw_deg' using --zed-pose (for BOARD_XY=zed)")
+    p.add_argument("--zed-pose", default="", help="zed_static_camera.yaml or board_calib.json with T_base_zed_optical")
     p.add_argument("--selftest", action="store_true")
     a = p.parse_args()
+    if a.board_from_zed:
+        import contextlib
+        with contextlib.redirect_stdout(sys.stderr):  # stdout = only the result line (read by the session script)
+            z = load_zed(a.board_from_zed)
+        if z is None:
+            sys.exit("ZED does not see the whole board")
+        if a.zed_pose.endswith(".json"):
+            T_bz = np.array(json.load(open(a.zed_pose))["T_base_zed_optical"])
+        else:
+            import yaml
+            T_bz = np.array(yaml.safe_load(open(a.zed_pose))["static_cameras"][0]["T_base_optical"])
+        T = T_bz @ z["T_zb"]
+        ctr = tf(T, BOARD_CENTRE[None])[0]
+        print(f"{ctr[0]:.3f},{ctr[1]:.3f},{np.degrees(np.arctan2(T[1, 0], T[0, 0])):.1f}")
+        print(f"board from ZED: centre {np.round(ctr, 3).tolist()} m, normal z {T[2, 2]:+.2f}", file=sys.stderr)
+        return 0
     if a.selftest:
         return selftest()
     if a.plan:
