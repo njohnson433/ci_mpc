@@ -639,12 +639,27 @@ def main():
 
     from controller_manager_msgs.srv import ListControllers
 
-    def ros2_control(name):
-        r = subprocess.run(["ros2", "control", "load_controller", "--set-state", "active", name],
-                           capture_output=True, text=True, timeout=120)
-        out = (r.stdout + r.stderr).strip()
-        print(f"push_c3plus: load {name}: {out[-200:]}", flush=True)
-        return r.returncode == 0 and "rror" not in out
+    def ros2_control(name, tries=3):
+        # retried: 2 of ~40 batch runs on 2026-11-13 failed the first joint_state_broadcaster load right after
+        # "Controller Manager up" ("Error loading controller"), both while another Isaac instance was ending
+        for k in range(tries):
+            r = subprocess.run(["ros2", "control", "load_controller", "--set-state", "active", name],
+                               capture_output=True, text=True, timeout=120)
+            out = (r.stdout + r.stderr).strip()
+            print(f"push_c3plus: load {name} (try {k + 1}): {out[-200:]}", flush=True)
+            if r.returncode == 0 and "rror" not in out:
+                return True
+            if "already" in out:          # loaded by the failed attempt: activate it
+                r = subprocess.run(["ros2", "control", "set_controller_state", name, "active"],
+                                   capture_output=True, text=True, timeout=120)
+                out = (r.stdout + r.stderr).strip()
+                print(f"push_c3plus: activate {name}: {out[-200:]}", flush=True)
+                if r.returncode == 0 and "rror" not in out:
+                    return True
+            t_ = time.time()
+            while time.time() - t_ < 5.0:
+                rclpy.spin_once(node, timeout_sec=0.1)
+        return False
 
     cli = node.create_client(ListControllers, "/controller_manager/list_controllers")
     if not cli.wait_for_service(timeout_sec=600) or not ros2_control("joint_state_broadcaster"):
