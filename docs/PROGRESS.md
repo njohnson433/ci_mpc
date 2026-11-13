@@ -5,6 +5,16 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-13 hand spacer 3 mm, not 8 mm (pending switch)
+- User via src-5d: the bracket plate between flange and hand is 3 mm. The 8 mm came from misreading the STEP, where the
+  ±8 mm is a sleeve around the flange. The sim (hand_spacer 0.008, fr3_spacer8.urdf) puts the hand/TCP 5 mm too far out.
+- Ready, not yet the default: ~/ci_mpc_assets/fr3_spacer3.urdf, controller_configs/isaac_sim_controllers_spacer3{,_posture20}.yaml
+  (make_spacer_urdf.py now names its outputs by spacer mm).
+- Plan: finish the 3a obs batch on 8 mm (one geometry per ablation), then change wrist_mount_2x_gemini_sim.yaml +
+  push_cams_sim.yaml hand_spacer 0.003, the batch CONFIG_ENV / ENV configs, and the URDF defaults in object_tracker.py,
+  push_c3plus.py and perception_replay.py together. Then rerun GT D+box on 3 mm as the baseline for D+cam. Open question
+  to src-5d: do the camera positions in the hand frame change?
+
 - **2026-11-13 ~16:35 (src-5d): board calibration + hold ringing, robot session still open.** ZED pose in base:
   `~/ci_mpc_runs/real/mpc_free/boardcal_1554/zed_static_camera.yaml` (1 placement, no hold-out bias yet). Wrist
   hand-eye 2.9-4.1 mm (not saved to config): next = kinematic calibration with more poses. Controller candidate:
