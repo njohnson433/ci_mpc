@@ -56,12 +56,26 @@ def robot_mask(P, T_hand, margin=0.008):
     return m
 
 
-def object_points(P, table_z, table_lo, table_hi, T_hand=None, z_min=0.010, z_max=0.15):
+def capsule_mask(P, capsules):
+    """True for points within r of any segment (p0, p1, r): the arm links (smoke 3, 2026-11-13: the wrist / forearm came
+    within 15 cm of the table on far reaches and a hidden box track latched onto them, 30 cm off)."""
+    m = np.zeros(len(P), bool)
+    for p0, p1, r in capsules:
+        d = np.asarray(p1) - np.asarray(p0)
+        L2 = float(d @ d)
+        s = np.clip(((P - p0) @ d) / L2, 0.0, 1.0) if L2 > 1e-12 else np.zeros(len(P))
+        m |= np.linalg.norm(P - (np.asarray(p0) + s[:, None] * d), axis=1) < r
+    return m
+
+
+def object_points(P, table_z, table_lo, table_hi, T_hand=None, z_min=0.010, z_max=0.15, capsules=None):
     keep = ((P[:, 2] > table_z + z_min) & (P[:, 2] < table_z + z_max) & (P[:, 0] > table_lo[0]) & (P[:, 0] < table_hi[0])
             & (P[:, 1] > table_lo[1]) & (P[:, 1] < table_hi[1]))
     P = P[keep]
     if T_hand is not None and len(P):
         P = P[~robot_mask(P, T_hand)]
+    if capsules and len(P):
+        P = P[~capsule_mask(P, capsules)]
     return P
 
 
@@ -180,6 +194,7 @@ class Track:
         self.last_seen = t
         self.n_meas = 1
         self.dropped_late = 0
+        self.gated = []                 # consecutive yaw-gated measurements (aligned yaw)
 
     @staticmethod
     def _predict(x, P, dt, q_acc):
@@ -269,7 +284,7 @@ class Tracker:
         loc = (f["face"][:, :2] - x[:2]) @ np.array([[c, -s_], [s_, c]])
         return float(np.mean(np.all(np.abs(loc) < size / 2 + self.inside_margin, axis=1)))
 
-    def step(self, t, fits, R_cam, cam=""):
+    def step(self, t, fits, R_cam, cam="", full_only=False):
         """fits: fit_top() results of one camera frame at stamp t; R_cam: 3x3 measurement noise (x, y, yaw).
         Association: a fit whose visible top-face points lie inside a track's predicted footprint belongs to it (works
         for partial views, whose raw centre can be 5 cm off: smoke 2 re-created the box track 333 times in 126 s with a
@@ -287,7 +302,9 @@ class Tracker:
                     d = min(d, 0.0)            # footprint match wins over any centre-distance match
                 # unseen > 0.3 s (occluded in contact): wider gate, so the box keeps its track (yaw history, sizes)
                 # instead of a new one that starts its yaw in [-45, 45) deg (smoke 2 replay: re-created track spun)
-                if t - tr.last_seen > 0.3:
+                ts_ = next(iter(tr.size_cam.values()), None)
+                box_sized = ts_ is not None and bool(np.all(np.abs(np.sort(f["ext"]) - np.sort(ts_)) < 0.015))
+                if t - tr.last_seen > 0.3 and box_sized:
                     d -= 0.06
                 if d < bd:
                     best, bd = tid, d
@@ -319,10 +336,33 @@ class Tracker:
                                                   short_tol=0.006 if size is not None else 0.012)
             if size is None and any_size is not None and bool(np.any(ext < any_size - 0.012)):
                 full = False
+            if full_only and (n_anch or n_unres or not full):
+                # wrist cameras: the fingers hide part of the box in contact and partial views stay 20-30 mm off even
+                # after anchoring (smoke 3 replay); use them only when they see the whole top face
+                tr.last_seen = max(tr.last_seen, t)
+                self.stats["partial_dropped"] = self.stats.get("partial_dropped", 0) + 1
+                used.add(best)
+                continue
             R = R_cam.copy()
             if abs(wrap(yaw - yaw_pred)) > self.yaw_gate:
-                R[2, 2] = 1e2                      # yaw jump: position only
-                self.stats["yaw_gated"] += 1
+                tr.gated.append(yaw)
+                g = np.array(tr.gated[-6:])
+                gm = math.atan2(np.mean(np.sin(4 * g)), np.mean(np.cos(4 * g))) / 4   # mean mod 90 deg
+                spread = np.max(np.abs(((g - gm) + np.pi / 4) % (np.pi / 2) - np.pi / 4))
+                if len(tr.gated) >= 6 and spread < math.radians(5):
+                    # the prediction drifted and the gate locks out every correct measurement (smoke 3: 457 gated,
+                    # planner yaw 54 deg off): re-seat the yaw on the agreeing measurements
+                    tr.x[2] = wrap(yaw_pred + (((gm - yaw_pred) + np.pi / 4) % (np.pi / 2) - np.pi / 4))
+                    tr.x[5] = 0.0
+                    tr.P[2, 2], tr.P[5, 5] = 1e-2, 1e-2
+                    tr.pending = [(tm, np.array([z_[0], z_[1], tr.x[2]]), Rm) for tm, z_, Rm in tr.pending]
+                    tr.gated = []
+                    self.stats["yaw_reseat"] = self.stats.get("yaw_reseat", 0) + 1
+                else:
+                    R[2, 2] = 1e2                  # yaw jump: position only
+                    self.stats["yaw_gated"] += 1
+            else:
+                tr.gated = []
             if n_anch:
                 R[:2, :2] *= 4.0                   # anchored centres are less certain
             if n_unres:

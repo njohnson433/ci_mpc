@@ -30,6 +30,21 @@ def main():
     z = np.load(os.path.join(a.run, "traj.npz"), allow_pickle=True)
     t, obj, yaw = z["t"], z["obj"], z["yaw"]
     lo, hi = a.table[:2], a.table[2:]
+    caps_from_q = None
+    try:                         # dumps from before the arm mask: link capsules from the logged joints (needs pinocchio)
+        import pinocchio as pin
+        full = pin.buildModelFromUrdf(os.path.expanduser("~/ci_mpc_assets/fr3_spacer8.urdf"))
+        arm = [f"fr3_joint{i}" for i in range(1, 8)]
+        model = pin.buildReducedModel(full, [j for j in range(1, full.njoints) if full.names[j] not in arm], pin.neutral(full))
+        data = model.createData()
+        fids = [model.getFrameId(n) for n in ("fr3_link4", "fr3_link5", "fr3_link6", "fr3_link7", "fr3_hand")]
+
+        def caps_from_q(q):
+            pin.framesForwardKinematics(model, data, q)
+            pts = [data.oMf[f].translation.copy() for f in fids]
+            return [(p0, p1, 0.08) for p0, p1 in zip(pts[:-1], pts[1:])]
+    except ImportError:
+        print("(no pinocchio: replay without the arm-link mask for old dumps)")
     per = {}
     for f in sorted(glob.glob(os.path.join(a.run, "clouds", "*.npz"))):
         d = np.load(f)
@@ -41,7 +56,13 @@ def main():
         P = d["P"].astype(float)
         table = P[(np.abs(P[:, 2] - a.table_z) < 0.006) & (P[:, 0] > lo[0]) & (P[:, 0] < hi[0]) & (P[:, 1] > lo[1])
                   & (P[:, 1] < hi[1])]
-        Q = T.object_points(P, a.table_z, lo, hi, d["T_hand"])
+        if "capsules" in d:
+            caps = [(c[:3], c[3:6], c[6]) for c in d["capsules"]]
+        elif caps_from_q is not None and "q" in z:
+            caps = caps_from_q(z["q"][i])
+        else:
+            caps = None
+        Q = T.object_points(P, a.table_z, lo, hi, d["T_hand"], capsules=caps)
         fits = [g for g in (T.fit_top(c) for c in T.clusters(Q)) if g is not None and g["top"] > a.table_z + 0.015]
         for g in fits:
             g["edges"] = T.edge_support(g, table)
@@ -79,6 +100,9 @@ def main():
                   f"{np.median(ea[near]) * 1e3:.1f} mm (p90 {np.percentile(ea[near], 90) * 1e3:.1f})")
 
 
+FULL_ONLY = os.environ.get("FULL_ONLY", "1") == "1"
+
+
 def track_replay(run, per):
     """per: cam -> [(ts, gt xy, gt yaw, fits, _)] -> the Tracker on all cameras in stamp order (one target track)."""
     R = {"zed": np.diag([0.003 ** 2, 0.003 ** 2, 0.05 ** 2])}
@@ -87,7 +111,7 @@ def track_replay(run, per):
     tr = T.Tracker()
     pe, ye = [], []
     for ts, cam, (_, g, gy, fits, _) in ev:
-        tr.step(ts, fits, R.get(cam, Rw), cam=cam)
+        tr.step(ts, fits, R.get(cam, Rw), cam=cam, full_only=cam != "zed" and FULL_ONLY)
         if not tr.tracks:
             continue
         k = min(tr.tracks, key=lambda k: np.linalg.norm(tr.tracks[k].estimate()[1][:2] - g))
