@@ -133,6 +133,8 @@ CONFIGS["D+camZrSA"], CONFIG_ENV["D+camZrSA"] = CONFIGS["D+camZrS"], dict(CONFIG
 # + track hand-over (tracking.Tracker, active with anchor cams; the re-seat alone never fired: 34 new tracks in s0)
 CONFIGS["D+camZrSH"], CONFIG_ENV["D+camZrSH"] = CONFIGS["D+camZrS"], dict(CONFIG_ENV["D+camZrS"], PERC_ANCHOR="zed",
                                                                           TRACK_HANDOVER="1")
+# + yaw-rate limit in the planner's unwrap (1.5 rad/s): a 33 deg occluded-view transient moved the quadrant once
+CONFIGS["D+camZrSHY"], CONFIG_ENV["D+camZrSHY"] = CONFIGS["D+camZrSH"], dict(CONFIG_ENV["D+camZrSH"], PERC_YAW_RATE="1.5")
 
 
 def seed_extra(c, s):
