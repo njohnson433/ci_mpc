@@ -17,8 +17,13 @@ Read this before starting work (and before re-investigating something "new").
   dumps, open loop), so these are not validated live.
 - **smoke5, tracker on the ZED only (PERC_CAMERAS=zed): 2/2.** Goal 0 14.4 s, 4.2 mm; goal 1 42.4 s, 4.2 mm (GT control 18.3 /
   29.4 s). Live pos med/p90 5.4/46 mm, yaw p90 8.9 deg (smoke4: 12.4/161, 39 deg). The wrist cameras currently hurt.
-- Next: ZED at the real calibrated pose (17 deg grazing, push_cams_sim_zedreal.yaml), all cameras and ZED-only; then a
-  D+cam batch with the ZED only vs D+box.
+- Real ZED pose (push_cams_sim_zedreal.yaml: src-5d boardcal_1721 pose, z + 0.19 to the sim table; 17 deg below horizontal):
+  - all cameras 0/2 (track pos med/p90 60/212 mm). Per-camera nearest-fit error: ZED 5.5/36 mm, wrist 18-30/64 mm.
+  - ZED only 1/2 (goal 0 21.7 s, 4.5 mm). Track pos 5.0/38.5 mm, yaw p90 15.5 deg. Goal 1 lost to yaw: a 33 deg transient
+    (t 48 s, arm occluding) moved the planner's mod-90 unwrap one quadrant, and from then on it saw the box 90 deg off
+    (true -1.40 vs +0.17 rad). The goal yaw is absolute, so the planner chased a wrong rotation and stalled.
+    Candidate fix (not yet tried): a yaw-rate limit in the unwrap, so a transient can't change the quadrant.
+- Running: batch `cam` = D+camZr (ZED only, real pose), seeds 0-2, parallel 1, --domain-base 70, next to the 3a batch.
 
 ### 2026-11-13 hand spacer 3 mm, not 8 mm (pending switch)
 - User via src-5d: the bracket plate between flange and hand is 3 mm. The 8 mm came from misreading the STEP, where the
