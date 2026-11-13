@@ -661,6 +661,9 @@ def main():
                 rclpy.spin_once(node, timeout_sec=0.1)
         return False
 
+    # a ros2 CLI daemon left on this ROS_DOMAIN_ID by an earlier (killed / finished) run holds a stale graph; the 3
+    # failed loads on 2026-11-13 all ran on domains with such a daemon. Restart it for this run.
+    subprocess.run(["ros2", "daemon", "stop"], capture_output=True, text=True, timeout=30)
     cli = node.create_client(ListControllers, "/controller_manager/list_controllers")
     if not cli.wait_for_service(timeout_sec=600) or not ros2_control("joint_state_broadcaster"):
         print("push_c3plus: FAIL controller manager / joint_state_broadcaster", flush=True)
