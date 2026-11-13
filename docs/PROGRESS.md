@@ -13,7 +13,10 @@ Read this before starting work (and before re-investigating something "new").
 - Plan: finish the 3a obs batch on 8 mm (one geometry per ablation), then change wrist_mount_2x_gemini_sim.yaml +
   push_cams_sim.yaml hand_spacer 0.003, the batch CONFIG_ENV / ENV configs, and the URDF defaults in object_tracker.py,
   push_c3plus.py and perception_replay.py together. Then rerun GT D+box on 3 mm as the baseline for D+cam. Open question
-  to src-5d: do the camera positions in the hand frame change?
+  to src-5d: do the camera positions in the hand frame change? Answer: no. Mount frame origin = the plate's hand-side face,
+  so only the flange->hand distance changes, which the spacer3 URDF covers. Preliminary calibrated colour optical centres
+  (src-5d): cam1 [-85.9, 66.9, 20.1] mm, cam2 [82.0, -69.5, 19.4] mm. That is 8-13 mm from CAD (the colour sensor is off the
+  body centre); view dirs within 1.5 deg of CAD. Final values come at the end of the robot session; merge then.
 
 - **2026-11-13 ~16:35 (src-5d): board calibration + hold ringing, robot session still open.** ZED pose in base:
   `~/ci_mpc_runs/real/mpc_free/boardcal_1554/zed_static_camera.yaml` (1 placement, no hold-out bias yet). Wrist
