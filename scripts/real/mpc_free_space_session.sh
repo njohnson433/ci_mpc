@@ -230,8 +230,10 @@ if [ "$PRESET" = boardcal ] || [ "$PRESET" = zedcal ] || [ "$PRESET" = boardguid
   fi
   [ "$PRESET" = boardguide ] && SOLVE_ARGS=(--save-handeye "$HANDEYE_CFG")
   ZED_PIDFILE=$D/zed.pid
-  echo "--- ZED capture (HD2K, every 0.5 s) -> $D/zed, log $LOG/zed.log"
-  sg zed -c "env -u PYTHONPATH python3 -u $HERE/zed_capture.py --out $D/zed --pidfile $ZED_PIDFILE" > "$LOG/zed.log" 2>&1 &
+  # HD720 = the tracker's resolution and the full field of view (HD2K is a narrower crop: run 1738 lost the board;
+  # HD2K and HD720 rectified frames differ by ~2.6 mrad, so calibrate at the resolution that is used). ZED_RES overrides.
+  echo "--- ZED capture (${ZED_RES:-HD720}, every 0.5 s) -> $D/zed, log $LOG/zed.log"
+  sg zed -c "env -u PYTHONPATH python3 -u $HERE/zed_capture.py --out $D/zed --resolution ${ZED_RES:-HD720} --pidfile $ZED_PIDFILE" > "$LOG/zed.log" 2>&1 &
   for _ in $(seq 20); do [ -f "$D/zed/zed_0000.png" ] && break; sleep 0.5; done
   [ -f "$D/zed/zed_0000.png" ] || { echo "no ZED frame after 10 s:"; tail -5 "$LOG/zed.log"; exit 1; }
   if [ "$PRESET" = boardguide ]; then

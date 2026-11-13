@@ -1312,6 +1312,13 @@ cameras: hand version 0.973 kg, no-hand 0.243 kg). Session presets: boardcal / b
   camera_2 **0.72 / 1.14 mm**; fit 3.08 -> 0.85 px; offsets reproduce across folds (2-run fit +12.2/+10.0/+3.1/+17.3/
   -4.3). Run 1721: 8/42 poses still ringing after 7 s (4-10 mrad, skipped). ZED after the bump, corrected chain, run
   1721 only: t (1.140, 0.464, 0.490) m, 0.23 px (boardcal_1721/zed_static_camera_kin.yaml; hold-out pending).
+- **ZED vs wrist hold-out, first number (C = boardcal_1721 HD2K, D = boardcal_1738 HD720, converted with the
+  HD2K<-HD720 transform from run A): in-plane bias 2.20 / 2.16 mm (rms 3.1 / 2.5).** Far from 0.5 mm. Causes: one
+  oblique board per ZED fit (rotation weakly constrained, 28 cm lever), resolution conversion (repeats to ~0.7-1 mm),
+  wrist chain ~1 mm. HD2K is a narrower crop (D's board out of view) and differs from HD720 by 2.6-2.8 mrad -> session
+  now records the ZED at HD720 (tracker resolution). Next: 3-4 short placements at HD720, leave-one-out ZED fit; the
+  0.5 mm may need the 10-30 plan (online ZED-vs-wrist offset from both looks at the object before each push). Run
+  1738: 8/22 poses still ringing after 7 s (4-15 mrad).
 - **Bracket plate between flange and hand is 3 mm (user), not 8 mm** (the sim config's hand_spacer 0.008 /
   fr3_spacer8.urdf came from misreading the STEP: the +-8 mm is a sleeve around the flange; the centre plate is thin).
   Desk profile regenerated: desk_ee_hand_2x_gemini_v2 (TCP 106.4 mm, CoM z 29.2 mm, 0.973 kg). The calibration is in
