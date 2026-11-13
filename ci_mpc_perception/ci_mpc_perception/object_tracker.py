@@ -76,6 +76,7 @@ class ObjectTracker(Node):
         dp("meas_std_static", [0.003, 0.05])
         dp("joint_stamp", "arrival")               # "arrival" (Isaac: /joint_states stamps ~0.24 s behind) | "header"
         dp("cameras", [""])                        # subset of camera names ("" = all in the config)
+        dp("q_acc", [0.3, 3.0])                    # tracker process noise: [m/s^2, rad/s^2] white acceleration
         dp("anchor_cams", [""])                    # static cameras that veto wrist fits / re-seat a track that lost the
                                                    # box while occluded (tracking.Tracker anchor_cams); "" = off
         dp("debug_log", "")
@@ -103,7 +104,7 @@ class ObjectTracker(Node):
         self.hand = self.model.getFrameId(cfg["mount"]["parent_frame"])
         self.link_frames = [self.model.getFrameId(n) for n in ("fr3_link4", "fr3_link5", "fr3_link6", "fr3_link7")]
         self.js = collections.deque(maxlen=4000)
-        self.tracker = T.Tracker(anchor_cams=tuple(c for c in gp("anchor_cams") if c))
+        self.tracker = T.Tracker(anchor_cams=tuple(c for c in gp("anchor_cams") if c), q_acc=tuple(gp("q_acc")))
         self.pub = self.create_publisher(Odometry, "/perception/tracks", 50)
         self.pub_det = self.create_publisher(Detection3DArray, "/perception/detections", 10)
         self.create_subscription(JointState, "/joint_states", self.on_js, 200)

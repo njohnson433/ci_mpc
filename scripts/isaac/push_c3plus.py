@@ -363,7 +363,10 @@ def start_perception(cfg_path, out, seed, table_z, table_xy):
                                      if os.environ.get("PERC_CAMERAS") else [])
                                   # PERC_ANCHOR=zed: re-seat a track on repeated box-sized ZED fits outside its gate
                                   + (["-p", f"anchor_cams:=[{os.environ['PERC_ANCHOR']}]"]
-                                     if os.environ.get("PERC_ANCHOR") else []),
+                                     if os.environ.get("PERC_ANCHOR") else [])
+                                  # PERC_QACC=0.1,1.0: tracker process noise (smoother / laggier)
+                                  + (["-p", f"q_acc:=[{os.environ['PERC_QACC']}]"]
+                                     if os.environ.get("PERC_QACC") else []),
                                   stdout=log, stderr=subprocess.STDOUT, env=env))
     print(f"push_c3plus: perception started (cameras {names}) -> {log.name}", flush=True)
     return procs

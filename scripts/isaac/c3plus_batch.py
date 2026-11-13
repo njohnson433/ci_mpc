@@ -134,6 +134,8 @@ CONFIGS["D+camZrSA"], CONFIG_ENV["D+camZrSA"] = CONFIGS["D+camZrS"], dict(CONFIG
 CONFIGS["D+camZrSH"], CONFIG_ENV["D+camZrSH"] = CONFIGS["D+camZrS"], dict(CONFIG_ENV["D+camZrS"], PERC_ANCHOR="zed",
                                                                           TRACK_HANDOVER="1")
 # + yaw-rate limit in the planner's unwrap (1.5 rad/s): a 33 deg occluded-view transient moved the quadrant once
+# smoother tracker (process noise 1/3 of the default 0.3 m/s^2, 3 rad/s^2)
+CONFIGS["D+camZrSHQ"], CONFIG_ENV["D+camZrSHQ"] = CONFIGS["D+camZrSH"], dict(CONFIG_ENV["D+camZrSH"], PERC_QACC="0.1,1.0")
 CONFIGS["D+camZrSHY"], CONFIG_ENV["D+camZrSHY"] = CONFIGS["D+camZrSH"], dict(CONFIG_ENV["D+camZrSH"], PERC_YAW_RATE="1.5")
 
 
