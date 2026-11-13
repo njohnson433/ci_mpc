@@ -16,9 +16,12 @@ Read this before starting work (and before re-investigating something "new").
   | D+camZrSH (ZED only + hand-over) | 29/30 | 31.8 / 30.9 | 5.5 / 28 | 9.3 % | s0 g2 27 mm |
   On spacer8: GT 29/30, camera 27/30. Camera-fed is within one goal of GT but ~10 s slower per goal (track noise in
   contact; cf. 3a: 2 mm noise +5 s).
+- Yaw-rate limit (D+camZrSHY, PERC_YAW_RATE 1.5 rad/s, on top of D+camZrSH): 28/30, time med 34.6 s (vs 29/30,
+  31.8 s); yaw err (mod 90) p90 16.3 -> 14.6 deg; the limit was active 513 times. No gain: neutral to slightly worse, so
+  it is not adopted. The lag it adds while the box really rotates costs about what it removes from transients.
 - **Where to resume:** (1) ZED HD720 calibration from src-5d (the tracker must use a pose at its own resolution), real
   ZED depth noise (replaces the assumed 0.15 px disparity std); (2) the 10 s slowdown: track smoothing in contact
-  (yaw-rate limit PERC_YAW_RATE untested live; KF q_acc); (3) wrist cameras: fused they hurt (18-30 mm in contact); use
+  (yaw-rate limit tried: no gain; next KF q_acc / measurement R, or planner robustness to 2-5 mm noise); (3) wrist cameras: fused they hurt (18-30 mm in contact); use
   them only when the ZED is occluded, or drop; (4) real-FR3 transfer of the ZED-only pipeline.
 
 ### 2026-11-13 3a obs batch final (combo_box goals, seeds 0-4, absolute goal yaw, noise on the TRUE continuous yaw)
