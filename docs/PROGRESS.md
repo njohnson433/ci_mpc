@@ -5,6 +5,21 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-13 evening: smoke 4 (all cameras) 1/2 -> ZED-only tracker 2/2
+- Robot session over (src-5d, ~17:50); 3a obs batch restarted (parallel 2; D+obsV s1 9/10, the first < 10/10).
+- smoke4 (all 3 cameras, 8 mm spacer, assumed ZED pose): 1/2. Goal 0 15.5 s, 5.0 mm; goal 1 TIMEOUT 15 mm. Live pos
+  med/p90 12.4/161 mm. Mechanism: in goal 1 (t 30-63 s) the ZED had a fit within 3 cm of the true box in most frames.
+  The wrist pair, in contact, returned box-sized "full" fits 5-10 cm off. Those dragged the track and spawned 4-8 extra
+  tracks, and the planner's selection hopped between them.
+- Offline (perception_replay --track, now emulating the planner's sticky selection and arrival order): ZED veto/reseat
+  of wrist fits p90 37.6 -> 34.1 mm; spawn from the ZED only p90 ~30 mm (new tracks 51 -> 19). Late ZED measurements
+  (ZED arrives ~370 ms late) are NOT the cause (4 dropped). The replay can't reproduce the live 161 mm (every-3rd-frame
+  dumps, open loop), so these are not validated live.
+- **smoke5, tracker on the ZED only (PERC_CAMERAS=zed): 2/2.** Goal 0 14.4 s, 4.2 mm; goal 1 42.4 s, 4.2 mm (GT control 18.3 /
+  29.4 s). Live pos med/p90 5.4/46 mm, yaw p90 8.9 deg (smoke4: 12.4/161, 39 deg). The wrist cameras currently hurt.
+- Next: ZED at the real calibrated pose (17 deg grazing, push_cams_sim_zedreal.yaml), all cameras and ZED-only; then a
+  D+cam batch with the ZED only vs D+box.
+
 ### 2026-11-13 hand spacer 3 mm, not 8 mm (pending switch)
 - User via src-5d: the bracket plate between flange and hand is 3 mm. The 8 mm came from misreading the STEP, where the
   ±8 mm is a sleeve around the flange. The sim (hand_spacer 0.008, fr3_spacer8.urdf) puts the hand/TCP 5 mm too far out.
