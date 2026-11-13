@@ -261,6 +261,8 @@ class PerceptionSource:
         self.last = None
         self.stats = dict(no_track=0, reselect=0, used=0)
         self.reselect_r = 0.15
+        self.yaw_rate = float(os.environ.get("PERC_YAW_RATE", "0"))   # rad/s; 0 = off
+        self.t_prev = None
         node.create_subscription(Odometry, "/perception/tracks", self._on, 50)
 
     def _on(self, m):
@@ -276,6 +278,7 @@ class PerceptionSource:
         if hint_yaw is not None:
             self.hint_yaw = float(hint_yaw)
         self.yaw_prev = self.hint_yaw
+        self.t_prev = None
         self.t_reset = -1.0 if t_sim is None else t_sim
         if hint_xy is not None:
             self.hint = np.asarray(hint_xy, float)
@@ -298,8 +301,16 @@ class PerceptionSource:
                                                        float(np.linalg.norm(tr[cand[0]][1] - ref)))
                 self.sel = cand[0]
         if self.sel in tr:
-            _, xy, yaw, v, w, _ = tr[self.sel]
+            m_t, xy, yaw, v, w, _ = tr[self.sel]
             d = (yaw - self.yaw_prev + self.sym / 2) % self.sym - self.sym / 2
+            if self.yaw_rate > 0 and self.t_prev is not None:
+                # rate limit: a short occluded-view yaw transient (33 deg, real-ZED-pose smoke 2026-11-13) must not carry
+                # the mod-90 unwrap into the next quadrant (planner then saw the box 90 deg off for the rest of the goal)
+                lim = self.yaw_rate * max(m_t - self.t_prev, 0.0) + 1e-3
+                if abs(d) > lim:
+                    self.stats["yaw_limited"] = self.stats.get("yaw_limited", 0) + 1
+                d = float(np.clip(d, -lim, lim))
+            self.t_prev = max(m_t, self.t_prev or m_t)
             yaw = self.yaw_prev = self.yaw_prev + d
             self.last = (np.array([xy[0], xy[1], self.z]), np.array([np.cos(yaw / 2), 0.0, 0.0, np.sin(yaw / 2)]),
                          np.array([v[0], v[1], 0.0]), np.array([0.0, 0.0, w]))
