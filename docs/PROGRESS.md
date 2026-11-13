@@ -13,7 +13,7 @@ Read this before starting work (and before re-investigating something "new").
 | D+obsV (fd velocity) | 49/50 | 10 9 10 10 10 | 29.5 |
 | D+obsN2 (2 mm / 2 deg) | 50/50 | 10 10 10 10 10 | 32.9 |
 | D+obsCAM (N2 + L) | 50/50 | 10 10 10 10 10 | 32.8 |
-| D+obsN5 (5 mm / 5 deg) | 33/40 | 10 7 9 7 (s2 rerun pending) | 38.3 |
+| D+obsN5 (5 mm / 5 deg) | 42/50 | 10 7 9 7 9 (s0 s1 s3 s4 s2) | 38.3 |
 - Latency, rate, fd velocity and 2 mm / 2 deg noise cost no goals (+5 s at 2 mm). At 5 mm / 5 deg the planner loses
   ~17 % of goals and needs +11 s, so the earlier "tolerates even 5 mm / 5 deg" (one seed) is withdrawn. The tolerance
   edge lies between 2 and 5 mm of white noise. The camera pipeline is at 5-8 mm median in contact, with occlusion outliers.
