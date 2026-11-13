@@ -5,6 +5,20 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-13 3a obs batch final (combo_box goals, seeds 0-4, absolute goal yaw, noise on the TRUE continuous yaw)
+| config | goals | per seed | mean time s |
+|---|---|---|---|
+| D+box (GT) | 50/50 | 10 10 10 10 10 | 27.5 |
+| D+obsL (100 ms, 15 Hz) | 50/50 | 10 10 10 10 10 | 28.3 |
+| D+obsV (fd velocity) | 49/50 | 10 9 10 10 10 | 29.5 |
+| D+obsN2 (2 mm / 2 deg) | 50/50 | 10 10 10 10 10 | 32.9 |
+| D+obsCAM (N2 + L) | 50/50 | 10 10 10 10 10 | 32.8 |
+| D+obsN5 (5 mm / 5 deg) | 33/40 | 10 7 9 7 (s2 rerun pending) | 38.3 |
+- Latency, rate, fd velocity and 2 mm / 2 deg noise cost no goals (+5 s at 2 mm). At 5 mm / 5 deg the planner loses
+  ~17 % of goals and needs +11 s, so the earlier "tolerates even 5 mm / 5 deg" (one seed) is withdrawn. The tolerance
+  edge lies between 2 and 5 mm of white noise. The camera pipeline is at 5-8 mm median in contact, with occlusion outliers.
+- These rows never test the square box's 90 deg ambiguity (see D+camZr: 1/10 with the absolute goal yaw).
+
 ### 2026-11-13 evening: smoke 4 (all cameras) 1/2 -> ZED-only tracker 2/2
 - Robot session over (src-5d, ~17:50); 3a obs batch restarted (parallel 2; D+obsV s1 9/10, the first < 10/10).
 - smoke4 (all 3 cameras, 8 mm spacer, assumed ZED pose): 1/2. Goal 0 15.5 s, 5.0 mm; goal 1 TIMEOUT 15 mm. Live pos
