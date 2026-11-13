@@ -9,6 +9,9 @@ Model (config depth_noise in gemini305_sim.yaml):
   - invalid (0) pixels: outside [min_range, max_range], within edge_holes_px of a depth jump > edge_jump
     (occlusion / matching failure at object edges), and a random fraction `dropout`;
   - latency: each image is published `latency` seconds (sim time) after its stamp, keeping the stamp.
+Several cameras (2026-11-13): parameter `camera` = a camera name from the config (`cameras` or `static_cameras`):
+sim/<name>/depth -> <name>/depth/image_raw (+ camera_info from <name>/color/camera_info); a static camera uses its own
+`depth_noise` block. Empty (default) = the single-camera topics above.
 """
 import collections
 
@@ -27,18 +30,25 @@ class DepthNoise(Node):
         super().__init__("depth_noise")
         self.declare_parameter("config", DEFAULT_CONFIG)
         self.declare_parameter("seed", 0)
+        self.declare_parameter("camera", "")
         cfg = yaml.safe_load(open(self.get_parameter("config").value))
-        self.n = cfg["depth_noise"]
+        name = self.get_parameter("camera").value
+        static = {k["name"]: k for k in cfg.get("static_cameras", [])}
+        self.n = static[name]["depth_noise"] if name in static else cfg["depth_noise"]
+        t_in, t_out, t_info, t_cinfo = (("/sim/camera/depth", "/camera/depth/image_raw", "/camera/depth/camera_info",
+                                         "/camera/color/camera_info") if not name else
+                                        (f"/sim/{name}/depth", f"/{name}/depth/image_raw", f"/{name}/depth/camera_info",
+                                         f"/{name}/color/camera_info"))
         self.rng = np.random.default_rng(self.get_parameter("seed").value)
         self.info = None
         self.queue = collections.deque()
-        self.pub = self.create_publisher(Image, "/camera/depth/image_raw", 10)
-        self.pub_info = self.create_publisher(CameraInfo, "/camera/depth/camera_info", 10)
-        self.create_subscription(Image, "/sim/camera/depth", self.on_depth, 10)
-        self.create_subscription(CameraInfo, "/camera/color/camera_info", self.on_info, 10)
+        self.pub = self.create_publisher(Image, t_out, 10)
+        self.pub_info = self.create_publisher(CameraInfo, t_info, 10)
+        self.create_subscription(Image, t_in, self.on_depth, 10)
+        self.create_subscription(CameraInfo, t_cinfo, self.on_info, 10)
         self.create_timer(0.005, self.flush)
         self.count = 0
-        self.get_logger().info(f"depth noise: {self.n}")
+        self.get_logger().info(f"depth noise {t_in} -> {t_out}: {self.n}")
 
     def on_info(self, msg):
         self.info = msg

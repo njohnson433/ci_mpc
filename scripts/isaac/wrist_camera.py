@@ -135,10 +135,36 @@ def add_mount_cameras(stage, cfg):
     return paths
 
 
+def static_optical_pose(k):
+    """4x4 optical-frame pose (z forward, x right, y down) of a static camera from eye / target (world up = +z)."""
+    eye, tgt = np.array(k["eye"], float), np.array(k["target"], float)
+    z = tgt - eye
+    z /= np.linalg.norm(z)
+    x = np.cross(z, [0.0, 0.0, 1.0])
+    x /= np.linalg.norm(x)
+    T = np.eye(4)
+    T[:3, :3] = np.column_stack([x, np.cross(z, x), z])
+    T[:3, 3] = eye
+    return T
+
+
+def add_static_cameras(stage, cfg):
+    """cfg["static_cameras"]: cameras fixed in the world (e.g. the ZED over the table). Returns the USD camera paths."""
+    paths = []
+    for k in cfg.get("static_cameras", []):
+        base = f"/StaticCameras/{k['name']}"
+        _xform(UsdGeom.Xform.Define(stage, base).GetPrim(), static_optical_pose(k))
+        _usd_camera(stage, base + "/camera", k)
+        paths.append(base + "/camera")
+        print(f"[sim] static camera {k['name']}: {k['width']}x{k['height']}, HFOV {k['hfov_deg']} deg, eye {k['eye']} "
+              f"-> {k['target']}", flush=True)
+    return paths
+
+
 def add_camera(stage, cfg=None):
     cfg = cfg or load()
     if "cameras" in cfg:
-        return add_mount_cameras(stage, cfg)
+        return add_mount_cameras(stage, cfg) + add_static_cameras(stage, cfg)
     add_lights(stage)
     cam = cfg["camera"]
     T_opt = optical_in_hand(cam)
@@ -174,6 +200,10 @@ def add_camera_graph(cfg=None, render_hz=60):
     if "cameras" in cfg:
         for k in cfg["cameras"]:
             _camera_graph(f"{GRAPH}_{k['name']}", f"{HAND}/wrist_mount/{k['name']}/camera", cfg["camera"],
+                          f"{k['name']}/color", f"sim/{k['name']}/depth", f"{k['name']}_color_optical_frame",
+                          render_hz)
+        for k in cfg.get("static_cameras", []):
+            _camera_graph(f"{GRAPH}_{k['name']}", f"/StaticCameras/{k['name']}/camera", k,
                           f"{k['name']}/color", f"sim/{k['name']}/depth", f"{k['name']}_color_optical_frame",
                           render_hz)
         return

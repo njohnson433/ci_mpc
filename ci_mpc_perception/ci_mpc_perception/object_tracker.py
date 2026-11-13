@@ -1,0 +1,217 @@
+"""Multi-camera object tracker (perception stage 3b-1, 2026-11-13): the wrist Gemini pair + static cameras (ZED) ->
+planar box tracks for the C3+ push planner. Core in tracking.py (see there for the pipeline).
+
+Subscribes, per camera in the config (`cameras` on the wrist bracket, `static_cameras` in the world):
+  /<name>/depth/image_raw (16UC1 [mm], from depth_noise or the real driver), /<name>/color/camera_info, /joint_states.
+Camera poses: wrist cameras from Pinocchio FK of fr3_hand at the image stamp x the mount (config), static cameras from
+eye / target. The hand pose at the stamp also masks the hand / fingers / bracket out of every camera's points.
+Publishes:
+  /perception/tracks       nav_msgs/Odometry per track and camera frame (child_frame_id "track_<id>"; pose = centre
+                           (z = mid height) + yaw, twist = filtered velocity, header.stamp = estimate time = newest
+                           measurement); pose.covariance[0, 7, 35] = x, y, yaw variance
+  /perception/detections   vision_msgs/Detection3DArray (id "track_<id>", size = tracked top extents x height)
+Parameter debug_log: jsonl of the raw per-camera measurements (for the accuracy check against ground truth).
+"""
+import bisect
+import collections
+import json
+import math
+
+import numpy as np
+import pinocchio as pin
+import rclpy
+import yaml
+from nav_msgs.msg import Odometry
+from rclpy.node import Node
+from sensor_msgs.msg import CameraInfo, Image, JointState
+from vision_msgs.msg import Detection3D, Detection3DArray, ObjectHypothesisWithPose
+
+from ci_mpc_perception import tracking as T
+
+DEFAULT_CONFIG = "/home/njohnson/franka_ros2_ws/src/ci_mpc/ci_mpc_perception/config/push_cams_sim.yaml"
+ARM = [f"fr3_joint{i}" for i in range(1, 8)]
+
+
+def mount_optical_in_hand(cfg, k):
+    """Same construction as scripts/isaac/wrist_camera.add_mount_cameras: T(clock) @ T(camera in mount)."""
+    c = math.radians(cfg["mount"].get("clock_deg", 0.0))
+    T_m = np.eye(4)
+    T_m[:2, :2] = [[math.cos(c), -math.sin(c)], [math.sin(c), math.cos(c)]]
+    z = np.array(k["z_axis"], float)
+    z /= np.linalg.norm(z)
+    x = np.array(k["x_axis"], float)
+    x -= (x @ z) * z
+    x /= np.linalg.norm(x)
+    Tc = np.eye(4)
+    Tc[:3, :3] = np.column_stack([x, np.cross(z, x), z])
+    Tc[:3, 3] = k["position"]
+    return T_m @ Tc
+
+
+def static_optical_pose(k):
+    eye, tgt = np.array(k["eye"], float), np.array(k["target"], float)
+    z = tgt - eye
+    z /= np.linalg.norm(z)
+    x = np.cross(z, [0.0, 0.0, 1.0])
+    x /= np.linalg.norm(x)
+    Tw = np.eye(4)
+    Tw[:3, :3] = np.column_stack([x, np.cross(z, x), z])
+    Tw[:3, 3] = eye
+    return Tw
+
+
+class ObjectTracker(Node):
+    def __init__(self):
+        super().__init__("object_tracker")
+        dp = self.declare_parameter
+        dp("config", DEFAULT_CONFIG)
+        dp("urdf_path", "/home/njohnson/ci_mpc_assets/fr3_spacer8.urdf")
+        dp("table_z", 0.2)
+        dp("table_lo", [0.2, -0.4])
+        dp("table_hi", [0.8, 0.4])
+        dp("stride", 2)
+        dp("meas_std_wrist", [0.0015, 0.026])     # [m, rad] per measurement
+        dp("meas_std_static", [0.003, 0.05])
+        dp("joint_stamp", "arrival")               # "arrival" (Isaac: /joint_states stamps ~0.24 s behind) | "header"
+        dp("cameras", [""])                        # subset of camera names ("" = all in the config)
+        dp("debug_log", "")
+        gp = lambda n: self.get_parameter(n).value  # noqa: E731
+        cfg = yaml.safe_load(open(gp("config")))
+        self.table_z, self.lo, self.hi, self.stride = gp("table_z"), gp("table_lo"), gp("table_hi"), gp("stride")
+        self.joint_stamp = gp("joint_stamp")
+        sw, ss = gp("meas_std_wrist"), gp("meas_std_static")
+        want = [c for c in gp("cameras") if c]
+        self.cams = {}
+        for k in cfg.get("cameras", []):
+            self.cams[k["name"]] = dict(wrist=True, T=mount_optical_in_hand(cfg, k), R=np.diag([sw[0] ** 2, sw[0] ** 2, sw[1] ** 2]))
+        for k in cfg.get("static_cameras", []):
+            self.cams[k["name"]] = dict(wrist=False, T=static_optical_pose(k), R=np.diag([ss[0] ** 2, ss[0] ** 2, ss[1] ** 2]))
+        if want:
+            self.cams = {n: c for n, c in self.cams.items() if n in want}
+        full = pin.buildModelFromUrdf(gp("urdf_path"))
+        lock = [j for j in range(1, full.njoints) if full.names[j] not in ARM]
+        self.model = pin.buildReducedModel(full, lock, pin.neutral(full))
+        self.data = self.model.createData()
+        self.hand = self.model.getFrameId(cfg["mount"]["parent_frame"])
+        self.js = collections.deque(maxlen=4000)
+        self.tracker = T.Tracker()
+        self.pub = self.create_publisher(Odometry, "/perception/tracks", 50)
+        self.pub_det = self.create_publisher(Detection3DArray, "/perception/detections", 10)
+        self.create_subscription(JointState, "/joint_states", self.on_js, 200)
+        for name, c in self.cams.items():
+            c["info"] = None
+            self.create_subscription(CameraInfo, f"/{name}/color/camera_info",
+                                     lambda m, c=c: c.__setitem__("info", m), 10)
+            self.create_subscription(Image, f"/{name}/depth/image_raw", lambda m, n=name: self.on_depth(n, m), 5)
+        self.counts = collections.Counter()
+        self.drops = collections.Counter()
+        self.proc_ms = collections.deque(maxlen=200)
+        self.log = open(gp("debug_log"), "a") if gp("debug_log") else None
+        self.create_timer(5.0, self.report)
+        self.get_logger().info(f"object tracker: cameras {list(self.cams)} (wrist: "
+                               f"{[n for n, c in self.cams.items() if c['wrist']]})")
+
+    @staticmethod
+    def stamp(msg):
+        return msg.header.stamp.sec + 1e-9 * msg.header.stamp.nanosec
+
+    def on_js(self, msg):
+        if all(n in msg.name for n in ARM):
+            t = self.stamp(msg) if self.joint_stamp == "header" else self.get_clock().now().nanoseconds * 1e-9
+            self.js.append((t, np.array([msg.position[msg.name.index(n)] for n in ARM])))
+
+    def hand_pose(self, t):
+        if not self.js:
+            return None
+        ts = [s for s, _ in self.js]
+        i = min(bisect.bisect_left(ts, t), len(ts) - 1)
+        if i > 0 and abs(ts[i - 1] - t) < abs(ts[i] - t):
+            i -= 1
+        if abs(ts[i] - t) > 0.05:
+            return None
+        pin.framesForwardKinematics(self.model, self.data, self.js[i][1])
+        M = self.data.oMf[self.hand]
+        Th = np.eye(4)
+        Th[:3, :3], Th[:3, 3] = M.rotation, M.translation
+        return Th
+
+    def on_depth(self, name, msg):
+        import time
+        t0 = time.perf_counter()
+        c = self.cams[name]
+        t = self.stamp(msg)
+        if c["info"] is None:
+            self.drops[f"{name}: no camera_info"] += 1
+            return
+        Th = self.hand_pose(t)
+        if Th is None:
+            self.drops[f"{name}: no joint state at stamp"] += 1
+            return
+        T_wc = Th @ c["T"] if c["wrist"] else c["T"]
+        k = c["info"].k
+        z = np.frombuffer(msg.data, np.uint16).reshape(msg.height, msg.width).astype(np.float64) / 1000.0
+        P = T.backproject(z, (k[0], k[4], k[2], k[5]), T_wc, self.stride)
+        P = T.object_points(P, self.table_z, self.lo, self.hi, Th)
+        fits = [f for f in (T.fit_top(cl) for cl in T.clusters(P)) if f is not None]
+        tip_xy = (Th[:3, 3] + Th[:3, 2] * 0.1129)[:2]
+        self.tracker.step(t, fits, c["R"], occluder_xy=tip_xy)
+        self.counts[name] += 1
+        if self.log:
+            self.log.write(json.dumps(dict(t=t, cam=name, fits=[dict(xy=f["xy"].tolist(), yaw=f["yaw"], ext=f["ext"].tolist(),
+                                                                     top=f["top"], n=f["n"]) for f in fits])) + "\n")
+        self.publish(msg.header)
+        self.proc_ms.append(1e3 * (time.perf_counter() - t0))
+
+    def publish(self, header):
+        det = Detection3DArray()
+        det.header.frame_id = "base"
+        det.header.stamp = header.stamp
+        for tid, tr in self.tracker.tracks.items():
+            if tr.n_meas < 3:
+                continue
+            te, x, P = tr.estimate()
+            size = tr.size if tr.size is not None else tr.sizes[-1]
+            o = Odometry()
+            o.header.frame_id = "base"
+            o.header.stamp.sec = int(te)
+            o.header.stamp.nanosec = int(round((te - int(te)) * 1e9)) % 1000000000
+            o.child_frame_id = f"track_{tid}"
+            o.pose.pose.position.x, o.pose.pose.position.y = float(x[0]), float(x[1])
+            o.pose.pose.position.z = float(self.table_z)
+            o.pose.pose.orientation.z, o.pose.pose.orientation.w = math.sin(x[2] / 2), math.cos(x[2] / 2)
+            cov = [0.0] * 36
+            cov[0], cov[7], cov[35] = float(P[0, 0]), float(P[1, 1]), float(P[2, 2])
+            o.pose.covariance = cov
+            o.twist.twist.linear.x, o.twist.twist.linear.y = float(x[3]), float(x[4])
+            o.twist.twist.angular.z = float(x[5])
+            self.pub.publish(o)
+            d = Detection3D()
+            d.header = det.header
+            d.id = o.child_frame_id
+            d.bbox.center = o.pose.pose
+            d.bbox.size.x, d.bbox.size.y = float(size[0]), float(size[1])
+            hyp = ObjectHypothesisWithPose()
+            hyp.hypothesis.class_id = "box"
+            hyp.hypothesis.score = 1.0
+            d.results.append(hyp)
+            det.detections.append(d)
+        self.pub_det.publish(det)
+
+    def report(self):
+        pm = np.median(self.proc_ms) if self.proc_ms else float("nan")
+        self.get_logger().info(f"frames {dict(self.counts)}, tracks {len(self.tracker.tracks)} {self.tracker.stats}, "
+                               f"proc {pm:.1f} ms med, dropped {dict(self.drops)}")
+        if self.log:
+            self.log.flush()
+
+
+def main():
+    rclpy.init()
+    node = ObjectTracker()
+    try:
+        rclpy.spin(node)
+    except (KeyboardInterrupt, rclpy.executors.ExternalShutdownException):
+        pass
+    finally:
+        node.destroy_node()
+        rclpy.try_shutdown()

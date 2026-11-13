@@ -1,0 +1,62 @@
+# Perception stage 3b camera setup for C3+ pushing (2026-11-13): the wrist bracket with TWO Gemini 305 (as
+# wrist_mount_2x_gemini_sim.yaml) + a STATIC ZED that sees the table and the robot (user, 2026-11-13).
+# Read by scripts/isaac/wrist_camera.py (Isaac side, --camera-config) and by ci_mpc_perception object_tracker /
+# depth_noise (ROS side).
+# OPEN (user): ZED model and mount pose. Assumed here: ZED 2i, 2.1 mm lens (110 x 70 deg at 16:9), HD720 rendered at
+# 960 x 540, about 1 m from the table centre, opposite the robot and to its left, looking down at ~40 deg.
+mount:
+  parent_frame: fr3_hand
+  mesh: /home/njohnson/franka_ros2_ws/src/ci_mpc/ci_mpc_perception/meshes/wrist_mount_2x_gemini.stl
+  clock_deg: 0.0
+  hand_spacer: 0.008
+  mass: 0.075
+cameras:
+  - name: camera_1
+    position: [-0.075, 0.075, 0.0249]
+    z_axis: [0.4059, -0.4059, 0.8188]
+    x_axis: [0.7071, 0.7071, 0.0]
+    body_centre: [-0.0791, 0.0791, 0.0167]
+  - name: camera_2
+    position: [0.075, -0.075, 0.0248]
+    z_axis: [-0.4059, 0.4059, 0.8188]
+    x_axis: [-0.7071, -0.7071, 0.0]
+    body_centre: [0.0791, -0.0791, 0.0167]
+camera:                           # Gemini 305 (wrist pair)
+  body_size: [0.042, 0.042, 0.023]
+  body_mass: 0.068
+  collider_margin: 0.004
+  width: 640
+  height: 400
+  hfov_deg: 94.0
+  near: 0.04
+  far: 2.0
+  rate: 30.0
+depth_noise:
+  baseline: 0.018
+  disparity_std_px: 0.08
+  edge_holes_px: 2
+  edge_jump: 0.01
+  dropout: 0.01
+  min_range: 0.04
+  max_range: 1.0
+  latency: 0.06
+# Static cameras in the world (= robot base) frame. eye / target [m]; image x is horizontal (up = world +z).
+static_cameras:
+  - name: zed
+    eye: [1.20, 0.45, 0.90]
+    target: [0.55, 0.0, 0.20]
+    width: 960
+    height: 540
+    hfov_deg: 110.0
+    near: 0.3
+    far: 3.0
+    rate: 30.0
+    depth_noise:                  # ZED 2i: 120 mm baseline; neural depth assumed ~0.15 px disparity std at 1280 px
+      baseline: 0.12
+      disparity_std_px: 0.15
+      edge_holes_px: 2
+      edge_jump: 0.02
+      dropout: 0.01
+      min_range: 0.3
+      max_range: 3.0
+      latency: 0.06

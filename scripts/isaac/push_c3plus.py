@@ -240,6 +240,96 @@ class ObsModel:
         return self.meas[1], self.meas[3], self.v, self.w
 
 
+class PerceptionSource:
+    """Object state from the camera pipeline (perception stage 3b-1, 2026-11-13): ci_mpc_perception object_tracker
+    tracks (/perception/tracks, nav_msgs/Odometry per track) fed by the wrist Gemini pair + the static ZED. Same
+    interface as ObsModel. Identity only: after each reset the track nearest to the known reset pose of the box is
+    selected (the harness put it there), then followed by id; if it is lost, the nearest track to the last estimate
+    within 5 cm. Height from the planner's object model. Ground truth is never read for the estimate."""
+
+    active = True
+
+    def __init__(self, node, hint_xy, z_obj):
+        from nav_msgs.msg import Odometry
+        self.tracks = {}        # id -> (stamp, xy, yaw, v xy, wz, recv wall time)
+        self.hint, self.z, self.sel, self.t_reset = np.asarray(hint_xy, float), z_obj, None, -1.0
+        self.last = None
+        self.stats = dict(no_track=0, reselect=0, used=0)
+        node.create_subscription(Odometry, "/perception/tracks", self._on, 50)
+
+    def _on(self, m):
+        q = m.pose.pose.orientation
+        self.tracks[m.child_frame_id] = (m.header.stamp.sec + 1e-9 * m.header.stamp.nanosec,
+                                         np.array([m.pose.pose.position.x, m.pose.pose.position.y]),
+                                         2 * np.arctan2(q.z, q.w),
+                                         np.array([m.twist.twist.linear.x, m.twist.twist.linear.y]),
+                                         m.twist.twist.angular.z, time.time())
+
+    def reset(self, t_sim=None, hint_xy=None):
+        self.sel, self.last = None, None
+        self.t_reset = -1.0 if t_sim is None else t_sim
+        if hint_xy is not None:
+            self.hint = np.asarray(hint_xy, float)
+
+    def fresh(self):
+        return {k: v for k, v in self.tracks.items() if time.time() - v[5] < 1.0 and v[0] > self.t_reset}
+
+    def update(self, o=None):
+        tr = self.fresh()
+        if self.sel not in tr:
+            ref = self.hint if self.sel is None or self.last is None else self.last[0][:2]
+            cand = sorted(tr, key=lambda k: np.linalg.norm(tr[k][1] - ref))
+            if cand and (self.sel is None or np.linalg.norm(tr[cand[0]][1] - ref) < 0.05):
+                if self.sel is not None:
+                    self.stats["reselect"] += 1
+                self.sel = cand[0]
+        if self.sel in tr:
+            _, xy, yaw, v, w, _ = tr[self.sel]
+            self.last = (np.array([xy[0], xy[1], self.z]), np.array([np.cos(yaw / 2), 0.0, 0.0, np.sin(yaw / 2)]),
+                         np.array([v[0], v[1], 0.0]), np.array([0.0, 0.0, w]))
+            self.stats["used"] += 1
+        else:
+            self.stats["no_track"] += 1
+            if self.last is None:      # before the first track: the known reset pose, at rest
+                self.last = (np.array([self.hint[0], self.hint[1], self.z]), np.array([1.0, 0, 0, 0]), np.zeros(3),
+                             np.zeros(3))
+        return self.last
+
+    def wait(self, node, rclpy, timeout=90.0):
+        t0 = time.time()
+        while time.time() - t0 < timeout:
+            rclpy.spin_once(node, timeout_sec=0.05)
+            if self.fresh():
+                return True
+        return False
+
+
+def start_perception(cfg_path, out, seed, table_z, table_xy):
+    """depth_noise per camera + object_tracker (ROS nodes, sim time). Returns the Popen list."""
+    import subprocess
+
+    import yaml
+    from ament_index_python.packages import get_package_prefix
+    exe = os.path.join(get_package_prefix("ci_mpc_perception"), "lib", "ci_mpc_perception")
+    cfg = yaml.safe_load(open(cfg_path))
+    names = [k["name"] for k in cfg.get("cameras", [])] + [k["name"] for k in cfg.get("static_cameras", [])]
+    log = open(os.path.join(out, "perception.log"), "w")
+    procs = []
+    for i, n in enumerate(names):
+        procs.append(subprocess.Popen([os.path.join(exe, "depth_noise"), "--ros-args", "-r", f"__node:=depth_noise_{n}",
+                                       "-p", "use_sim_time:=true", "-p", f"config:={cfg_path}", "-p", f"camera:={n}",
+                                       "-p", f"seed:={seed * 10 + i}"], stdout=log, stderr=subprocess.STDOUT))
+    lo = [0.5 - table_xy[0] / 2, -table_xy[1] / 2]
+    hi = [0.5 + table_xy[0] / 2, table_xy[1] / 2]
+    procs.append(subprocess.Popen([os.path.join(exe, "object_tracker"), "--ros-args", "-p", "use_sim_time:=true",
+                                   "-p", f"config:={cfg_path}", "-p", f"table_z:={table_z}",
+                                   "-p", f"table_lo:={lo}", "-p", f"table_hi:={hi}",
+                                   "-p", f"debug_log:={os.path.join(out, 'perception_meas.jsonl')}"],
+                                  stdout=log, stderr=subprocess.STDOUT))
+    print(f"push_c3plus: perception started (cameras {names}) -> {log.name}", flush=True)
+    return procs
+
+
 def interp(c, t):
     """First-order hold of the plan knots (as mujoco_push/run.py): position, velocity."""
     tk = c["t"]
@@ -342,6 +432,12 @@ def main():
     ap.add_argument("--obs-vel", choices=["gt", "fd"], default="gt",
                     help="object velocity: delayed ground truth, or low-passed finite difference of the measurements")
     ap.add_argument("--obs-tau", type=float, default=0.05, help="--obs-vel fd low-pass time constant [s]")
+    ap.add_argument("--obs-source", choices=["model", "perception"], default="model",
+                    help="model: --obs-* noise model on ground truth (stage 3a); perception: camera pipeline "
+                         "(depth_noise + object_tracker on --perception-config; the sim needs CAMERA_CONFIG = same file)")
+    ap.add_argument("--perception-config", default=os.path.join(os.path.dirname(os.path.dirname(HERE)),
+                                                               "ci_mpc_perception", "config", "push_cams_sim.yaml"))
+    ap.add_argument("--table-xy", type=float, nargs=2, default=[0.6, 0.8], help="table top extent (PUSH_TABLE) [m]")
     ap.add_argument("--clutter-aware", action="store_true", help="clutter items (object.json clutter) as static "
                     "obstacle contacts in the LCS + sampler, updated every replan")
     ap.add_argument("--route", action="store_true", help="object-level router (c3plus.router) around the clutter: C3+ "
@@ -557,6 +653,17 @@ def main():
         return state()[0]
 
     obj0_xy, obj0_yaw = x[IPO][:2].copy(), float(yaw_of(x[IQ]))   # --reset-per-goal puts the box back here
+    procs = []
+    if a.obs_source == "perception":
+        procs = start_perception(a.perception_config, a.out, a.seed, a.table_z, a.table_xy)
+        obs = PerceptionSource(node, obj0_xy, a.table_z + spec.parts[0].size[2])
+        if not obs.wait(node, rclpy):
+            print("push_c3plus: FAIL: no perception track within 90 s (see perception.log)", flush=True)
+            for pr in procs:
+                pr.terminate()
+            return 3
+        print(f"push_c3plus: perception track up: {obs.update()[0][:2].round(4).tolist()} (truth "
+              f"{obj0_xy.round(4).tolist()})", flush=True)
     x = move_to(a.start, R_yaw(psi), 4.0)
     print(f"push_c3plus: at start, pusher {np.round(x[IPE], 4).tolist()} (target {a.start})", flush=True)
 
@@ -607,7 +714,7 @@ def main():
     # ---- C3+ loop
     log_fh = open(os.path.join(a.out, "log.jsonl"), "w")
     tj = {k: [] for k in ("t", "goal", "t_goal", "obj", "yaw", "ee", "pd", "mode", "pos_err", "ang_err", "psi", "q",
-                          "clutter")}
+                          "clutter", "obs_obj", "obs_yaw", "obs_v")}
     results = []
     reset_events = []
     gi = 0
@@ -642,7 +749,12 @@ def main():
                     break
                 if a.reset_per_goal:
                     reset_episode()
-                    obs.reset()
+                    if a.obs_source == "perception":
+                        obs.reset(now(), obj0_xy)
+                        if not obs.wait(node, rclpy, 15.0):
+                            print("push_c3plus: no fresh perception track after the reset", flush=True)
+                    else:
+                        obs.reset()
                     psi_pending = None
                     xs, _ = state()
                     cmd = dict(mode="hold", t=np.array([now()]), p=xs[IPE][None].copy(), f=np.zeros((1, 3)))
@@ -687,12 +799,22 @@ def main():
                     tj[k].append(val)
                 cp_ = clutter_poses()
                 tj["clutter"].append(cp_ if cp_ is not None else np.zeros((0, 3)))
+                po = (getattr(obs, "last", None) if a.obs_source == "perception" else
+                      (obs.meas[1], obs.meas[3], obs.v, obs.w) if obs.active and obs.meas is not None else None)
+                if po is not None:                                         # what the planner saw (3a / 3b)
+                    tj["obs_obj"].append(np.array(po[0]))
+                    tj["obs_yaw"].append(float(2 * np.arctan2(po[1][3], po[1][0])))
+                    tj["obs_v"].append(np.array(po[2]))
                 next_tj = t + a.traj_dt
     log_fh.close()
     np.savez(os.path.join(a.out, "traj.npz"), **{k: np.array(v) for k, v in tj.items()})
     n_ok = sum(r["success"] for r in results)
     times = [r["time"] for r in results if r["success"]]
-    json.dump(dict(args=vars(a), results=results, reset_events=reset_events), open(os.path.join(a.out, "summary.json"), "w"), indent=1)
+    json.dump(dict(args=vars(a), results=results, reset_events=reset_events,
+                   perception=obs.stats if a.obs_source == "perception" else None),
+              open(os.path.join(a.out, "summary.json"), "w"), indent=1)
+    for pr in procs:
+        pr.terminate()
     print(f"SUMMARY isaac c3plus box: {n_ok}/{len(results)} goals, mean time "
           f"{np.mean(times) if times else float('nan'):.1f} s sim, wall {time.time() - t_wall0:.0f} s -> {a.out}",
           flush=True)

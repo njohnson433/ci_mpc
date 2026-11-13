@@ -110,6 +110,13 @@ CONFIGS["D+clutterM1"] = DEFAULT + ["--multi", "1"]
 CONFIG_ENV["D+clutterM1"] = P20
 
 
+# perception stage 3b-1 (2026-11-13): the planner sees the camera pipeline (wrist Gemini pair + static ZED, depth noise,
+# ci_mpc_perception object_tracker) instead of the true box state; success still on ground truth. Rendering on.
+CAMS = os.path.join(ROOT, "ci_mpc_perception/config/push_cams_sim.yaml")
+CONFIGS["D+cam"] = DEFAULT + ["--obs-source", "perception", "--perception-config", CAMS]
+CONFIG_ENV["D+cam"] = dict(P20, CAMERA_CONFIG=CAMS, CAMERA_NO_RENDER="")
+
+
 def seed_extra(c, s):
     """(extra args, extra env) for config c, seed s: per-seed goal sets / clutter layouts."""
     if c in ("D+far", "D+clutter", "D+clutterR", "D+clutterRA", "D+clutterM1", "D+clutterRxy"):

@@ -21,5 +21,6 @@ setup(
     license="Apache 2.0",
     tests_require=["pytest"],
     entry_points={"console_scripts": ["depth_noise = ci_mpc_perception.depth_noise:main",
-                                      "box_detector = ci_mpc_perception.box_detector:main"]},
+                                      "box_detector = ci_mpc_perception.box_detector:main",
+                                      "object_tracker = ci_mpc_perception.object_tracker:main"]},
 )

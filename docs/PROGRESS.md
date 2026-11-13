@@ -5,6 +5,28 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+- **2026-11-13: scope = box pushing on the table only (user); camera-fed planner = perception stage 3b-1 (code done,
+  Isaac smoke test pending).** Clutter / router / multi-object / T-L shape work parked (queued Tc/Lc/boxc + clutterRxy
+  dropped; the 11-09 queue had died at 21:15 mid-clutter batch, cause not checked).
+  - **Cameras:** wrist pair (2× Gemini 305) + a **static ZED** seeing table + robot (user, 2026-11-13; model / mount
+    open, assumed ZED 2i 2.1 mm at eye (1.2, 0.45, 0.9) → (0.55, 0, 0.2): whole table in view, but a 10 cm box is only
+    ~34 px wide at 1.1 m and depth std ~2.8 mm/px; a 4 mm lens would double the pixels). Config
+    `ci_mpc_perception/config/push_cams_sim.yaml` (wrist mount + `static_cameras`); Isaac renders static cameras
+    (`wrist_camera.add_static_cameras`), topics `zed/color/*`, `sim/zed/depth`.
+  - **Pipeline:** `depth_noise` per camera (param `camera`; static cameras use their own noise block) →
+    `object_tracker` (new; core `tracking.py`): back-project (wrist cameras via FK at the image stamp, joint_stamp
+    arrival), table window + hand/finger/bracket mask, xy-grid clusters, top-face minAreaRect, size-prior anchoring for a
+    partly occluded top face (side away from the fingertips), CV Kalman filter (x, y, yaw, v) per track with a 0.25 s
+    replay window for late / out-of-order cameras → `/perception/tracks` (Odometry). `push_c3plus.py --obs-source
+    perception` (PerceptionSource: track nearest the known reset pose, then by id; height from the planner model; GT
+    only for scoring; traj.npz `obs_obj/obs_yaw/obs_v` = what the planner saw, also for 3a). Batch config `D+cam`.
+  - Offline unit test (`ci_mpc_perception/test/test_tracking.py`, synthetic clouds) ALL OK: full view 0.4 mm; 3 cm of
+    the top hidden: naive 15.4 mm → anchored 0.7 mm; 2 cameras at 60 / 90 ms latency out of order: 0.8 mm, vx 5 mm/s.
+  - **Running:** 3a obs batch (`~/ci_mpc_runs/isaac_c3plus/obs`, D+box vs D+obs{L,V,N2,CAM,N5}, 5 seeds), max_parallel
+    lowered 3 → 2 to free a GPU slot (foreign 12.6 GB job) for the 3b smoke test.
+  - Next: smoke (1 seed, few goals) → per-camera error vs GT from `perception_meas.jsonl` → set meas_std → D+cam batch
+    vs D+box (GT 0.94–0.97) and the 3a rows.
+
 - **2026-11-09 evening: T/L stall = 3-point ground support model; router too slow in Isaac.**
   - **Shapes batch complete (`~/ci_mpc_runs/isaac_c3plus/shapes`, defaults, combo goals, 5 seeds × 10):** box 0.94,
     rect 0.92, **T 0.22, L 0.56**. T/L failures are stalls (T 37/39, L 19/22): yaw done, position 7–17 mm short
