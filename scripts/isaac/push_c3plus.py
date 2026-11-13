@@ -3,7 +3,7 @@
 
     PUSH=1 PUSH_PUSHER=fingers PUSH_SIZE=0.10,0.10,0.06 PUSH_MASS=0.05 PUSH_MU=0.46,0.42 PUSH_TABLE=0.6,0.8 \
     PUSH_XY=0.5,0 PUSH_YAW=0 CAMERA_CONFIG=$PWD/ci_mpc_perception/config/wrist_mount_2x_gemini_sim.yaml \
-    CONTROLLER_CONFIG=$PWD/scripts/isaac/controller_configs/isaac_sim_controllers_spacer8.yaml \
+    CONTROLLER_CONFIG=$PWD/scripts/isaac/controller_configs/isaac_sim_controllers_spacer3.yaml \
     CHECKER=$PWD/scripts/isaac/push_c3plus.py scripts/isaac/run_impedance_test.sh --out runs/x [--goal-seq ...]
 
 The planner is the MuJoCo C3+ port (mujoco_push: controller.SamplingC3, lcs, c3plus; pure numpy / OSQP) with the
@@ -15,7 +15,7 @@ box preset, run unchanged:
   - hand yaw: the pad faces (hand +-x) are turned to face the pushed box face (normal of the face nearest to the
     repositioning target), only while the pusher is in the air; within +-90 deg of the start yaw (the block is
     symmetric under 180 deg).
-Sources: pusher centre and velocity from /joint_states + Pinocchio (fr3_spacer8.urdf: the camera bracket's 8 mm ring);
+Sources: pusher centre and velocity from /joint_states + Pinocchio (fr3_spacer3.urdf: the camera bracket's 3 mm plate);
 object pose, velocities and sim time from <sync>/object.json (push_scene.Poller, 30 Hz, ground truth for now).
 The solver runs in a spawned process (solves take 90-300 ms; the controller holds after 50 ms without a command),
 while this process streams the interpolated plan at --cmd-rate (sim time) on /cartesian_impedance_controller/mpc_command.
@@ -440,7 +440,7 @@ def face_yaw(obj_xy, obj_yaw, target_xy, psi0):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--sync-dir", required=True)
-    ap.add_argument("--urdf", default=os.path.expanduser("~/ci_mpc_assets/fr3_spacer8.urdf"))
+    ap.add_argument("--urdf", default=os.path.expanduser("~/ci_mpc_assets/fr3_spacer3.urdf"))
     ap.add_argument("--out", default=os.path.join(MJP, "runs", "isaac_c3plus"))
     ap.add_argument("--goal-seq", type=float, nargs="+",
                     default=[0.62, 0.20, np.radians(45), 0.45, -0.23, np.pi, 0.40, 0.21, np.radians(-90)],

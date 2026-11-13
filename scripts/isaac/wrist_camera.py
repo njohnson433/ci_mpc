@@ -95,7 +95,7 @@ def add_mount_cameras(stage, cfg):
         p0 = j.GetLocalPos0Attr().Get()
         j.GetLocalPos0Attr().Set(Gf.Vec3f(p0[0], p0[1], p0[2] + sp))
         print(f"[sim] hand spacer: fr3_hand_joint localPos0 z {p0[2]:.4f} -> {p0[2] + sp:.4f} m (use the controller "
-              f"config with fr3_spacer8.urdf: scripts/isaac/make_spacer_urdf.py)", flush=True)
+              f"config with the matching fr3_spacer<mm>.urdf: scripts/isaac/make_spacer_urdf.py)", flush=True)
     pts, counts, idx = _read_stl(mount["mesh"])
     mesh = UsdGeom.Mesh.Define(stage, root_path + "/bracket")
     mesh.CreatePointsAttr([Gf.Vec3f(*p) for p in pts])

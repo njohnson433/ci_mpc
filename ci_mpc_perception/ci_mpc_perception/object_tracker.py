@@ -67,7 +67,7 @@ class ObjectTracker(Node):
         super().__init__("object_tracker")
         dp = self.declare_parameter
         dp("config", DEFAULT_CONFIG)
-        dp("urdf_path", "/home/njohnson/ci_mpc_assets/fr3_spacer8.urdf")
+        dp("urdf_path", "/home/njohnson/ci_mpc_assets/fr3_spacer3.urdf")
         dp("table_z", 0.2)
         dp("table_lo", [0.2, -0.4])
         dp("table_hi", [0.8, 0.4])

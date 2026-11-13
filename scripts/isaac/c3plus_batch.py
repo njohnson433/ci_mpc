@@ -71,11 +71,12 @@ for _k, _v in OBS.items():
 CC = os.path.join(HERE, "controller_configs")
 CONFIG_ENV = {   # per-config environment overrides (on top of ENV)
     "R173+RL78+P5": dict(CONTROLLER_CONFIG=os.path.join(CC, "isaac_sim_controllers_spacer8_posture5.yaml")),
-    "R173+RL78+P20": dict(CONTROLLER_CONFIG=os.path.join(CC, "isaac_sim_controllers_spacer8_posture20.yaml")),
+    "R173+RL78+P20": dict(CONTROLLER_CONFIG=os.path.join(CC, "isaac_sim_controllers_spacer3_posture20.yaml")),
     "R173+RL78+P50": dict(CONTROLLER_CONFIG=os.path.join(CC, "isaac_sim_controllers_spacer8_posture50.yaml")),
-    "R173+P20": dict(CONTROLLER_CONFIG=os.path.join(CC, "isaac_sim_controllers_spacer8_posture20.yaml")),
+    "R173+P20": dict(CONTROLLER_CONFIG=os.path.join(CC, "isaac_sim_controllers_spacer3_posture20.yaml")),
 }
-P20 = dict(CONTROLLER_CONFIG=os.path.join(CC, "isaac_sim_controllers_spacer8_posture20.yaml"))
+# 3 mm bracket plate from 2026-11-13 22:30 (was the 8 mm misread; results before that use spacer8)
+P20 = dict(CONTROLLER_CONFIG=os.path.join(CC, "isaac_sim_controllers_spacer3_posture20.yaml"))
 CONFIG_ENV["D+box"] = P20
 for _k in ("rect", "T", "L"):
     CONFIG_ENV[f"D+{_k}"] = dict(P20, PUSH_OBJECT=_k)
@@ -148,7 +149,7 @@ ENV = dict(PUSH="1", PUSH_PUSHER="fingers", PUSH_SIZE="0.10,0.10,0.06", PUSH_MAS
            PUSH_TABLE="0.6,0.8", PUSH_XY="0.5,0", PUSH_YAW="0",
            CAMERA_CONFIG=os.path.join(ROOT, "ci_mpc_perception/config/wrist_mount_2x_gemini_sim.yaml"),
            CAMERA_NO_RENDER="1",
-           CONTROLLER_CONFIG=os.path.join(HERE, "controller_configs/isaac_sim_controllers_spacer8.yaml"),
+           CONTROLLER_CONFIG=os.path.join(HERE, "controller_configs/isaac_sim_controllers_spacer3.yaml"),
            CHECKER=os.path.join(HERE, "push_c3plus.py"))
 
 

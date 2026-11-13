@@ -10,18 +10,18 @@ mount:
   parent_frame: fr3_hand
   mesh: /home/njohnson/franka_ros2_ws/src/ci_mpc/ci_mpc_perception/meshes/wrist_mount_2x_gemini.stl
   clock_deg: 0.0
-  hand_spacer: 0.008
+  hand_spacer: 0.003              # 3 mm bracket plate (user via src-5d, 2026-11-13; was 8 mm, STEP misread)
   mass: 0.075
 cameras:
   - name: camera_1
-    position: [-0.075, 0.075, 0.0249]
-    z_axis: [0.4059, -0.4059, 0.8188]
-    x_axis: [0.7071, 0.7071, 0.0]
+    position: [-0.0859, 0.0669, 0.0201]   # calibrated colour optical centre (src-5d hand-eye, 2026-11-13)
+    z_axis: [0.4260, -0.3930, 0.8149]
+    x_axis: [0.6974, 0.7165, -0.0190]
     body_centre: [-0.0791, 0.0791, 0.0167]
   - name: camera_2
-    position: [0.075, -0.075, 0.0248]
-    z_axis: [-0.4059, 0.4059, 0.8188]
-    x_axis: [-0.7071, -0.7071, 0.0]
+    position: [0.0820, -0.0695, 0.0194]   # calibrated colour optical centre (src-5d hand-eye, 2026-11-13)
+    z_axis: [-0.4222, 0.3962, 0.8154]
+    x_axis: [-0.6995, -0.7145, -0.0150]
     body_centre: [0.0791, -0.0791, 0.0167]
 camera:                           # Gemini 305 (wrist pair)
   body_size: [0.042, 0.042, 0.023]

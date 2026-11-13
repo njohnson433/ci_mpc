@@ -33,7 +33,7 @@ def main():
     caps_from_q = None
     try:                         # dumps from before the arm mask: link capsules from the logged joints (needs pinocchio)
         import pinocchio as pin
-        full = pin.buildModelFromUrdf(os.path.expanduser("~/ci_mpc_assets/fr3_spacer8.urdf"))
+        full = pin.buildModelFromUrdf(os.path.expanduser(os.environ.get("REPLAY_URDF", "~/ci_mpc_assets/fr3_spacer3.urdf")))
         arm = [f"fr3_joint{i}" for i in range(1, 8)]
         model = pin.buildReducedModel(full, [j for j in range(1, full.njoints) if full.names[j] not in arm], pin.neutral(full))
         data = model.createData()
