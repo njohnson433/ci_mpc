@@ -19,6 +19,10 @@ Read this before starting work (and before re-investigating something "new").
 - Yaw-rate limit (D+camZrSHY, PERC_YAW_RATE 1.5 rad/s, on top of D+camZrSH): 28/30, time med 34.6 s (vs 29/30,
   31.8 s); yaw err (mod 90) p90 16.3 -> 14.6 deg; the limit was active 513 times. No gain: neutral to slightly worse, so
   it is not adopted. The lag it adds while the box really rotates costs about what it removes from transients.
+- Smoother tracker (D+camZrSHQ, q_acc 0.1 m/s^2 / 1 rad/s^2 instead of 0.3 / 3): 28/30, time med 27.0 s (vs 29/30,
+  31.8 s); track p90 26 mm, yaw p90 18.4 deg; both misses were near-misses (15-16 mm). Faster but one goal fewer. At 3
+  seeds x 10 goals, one goal and ~4 s are within the run-to-run spread (GT s0 went 9/10 -> 10/10 between geometries), so
+  neither the yaw limit nor q_acc is resolved. Kept defaults. Resolving a 1-goal difference needs >= 10 seeds.
 - **Where to resume:** (1) ZED HD720 calibration from src-5d (the tracker must use a pose at its own resolution), real
   ZED depth noise (replaces the assumed 0.15 px disparity std); (2) the 10 s slowdown: track smoothing in contact
   (yaw-rate limit tried: no gain; next KF q_acc / measurement R, or planner robustness to 2-5 mm noise); (3) wrist cameras: fused they hurt (18-30 mm in contact); use
