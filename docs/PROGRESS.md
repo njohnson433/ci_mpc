@@ -5,6 +5,19 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-14 real ZED 2i depth noise (HD720, static scene: table + robot, 60 frames; scripts/zed_depth_noise.py)
+| depth mode | range m | temporal std Z mm | sigma_d temporal px | spatial plane residual (single frame) |
+|---|---|---|---|---|
+| NEURAL | 0.8-1.0 / 1.0-1.3 / 1.3-1.8 | 0.43 / 0.86 / 3.9 | 0.064 / 0.076 / 0.18 | 0.45 mm at 1.13 m = 0.040 px |
+| ULTRA | 0.8-1.0 / 1.0-1.3 / 1.3-1.8 | 3.4 / 4.8 / 7.5 | 0.48 / 0.40 / 0.45 | 1.28 mm at 1.21 m = 0.103 px |
+- fx 959.8 px, baseline 120.1 mm, valid pixels 0.72 (NEURAL) / 0.67 (ULTRA).
+- The sim assumes 0.15 px at 1280 px width, i.e. sigma_z = 1.3 mm at 1 m. NEURAL measures ~0.07 px at the box range
+  (0.88 m from the real pose), i.e. ~0.6 mm at 1 m, so the sim's white noise is ~2x pessimistic for NEURAL (ULTRA is ~3x
+  worse than the sim). Kept the assumed value as a margin.
+- What the sim does NOT model: NEURAL depth is spatially smoothed (spatial residual 0.04 px < temporal 0.07), and real
+  errors at box edges (flying pixels, edge fattening) and on the box material are likely the larger term. Next: a box on
+  the real table, measure the top-face fit error directly against a known pose.
+
 ### 2026-11-13 late: geometry switched to the 3 mm bracket plate + calibrated wrist cameras; re-baseline
 - Sim now: hand_spacer 0.003 (fr3_spacer3.urdf, isaac_sim_controllers_spacer3{,_posture20}.yaml as the D+ default P20 / ENV),
   wrist colour cameras at src-5d's calibrated hand-frame poses (image x-axis = the CAD guess made perpendicular to the
