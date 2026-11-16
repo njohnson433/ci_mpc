@@ -5,6 +5,15 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-16 12:02 c3push_1202: FIRST REAL CAMERA-FED C3+ PUSH moved the cube 10.8 cm (goal 10 cm +y); aborted on occlusion
+- All safeguards (src-eb d39a6a8 / fd3c7f9 / 89a9156) + tracker fixes (d8f1eb1 spawn-only gate, 6d3f7f1 fit_top). Cube
+  (0.467, -0.098) -> (0.468, +0.010) in ~12 s of pushing; goal (0.467, 0.002): 8 mm off at the end (tol 5 mm). No reflex,
+  no buzz; cube fits 'ok' throughout contact, robot parts only spawn-gated.
+- ABORT "box track lost 6 s": the pusher ended at (0.51, 0.03), on the ZED side of the cube; from ~35 s the ZED returned no
+  fits at all, and the runner's hold-on-stale keeps the hand in the line of sight (deadlock). Also 22-25 s: hand 10 cm
+  above the cube, age 2.8 s. Isaac's runner keeps planning on the last estimate (repos lifts the hand), so it never showed.
+  Proposed to src-eb (owns the runner): retreat on stale (lift to table + 0.13, move to the robot side), resume when fresh.
+
 ### 2026-11-16 ~12:05 cube lost near the hand: fit_top bug (one-sided top band), fixed
 - c3push_1154 (src-eb, robot): "box track lost for 6 s" after my first gate (ed3d925) dropped the cube's fits once the
   hand was at the start pose 12 cm away. Gate changed to spawn-only (d8f1eb1): gate-failing fits update existing tracks,
