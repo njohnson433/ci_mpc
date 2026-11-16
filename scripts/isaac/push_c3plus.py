@@ -340,7 +340,7 @@ class PerceptionSource:
                                                        float(np.linalg.norm(tr[cand[0]][1] - ref)))
                 self.sel = cand[0]
         if self.sel in tr:
-            m_t, xy, yaw, v, w, _ = tr[self.sel]
+            m_t, xy, yaw, v, w = tr[self.sel][:5]
             d = (yaw - self.yaw_prev + self.sym / 2) % self.sym - self.sym / 2
             if self.yaw_rate > 0 and self.t_prev is not None:
                 # rate limit: a short occluded-view yaw transient (33 deg, real-ZED-pose smoke 2026-11-13) must not carry
