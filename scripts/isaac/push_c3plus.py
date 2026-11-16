@@ -364,6 +364,11 @@ def start_perception(cfg_path, out, seed, table_z, table_xy):
                                   # PERC_ANCHOR=zed: re-seat a track on repeated box-sized ZED fits outside its gate
                                   + (["-p", f"anchor_cams:=[{os.environ['PERC_ANCHOR']}]"]
                                      if os.environ.get("PERC_ANCHOR") else [])
+                                  # PERC_OBJ_TOP=lo,hi / PERC_OBJ_EXT=min,max: object gate (real runner, ed3d925)
+                                  + (["-p", f"object_top:=[{os.environ['PERC_OBJ_TOP']}]"]
+                                     if os.environ.get("PERC_OBJ_TOP") else [])
+                                  + (["-p", f"object_ext:=[{os.environ['PERC_OBJ_EXT']}]"]
+                                     if os.environ.get("PERC_OBJ_EXT") else [])
                                   # PERC_QACC=0.1,1.0: tracker process noise (smoother / laggier)
                                   + (["-p", f"q_acc:=[{os.environ['PERC_QACC']}]"]
                                      if os.environ.get("PERC_QACC") else []),
@@ -496,6 +501,9 @@ def main():
     ap.add_argument("--cmd-rate", type=float, default=200.0, help="command rate [Hz sim]")
     ap.add_argument("--traj-dt", type=float, default=0.05)
     ap.add_argument("--yaw-air", type=float, default=0.03, help="turn the hand only above z_push + this [m]")
+    ap.add_argument("--max-rot-speed", type=float, default=0.0, help="hand-yaw rate limit of the streamed command [rad/s "
+                    "sim]; 0 = off (default: planner yaw changes are steps). Mirrors push_c3plus_real.py --max-rot-speed 0.6 "
+                    "(fd3c7f9: 25-70 deg steps drove joint 7 at 3.9 rad/s and the 37 Hz buzz on the real FR3)")
     ap.add_argument("--max-speed-z", type=float, default=0.0, help="vertical set-point speed limit of the streamed plan "
                     "[m/s sim]; 0 = off (default, as before). Mirrors push_c3plus_real.py --max-speed-z 0.05 (db98003)")
     a = ap.parse_args()
@@ -810,6 +818,7 @@ def main():
     cmd = dict(mode="hold", t=np.array([now()]), p=x[IPE][None].copy(), f=np.zeros((1, 3)))
     psi_pending = None
     sp_z = [None]                        # --max-speed-z state
+    psi_cmd = [None]                     # --max-rot-speed state (commanded hand yaw)
     next_solve, next_pub, next_tj = now(), now(), now()
     while gi < len(goals):
         rclpy.spin_once(node, timeout_sec=0.001)
@@ -840,6 +849,7 @@ def main():
                     else:
                         obs.reset()
                     psi_pending = None
+                    psi_cmd[0] = None            # move_to set the hand yaw directly
                     xs, _ = state()
                     cmd = dict(mode="hold", t=np.array([now()]), p=xs[IPE][None].copy(), f=np.zeros((1, 3)))
                 pool.submit(w_reset_goal, *goals[gi]).result()
@@ -876,7 +886,12 @@ def main():
             xs, _ = state()
             if psi_pending is not None and xs is not None and xs[IPE][2] > z_push + a.yaw_air:
                 psi, psi_pending = psi_pending, None
-            publish(p, v, R_yaw(psi), cmd["mode"] == "hold")
+            psi_out = psi
+            if a.max_rot_speed > 0:          # real-runner mirror: rate-limit the hand yaw (shortest way)
+                pc_ = psi if psi_cmd[0] is None else psi_cmd[0]
+                psi_out = pc_ + float(np.clip(wrap(psi - pc_), -a.max_rot_speed / a.cmd_rate, a.max_rot_speed / a.cmd_rate))
+                psi_cmd[0] = psi_out
+            publish(p, v, R_yaw(psi_out), cmd["mode"] == "hold")
             next_pub = max(next_pub + 1.0 / a.cmd_rate, t)
             if t >= next_tj and xs is not None:
                 g, gyaw = goals[gi]
