@@ -214,6 +214,10 @@ for _sfx in ("N", "H"):
     for _name, _args in END_GAME.items():
         CONFIGS[f"O{_sfx}{_name}"] = CONFIGS[f"O{_sfx}+T"] + _args
         CONFIG_ENV[f"O{_sfx}{_name}"] = dict(CONFIG_ENV[f"O{_sfx}+T"])
+        # + known-size anchoring (ovn_b2: ON+T+S well ahead of ON+T) -> ON/OH+T+S+E1..E5
+        _sname = _name.replace("+T+", "+T+S+")
+        CONFIGS[f"O{_sfx}{_sname}"] = CONFIGS[f"O{_sfx}+T+S"] + _args
+        CONFIG_ENV[f"O{_sfx}{_sname}"] = dict(CONFIG_ENV[f"O{_sfx}+T+S"])
 
 
 def seed_extra(c, s):
