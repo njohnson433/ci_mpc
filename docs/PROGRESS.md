@@ -1864,6 +1864,14 @@ Read this before starting work (and before re-investigating something "new").
   far pusher wasn't "away". Fix: freeze when a hold is first needed (camera lost while away; ref = last camera / contact,
   max 0.6 s old), re-armed by each camera fit / contact; gap tested before coast. Offline (node logic): untouched +
   occluded 5 s fresh & exact; blind push + lift-off exact (-0.0750); 1 s unanchored -> no hold (stale -> retreat).
+- **c3push_1352 (real, tracker 8eee5e4, no Geminis; cube started at (0.393, -0.240)):** within 12 mm of the goal at 57-60 s,
+  then at ~64.9 s the selected box jumped to (0.311, -0.108), 8 cm off, next to the hand (pusher (0.372, -0.137)); the
+  planner pushed the phantom and moved the real cube ~5 cm the wrong way; Ctrl-C. Not the hold logic: with the cube track
+  unmeasured ~0.7 s (hand over the ZED's view) a box-sized fit next to the hand (robot part / edge pixels passing the box
+  gate) took the cube track via the widened occlusion gate (-6 cm) / anchor re-seat (and spawned tracks, handover). Same
+  kind of glitch in c3push_1319 at 45 s. Fix: a fit within 7 cm of the LOW pusher (z < box top + 5 cm) may only update a
+  track whose predicted footprint contains it: no widened gate, no re-seat, no spawn. Offline: phantom 8 cm off rejected,
+  real cube moves of 0.8 / 2.3 mm under the hand still tracked.
 - **Next:** add back one group at a time onto v4: v5_m_fric (hybrid friction), v6_m_integ (3000 integral set),
   v7_m_nsdamp (2.0), v8_m_offset (joint offset), v9_m_rotdamp (0.65 / 0.5).
 

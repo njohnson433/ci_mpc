@@ -441,7 +441,7 @@ class Tracker:
         loc = (f["face"][:, :2] - x[:2]) @ np.array([[c, -s_], [s_, c]])
         return float(np.mean(np.all(np.abs(loc) < size / 2 + self.inside_margin, axis=1)))
 
-    def step(self, t, fits, R_cam, cam="", full_only=False):
+    def step(self, t, fits, R_cam, cam="", full_only=False, pusher_xy=None, spawn_clear=0.07):
         """fits: fit_top() results of one camera frame at stamp t; R_cam: 3x3 measurement noise (x, y, yaw).
         Association: a fit whose visible top-face points lie inside a track's predicted footprint belongs to it (works
         for partial views, whose raw centre can be 5 cm off: smoke 2 re-created the box track 333 times in 126 s with a
@@ -450,6 +450,9 @@ class Tracker:
         fits = [f for f in fits if f["ext"].min() >= self.min_extent]   # slivers (an edge strip): no orientation
         for f in fits:
             best, bd = None, self.gate
+            # a fit next to the (low) hand is suspect (robot parts / edge pixels pass the box gate): it may only update a
+            # track whose predicted footprint it lies in - no widened gate, no anchor re-seat, no spawn (c3push_1352)
+            near_p = pusher_xy is not None and np.linalg.norm(f["xy"] - np.asarray(pusher_xy)) < spawn_clear
             for tid, tr in self.tracks.items():
                 if tid in used:
                     continue
@@ -461,11 +464,13 @@ class Tracker:
                 # instead of a new one that starts its yaw in [-45, 45) deg (smoke 2 replay: re-created track spun)
                 ts_ = next(iter(tr.size_cam.values()), None)
                 box_sized = ts_ is not None and bool(np.all(np.abs(np.sort(f["ext"]) - np.sort(ts_)) < 0.015))
-                if t - tr.last_seen > 0.3 and box_sized:
+                if t - tr.last_seen > 0.3 and box_sized and not near_p:
                     d -= 0.06
+                if near_p and inside < self.inside_frac:
+                    continue
                 if d < bd:
                     best, bd = tid, d
-            if best is None and cam in self.anchor_cams and self.tracks:
+            if best is None and cam in self.anchor_cams and self.tracks and not near_p:
                 tid_n = min(self.tracks, key=lambda k: np.linalg.norm(self.tracks[k].estimate(t)[1][:2] - f["xy"]))
                 tr = self.tracks[tid_n]
                 ts_ = next(iter(tr.size_cam.values()), None)
@@ -488,6 +493,12 @@ class Tracker:
                 # fragments as box-sized clusters and spawned 4-8 extra tracks the planner's selection hopped between
                 # (smoke 4 replay, goal 1)
                 self.stats["spawn_blocked"] = self.stats.get("spawn_blocked", 0) + 1
+                continue
+            if best is None and near_p:
+                # no new track within spawn_clear of the pusher (src-eb, c3push_1352): with the cube track briefly unmeasured
+                # (hand over the ZED's view), fits next to the hand spawned tracks and the hand-over gave the cube's id to one
+                # 8 cm away; the planner pushed that phantom and moved the real cube 5 cm the wrong way (also c3push_1319 45 s)
+                self.stats["spawn_near_pusher"] = self.stats.get("spawn_near_pusher", 0) + 1
                 continue
             if best is None and not f.get("spawn_ok", True):
                 # object gate (object_tracker object_top / object_ext): a fit outside the expected box height / size may

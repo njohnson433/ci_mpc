@@ -220,6 +220,8 @@ class ObjectTracker(Node):
         pin.framesForwardKinematics(self.model, self.data_c, q)
         M = self.data_c.oMf[self.hand]
         p = M.translation + M.rotation[:, 2] * self.pusher_z
+        # spawn guard in tracker.step (no new tracks next to the hand) - only while the hand is down near box height
+        self.pusher_xy = p[:2].copy() if p[2] < self.box_top + 0.05 else None
         prev = getattr(self, "_p_prev", None)
         v = None if prev is None or t - prev[0] <= 1e-4 or t - prev[0] > 0.2 else (p[:2] - prev[1]) / (t - prev[0])
         self._p_prev = (t, p[:2].copy())
@@ -363,7 +365,8 @@ class ObjectTracker(Node):
         for f in fits:
             f["edges"] = T.edge_support(f, table)
         with self.js_lock:
-            self.tracker.step(t, fits, c["R"], cam=name, full_only=c["wrist"] and self.wrist_full_only)
+            self.tracker.step(t, fits, c["R"], cam=name, full_only=c["wrist"] and self.wrist_full_only,
+                              pusher_xy=getattr(self, "pusher_xy", None) if self.contact_push else None)
         self.counts[name] += 1
         if self.log:
             self.log.write(json.dumps(dict(t=t, cam=name, fits=[dict(xy=f["xy"].tolist(), yaw=f["yaw"], ext=f["ext"].tolist(),
