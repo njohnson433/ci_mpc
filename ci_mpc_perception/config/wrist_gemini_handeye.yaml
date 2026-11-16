@@ -6,11 +6,13 @@
 ee_frame: flange
 urdf: /home/njohnson/ci_mpc_assets/fr3.urdf
 joint_offsets_rad: [0.00000, 0.01411, 0.00908, 0.00343, 0.01736, -0.00390, 0.00000]   # added to measured q (j1, j7 not identifiable: 0)
+# 2026-11-16: cameras found physically swapped on the mount (zedcal_1000: as saved 170-376 mm board scatter,
+# swapped 0.8-1.7 mm): the two T_ee_cam were exchanged between the serials. Nov-13 values otherwise unchanged.
 cameras:
   - serial: CV2R46P0003Y
     topic_name: camera_1
-    T_ee_cam: [[ 0.999669, -0.013616,  0.021822, -0.012757], [ 0.023746,  0.814575, -0.579572,  0.107772], [-0.009884,  0.579898,  0.814629,  0.023454], [ 0.000000,  0.000000,  0.000000,  1.000000]]
+    T_ee_cam: [[-0.999760,  0.011336, -0.018733,  0.008791], [-0.020095, -0.814863,  0.579306, -0.107305], [-0.008697,  0.579543,  0.814895,  0.023134], [ 0.000000,  0.000000,  0.000000,  1.000000]]
   - serial: CV2R46P000M6
     topic_name: camera_2
-    T_ee_cam: [[-0.999760,  0.011336, -0.018733,  0.008791], [-0.020095, -0.814863,  0.579306, -0.107305], [-0.008697,  0.579543,  0.814895,  0.023134], [ 0.000000,  0.000000,  0.000000,  1.000000]]
+    T_ee_cam: [[ 0.999669, -0.013616,  0.021822, -0.012757], [ 0.023746,  0.814575, -0.579572,  0.107772], [-0.009884,  0.579898,  0.814629,  0.023454], [ 0.000000,  0.000000,  0.000000,  1.000000]]
 validation: {"heldout_0": {"camera_1_scatter_rms_mm": 0.93, "camera_2_scatter_rms_mm": 0.83}, "heldout_1": {"camera_2_scatter_rms_mm": 0.38}, "heldout_2": {"camera_1_scatter_rms_mm": 1.45, "camera_2_scatter_rms_mm": 0.63}}
