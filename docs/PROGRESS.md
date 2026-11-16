@@ -2001,6 +2001,16 @@ Read this before starting work (and before re-investigating something "new").
 - **ON+T/s0 done: 4/10.** Misses do NOT track the needed rotation (goal 3: 0.9 deg -> miss 8.5 mm; goal 2: 41 deg -> OK):
   misses are position errors 6.7-15.8 mm at the 90 s timeout = slow fine correction (as on the robot); successes came
   fast (29-36 s) except goal 2 (79 s). Correction to the 15:35 note: the yaw targets are not the main reason.
+- **KEY FINDING (ovn_b1 ON+T s0 / ON+T+C3 s0, 4/10 and 5/10): the fine-correction misses are a PERCEPTION BIAS.** In the
+  misses the TRUE cube came within 0.3-2.9 mm of the goal, but the estimate said 5-10 mm (estimate error near the goal med
+  3.3-5.5, p90 4-17 mm) -> the planner kept "correcting" a cube already at the goal (~80 % repos in the last 30 s). The
+  error is a consistent bias: +5.4 / +5.6 mm TOWARDS the ZED (sd 6.5-7.0), ~0 across. Mechanism: the far edge of the top
+  face is seen at a grazing angle and comes out short (faces 44-48 mm for 50), the tracker takes the middle of the short
+  face; its cut-face anchoring compares with the MEASURED (also short) size, so it never fires. Fix (ca2569a): tracker
+  `object_size` = known footprint: a static-camera face shorter than it is anchored at the camera-side edge. Offline on
+  ~14k ZED fits per run: error med 4.2 -> 1.2 mm, p90 7.2 -> 2.5 mm. Isaac PERC_SIZE / configs +T+S; real --size-anchor
+  (real ZED faces read 54-57 mm, so mostly inactive there; the real bias needs its own check). Chain v3: batch 2 = ON+T+S,
+  ON+T, ON+T+C4, ON+T+W1; held-out = OH, OH+T, OH+T+S.
 - **Next:** add back one group at a time onto v4: v5_m_fric (hybrid friction), v6_m_integ (3000 integral set),
   v7_m_nsdamp (2.0), v8_m_offset (joint offset), v9_m_rotdamp (0.65 / 0.5).
 
