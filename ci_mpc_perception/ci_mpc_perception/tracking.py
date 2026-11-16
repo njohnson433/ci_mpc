@@ -269,6 +269,7 @@ class Track:
         self.pending.append((t, "pose", (np.array([xy[0], xy[1], yaw]), R)))
         self.pending.sort(key=lambda m: m[0])
         self.last_cam = max(getattr(self, "last_cam", t), t)
+        self.frozen = False
         self.last_seen = max(self.last_seen, t)
         self.last_meas = max(self.last_meas, t)
         self.n_meas += 1
@@ -291,6 +292,27 @@ class Track:
             self.x, self.P = self._predict(self.x, self.P, m[0] - self.t, self.q_acc)
             self.x, self.P = self._apply(self.x, self.P, m)
             self.t = m[0]
+
+    def freeze(self, t):
+        """Separation (src-59 fake r2, 4ac8830 bug): quasi-static pushing stops the box the moment contact ends, but the KF
+        coasted on the push velocity (~25 mm/s) for the 0.5 s before static_hold started and then froze a pose 26 mm off as
+        FRESH. Reset to the pose at the last contact / camera time with zero velocity, at time t. Returns False (nothing
+        reset) if that reference is older than 0.3 s: a drifted estimate must not be re-certified."""
+        t_ref = max(getattr(self, "last_cam", -1e9), getattr(self, "last_contact", -1e9))
+        if t - t_ref > 0.3 or t < self.t:
+            return False
+        _, x_ref, P_ref = self.estimate(t_ref)
+        _, x_now, P_now = self.estimate(t)
+        self.x = np.r_[x_ref[:3], 0.0, 0.0, 0.0]
+        self.P = P_now.copy()
+        self.P[3:, :] = 0.0
+        self.P[:, 3:] = 0.0
+        self.P[3, 3] = self.P[4, 4] = 1e-6
+        self.P[5, 5] = 1e-4
+        self.pending, self.t = [], t
+        self.v_cam = np.zeros(3)
+        self.frozen = True
+        return True
 
     def static_hold(self, t, std_v=0.002, std_w=0.02):
         """The box was NOT touched (pusher away > 0.5 s, decided by the caller): it cannot move, so its last estimate stays
@@ -350,6 +372,8 @@ class Track:
             return "touch_leaving"
         d = float(n @ np.asarray(p_xy, float)) - (half[k] + r)
         self.pending.append((t, "face", (n, d, std ** 2)))
+        self.last_contact = t
+        self.frozen = False
         if t - max(getattr(self, "last_cam", self.last_meas), getattr(self, "static_ref", -1e9)) > contact_only_after:
             # hold the yaw rate and the tangential velocity at their values at the last camera fit (not zero: an off-centre
             # push really rotates the box, fake cp5 / cp6 20-40 deg/s; free, the velocity model spun it the wrong way, cp2)

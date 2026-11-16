@@ -1823,6 +1823,17 @@ Read this before starting work (and before re-investigating something "new").
   anchor reseat) without consequence. Link min 0.990 (60 bad samples, no Geminis - first non-zero without them; no reflex).
   Next levers: src-59's C3+ speed-up (cp.eval_workers=4: 37-43 ms vs 122-128 ms, bit-identical plans; fake run first) for
   the fine-correction phase; the 2 s contact coast vs retreats.
+- **Fake check of 4ac8830 (src-59; machine free 13:35): 2/5 goals.** r1 blind 2 s 1/1 66.6 s; r2 blind 4 s TIMEOUT 42.8 mm
+  (d1f9947: 1/1 33 s); r3 --occlude-hand TIMEOUT 12.4 mm; r4 --blind-side 0.05 1/1 77.1 s (the retreat-loop case, fixed); r5
+  r4 + cp.eval_workers=4 TIMEOUT 27.3 mm (planner 34 ms vs 92-100). proc 13.4-13.7 ms, ZED 11.9 Hz, no gaps.
+  **r2 = static_hold bug (safety-relevant):** after a blind push the pusher lifted off, the KF coasted on the push velocity
+  (~25 mm/s) for the 0.5 s before the hold started, then the hold froze that pose 26 mm off as FRESH; the planner came back
+  for a phantom box (on the robot: box guard / descent use the estimate). From 45 s the estimate was 1-3 mm but the run
+  still didn't converge. Fix (`Track.freeze`): at separation, reset to the pose at the last contact / camera time with
+  zero velocity, hold immediately; refuse (track goes stale -> retreat) if that reference is > 0.3 s old. Offline: 0.0 mm
+  after 3 s away (old: 6.2 mm in that scenario). r3 / r5 had good estimates (p95 2.5 / 3.9 mm) -> planner side; src-59's
+  hypothesis for r5: cycle-counted planner params (progress_loops 16 = 1.6 s at 100 ms/cycle but 0.6 s at 36 ms) abandon
+  pushes 3x sooner in wall time -> test eval_workers=4 + cp.progress_loops=45. All fake runs spend 66-70 % in repos.
 - **Next:** add back one group at a time onto v4: v5_m_fric (hybrid friction), v6_m_integ (3000 integral set),
   v7_m_nsdamp (2.0), v8_m_offset (joint offset), v9_m_rotdamp (0.65 / 0.5).
 

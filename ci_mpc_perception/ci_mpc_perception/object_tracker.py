@@ -175,6 +175,7 @@ class ObjectTracker(Node):
         self.n_contact = 0
         self.contact_rej = collections.Counter()
         self.n_static = 0
+        self.n_freeze = 0
         self.pub = self.create_publisher(Odometry, "/perception/tracks", 50)
         self.pub_det = self.create_publisher(Detection3DArray, "/perception/detections", 10)
         self.create_subscription(JointState, "/joint_states", self.on_js, 200)
@@ -240,13 +241,19 @@ class ObjectTracker(Node):
             self._static_hold(tr, t, away=(why == "gap"))
 
     def _static_hold(self, tr, t, away):
-        """pusher away from the box for > 0.5 s and no camera fit for > 0.3 s: the box cannot have moved -> hold it (10 Hz)"""
+        """Pusher not touching the box: it cannot move. At the separation moment the track is frozen at its pose at the last
+        contact / camera time with zero velocity (Track.freeze: the KF had coasted on the push velocity, src-59 fake r2);
+        afterwards, while no camera sees it, zero-velocity holds at 10 Hz keep it fresh - but only if the freeze happened
+        (a track that drifted without contact or camera for > 0.3 s is never re-certified as fresh)."""
         if not away:
             tr.away_since = None
             return
         if getattr(tr, "away_since", None) is None:
             tr.away_since = t
-        if t - tr.away_since > 0.5 and t - getattr(tr, "last_cam", tr.last_meas) > 0.3 and \
+            tr.hold_ok = tr.freeze(t) or bool(getattr(tr, "frozen", False))
+            if tr.hold_ok:
+                self.n_freeze += 1
+        if getattr(tr, "hold_ok", False) and t - getattr(tr, "last_cam", tr.last_meas) > 0.3 and \
                 t - getattr(tr, "static_t", -1e9) >= 0.1 and tr.n_meas >= 3:
             if tr.static_hold(t):
                 tr.static_t = t
@@ -402,7 +409,7 @@ class ObjectTracker(Node):
     def report(self):
         pm = np.median(self.proc_ms) if self.proc_ms else float("nan")
         self.get_logger().info(f"frames {dict(self.counts)}, tracks {len(self.tracker.tracks)} {self.tracker.stats}, "
-                               f"contact {self.n_contact} rej {dict(self.contact_rej)} static {self.n_static}, "
+                               f"contact {self.n_contact} rej {dict(self.contact_rej)} static {self.n_static} freeze {self.n_freeze}, "
                                f"proc {pm:.1f} ms med, dropped {dict(self.drops)}")
         if self.log:
             self.log.flush()
