@@ -1784,6 +1784,13 @@ Read this before starting work (and before re-investigating something "new").
   fit > 0.3 s -> zero-velocity pseudo-measurement at 10 Hz, track stays fresh, contact coast counts from the last
   known-static moment (static_ref), contact-only velocity reference reset to rest. Offline: 4 s occluded + away -> estimate
   unchanged and fresh; then a 3 cm push from the ZED side without any camera -> tracked by contact exactly (150/150).
+- **c3push_1319: FIRST REAL CAMERA-FED C3+ GOAL REACHED** (no Geminis; contact_push + roi_fit + static_hold; 5 cm cube,
+  goal-rel 0, +0.10, 0): 1/1 in 60.1 s, 2.8 mm / 1.2 deg (camera). The push itself took ~10 s (y -0.136 -> -0.035 by ~27 s),
+  then ~33 s of fine correction within ~1 cm with 4 retreats (contact > 2 s without a camera fit: coast rejects 110),
+  static holds 145, contact updates 513. One estimate glitch at ~45 s (box read at (0.357, 0.036) for a moment: handover /
+  anchor reseat) without consequence. Link min 0.990 (60 bad samples, no Geminis - first non-zero without them; no reflex).
+  Next levers: src-59's C3+ speed-up (cp.eval_workers=4: 37-43 ms vs 122-128 ms, bit-identical plans; fake run first) for
+  the fine-correction phase; the 2 s contact coast vs retreats.
 - **Next:** add back one group at a time onto v4: v5_m_fric (hybrid friction), v6_m_integ (3000 integral set),
   v7_m_nsdamp (2.0), v8_m_offset (joint offset), v9_m_rotdamp (0.65 / 0.5).
 
