@@ -2011,6 +2011,14 @@ Read this before starting work (and before re-investigating something "new").
   ~14k ZED fits per run: error med 4.2 -> 1.2 mm, p90 7.2 -> 2.5 mm. Isaac PERC_SIZE / configs +T+S; real --size-anchor
   (real ZED faces read 54-57 mm, so mostly inactive there; the real bias needs its own check). Chain v3: batch 2 = ON+T+S,
   ON+T, ON+T+C4, ON+T+W1; held-out = OH, OH+T, OH+T+S.
+- **Arrow in closed loop (ovn_b1 ON+T+A s1, 3/10 goals - not comparable, 360 deg targets):** yaw over 360 deg vs truth: med
+  0.7 deg, p95 138 deg, 8.2 % > 45 deg - WORSE than ON+T without arrow (0.0 % > 45 deg: in Isaac the yaw starts known at
+  every reset, so the plain tracker rarely loses the branch). Errors = wrong 180 deg flips with the position fine (head /
+  tail misread on partial arrows near the hand; 76 flips, 3 readings sufficed) + ~70 mm / 3 s glitches at goal changes
+  (reset teleport). Fix: arrow_yaw returns the head/tail spread ratio; a reading rotates the track only if confident
+  (ratio >= 1.3) and not partial (>= 60 % of the usual pixel count, partials kept out of that history); 180 deg needs 6
+  consistent readings (90 deg: 3). Unit tests: 180 x5 -> no flip, x6 -> flip, weak / partial x20 -> no flip, 90 x3 -> flip.
+  Real frames: head ratio 1.70 / 1.26 / 1.69. A s1 ran the old code; later A runs use this.
 - **Next:** add back one group at a time onto v4: v5_m_fric (hybrid friction), v6_m_integ (3000 integral set),
   v7_m_nsdamp (2.0), v8_m_offset (joint offset), v9_m_rotdamp (0.65 / 0.5).
 

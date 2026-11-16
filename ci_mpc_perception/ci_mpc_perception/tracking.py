@@ -235,9 +235,11 @@ def arrow_yaw(face_pts, top_z, T_wc, K, rgb, dark_frac=0.55, min_px=15, min_elon
     sax = X @ ax
     perp = X @ np.array([-ax[1], ax[0]])
     hi = sax > np.median(sax)
-    if np.ptp(perp[hi]) < np.ptp(perp[~hi]):
+    s_hi, s_lo = float(np.ptp(perp[hi])), float(np.ptp(perp[~hi]))
+    if s_hi < s_lo:
         ax = -ax
-    return math.atan2(ax[1], ax[0]), int(len(ud)), elong
+    head_ratio = max(s_hi, s_lo) / max(min(s_hi, s_lo), 1e-6)     # how clearly one end (the head) is wider
+    return math.atan2(ax[1], ax[0]), int(len(ud)), elong, head_ratio
 
 
 class Track:
@@ -315,9 +317,19 @@ class Track:
         x[2] = wrap(x[2])
         return x, (np.eye(6) - K @ H) @ P
 
-    def arrow(self, t, yaw_arrow, tol=math.radians(20), n_need=3):
+    def arrow(self, t, yaw_arrow, n_px=None, head_ratio=None, tol=math.radians(20), n_need=3, n_need_180=6,
+              min_ratio=1.3, min_px_frac=0.6):
         """The arrow picks the yaw branch (the face fits only give yaw mod 90 deg): if it says the track yaw is k x 90 deg off
         (residual < tol) n_need times in a row, rotate the track by k x 90 deg. Never moves the position."""
+        # a partial arrow (hand over it: well below the usual pixel count) or an unclear head may CONFIRM the branch but never
+        # rotate the track: in Isaac (ovn_b1 ON+T+A s1) such readings flipped the track by 180 deg 76 times
+        typical = n_px
+        if n_px is not None:
+            hist = getattr(self, "arrow_px", [])
+            typical = float(np.median(hist)) if len(hist) >= 5 else n_px
+            if len(hist) < 5 or n_px >= min_px_frac * typical:      # partial readings do not enter the history
+                self.arrow_px = (hist + [n_px])[-50:]
+        confident = (head_ratio is None or head_ratio >= min_ratio) and (n_px is None or n_px >= min_px_frac * typical)
         _, x, _ = self.estimate(t)
         diff = wrap(yaw_arrow - x[2])
         k = int(round(diff / (np.pi / 2)))
@@ -328,8 +340,11 @@ class Track:
             self.arrow_k = []
             self.arrow_ok = getattr(self, "arrow_ok", 0) + 1
             return "ok"
-        self.arrow_k = (getattr(self, "arrow_k", []) + [k])[-n_need:]
-        if len(self.arrow_k) == n_need and len(set(self.arrow_k)) == 1:
+        if not confident:
+            return "weak"
+        need = n_need_180 if k % 4 == 2 else n_need
+        self.arrow_k = (getattr(self, "arrow_k", []) + [k])[-need:]
+        if len(self.arrow_k) == need and len(set(self.arrow_k)) == 1:
             dy = k * np.pi / 2
             self.x[2] = wrap(self.x[2] + dy)
             self.pending = [(m[0], m[1], (np.array([m[2][0][0], m[2][0][1], wrap(m[2][0][2] + dy)]), m[2][1]))
@@ -676,7 +691,7 @@ class Tracker:
                 R[:2, :2] *= 100.0                 # cut face, no evidence which side: position nearly ignored
             tr.add(t, xy, yaw, R, ext, full_view=full and n_anch == 0, cam=cam)
             if f.get("arrow") is not None:
-                r_ = tr.arrow(t, f["arrow"])
+                r_ = tr.arrow(t, f["arrow"], n_px=f.get("arrow_px"), head_ratio=f.get("arrow_ratio"))
                 self.stats[f"arrow_{r_}"] = self.stats.get(f"arrow_{r_}", 0) + 1
             used.add(best)
             self.stats["meas"] += 1

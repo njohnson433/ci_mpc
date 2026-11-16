@@ -417,6 +417,8 @@ class ObjectTracker(Node):
                 for f in fits:
                     ra = T.arrow_yaw(f["face"], f["top"], T_wc, (k[0], k[4], k[2], k[5]), img)
                     f["arrow"] = None if ra is None else ra[0]
+                    if ra is not None:
+                        f["arrow_px"], f["arrow_ratio"] = ra[1], ra[3]
                     self.n_arrow["seen" if ra is not None else "none"] += 1
             else:
                 self.n_arrow["no_rgb"] += 1
