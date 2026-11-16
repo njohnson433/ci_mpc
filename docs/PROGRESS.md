@@ -1495,6 +1495,11 @@ Read this before starting work (and before re-investigating something "new").
   mrad at rest, 38-43 s). The runner sends damping 0 -> controller D (1.3 x critical rotation). Second occurrence ->
   **real default + push config now rotational_damping_scale 0.65 / rz_damping_floor 0.5 (= v9_m_rotdamp)**, cartesian_impedance_control
   commit after 67fe94c. Validate: c3push --mode hold again + ringtest --ring-targets zedcal_1026/joint_calib.json.
+- **c3push_1059 (rot damping 0.65):** buzz now dies at rest (hf tau_d rms j2/j4/j6 0.08/0.13/0.06 Nm at 37-41 s vs
+  3.6/3.6/3.4 with 1.3) but is still excited on the way down (2.1/3.0/2.4 vs 4.0/4.3/4.3 Nm, ~40 Hz). Home hold clean in
+  both (0.03-0.05). Hold error 5.4 mm, z 6.4 mm high: v4 integral has z weight 0 (old 3000 + window fixed z stiction).
+  Next lever: posture spring off (`PARAMS=<real default> c3push --mode hold`): it is the only push-only extra, untested,
+  and adds 8.9 Nms/rad joint damping through a 0.01-damped pinv.
 - **Next:** add back one group at a time onto v4: v5_m_fric (hybrid friction), v6_m_integ (3000 integral set),
   v7_m_nsdamp (2.0), v8_m_offset (joint offset), v9_m_rotdamp (0.65 / 0.5).
 
