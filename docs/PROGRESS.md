@@ -5,6 +5,35 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-16 ~16:30 why today's real C3+ pushes differed (src-59, offline log analysis, no runs)
+- Runs: contact-push c3push_1311/1315/1319/1352/1408/1410/1411, goal +10 cm in y. Tolerances 5 mm / 0.05 rad (90 deg
+  symmetry). Planner friction model all day: mu_ee 0.42 (pusher-cube), mu_ground 0.46 (cube-table), m_obj 0.05 kg
+  (runner defaults = dairlib mu_per_pair_type). The real PLA-on-table mu was never measured. LLC joint friction comp:
+  off.
+- Time split (s): 1410 = 6.0 start + 2.5 main push + 1.2 end; 1319 = 6.0 + 5.9 + 48; 1408 = 5.4 + ~10 + 28;
+  1411 = 5.8 + ~9 + 60. Repositioning took 61-69 % of the solves in the long runs (1319 311/512, 1411 410/592).
+- What works: in every run, after one repos, a single C3 episode pushes 75-100 mm in 2.5-6 s (46-69 % contact,
+  ~4 N). The planned pusher path goes 14-24 mm into the box.
+- Lost 1, start: the first c3 episode starts 12 cm back (start_back), never reaches the cube (closest 44-66 mm from
+  its centre), and the 16-loop progress check (~1.7 s at ~105 ms per solve) sends it to repos (3.6-4 s). That is ~6 s
+  in every run.
+- Lost 2, end game: from 5-25 mm every c3 episode ends on "progress" after 1.6-2.5 s and repos (3-4 s, up to
+  10.6 cm at 0.1 m/s), so each try costs ~5.5 s. The end-game plans barely enter the face (planned min 30-35 mm from
+  centre vs 33.8 mm touching): 25-40 % of these episodes never touch, and many others touch at a corner (offset along
+  the face 18-35 mm), so the cube turns instead of moving.
+- Lost 3, estimate noise of the same size as the tolerance: with the arm up and the cube untouched, the estimate
+  wanders 1.7-3.6 mm rms (max deviation per window 4-8 mm median, up to 15-19 mm). Estimate at release vs ZED
+  0.8-1.6 s after lift: 7.7 / 10.9 / 15.9 mm (p50/75/90, n=38), but ~5-8 mm of that is already present before any
+  contact (fused estimate vs raw ZED fit bias). 3 of 4 successes were declared during a repos, as the estimate
+  settled under 5 mm.
+- Lost 4, perception glitches: phantom jumps of +100 mm (1319 27.7 s), 104 mm (1352 45.6 s), 62 mm (1315); an 11 s
+  stale-track retreat (1411 42.6 s). 1315/1352 were fixed by src-eb (freeze / phantom guard).
+- Main push landing: <=11 mm (1410, 1319, 1408) or 23-29 mm with ~35 deg turn (1411, 1352). This does not set the
+  total time on its own (1319 landed at 7 mm and still took 48 s more).
+- Levers to test (Isaac suite first, one at a time): start in repos / smaller start_back; progress window in seconds
+  and/or a softer progress_drop when within ~2 cm; a lower repos height for small corrections; a face_margin to
+  keep end-game samples off the corners; estimate smoothing while static.
+
 ### 2026-11-16 ~15:45 live viewer for the C3+ push runners (RViz2 / Foxglove)
 - What it shows: what C3+ plans, what the vision pipeline sees, and what is commanded. Topics (all frame `base`):
   - `/c3plus/viz/plan`, one per solve: lookahead goal, predicted object poses over the N knots, pusher knots, the
