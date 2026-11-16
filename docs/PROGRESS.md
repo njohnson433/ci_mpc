@@ -1516,6 +1516,13 @@ Read this before starting work (and before re-investigating something "new").
   2.9/3.6/3.1); still 2-3x push_1815 at the same joint speed (~0.17 rad/s: 0.4-0.55 Nm). Remaining runner differences
   vs 10-29: pose-dependent controller D (runner sends zeros) vs fixed commanded D 337/214/231/6.4/11.2/6.7, integral on vs
   off, folded start pose. New flag `--fixed-gains ci_mpc_planner/config/mpc_real.yaml` tests the D difference alone.
+- **Mechanism of the moving buzz (c3push_1113, --fixed-gains mpc_real: no better, 3.2 Nm at 0.26 rad/s):** NOT comms
+  (success_rate 0.99-1.0), NOT the 18 N clamp (buzz at K|e| < 8 N), NOT lag. Franka move_to_start moves cleanly (hf tau_d j4
+  0.10 Nm median at 0.4-0.6 rad/s, 91 windows) -> it is our Cartesian law. In the 25-55 Hz band our tau_d DAMPS the link
+  (<tau_d dq> < 0, corr -0.64..-0.89) but measured j4 torque is 7.4 Nm rms vs 2.8 commanded and motor-link deflection
+  0.57 mrad (0.001 at rest): the joint drive resonates. J^T D J (fixed mpc_real D) = j4 68 (home) -> 133 Nms/rad (start
+  pose), j6 27, vs move_to_start 30 / 10: 2-4x too much link-side damping on elastic joints. Tests:
+  `--fixed-gains scripts/real/controller_configs/push_gains_Dhalf.yaml` / `push_gains_Dquarter.yaml` at --move-speed 0.06.
 - **Next:** add back one group at a time onto v4: v5_m_fric (hybrid friction), v6_m_integ (3000 integral set),
   v7_m_nsdamp (2.0), v8_m_offset (joint offset), v9_m_rotdamp (0.65 / 0.5).
 
