@@ -109,23 +109,28 @@ class C3Plus:
                                for k in range(N)])
         G = np.tile(np.r_[np.full(nl, o.g_lam), np.full(nl, o.g_eta)], N)
 
-        rows, lo, hi = [], [], []
-        r = sp.lil_matrix((nx, n))
-        r[:, xs(0)] = sp.eye(nx)
-        rows.append(r.tocsc()); lo.append(x0); hi.append(x0)
+        # equality rows (initial state, dynamics, complementarity slack) filled densely, then one CSC conversion: the
+        # same matrix (values, sparsity pattern, index order) as the former per-row lil_matrix build, which dropped
+        # zeros the same way, at ~1/10 of the cost (src-59, 2026-11-16: lil was ~25 ms of a 162 ms cycle)
+        ne = nx + N * (nx + nl)
+        Ad = np.zeros((ne, n))
+        Ad[0:nx, xs(0)] = np.eye(nx)
+        lo, hi = [x0], [x0]
         for k in range(N):
-            r = sp.lil_matrix((nx, n))
-            r[:, xs(k + 1)] = sp.eye(nx)
-            r[:, xs(k)] = -A
-            r[:, us(k)] = -B
-            r[:, ls(k)] = -D
-            rows.append(r.tocsc()); lo.append(d); hi.append(d)
-            r = sp.lil_matrix((nl, n))
-            r[:, es(k)] = sp.eye(nl)
-            r[:, xs(k)] = -E
-            r[:, ls(k)] = -F
-            r[:, us(k)] = -H
-            rows.append(r.tocsc()); lo.append(c); hi.append(c)
+            r0 = nx + k * (nx + nl)
+            blk = Ad[r0:r0 + nx]
+            blk[:, xs(k + 1)] = np.eye(nx)
+            blk[:, xs(k)] = -A
+            blk[:, us(k)] = -B
+            blk[:, ls(k)] = -D
+            lo.append(d); hi.append(d)
+            blk = Ad[r0 + nx:r0 + nx + nl]
+            blk[:, es(k)] = np.eye(nl)
+            blk[:, xs(k)] = -E
+            blk[:, ls(k)] = -F
+            blk[:, us(k)] = -H
+            lo.append(c); hi.append(c)
+        rows = [sp.csc_matrix(Ad)]
         bl = np.full(n, -np.inf)
         bh = np.full(n, np.inf)
         for k in range(N):

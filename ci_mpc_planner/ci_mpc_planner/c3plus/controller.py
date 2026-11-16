@@ -17,6 +17,8 @@ Each control loop:
 """
 from __future__ import annotations
 
+import atexit
+import os
 from collections import deque
 from dataclasses import dataclass, field
 
@@ -57,6 +59,10 @@ class ControllerParams:
     # sampling
     n_samples_c3: int = 4
     n_samples_repos: int = 3
+    # candidate evaluation in a process pool (src-59, 2026-11-16): 0 = serial (default). Each candidate's LCS build +
+    # C3 solve + rollout is independent and deterministic, so the plans are identical to serial; the caller's process
+    # evaluates the first candidate itself. Workers are spawned with OMP/OPENBLAS/MKL threads = 1.
+    eval_workers: int = 0
     buffer_distance: float = 0.035
     sample_clearance: float = 0.027
     face_margin: float = 0.0             # keep samples this far from a face's ends (0 = dairlib: whole face)
@@ -156,7 +162,36 @@ class SamplingC3:
         self.obstacles = []
         self.extras = []                  # [ObjectGeometry] (multi-object state)
         self.extra_faces = []
+        self.pool = None
+        if self.cp.eval_workers > 0:
+            self._start_pool()
         self.reset_goal(None, None)
+
+    def _start_pool(self):
+        import concurrent.futures as cf
+        import multiprocessing as mp
+        for k in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
+            os.environ.setdefault(k, "1")         # inherited by the spawned workers (set before their numpy import)
+        self.pool = cf.ProcessPoolExecutor(max_workers=self.cp.eval_workers, mp_context=mp.get_context("spawn"),
+                                           initializer=_worker_init, initargs=(self.fac, self.fac_fine, self.c3, self.cp))
+        # spawn + import now, not in the first control cycle
+        for f in [self.pool.submit(_worker_ping) for _ in range(self.cp.eval_workers)]:
+            f.result()
+        atexit.register(self.pool.shutdown, wait=False, cancel_futures=True)
+
+    def _evaluate_all(self, xss, Q, R, xg):
+        """[(cost, plan)] for each candidate state, in order; parallel if a pool is up (serial fallback if it broke)."""
+        if self.pool is not None and len(xss) > 1:
+            try:
+                # per-step state the workers' copies lack: C3 options (_costs sets g_lam / g_eta each step), obstacles, extras
+                futs = [self.pool.submit(_worker_eval, self.c3.o, self.obstacles, self.extras, xs, Q, R, xg)
+                        for xs in xss[1:]]
+                first = self._evaluate(xss[0], Q, R, xg)
+                return [first] + [f.result() for f in futs]
+            except Exception as e:                  # BrokenProcessPool etc.: keep planning, serially
+                print(f"SamplingC3: candidate pool failed ({e!r}), evaluating serially", flush=True)
+                self.pool = None
+        return [self._evaluate(xs, Q, R, xg) for xs in xss]
 
     def set_extras(self, geoms):
         """More free objects in the planner state (Push Anything multi-object LCS), appended after the 19-dim
@@ -476,11 +511,13 @@ class SamplingC3:
                 cands.append(b[0].copy())
                 tags.append("buffer")
 
-        costs, plans = [], []
-        for pe, tag in zip(cands, tags):
+        xss = []
+        for pe in cands:
             xs = x.copy()
             xs[IPE] = pe
-            c, plan = self._evaluate(xs, Q, R, xg)
+            xss.append(xs)
+        costs, plans = [], []
+        for (c, plan), tag in zip(self._evaluate_all(xss, Q, R, xg), tags):
             if tag == "target" and self.repos_finished:
                 c += cp.finished_repos_cost
             costs.append(c)
@@ -585,3 +622,32 @@ class SamplingC3:
         if len(wps) > 2:
             out[:, 2] = np.maximum(out[:, 2], cp.repos_zmin)
         return out
+
+
+# ---------------------------------------------------------------------------------------------- candidate pool
+class _Evaluator:
+    """the part of SamplingC3 a candidate evaluation needs (LCS factories, C3 solver, params), for pool workers"""
+    _evaluate = SamplingC3._evaluate
+    _rollout_cost = SamplingC3._rollout_cost
+
+    def __init__(self, fac, fac_fine, c3, cp):
+        self.fac, self.fac_fine, self.c3, self.cp = fac, fac_fine, c3, cp
+
+
+_W = {}
+
+
+def _worker_init(fac, fac_fine, c3, cp):
+    _W["ev"] = _Evaluator(fac, fac_fine, c3, cp)
+
+
+def _worker_ping():
+    return os.getpid()
+
+
+def _worker_eval(c3o, obstacles, extras, xs, Q, R, xg):
+    ev = _W["ev"]
+    ev.c3.o = c3o
+    ev.fac.obstacles = ev.fac_fine.obstacles = obstacles
+    ev.fac.extras = ev.fac_fine.extras = extras
+    return ev._evaluate(xs, Q, R, xg)
