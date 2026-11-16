@@ -527,18 +527,31 @@ def main():
         s["t_pub"] = tn
         tgt = clip_sp(target)
         step = tgt - s["sp"]
-        if a.z_first > 0 and abs(step[2]) > a.z_first:
-            step[:2] = 0.0                     # height first, xy waits
-        # never descend onto the box: below its top + clearance, the pusher's xy must be outside the box footprint
-        # dilated by the fingertip radius + 5 mm (box pose = the planner's current estimate)
-        if step[2] < 0 and s.get("box") is not None:
+        # never descend onto the box: below its top + clearance, the pusher's xy must be outside the box footprint dilated
+        # by the fingertip radius + 5 mm (box pose = the planner's current estimate). If a descent is blocked there, first
+        # move OUT of the zone along the nearest face normal (z held), then descend outside, and the planner moves in
+        # horizontally (src-59 review: blocked z + height-first otherwise deadlocked above a contact pose after a retreat)
+        escaping = False
+        if tgt[2] < s["sp"][2] - 1e-4 and s.get("box") is not None:
             bxy_, byaw_ = s["box"]
             c_, sn_ = np.cos(byaw_), np.sin(byaw_)
             d_ = s["sp"][:2] - bxy_
-            loc = np.abs([c_ * d_[0] + sn_ * d_[1], -sn_ * d_[0] + c_ * d_[1]])
-            over = np.all(loc < np.asarray(p0.size[:2]) + a.ee_radius + 0.005)
-            if over and s["sp"][2] + step[2] < table_z + H + a.ee_radius + 0.01:
-                step[2] = 0.0
+            loc = np.array([c_ * d_[0] + sn_ * d_[1], -sn_ * d_[0] + c_ * d_[1]])
+            zone = np.asarray(p0.size[:2], float) + a.ee_radius + 0.005
+            if np.all(np.abs(loc) < zone) and tgt[2] < table_z + H + a.ee_radius + 0.01:
+                # exit on the TARGET's side (else the later horizontal move-in would cross the box); target inside the
+                # zone too: nearest face
+                dt_ = tgt[:2] - bxy_
+                tloc = np.array([c_ * dt_[0] + sn_ * dt_[1], -sn_ * dt_[0] + c_ * dt_[1]])
+                ref = tloc if np.any(np.abs(tloc) >= zone - 0.006) else loc
+                k_ = int(np.argmax(np.abs(ref) / zone))
+                out = loc.copy()
+                out[k_] = np.copysign(zone[k_] + 0.002, ref[k_] if ref[k_] != 0 else 1.0)
+                esc = bxy_ + np.array([c_ * out[0] - sn_ * out[1], sn_ * out[0] + c_ * out[1]])
+                step = np.r_[esc - s["sp"][:2], 0.0]
+                escaping = True
+        if not escaping and a.z_first > 0 and abs(step[2]) > a.z_first:
+            step[:2] = 0.0                     # height first, xy waits
 
         n = float(np.linalg.norm(step))
         lim = a.max_speed * dt
