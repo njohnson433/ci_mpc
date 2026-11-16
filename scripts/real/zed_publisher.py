@@ -35,6 +35,10 @@ p.add_argument("--min-depth", type=float, default=0.3, help="[m]")
 p.add_argument("--max-depth", type=float, default=3.0, help="[m]")
 p.add_argument("--rate", type=float, default=15.0, help="published depth frames per second (tracker load)")
 p.add_argument("--rgb", action="store_true")
+p.add_argument("--depth-scale", type=float, default=1.0215,
+               help="multiply SDK depth by this. NEURAL HD720 read 2.1 %% short vs the checkerboard geometry (PnP on the "
+                    "same pixels, 88 corners at 0.80-1.09 m, ratio 0.9789, near 0.980 / far 0.978, 2026-11-16): ~18 mm "
+                    "horizontal box error at the push region without it; 1 = off")
 p.add_argument("--decimate", type=int, default=2, help="publish every n-th pixel (intrinsics scaled; 2 = 640x360 at HD720)")
 p.add_argument("--best-effort", action="store_true", help="best-effort QoS (the tracker subscribes RELIABLE: then it gets "
                "nothing; only for looking with a best-effort viewer)")
@@ -81,7 +85,7 @@ ci.d = [0.0] * 5
 ci.k = [float(fx), 0.0, float(cx), 0.0, float(fy), float(cy), 0.0, 0.0, 1.0]
 ci.r = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
 ci.p = [float(fx), 0.0, float(cx), 0.0, 0.0, float(fy), float(cy), 0.0, 0.0, 0.0, 1.0, 0.0]
-print(f"zed_publisher: ZED {info.serial_number} {W}x{H} (decimate {D}) fx {fx:.1f} depth {a.depth_mode} -> /{a.name}/depth/image_raw "
+print(f"zed_publisher: ZED {info.serial_number} {W}x{H} (decimate {D}) fx {fx:.1f} depth {a.depth_mode} x {a.depth_scale} -> /{a.name}/depth/image_raw "
       f"at {a.rate:.0f} Hz", flush=True)
 
 stop = {"flag": False}
@@ -102,7 +106,7 @@ while not stop["flag"]:
     zed.retrieve_measure(mat_d, sl.MEASURE.DEPTH)
     d = mat_d.get_data()[::D, ::D]
     ok = np.isfinite(d) & (d > 0)
-    mm = np.where(ok, np.clip(d * 1000.0, 0, 65535), 0).astype(np.uint16)
+    mm = np.where(ok, np.clip(d * (1000.0 * a.depth_scale), 0, 65535), 0).astype(np.uint16)
     valid.append(float(ok.mean()))
     m = Image()
     m.header.stamp.sec, m.header.stamp.nanosec = int(ns // 1_000_000_000), int(ns % 1_000_000_000)

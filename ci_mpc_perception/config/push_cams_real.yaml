@@ -1,9 +1,10 @@
 # REAL FR3 camera setup for C3+ box pushing (push_c3plus_real.py, 2026-11-16). Read by ci_mpc_perception object_tracker.
 # Same as push_cams_sim_zedreal.yaml but the ZED at its REAL base-frame pose (no +0.19 sim-table shift). The tracker runs
 # on the ZED only (cameras:=[zed]); the wrist entries stay so the mount / hand masking match the sim.
-# ZED pose: src-5d boardcal_1721 zed_static_camera_kin.yaml (HD2K fit, wrist chain with joint offsets, 0.23 px, preliminary).
-# The tracker gets HD720 (decimated to 640x360 by scripts/real/zed_publisher.py, intrinsics from camera_info): HD2K and
-# HD720 rectified frames differ by ~2.6 mrad (~2.4 mm at the box range). Replace by an HD720 zedcal fit when it exists.
+# ZED pose: src-9b zedcal_1032/zed_static_camera.yaml (2026-11-16 10:35, HD720 = the tracker's resolution, 3 board
+# placements, wrist chain with joint offsets; reprojection 0.51 px, hold-out in-plane bias 1.05 / 2.02 / 3.25 mm). The
+# ZED had moved since the 11-13 boardcal_1721 pose (~7 deg). The tracker gets HD720 decimated to 640x360
+# (scripts/real/zed_publisher.py, intrinsics from camera_info). RECALIBRATE (zedcal) whenever the ZED is touched.
 mount:
   parent_frame: fr3_hand
   mesh: /home/njohnson/franka_ros2_ws/src/ci_mpc/ci_mpc_perception/meshes/wrist_mount_2x_gemini.stl
@@ -43,12 +44,12 @@ depth_noise:
 # Static cameras in the world (= robot base) frame. eye / target [m]; image x is horizontal (up = world +z).
 static_cameras:
   - name: zed
-    # REAL ZED pose in the robot base frame (src-5d boardcal_1721, HD2K fit after the bump, preliminary); real table top
-    # ~ base z +0.01, i.e. the ZED ~0.48 m above the table, optical axis 17 deg below horizontal, looking at the robot.
+    # REAL ZED pose in the robot base frame (zedcal_1032, HD720); real table top ~ base z +0.01, i.e. the ZED ~0.48 m
+    # above the table, optical axis ~24 deg below horizontal, looking at the robot.
     T_base_optical:
-      - [-0.536706,  0.263390, -0.801606, 1.140001]
-      - [ 0.842907,  0.124427, -0.523475, 0.463908]
-      - [-0.038137, -0.956631, -0.288794, 0.490281]
+      - [-0.494242,  0.378526, -0.782587, 1.109181]
+      - [ 0.868128,  0.167698, -0.467152, 0.443315]
+      - [-0.045591, -0.910272, -0.411493, 0.489966]
       - [ 0.0, 0.0, 0.0, 1.0]
     width: 640               # what zed_publisher.py --decimate 2 publishes (the tracker uses camera_info)
     height: 360

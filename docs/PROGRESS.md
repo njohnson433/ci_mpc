@@ -56,9 +56,22 @@ Read this before starting work (and before re-investigating something "new").
   running at ~2700 % CPU from threaded BLAS). That load caused **communication_constraints_violation reflexes on src-9b's
   real zedcal run (09:46)**; tests stopped. Fix: OMP/OPENBLAS/MKL = 1 set at the top of both scripts (inherited by the solver
   process), and the lag abort now needs 0.25 s persistence. Rerun the fake push test only when no robot session runs.
-- **Where to resume:** (1) after src-9b's zedcal: new ZED pose -> push_cams_real.yaml; (2) fake push test with capped
-  threads (taskset), no robot session in parallel; (3) user: Desk profile v2 active, real box L x W x H + mass, clear
-  table; (4) robot: c3push --mode perceive, --mode hold (posture-spring config hold test), then single --goal-rel pushes.
+- **10:40, after src-9b's zedcal (zedcal_1032, HD720, 3 placements, hold-out 1.05 / 2.02 / 3.25 mm):** pose in
+  push_cams_real.yaml. Live table check with it: flat to ~1 deg but at +20..26 mm instead of +10. **Cause: ZED NEURAL depth
+  reads 2.1 % short.** Checkerboard still on the table: PnP on the left image (88 corners, 0.80-1.09 m) vs NEURAL depth on
+  the same pixels: ratio 0.9789 (near 0.980, far 0.978 = a scale, not an offset), -20 mm median. Board surface from image
+  geometry + zedcal pose: z +16.5 mm, 2.4 mm slope (pose consistent; table ~+11 under a ~5 mm board). Uncorrected, the
+  box would be ~18 mm too close to the ZED horizontally (5 mm goal tolerance). zed_publisher.py --depth-scale 1.0215
+  (default): table then +9.6..11.8 mm across the region, +16 mm on the board. One measurement (one temperature, one day);
+  re-check with a box at a known pose.
+- **Fake push test with capped threads (taskset: fake 2 cores, runner + tracker + solver 4): 2/2 goals.** Goal 0 32.1 s,
+  goal 1 26.5 s; truth (time-aligned) 2.7 mm / 0.5 deg and 4.6 mm / 2.4 deg; camera vs truth 0.9 mm median, max 9.5 mm.
+  Set-point lag med 0.5 / p99 16 / max 23 mm (no abort); track never lost. CPU ~2.7 cores total (was ~27), solver 95 %,
+  fake 89 %, runner 57 %, tracker 31 %. The fake has no arm occlusion and quasi-static physics: this validates plumbing,
+  frames, offset mapping and safety logic, not pushing performance.
+- **Where to resume:** (1) user: Desk profile v2 active, real box L x W x H + mass, board off the table; (2) robot:
+  c3push --mode perceive (table should read ~+0.010 flat; box size vs --object), --mode hold (first run of the posture-spring
+  config on the arm), then single short --goal-rel pushes; (3) box-at-known-pose check of the ZED depth scale.
 
 ### 2026-11-14 real ZED 2i depth noise (HD720, static scene: table + robot, 60 frames; scripts/zed_depth_noise.py)
 | depth mode | range m | temporal std Z mm | sigma_d temporal px | spatial plane residual (single frame) |
