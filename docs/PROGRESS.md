@@ -5,6 +5,24 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-16 ~14:30 pool parked (4/4 fake closed-loop failures); corner-contact stale case (src-59)
+- Fake runs, blind-side 0.05 + `--mu-push 0.4`, `--contact-push`, tracker fa1cd69 + 8eee5e4:
+
+  | Run | Result | Retreats | Notes |
+  |---|---|---|---|
+  | eval_workers 4 + predict_clamp_dt 0.1 + progress_loops 45 | TIMEOUT, 46.4 mm | 0 | solve 38 ms |
+  | serial + predict_clamp_dt 0.1 | 1/1, 12.3 s | 0 | |
+  | serial (regression) | 1/1, 70.3 s | 2 | |
+
+  12.3 vs 70.3 s is run-to-run variation (the clamp is a no-op at ~95 ms solves).
+- Pool: with the clamp the plan runs ahead (plan-point penetration p90 2.5 mm), but the set-point lags it by up to
+  20 mm (runner rate limits / leash / cross-fade), so the box barely moves. The pool is parked (eval_workers default 0)
+  until it can be judged on the Isaac rearrangement suite with all the timing parameters scaled together. The CSC
+  matrix-build speedup (bit-identical) stays on.
+- Remaining stale case (sent to src-eb): pusher at a box corner on the ZED side. Contact is rejected as 'span', the
+  pusher is not "away", so there is no hold: stale, then retreat. Proposed: corner contact as a one-sided measurement,
+  or count span-rejected, non-penetrating as away.
+
 ### 2026-11-16 ~14:10 fake set on tracker 1f4ee2a (freeze at separation) + fake friction + pool retest (src-59)
 - Fake runs (robot off, `--contact-push`, n=1 each):
 
