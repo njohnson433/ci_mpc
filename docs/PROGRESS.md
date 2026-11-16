@@ -1910,6 +1910,17 @@ Read this before starting work (and before re-investigating something "new").
   camera_1 only depth-only + wrist fusion + contact). Link **1.000, 0 bad samples** (j7 up to 0.72 rad/s, 1.0 s > 0.5) ->
   second clean run with camera_1 alone; camera_2 / its USB chain remains the prime link suspect. Real record today:
   1319 (60.1 s), 1408 (43.8 s), 1410 (9.8 s); failures since the tracker fixes: 1352 (phantom, fixed in fa1cd69).
+- **Fake set 14:15-14:23 (src-59), blind-side 0.05, mu 0.4, current tracker:** (a) pool 4 + predict_clamp_dt 0.1 +
+  progress_loops 45: TIMEOUT 46.4 mm (4/4 pool closed-loop failures; the plan now runs ahead but the runner's rate limits /
+  leash / cross-fade clip it -> parked until judged on the Isaac rearrangement suite with all timing params scaled
+  together); (b) serial + clamp 1/1 12.3 s; (c) serial regression 1/1 70.3 s, 2 retreats (b vs c = run-to-run noise).
+  Remaining stale window in (c) = CORNER press: fingertip past the face end -> 'span' reject, not 'away' -> neither
+  contact nor hold. Fix: contact() measures to the box OUTLINE (nearest point incl. corners; one-sided along the corner
+  normal: n.c = n.p - n_loc.q - r). Offline: face push 0.3 mm, gap -> none, static corner press 50/50 applied (box held),
+  diagonal corner push tracked exactly (-14.1, -14.1 mm).
+- **Overnight Isaac (7c0fd99):** P / Pc dropped (pool parked), W2 dropped (camera_2 unreliable on the robot); smoke ON+T s0
+  started 14:25. Arrow on the cube (black marker on the red top face): real ZED colour+depth captured (scratchpad
+  arrow/cap, cube at (0.464, -0.203), top face ~68 x 41 px at ~1 m, arrow clearly visible) for the 360 deg yaw detector.
 - **Next:** add back one group at a time onto v4: v5_m_fric (hybrid friction), v6_m_integ (3000 integral set),
   v7_m_nsdamp (2.0), v8_m_offset (joint offset), v9_m_rotdamp (0.65 / 0.5).
 

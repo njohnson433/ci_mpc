@@ -358,21 +358,32 @@ class Track:
         Rb = np.array([[c, -s_], [s_, c]])
         loc = Rb.T @ (np.asarray(p_xy, float) - x[:2])
         half = np.asarray(size, float) / 2
-        k = int(np.argmax(np.abs(loc) / (half + r)))        # the face the fingertip is closest to crossing
-        j = 1 - k
-        pen = half[k] + r - abs(loc[k])
+        # distance from the fingertip centre to the box outline (faces AND corners, src-59 fake (c): a press at the corner
+        # was rejected as 'span', so neither contact nor hold applied and the track went stale)
+        q = np.clip(loc, -half, half)                      # nearest outline point (box frame); = loc if inside
+        dvec = loc - q
+        dist = float(np.linalg.norm(dvec))
+        if dist > 1e-9:                                    # centre outside the footprint: face or corner
+            n_loc = dvec / dist
+            pen = r - dist
+            off = float(n_loc @ q)                         # outline point's offset along the normal (box frame)
+        else:                                              # centre inside (deep): push out through the nearest face
+            k = int(np.argmax(np.abs(loc) / half))
+            n_loc = np.zeros(2)
+            n_loc[k] = 1.0 if loc[k] >= 0 else -1.0
+            pen = r + half[k] - abs(loc[k])
+            off = half[k]
         if pen <= -touch_tol:
-            return "gap"                                   # not near the box (checked first: 'span' counts only near it)
+            return "gap"                                   # not near the box
         if t - max(getattr(self, "last_cam", self.last_meas), getattr(self, "static_ref", -1e9)) > coast:
             return "coast"
-        if abs(loc[j]) > half[j] + span_tol * r:
-            return "span"
-        n = Rb[:, k] * (1.0 if loc[k] >= 0 else -1.0)     # outward normal of the touched face (towards the pusher)
+        n = Rb @ n_loc                                     # outward normal at the contact (towards the pusher), world
         if pen <= 0.0 and v_p is not None and float(n @ np.asarray(v_p, float)) > approach:
-            # touching band: rejected only while the fingertip clearly LEAVES the face (outward > approach); a stationary
-            # press must count (src-59 cp5 / cp6: "not approaching" rejected 239 presses and the track went stale)
+            # touching band: rejected only while the fingertip clearly LEAVES (outward > approach); a stationary press
+            # must count (src-59 cp5 / cp6)
             return "touch_leaving"
-        d = float(n @ np.asarray(p_xy, float)) - (half[k] + r)
+        # constraint: n . (p - c - Rb q) = r  ->  n . c = n . p - off - r   (off = n_loc . q, rotation-invariant)
+        d = float(n @ np.asarray(p_xy, float)) - off - r
         self.pending.append((t, "face", (n, d, std ** 2)))
         self.last_contact = t
         self.frozen = False
