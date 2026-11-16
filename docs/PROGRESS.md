@@ -5,6 +5,19 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-16 real FR3 low-level controller BASELINE (no oscillation holding or moving)
+- **Controller** (cartesian_impedance_control fa0f8ed, `config/real_robot_controllers.yaml`, copy in
+  `scripts/real/ring_variants/v10_best.yaml`): matteo f8d5fe2 torque law (J^T F + coriolis; no friction comp, no nullspace
+  damping, no joint torque offset; integral 350/350/0/50/50/50) + **half damping**: translational_damping_scale 0.5,
+  rotational_damping_scale 0.325, rz_damping_floor 0.25. Built-in K = 2500/2500/1000/130/130/45 (hard-coded).
+- **Commanded gains** (sent in every command, override the controller's D): `mpc_real.yaml` damping and
+  `controller_configs/push_gains_Dhalf.yaml` (push runner default) = [168.5, 107, 115.5, 3.2, 5.6, 3.4], K 2500/2500/2500/130/130/45.
+- **Why:** our extras made holds ring at 5.9 mrad (now 0.03-0.10); critical D was 2-4x Franka's joint damping on j4/j6 and
+  the elastic drives rang at 37 Hz while moving (now 0.19 vs 3.6 Nm hf tau_d at 0.06 m/s). Log entries below (2026-11-16).
+- **Known:** ~5.3 N static z force error (the j2 gravity-model error the dropped joint_torque_offset cancelled): z hold
+  error 5.5 mm at the controller's K_z 1000, 2.1 mm at the commanded 2500. Candidates: v8_m_offset or a z integral (v6).
+  Not yet run with half D: free-space MPC (mpc_free_space_session.sh default mode) and an actual push (`--mode push`).
+
 ### 2026-11-16 ZED re-calibrated at HD720 (zedcal x3, masked plan); wrist cameras found swapped on the mount
 - **UPDATE (same day): wrist hand-eye + joint offsets re-fitted offline** (kin_calib.py full mode on zedcal_1016/1026/1032,
   49 wrist images; no robot run). Held-out cam-vs-cam 0.3-1.1 mm (was 3.1-3.5 with the Nov-13 hand-eye), ZED-vs-wrist in-plane
