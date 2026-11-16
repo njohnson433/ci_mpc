@@ -504,6 +504,12 @@ def main():
     ap.add_argument("--max-rot-speed", type=float, default=0.0, help="hand-yaw rate limit of the streamed command [rad/s "
                     "sim]; 0 = off (default: planner yaw changes are steps). Mirrors push_c3plus_real.py --max-rot-speed 0.6 "
                     "(fd3c7f9: 25-70 deg steps drove joint 7 at 3.9 rad/s and the 37 Hz buzz on the real FR3)")
+    ap.add_argument("--retreat-z", type=float, default=0.0, help="--obs-source perception: box track older than "
+                    "--perc-hold s (sim) -> no new solves, pusher straight up to this height above the table, then to the "
+                    "robot side of the box (last estimate - 0.12 along the radial), resume when fresh. 0 = off (default: "
+                    "keep planning on the last estimate). Mirrors push_c3plus_real.py 4346a1b (c3push_1202: the hand hid "
+                    "the cube from the ZED and holding kept it hidden)")
+    ap.add_argument("--perc-hold", type=float, default=1.0, help="--retreat-z: stale-track threshold [s sim]")
     ap.add_argument("--max-speed-z", type=float, default=0.0, help="vertical set-point speed limit of the streamed plan "
                     "[m/s sim]; 0 = off (default, as before). Mirrors push_c3plus_real.py --max-speed-z 0.05 (db98003)")
     a = ap.parse_args()
@@ -819,10 +825,33 @@ def main():
     psi_pending = None
     sp_z = [None]                        # --max-speed-z state
     psi_cmd = [None]                     # --max-rot-speed state (commanded hand yaw)
+    held, n_retreat = False, 0           # --retreat-z state
     next_solve, next_pub, next_tj = now(), now(), now()
     while gi < len(goals):
         rclpy.spin_once(node, timeout_sec=0.001)
         t = now()
+        if a.retreat_z > 0 and a.obs_source == "perception":
+            if obs.sel is None:              # after a reset: select the box track first (else age = inf -> retreat)
+                obs.update()
+            sel_ = obs.tracks.get(obs.sel)
+            age = (t - sel_[0]) if sel_ is not None else 1e9          # track stamp = sim time of its depth image
+            if age > a.perc_hold and not held:
+                held = True
+                n_retreat += 1
+                xs, _ = state()
+                if xs is not None:
+                    p0_ = xs[IPE].copy()
+                    bxy = obs.last[0][:2] if obs.last is not None else xs[IPO][:2]
+                    u_r = bxy / max(np.linalg.norm(bxy), 1e-6)
+                    p1_ = np.r_[p0_[:2], max(p0_[2], a.retreat_z)]
+                    p2_ = np.r_[bxy - 0.12 * u_r, p1_[2]]
+                    vz_ = 0.8 * (a.max_speed_z if a.max_speed_z > 0 else 0.05)
+                    t1_ = t + max(0.2, (p1_[2] - p0_[2]) / vz_)
+                    t2_ = t1_ + max(0.2, float(np.linalg.norm(p2_[:2] - p1_[:2])) / 0.08)
+                    cmd = dict(mode="hold", t=np.array([t, t1_, t2_]), p=np.stack([p0_, p1_, p2_]), f=np.zeros((3, 3)))
+            elif age <= a.perc_hold and held:
+                held = False
+                next_solve = t
         if fut is not None and fut.done():
             r = fut.result()
             last_solve = t - fut_t
@@ -850,12 +879,15 @@ def main():
                         obs.reset()
                     psi_pending = None
                     psi_cmd[0] = None            # move_to set the hand yaw directly
+                    held = False
                     xs, _ = state()
                     cmd = dict(mode="hold", t=np.array([now()]), p=xs[IPE][None].copy(), f=np.zeros((1, 3)))
                 pool.submit(w_reset_goal, *goals[gi]).result()
                 t_goal0, last_solve = now(), None
                 clutter0 = clutter_poses() if a.reset_per_goal else clutter0
                 next_solve = now()
+            elif held:
+                pass                             # retreating: keep the retreat plan, drop this solve
             else:
                 cmd = r
                 if r["mode"] == "repos" and r["repos_target"] is not None:
@@ -869,7 +901,7 @@ def main():
                                              psi=psi, dec_contact=r["dec_contact"], dec_k0=r["dec_k0"],
                                              viol=r["viol"], lam_ee0=r["lam_ee0"], route_left=r.get("route_left"),
                                              n_route=r.get("n_route"))) + "\n")
-        if fut is None and t >= next_solve:
+        if fut is None and t >= next_solve and not held:
             xs, _ = state()
             xo, _ = state(observed=True)
             if xs is not None:
@@ -915,7 +947,7 @@ def main():
     np.savez(os.path.join(a.out, "traj.npz"), **{k: np.array(v) for k, v in tj.items()})
     n_ok = sum(r["success"] for r in results)
     times = [r["time"] for r in results if r["success"]]
-    json.dump(dict(args=vars(a), results=results, reset_events=reset_events,
+    json.dump(dict(args=vars(a), results=results, reset_events=reset_events, n_retreat=n_retreat,
                    perception=obs.stats if a.obs_source == "perception" else None),
               open(os.path.join(a.out, "summary.json"), "w"), indent=1)
     for pr in procs:
