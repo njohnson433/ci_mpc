@@ -1,8 +1,8 @@
-# Wrist Gemini 305 hand-eye + FR3 joint offsets (board_calib + kin_calib, src-5d, 2026-11-13).
+# Wrist Gemini 305 hand-eye + FR3 joint offsets (kin_calib.py, 2026-11-16 refit; first fit src-5d 2026-11-13).
 # EE frame = the FLANGE (fr3_link8), no TCP offset: T_base_cam = FK_flange(q + joint_offsets_rad) * T_ee_cam.
 # The joint offsets are REQUIRED with this hand-eye (without them the chain scatters 2-6 mm across poses).
-# Validation (train on 2 placements, predict the 3rd): per-image scatter 0.4-1.5 mm, camera_1 vs camera_2 board 0.7-1.1 mm.
-# Runs: /home/njohnson/ci_mpc_runs/real/mpc_free/boardcal_1647, /home/njohnson/ci_mpc_runs/real/mpc_free/boardcal_1657, /home/njohnson/ci_mpc_runs/real/mpc_free/boardcal_1721
+# Validation (train on 2 placements, predict the 3rd): per-image scatter 0.4-1.0 mm, camera_1 vs camera_2 board 0.3-1.1 mm.
+# Runs: ~/ci_mpc_runs/real/mpc_free/zedcal_1016, zedcal_1026, zedcal_1032 (the 11-13 boardcal runs are deleted).
 ee_frame: flange
 urdf: /home/njohnson/ci_mpc_assets/fr3.urdf
 joint_offsets_rad: [0.00000, 0.01478, 0.00921, -0.00189, 0.01902, 0.00190, 0.00000]   # added to measured q (j1, j7 not identifiable: 0)
