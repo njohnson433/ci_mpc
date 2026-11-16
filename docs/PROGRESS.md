@@ -1670,6 +1670,20 @@ Read this before starting work (and before re-investigating something "new").
   abort. Fix (runner): --z-first 0.01 (height change > 1 cm: xy waits, down-then-over / up-then-over) + no descent below
   box top + r + 1 cm while the pusher is over the box footprint (dilated by r + 5 mm). Perception (src-3f): contact now
   always looks stale -> every touch triggers a retreat; needs contact_push / wrist fallback (or accept merged fits).
+- **Tracker fusion (src-eb, user decision "do it yourself, coordinate with src-3f"; src-3f unreachable, src-59 informed):**
+  (1) `Track.contact`: pusher fingertip (FK at the joint-state stamp, 50 Hz) as a ONE-SIDED 1-D KF measurement of the touched
+  face (overlap or gap < 1.5 mm -> face at the fingertip along its normal, std 1 mm; can push the estimate, pull <= 1.5 mm;
+  only within 2 s of the last camera fit). Offline: steady 3 cm/s push tracked to <= 0.4 mm, standing contact 0.0 mm,
+  3 mm gap -> no update, coast limit honoured. Contact updates keep the track fresh (no retreat while pushing).
+  (2) wrist prediction gate (`wrist_gate`, 15 mm + 2 sigma, yaw gate; never spawn, ZED veto kept). (3) wrist poses from
+  wrist_gemini_handeye.yaml (`handeye`): **the push_cams_real.yaml mount entries have camera_1 / camera_2 SWAPPED (21.6 cm,
+  180 deg)**; hand-eye vs the swapped config entries agree to 2.9-5.3 mm / 0.5-0.6 deg. (4) Geminis depth-only
+  (`depth_only`, T_color_depth captured from the driver's depth_to_color: zero translation, < 0.25 deg rotation) at
+  848x530 @ 30. **Bench: a RELIABLE subscriber gets 30.0 Hz, gaps <= 0.04 s, ~39 ms latency, ~38 % CPU for both; the 5-18 Hz
+  / 3.7 s gaps measured earlier were best-effort subscribers (ros2 topic hz) dropping fragmented ~0.9 MB frames.**
+  Runner: `--wrist-fusion` (alias --wrist-fallback) + `--wrist-gate`, `--contact-push`; session GEMINI_DEPTH=1 depth-only.
+  Node smoke-tested (all params load). Next: fake --blind-contact with --contact-push (src-59), then a real hold run with
+  GEMINI_DEPTH=1 --wrist-fusion (no contact) to compare wrist vs ZED fits, then a push.
 - **Next:** add back one group at a time onto v4: v5_m_fric (hybrid friction), v6_m_integ (3000 integral set),
   v7_m_nsdamp (2.0), v8_m_offset (joint offset), v9_m_rotdamp (0.65 / 0.5).
 

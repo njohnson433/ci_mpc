@@ -215,6 +215,27 @@ class Track:
         return F @ x, F @ P @ F.T + G @ Qa @ G.T
 
     @staticmethod
+    def _update_face(x, P, n, d, var):
+        """1-D measurement of the box centre along the unit normal n (world xy): n . (x, y) = d (variance var). Used for
+        the pusher contact (src-eb, 2026-11-16): the touched face is where the fingertip is."""
+        H = np.zeros((1, 6))
+        H[0, 0], H[0, 1] = n[0], n[1]
+        y = d - float(H @ x)
+        S = float(H @ P @ H.T) + var
+        K = (P @ H.T) / S
+        x = x + (K * y).ravel()
+        x[2] = wrap(x[2])
+        return x, (np.eye(6) - K @ H) @ P
+
+    @classmethod
+    def _apply(cls, x, P, m):
+        if m[1] == "face":
+            n, d, var = m[2]
+            return cls._update_face(x, P, n, d, var)
+        z, R = m[2]
+        return cls._update(x, P, z, R)
+
+    @staticmethod
     def _update(x, P, z, R):
         H = np.zeros((3, 6))
         H[0, 0] = H[1, 1] = H[2, 2] = 1.0
@@ -233,8 +254,9 @@ class Track:
         if t < self.t:
             self.dropped_late += 1
             return
-        self.pending.append((t, np.array([xy[0], xy[1], yaw]), R))
+        self.pending.append((t, "pose", (np.array([xy[0], xy[1], yaw]), R)))
         self.pending.sort(key=lambda m: m[0])
+        self.last_cam = max(getattr(self, "last_cam", t), t)
         self.last_seen = max(self.last_seen, t)
         self.last_meas = max(self.last_meas, t)
         self.n_meas += 1
@@ -246,21 +268,56 @@ class Track:
             del lst[:-60]
             if len(lst) >= 5:
                 self.size_cam[cam] = np.median(np.array(lst), axis=0)
-        # commit what is older than the window behind the newest measurement
+        self._commit()
+
+    def _commit(self):
+        """commit what is older than the window behind the newest measurement"""
         t_new = self.pending[-1][0]
         while self.pending and self.pending[0][0] < t_new - self.window:
-            tm, z, Rm = self.pending.pop(0)
-            self.x, self.P = self._predict(self.x, self.P, tm - self.t, self.q_acc)
-            self.x, self.P = self._update(self.x, self.P, z, Rm)
-            self.t = tm
+            m = self.pending.pop(0)
+            self.x, self.P = self._predict(self.x, self.P, m[0] - self.t, self.q_acc)
+            self.x, self.P = self._apply(self.x, self.P, m)
+            self.t = m[0]
+
+    def contact(self, t, p_xy, r, size, std=0.001, coast=2.0, span_tol=0.5, touch_tol=0.0015):
+        """Pusher contact as a ONE-SIDED measurement (src-eb, 2026-11-16): if the fingertip (centre p_xy, radius r) overlaps
+        the predicted box footprint (size = full xy extents), the touched face is put where the fingertip is, along that
+        face's normal; a fingertip more than touch_tol outside the face changes nothing (it can push the estimate, pull it
+        at most touch_tol, so a wrong contact guess cannot drag the box). Accepted only within `coast` s of the last CAMERA measurement, so a box that
+        rotates or slips away under contact goes stale (and the runner retreats) instead of coasting on contact alone.
+        Why: on the real FR3 every touch made the ZED track stale (cube + finger merged fits rejected, c3push_1221) and the
+        hand occludes the ZED in contact (c3push_1202). Returns True if applied."""
+        if size is None or t < self.t or t - getattr(self, "last_cam", self.last_meas) > coast:
+            return False
+        _, x, _ = self.estimate(t)
+        c, s_ = math.cos(x[2]), math.sin(x[2])
+        Rb = np.array([[c, -s_], [s_, c]])
+        loc = Rb.T @ (np.asarray(p_xy, float) - x[:2])
+        half = np.asarray(size, float) / 2
+        k = int(np.argmax(np.abs(loc) / (half + r)))        # the face the fingertip is closest to crossing
+        j = 1 - k
+        pen = half[k] + r - abs(loc[k])
+        # touching (gap < touch_tol) counts too: once the filter has the push velocity, the prediction keeps pace with
+        # the pusher and a strict overlap test would stop applying contact (the track then went stale mid-push in the
+        # offline test). Pull is limited to touch_tol.
+        if pen <= -touch_tol or abs(loc[j]) > half[j] + span_tol * r:
+            return False
+        n = Rb[:, k] * (1.0 if loc[k] >= 0 else -1.0)     # outward normal of the touched face (towards the pusher)
+        d = float(n @ np.asarray(p_xy, float)) - (half[k] + r)
+        self.pending.append((t, "face", (n, d, std ** 2)))
+        self.pending.sort(key=lambda m: m[0])
+        self.last_seen = max(self.last_seen, t)
+        self.last_meas = max(self.last_meas, t)
+        self._commit()
+        return True
 
     def estimate(self, t_out=None):
         """(t, state) with the pending measurements replayed; predicted to t_out if given (else at the newest one)."""
         x, P, t = self.x.copy(), self.P.copy(), self.t
-        for tm, z, Rm in self.pending:
-            x, P = self._predict(x, P, tm - t, self.q_acc)
-            x, P = self._update(x, P, z, Rm)
-            t = tm
+        for m in self.pending:
+            x, P = self._predict(x, P, m[0] - t, self.q_acc)
+            x, P = self._apply(x, P, m)
+            t = m[0]
         if t_out is not None and t_out > t:
             x, P = self._predict(x, P, t_out - t, self.q_acc)
             t = t_out
@@ -275,7 +332,7 @@ class Tracker:
 
     def __init__(self, gate=0.04, lost_after=3.0, q_acc=(0.3, 3.0), window=0.25, oversize=0.008, yaw_gate=0.26,
                  inside_margin=0.015, inside_frac=0.85, anchor_cams=(), anchor_window=0.5, anchor_tol=0.025,
-                 anchor_reseat=0.15, anchor_reseat_n=3):
+                 anchor_reseat=0.15, anchor_reseat_n=3, wrist_gate=0.0, wrist_cams=()):
         self.gate, self.lost_after, self.q_acc, self.window = gate, lost_after, q_acc, window
         self.oversize, self.yaw_gate = oversize, yaw_gate
         self.inside_margin, self.inside_frac = inside_margin, inside_frac
@@ -286,6 +343,9 @@ class Tracker:
         # n agreeing anchor fits outside the gate re-seat the track position.
         self.anchor_cams, self.anchor_window, self.anchor_tol = set(anchor_cams), anchor_window, anchor_tol
         self.anchor_reseat, self.anchor_reseat_n = anchor_reseat, anchor_reseat_n
+        # wrist prediction gate (src-eb, 2026-11-16): a wrist-camera fit may update a track only if it agrees with the track's
+        # prediction (xy within wrist_gate + 2 sigma of the predicted position, yaw within yaw_gate); 0 = off
+        self.wrist_gate, self.wrist_cams = wrist_gate, set(wrist_cams)
         self.tracks = {}
         self.next_id = 0
         self.stats = dict(meas=0, new=0, deleted=0, rejected_oversize=0, yaw_gated=0)
@@ -398,6 +458,15 @@ class Tracker:
                     self.stats["anchor_veto"] = self.stats.get("anchor_veto", 0) + 1
                     used.add(best)
                     continue
+            if self.wrist_gate > 0 and cam in self.wrist_cams:
+                _, xp_, Pp_ = tr.estimate(t)
+                sig = math.sqrt(max(Pp_[0, 0], Pp_[1, 1]))
+                if np.linalg.norm(np.asarray(xy) - xp_[:2]) > self.wrist_gate + 2 * sig or \
+                        abs(wrap(yaw - xp_[2])) > self.yaw_gate:
+                    tr.last_seen = max(tr.last_seen, t)
+                    self.stats["wrist_gated"] = self.stats.get("wrist_gated", 0) + 1
+                    used.add(best)
+                    continue
             R = R_cam.copy()
             if abs(wrap(yaw - yaw_pred)) > self.yaw_gate:
                 tr.gated.append(yaw)
@@ -410,7 +479,8 @@ class Tracker:
                     tr.x[2] = wrap(yaw_pred + (((gm - yaw_pred) + np.pi / 4) % (np.pi / 2) - np.pi / 4))
                     tr.x[5] = 0.0
                     tr.P[2, 2], tr.P[5, 5] = 1e-2, 1e-2
-                    tr.pending = [(tm, np.array([z_[0], z_[1], tr.x[2]]), Rm) for tm, z_, Rm in tr.pending]
+                    tr.pending = [(m[0], "pose", (np.array([m[2][0][0], m[2][0][1], tr.x[2]]), m[2][1])) if m[1] == "pose"
+                                  else m for m in tr.pending]
                     tr.gated = []
                     self.stats["yaw_reseat"] = self.stats.get("yaw_reseat", 0) + 1
                 else:

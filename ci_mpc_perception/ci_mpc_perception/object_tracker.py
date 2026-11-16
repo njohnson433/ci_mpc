@@ -93,6 +93,22 @@ class ObjectTracker(Node):
         # FR3 joint offsets added to the measured q for the hand / arm mask (wrist_gemini_handeye.yaml joint_offsets_rad:
         # ~7 mm at the hand); zeros = off (Isaac)
         dp("joint_offsets", [0.0] * 7)
+        # --- fusion (src-eb, 2026-11-16; user: use the wrist Geminis + the robot's own pusher position in contact) ---
+        # handeye: wrist_gemini_handeye.yaml -> wrist cameras whose name matches a topic_name there use
+        # FK_flange(q + joint_offsets) @ T_ee_cam (calibrated colour optical frame) instead of the config's mount pose.
+        dp("handeye", "")
+        # depth_only: wrist depth arrives UNregistered (driver without colour / depth_registration, for rate + CPU): use
+        # /<name>/depth/camera_info and T_color_depth from the handeye yaml (captured once from the driver's depth_to_color)
+        dp("depth_only", False)
+        # wrist_gate [m]: a wrist fit may only update a track it agrees with (xy within gate + 2 sigma, yaw within the yaw
+        # gate); wrist fits never start tracks while an anchor camera is set. 0 = off
+        dp("wrist_gate", 0.0)
+        # contact_push: the pusher fingertip (FK, contact_r radius, pusher_z along the hand z axis) is a one-sided
+        # measurement of the touched face (tracking.Track.contact); applied at contact_rate Hz below the box top
+        dp("contact_push", False)
+        dp("contact_r", 0.0088)
+        dp("pusher_z", 0.1041)
+        dp("contact_rate", 50.0)
         gp = lambda n: self.get_parameter(n).value  # noqa: E731
         cfg = yaml.safe_load(open(gp("config")))
         self.table_z, self.lo, self.hi, self.stride = gp("table_z"), gp("table_lo"), gp("table_hi"), gp("stride")
@@ -108,6 +124,18 @@ class ObjectTracker(Node):
             self.cams[k["name"]] = dict(wrist=True, T=mount_optical_in_hand(cfg, k), R=np.diag([sw[0] ** 2, sw[0] ** 2, sw[1] ** 2]))
         for k in cfg.get("static_cameras", []):
             self.cams[k["name"]] = dict(wrist=False, T=static_optical_pose(k), R=np.diag([ss[0] ** 2, ss[0] ** 2, ss[1] ** 2]))
+        self.depth_only = bool(gp("depth_only"))
+        if gp("handeye"):
+            he = yaml.safe_load(open(gp("handeye")))
+            assert he.get("ee_frame", "flange") == "flange", "handeye: T_ee_cam must be in the flange frame"
+            for hc in he["cameras"]:
+                c = self.cams.get(hc["topic_name"])
+                if c is None or not c["wrist"]:
+                    continue
+                c["T_flange"] = np.array(hc["T_ee_cam"], float)
+                if self.depth_only:
+                    assert "T_color_depth" in hc, f"depth_only: no T_color_depth for {hc['topic_name']} in {gp('handeye')}"
+                    c["T_flange"] = c["T_flange"] @ np.array(hc["T_color_depth"], float)
         if want:
             self.cams = {n: c for n, c in self.cams.items() if n in want}
         full = pin.buildModelFromUrdf(gp("urdf_path"))
@@ -115,15 +143,24 @@ class ObjectTracker(Node):
         self.model = pin.buildReducedModel(full, lock, pin.neutral(full))
         self.data = self.model.createData()
         self.hand = self.model.getFrameId(cfg["mount"]["parent_frame"])
+        self.flange = self.model.getFrameId("fr3_link8")
         self.link_frames = [self.model.getFrameId(n) for n in ("fr3_link4", "fr3_link5", "fr3_link6", "fr3_link7")]
         self.js = collections.deque(maxlen=4000)
-        self.tracker = T.Tracker(anchor_cams=tuple(c for c in gp("anchor_cams") if c), q_acc=tuple(gp("q_acc")))
+        self.tracker = T.Tracker(anchor_cams=tuple(c for c in gp("anchor_cams") if c), q_acc=tuple(gp("q_acc")),
+                                 wrist_gate=float(gp("wrist_gate")),
+                                 wrist_cams=tuple(n for n, c in self.cams.items() if c["wrist"]))
+        self.contact_push, self.contact_r, self.pusher_z = bool(gp("contact_push")), gp("contact_r"), gp("pusher_z")
+        self.contact_dt, self.contact_t = 1.0 / max(gp("contact_rate"), 1e-3), -1e9
+        # box top for the contact test: the object gate's lower top bound + its 15 mm tolerance (= table + H), else 5 cm
+        self.box_top = (self.obj_top[0] + 0.015) if self.obj_top[1] > self.obj_top[0] else self.table_z + 0.05
+        self.n_contact = 0
         self.pub = self.create_publisher(Odometry, "/perception/tracks", 50)
         self.pub_det = self.create_publisher(Detection3DArray, "/perception/detections", 10)
         self.create_subscription(JointState, "/joint_states", self.on_js, 200)
         for name, c in self.cams.items():
             c["info"] = None
-            self.create_subscription(CameraInfo, f"/{name}/color/camera_info",
+            info_topic = "depth" if (self.depth_only and c["wrist"]) else "color"
+            self.create_subscription(CameraInfo, f"/{name}/{info_topic}/camera_info",
                                      lambda m, c=c: c.__setitem__("info", m), 10)
             self.create_subscription(Image, f"/{name}/depth/image_raw", lambda m, n=name: self.on_depth(n, m), 5)
         self.counts = collections.Counter()
@@ -150,6 +187,21 @@ class ObjectTracker(Node):
         if all(n in msg.name for n in ARM):
             t = self.stamp(msg) if self.joint_stamp == "header" else self.get_clock().now().nanoseconds * 1e-9
             self.js.append((t, np.array([msg.position[msg.name.index(n)] for n in ARM]) + self.q_off))
+            if self.contact_push and t - self.contact_t >= self.contact_dt:
+                self.contact_t = t
+                self.feed_contact(t, self.js[-1][1])
+
+    def feed_contact(self, t, q):
+        """pusher fingertip from FK at the joint-state stamp -> one-sided face measurement on every sized track"""
+        pin.framesForwardKinematics(self.model, self.data, q)
+        M = self.data.oMf[self.hand]
+        p = M.translation + M.rotation[:, 2] * self.pusher_z
+        if p[2] - self.contact_r > self.box_top:
+            return
+        for tr in self.tracker.tracks.values():
+            size = next(iter(tr.size_cam.values()), None)
+            if size is not None and tr.contact(t, p[:2], self.contact_r, size):
+                self.n_contact += 1
 
     def hand_pose(self, t):
         if not self.js:
@@ -168,6 +220,13 @@ class ObjectTracker(Node):
         self.capsules = [(a, b, 0.08) for a, b in zip(pts[:-1], pts[1:])]   # forearm / wrist links (pose at stamp)
         return Th
 
+    def flange_pose(self, t):
+        """fr3_link8 pose at the joint state used by the last hand_pose(t) call (same sample)"""
+        M = self.data.oMf[self.flange]
+        Tf = np.eye(4)
+        Tf[:3, :3], Tf[:3, 3] = M.rotation, M.translation
+        return Tf
+
     def on_depth(self, name, msg):
         import time
         t0 = time.perf_counter()
@@ -180,7 +239,10 @@ class ObjectTracker(Node):
         if Th is None:
             self.drops[f"{name}: no joint state at stamp"] += 1
             return
-        T_wc = Th @ c["T"] if c["wrist"] else c["T"]
+        if c["wrist"] and "T_flange" in c:
+            T_wc = self.flange_pose(t) @ c["T_flange"]
+        else:
+            T_wc = Th @ c["T"] if c["wrist"] else c["T"]
         k = c["info"].k
         z = np.frombuffer(msg.data, np.uint16).reshape(msg.height, msg.width).astype(np.float64) / 1000.0
         P = T.backproject(z, (k[0], k[4], k[2], k[5]), T_wc, self.stride)
@@ -261,6 +323,7 @@ class ObjectTracker(Node):
     def report(self):
         pm = np.median(self.proc_ms) if self.proc_ms else float("nan")
         self.get_logger().info(f"frames {dict(self.counts)}, tracks {len(self.tracker.tracks)} {self.tracker.stats}, "
+                               f"contact {self.n_contact}, "
                                f"proc {pm:.1f} ms med, dropped {dict(self.drops)}")
         if self.log:
             self.log.flush()

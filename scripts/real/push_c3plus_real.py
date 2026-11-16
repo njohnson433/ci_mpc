@@ -118,12 +118,15 @@ def parse_args():
     ap.add_argument("--table-tilt-max", type=float, default=1.0, help="auto: refuse above this table tilt [deg]")
     ap.add_argument("--camera-config", default=os.path.join(ROOT, "ci_mpc_perception", "config", "push_cams_real.yaml"))
     ap.add_argument("--zed", default="zed", help="static camera name (topics /<name>/depth/image_raw, camera_info)")
-    ap.add_argument("--wrist-fallback", action="store_true", help="also track with the wrist Geminis (session GEMINI_DEPTH=1), "
-                    "as FALLBACK only: wrist fits count only while the ZED has not seen the box for 0.5 s and never spawn "
-                    "tracks (user decision 2026-11-16; in Isaac, always-on wrist fusion cost 18-30 mm in contact). Poses from "
-                    "wrist_gemini_handeye.yaml (flange frame, by serial, own joint offsets). Tracker side: src-3f/af")
-    ap.add_argument("--contact-push", action="store_true", help="tracker: while the box track is unmeasured, the pusher "
-                    "pushes its footprint quasi-statically instead of leaving it frozen (src-3f/af)")
+    ap.add_argument("--wrist-fusion", "--wrist-fallback", dest="wrist_fusion", action="store_true",
+                    help="also track with the wrist Geminis (session GEMINI_DEPTH=1, depth only): poses from "
+                    "wrist_gemini_handeye.yaml (the config's mount entries have the two cameras SWAPPED, 22 cm / 180 deg); a "
+                    "wrist fit may only update a track it agrees with (--wrist-gate + 2 sigma, yaw gate), never start one, "
+                    "and is vetoed by a disagreeing ZED fit < 0.5 s old (src-eb tracker fusion, 2026-11-16)")
+    ap.add_argument("--wrist-gate", type=float, default=0.015, help="[m] wrist fit vs track prediction")
+    ap.add_argument("--contact-push", action="store_true", help="tracker: the pusher fingertip (FK) is a one-sided measurement "
+                    "of the touched face (pushes the box estimate, pulls <= 1.5 mm, only within 2 s of the last camera fit), "
+                    "so contact keeps the track fresh instead of stale (c3push_1221: every touch triggered a retreat)")
     ap.add_argument("--tracker-stride", type=int, default=1, help="object_tracker stride (1 at zed_publisher decimate 2)")
     ap.add_argument("--box-hint", default="", help="x,y: pick the track nearest this if several are on the table")
     ap.add_argument("--perceive-time", type=float, default=20.0)
@@ -374,11 +377,12 @@ def main():
     plog = open(os.path.join(a.out, "perception.log"), "w")
     tracker = subprocess.Popen([exe, "--ros-args", "-p", f"config:={a.camera_config}", "-p", f"table_z:={table_z}",
                                 "-p", f"table_lo:={lo}", "-p", f"table_hi:={hi}", "-p", "joint_stamp:=header",
-                                "-p", f"cameras:=[{a.zed}{',camera_1,camera_2' if a.wrist_fallback else ''}]",
+                                "-p", f"cameras:=[{a.zed}{',camera_1,camera_2' if a.wrist_fusion else ''}]",
                                 "-p", f"anchor_cams:=[{a.zed}]",
-                                *(["-p", f"handeye:={a.joint_offsets}", "-p", "wrist_fallback:=true",
-                                   "-p", "wrist_fallback_after:=0.5"] if a.wrist_fallback else []),
-                                *(["-p", "contact_push:=true"] if a.contact_push else []),
+                                *(["-p", f"handeye:={a.joint_offsets}", "-p", "depth_only:=true",
+                                   "-p", f"wrist_gate:={a.wrist_gate}"] if a.wrist_fusion else []),
+                                *(["-p", "contact_push:=true", "-p", f"contact_r:={a.ee_radius}",
+                                   "-p", f"pusher_z:={TCP_Z + a.pusher_offset}"] if a.contact_push else []),
                                 # c3push_1146: half the ZED fits were the robot's own fingertips / hand leaking through the
                                 # mask (tracker FK without joint offsets, ~7 mm at the hand); the stale cube track got
                                 # re-selected onto the fingers and the planner chased them. Gate fits by top height and side
