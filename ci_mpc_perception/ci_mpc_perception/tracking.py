@@ -292,6 +292,25 @@ class Track:
             self.x, self.P = self._apply(self.x, self.P, m)
             self.t = m[0]
 
+    def static_hold(self, t, std_v=0.002, std_w=0.02):
+        """The box was NOT touched (pusher away > 0.5 s, decided by the caller): it cannot move, so its last estimate stays
+        valid while no camera sees it - zero-velocity pseudo-measurement, and the track counts as fresh (src-eb 2026-11-16,
+        user: "it jitters up and down once we block the ZED": c3push_1315, the planner repositioned to the box's ZED side,
+        the descending hand occluded the ZED, the track went stale, the runner retreated, the box became visible, the
+        planner went back - 8 cycles). Also moves the contact coast reference (static_ref)."""
+        if t < self.t:
+            return False
+        H = np.zeros((3, 6))
+        H[0, 3] = H[1, 4] = H[2, 5] = 1.0
+        self.pending.append((t, "lin", (H, np.zeros(3), np.diag([std_v ** 2, std_v ** 2, std_w ** 2]))))
+        self.pending.sort(key=lambda m: m[0])
+        self.last_seen = max(self.last_seen, t)
+        self.last_meas = max(self.last_meas, t)
+        self.static_ref = t
+        self.v_cam = np.zeros(3)                           # a standing box: the contact-only hold starts from rest
+        self._commit()
+        return True
+
     def contact(self, t, p_xy, r, size, v_p=None, std=0.001, coast=2.0, span_tol=0.5, touch_tol=0.0015, approach=0.005,
                 contact_only_after=0.2):
         """Pusher contact as a ONE-SIDED measurement (src-eb, 2026-11-16): if the fingertip (centre p_xy, radius r, velocity
@@ -307,7 +326,7 @@ class Track:
             return "no_size"
         if t < self.t:
             return "late"
-        if t - getattr(self, "last_cam", self.last_meas) > coast:
+        if t - max(getattr(self, "last_cam", self.last_meas), getattr(self, "static_ref", -1e9)) > coast:
             return "coast"
         # cheap pre-check on the committed state (no replay): far from the box -> "gap" (it ran at 50 Hz on every track)
         if np.linalg.norm(np.asarray(p_xy, float) - self.x[:2]) > float(np.max(size)) + r + 0.05:
@@ -331,7 +350,7 @@ class Track:
             return "touch_leaving"
         d = float(n @ np.asarray(p_xy, float)) - (half[k] + r)
         self.pending.append((t, "face", (n, d, std ** 2)))
-        if t - getattr(self, "last_cam", self.last_meas) > contact_only_after:
+        if t - max(getattr(self, "last_cam", self.last_meas), getattr(self, "static_ref", -1e9)) > contact_only_after:
             # hold the yaw rate and the tangential velocity at their values at the last camera fit (not zero: an off-centre
             # push really rotates the box, fake cp5 / cp6 20-40 deg/s; free, the velocity model spun it the wrong way, cp2)
             tg = np.array([-n[1], n[0]])

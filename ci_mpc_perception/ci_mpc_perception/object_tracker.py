@@ -174,6 +174,7 @@ class ObjectTracker(Node):
         self.box_top = (self.obj_top[0] + 0.015) if self.obj_top[1] > self.obj_top[0] else self.table_z + 0.05
         self.n_contact = 0
         self.contact_rej = collections.Counter()
+        self.n_static = 0
         self.pub = self.create_publisher(Odometry, "/perception/tracks", 50)
         self.pub_det = self.create_publisher(Detection3DArray, "/perception/detections", 10)
         self.create_subscription(JointState, "/joint_states", self.on_js, 200)
@@ -222,6 +223,9 @@ class ObjectTracker(Node):
         v = None if prev is None or t - prev[0] <= 1e-4 or t - prev[0] > 0.2 else (p[:2] - prev[1]) / (t - prev[0])
         self._p_prev = (t, p[:2].copy())
         if p[2] - self.contact_r > self.box_top:
+            with self.js_lock:              # above the box: cannot touch it -> every track may be held static
+                for tr in list(self.tracker.tracks.values()):
+                    self._static_hold(tr, t, away=True)
             return
         with self.js_lock:          # the tracker is also stepped from the image thread
             self._contact_tracks(t, p, v)
@@ -233,6 +237,20 @@ class ObjectTracker(Node):
                 self.n_contact += 1
             elif why not in ("gap",):
                 self.contact_rej[why] += 1
+            self._static_hold(tr, t, away=(why == "gap"))
+
+    def _static_hold(self, tr, t, away):
+        """pusher away from the box for > 0.5 s and no camera fit for > 0.3 s: the box cannot have moved -> hold it (10 Hz)"""
+        if not away:
+            tr.away_since = None
+            return
+        if getattr(tr, "away_since", None) is None:
+            tr.away_since = t
+        if t - tr.away_since > 0.5 and t - getattr(tr, "last_cam", tr.last_meas) > 0.3 and \
+                t - getattr(tr, "static_t", -1e9) >= 0.1 and tr.n_meas >= 3:
+            if tr.static_hold(t):
+                tr.static_t = t
+                self.n_static += 1
 
     def hand_pose(self, t):
         with self.js_lock:
@@ -384,7 +402,7 @@ class ObjectTracker(Node):
     def report(self):
         pm = np.median(self.proc_ms) if self.proc_ms else float("nan")
         self.get_logger().info(f"frames {dict(self.counts)}, tracks {len(self.tracker.tracks)} {self.tracker.stats}, "
-                               f"contact {self.n_contact} rej {dict(self.contact_rej)}, "
+                               f"contact {self.n_contact} rej {dict(self.contact_rej)} static {self.n_static}, "
                                f"proc {pm:.1f} ms med, dropped {dict(self.drops)}")
         if self.log:
             self.log.flush()

@@ -1777,6 +1777,13 @@ Read this before starting work (and before re-investigating something "new").
   flexing / twisting across j7 (or picking up drive noise) -> hardware check (routing, strain relief, shielding, active
   cables). Until then: push WITHOUT the Geminis (contact_push + roi_fit cover the ZED gaps). Near-goal dithering: separate
   issue (5 mm tolerance vs ~5-10 mm estimate noise in contact, solve time 162 ms vs 70 ms period; src-59 on the solver).
+- **c3push_1315 (push, no Geminis, contact + roi_fit; user: "it jitters up and down once we block the ZED"):** the box
+  ended slightly past the goal in x, the planner repositioned to the +x side (the ZED's side), the descending hand
+  occluded the ZED, track stale after 1 s -> retreat -> box visible -> back to +x -> 8 cycles until Ctrl-C. Fix (tracker):
+  a box only moves when pushed -> `Track.static_hold`: pusher away from the box > 0.5 s (or above its top) and no camera
+  fit > 0.3 s -> zero-velocity pseudo-measurement at 10 Hz, track stays fresh, contact coast counts from the last
+  known-static moment (static_ref), contact-only velocity reference reset to rest. Offline: 4 s occluded + away -> estimate
+  unchanged and fresh; then a 3 cm push from the ZED side without any camera -> tracked by contact exactly (150/150).
 - **Next:** add back one group at a time onto v4: v5_m_fric (hybrid friction), v6_m_integ (3000 integral set),
   v7_m_nsdamp (2.0), v8_m_offset (joint offset), v9_m_rotdamp (0.65 / 0.5).
 
