@@ -1888,6 +1888,10 @@ Read this before starting work (and before re-investigating something "new").
   static 72 / freeze 23, spawn_near_pusher 1, no phantom jump. **Link 0.990 (only the usual ~20 samples on the home move)
   with 4.0 s of j7 > 0.5 rad/s (max 0.64)** vs c3push_1311 (both cameras depth-only) collapse at j7 0.6-0.85 -> camera_2 /
   its USB chain is the prime suspect for the link drops (n=1). camera_1 fits mostly dropped / gated (partial 57, wrist_gated 26).
+- **c3push_1410: THIRD REAL GOAL, 1/1 in 9.8 s, 4.7 mm / 1.0 deg, 0 retreats** (cube from (0.403, -0.244), same setup as 1408:
+  camera_1 only depth-only + wrist fusion + contact). Link **1.000, 0 bad samples** (j7 up to 0.72 rad/s, 1.0 s > 0.5) ->
+  second clean run with camera_1 alone; camera_2 / its USB chain remains the prime link suspect. Real record today:
+  1319 (60.1 s), 1408 (43.8 s), 1410 (9.8 s); failures since the tracker fixes: 1352 (phantom, fixed in fa1cd69).
 - **Next:** add back one group at a time onto v4: v5_m_fric (hybrid friction), v6_m_integ (3000 integral set),
   v7_m_nsdamp (2.0), v8_m_offset (joint offset), v9_m_rotdamp (0.65 / 0.5).
 
