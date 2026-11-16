@@ -1921,6 +1921,15 @@ Read this before starting work (and before re-investigating something "new").
 - **Overnight Isaac (7c0fd99):** P / Pc dropped (pool parked), W2 dropped (camera_2 unreliable on the robot); smoke ON+T s0
   started 14:25. Arrow on the cube (black marker on the red top face): real ZED colour+depth captured (scratchpad
   arrow/cap, cube at (0.464, -0.203), top face ~68 x 41 px at ~1 m, arrow clearly visible) for the 360 deg yaw detector.
+- **Arrow -> 360 deg yaw (bb800ff):** real ZED: the depth puts the black marker 7-11 mm above the face, so arrow pixels =
+  dark pixels inside the face's image hull, positions by ray / face-plane intersection, axis = PCA, sign = wider end (head).
+  Real frames (cube at (0.447, -0.217), face yaw ~0): arrow 174.9-176.2 deg, 159-165 px, elong 1.7-1.8 -> the 180 deg branch.
+  Track.arrow rotates the track by k x 90 deg after 3 consistent readings (never moves the position). Isaac: PUSH_ARROW=1
+  (compound cube, red, black arrow mesh along local +x = ground-truth yaw), PERC_ARROW=1; configs ON/OH+T+A (yaw symmetry
+  2 pi). Real: --arrow + ZED_RGB=1. Not yet run anywhere end to end.
+- **Overnight batch 1 (started ~14:55, ovn_b1):** ON, ON+T, ON+T+C3, ON+T+A x seeds 0-2, parallel 4. Smoke ON+T s0 (old
+  tracker, stopped after 3 goals): 3/3, 4.4 / 3.4 / 3.9 mm, ~7 min wall per goal alone (estimates revised: ~70-90 min per
+  10-goal run). Next: batch 2 (C4, W1, + best), then held-out OH for the winners.
 - **Next:** add back one group at a time onto v4: v5_m_fric (hybrid friction), v6_m_integ (3000 integral set),
   v7_m_nsdamp (2.0), v8_m_offset (joint offset), v9_m_rotdamp (0.65 / 0.5).
 
