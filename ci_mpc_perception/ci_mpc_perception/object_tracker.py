@@ -193,19 +193,24 @@ class ObjectTracker(Node):
         P = T.object_points(P, self.table_z, self.lo, self.hi, Th, capsules=self.capsules)
         fits = [f for f in (T.fit_top(cl) for cl in T.clusters(P))
                 if f is not None and f["top"] > self.table_z + 0.015]          # objects >= 15 mm tall
-        # object gate: failing fits are KEPT for existing tracks but may not start a new one (tracking.Tracker
-        # spawn_ok). c3push_1154: removing them outright lost the cube once the hand was 12 cm away (its fits went out
-        # of the window: 'gate: top' 148 / 'gate: size' 112 in 10 s) -> "box track lost for 6 s"
+        # object gate: failing fits are DROPPED (not used to update or spawn). History: ed3d925 dropped them; c3push_1154
+        # then lost the cube near the hand -> d8f1eb1 kept them for existing tracks; that cause was really fit_top's
+        # one-sided band (6d3f7f1). c3push_1207: kept merged cube + finger fits in contact (53 x 128, 66 x 147 mm, yaw 30)
+        # updated the cube track, its yaw jumped -3 -> -57 deg and the planner's repositioning landed on the cube (16 N).
+        kept = []
         for f in fits:
             why = []
             if self.obj_top[1] > self.obj_top[0] and not (self.obj_top[0] <= f["top"] <= self.obj_top[1]):
                 why.append("top")
             if self.obj_ext[1] > self.obj_ext[0] and not (min(f["ext"]) >= self.obj_ext[0] and max(f["ext"]) <= self.obj_ext[1]):
                 why.append("size")
-            f["spawn_ok"] = not why
             f["gate"] = "+".join(why)
             for w in why:
-                self.drops[f"gate: {w} (no spawn)"] += 1
+                self.drops[f"gate: {w}"] += 1
+            if not why:
+                kept.append(f)
+        rejected = [f for f in fits if f["gate"]]
+        fits = kept
         for f in fits:
             f["edges"] = T.edge_support(f, table)
         self.tracker.step(t, fits, c["R"], cam=name, full_only=c["wrist"] and self.wrist_full_only)
@@ -214,7 +219,7 @@ class ObjectTracker(Node):
             self.log.write(json.dumps(dict(t=t, cam=name, fits=[dict(xy=f["xy"].tolist(), yaw=f["yaw"], ext=f["ext"].tolist(),
                                                                      top=f["top"], n=f["n"], gate=f.get("gate", ""),
                                                                      edges=[bool(e[2]) for e in f["edges"]])
-                                                                for f in fits])) + "\n")
+                                                                for f in fits + rejected])) + "\n")
         self.publish(msg.header)
         self.proc_ms.append(1e3 * (time.perf_counter() - t0))
 

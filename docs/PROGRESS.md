@@ -5,6 +5,21 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-16 ~12:15 c3push_1207: fingers landed on the cube (16 N force abort) - corrupted track kept as "fresh"
+- Force abort worked (16.2 N > 15 N for 0.05 s, before Franka's ~20 N reflex), during a repositioning descent at
+  (0.464, -0.139), z 0.062: fingertips came down on the cube's edge (fz -15.8 N).
+- Cause: the planner's cube estimate froze at (0.485, -0.097) with yaw -57 deg from ~21 s while the ZED kept reporting the
+  real cube at (0.474, -0.104), yaw ~-3 (51 x 51 mm, 'ok'). (1) Merged cube + finger fits in contact (53 x 128, 66 x 147 mm
+  at yaw 30) failed the size gate, but d8f1eb1 let gate-failing fits UPDATE tracks: one corrupted the cube track's yaw;
+  the clean fits went to a second track. (2) Freshness bug: the tracker republishes every track each frame with the stamp
+  of its last measurement, and both runners judged freshness by ARRIVAL time, so a track unmeasured for up to
+  lost_after = 3 s looked fresh; the planner stayed on the frozen one.
+- Fixes: gate-failing fits dropped again (still logged with the reason; fit_top 6d3f7f1 removed d8f1eb1's reason);
+  PerceptionSource freshness / age() by measurement stamp (system clock real, sim clock Isaac). Real runner track_age()
+  must switch to obs.age() (src-eb's file).
+- User question: no complete object mesh exists before pushing: the planner uses the given box:LxWxH primitive, the
+  tracker fits the visible top-face rectangle; the all-camera scan step (2026-11-15 plan) is not built yet.
+
 ### 2026-11-16 12:02 c3push_1202: FIRST REAL CAMERA-FED C3+ PUSH moved the cube 10.8 cm (goal 10 cm +y); aborted on occlusion
 - All safeguards (src-eb d39a6a8 / fd3c7f9 / 89a9156) + tracker fixes (d8f1eb1 spawn-only gate, 6d3f7f1 fit_top). Cube
   (0.467, -0.098) -> (0.468, +0.010) in ~12 s of pushing; goal (0.467, 0.002): 8 mm off at the end (tol 5 mm). No reflex,

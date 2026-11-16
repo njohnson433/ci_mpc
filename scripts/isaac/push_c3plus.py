@@ -249,7 +249,7 @@ class PerceptionSource:
 
     active = True
 
-    def __init__(self, node, hint_xy, z_obj, hint_yaw=0.0, sym=2 * np.pi):
+    def __init__(self, node, hint_xy, z_obj, hint_yaw=0.0, sym=2 * np.pi, clock=None):
         """sym: yaw symmetry of the object (pi/2 square box, pi rectangle, 2 pi otherwise). Its yaw quadrant is not
         observable from images, so the tracked yaw is unwrapped modulo sym to the value nearest the previous output,
         starting from the known reset yaw (smoke 2, 2026-11-13: the track sat 90 deg off half the time and the sampler
@@ -263,6 +263,11 @@ class PerceptionSource:
         self.reselect_r = 0.15
         self.yaw_rate = float(os.environ.get("PERC_YAW_RATE", "0"))   # rad/s; 0 = off
         self.t_prev = None
+        # freshness = age of the track's last MEASUREMENT (Odometry stamp = estimate time = newest measurement), on the
+        # camera clock: system time on the real robot (default), sim time in Isaac (pass the node clock). The tracker
+        # republishes every track each frame, so arrival time said "fresh" for a track nobody had measured for up to
+        # lost_after = 3 s (c3push_1207: frozen, corrupted track followed while clean fits went to another one)
+        self.clock = clock if clock is not None else time.time
         node.create_subscription(Odometry, "/perception/tracks", self._on, 50)
 
     def _on(self, m):
@@ -283,8 +288,14 @@ class PerceptionSource:
         if hint_xy is not None:
             self.hint = np.asarray(hint_xy, float)
 
+    def age(self, tid=None):
+        """seconds since the last measurement of track tid (default: the selected one); inf if unknown."""
+        v = self.tracks.get(self.sel if tid is None else tid)
+        return np.inf if v is None else max(0.0, self.clock() - v[0])
+
     def fresh(self):
-        return {k: v for k, v in self.tracks.items() if time.time() - v[5] < 1.0 and v[0] > self.t_reset}
+        now_ = self.clock()
+        return {k: v for k, v in self.tracks.items() if now_ - v[0] < 1.0 and time.time() - v[5] < 1.0 and v[0] > self.t_reset}
 
     def update(self, o=None):
         tr = self.fresh()
@@ -748,7 +759,7 @@ def main():
         p0 = spec.parts[0]
         sym = (np.pi / 2 if abs(p0.size[0] - p0.size[1]) < 1e-6 else np.pi) if len(spec.parts) == 1 and p0.kind == "box" \
             else 2 * np.pi
-        obs = PerceptionSource(node, obj0_xy, a.table_z + p0.size[2], obj0_yaw, sym)
+        obs = PerceptionSource(node, obj0_xy, a.table_z + p0.size[2], obj0_yaw, sym, clock=now)
         if not obs.wait(node, rclpy):
             print("push_c3plus: FAIL: no perception track within 90 s (see perception.log)", flush=True)
             for pr in procs:
@@ -833,8 +844,7 @@ def main():
         if a.retreat_z > 0 and a.obs_source == "perception":
             if obs.sel is None:              # after a reset: select the box track first (else age = inf -> retreat)
                 obs.update()
-            sel_ = obs.tracks.get(obs.sel)
-            age = (t - sel_[0]) if sel_ is not None else 1e9          # track stamp = sim time of its depth image
+            age = obs.age()                  # sim time since the selected track's last measurement
             if age > a.perc_hold and not held:
                 held = True
                 n_retreat += 1
