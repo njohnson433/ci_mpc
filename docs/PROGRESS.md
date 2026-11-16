@@ -5,6 +5,19 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-16 ~11:50 c3push_1146: the planner chased the robot's own hand (tracker gate added)
+- Run (user, db98003 start-at-push-height): start OK (pusher 39.9 mm vs 37.8 target), cube pushed +3.5 cm in x, then
+  ABORT "box left the region" at (0.264, -0.238). The ZED saw the real cube fine to the end ((0.497, -0.072), ~390 points).
+- **Mechanism:** 411 of 792 ZED fits were robot parts leaking through the tracker's hand mask: fingertips at push height
+  (~24 points, top 25 mm, next to the hand) and the hand housing (top 0.15 m). The tracker FK lacks the joint offsets
+  (~7 mm at the hand) and the finger mask box has no margin; Isaac's exact kinematics hid this. When the cube track went
+  stale in contact, PerceptionSource re-selected the nearest fresh track (< 15 cm) = the fingers; the "box" walked
+  (0.55, 0.08) -> (0.33, -0.16) -> (0.31, -0.23).
+- **Fix (object_tracker params, default off):** object_top [lo, hi], object_ext [min side, max side], joint_offsets (mask).
+  On the recorded fits, top = table + H +- 15 mm and sides 30-75 mm keep 276 / 792, all on the cube path (sides 50-57 mm),
+  0 robot parts. Runner lines sent to src-eb (owns push_c3plus_real.py). Not yet tested live / on the fake.
+- User goal for the next push: +10 cm in y (--goal-rel 0.0,0.10,0).
+
 ### 2026-11-16 ~11:35 Isaac 5 cm cube batch PAUSED for a first real push (user); fake check with the cube-height fix
 - Batch `~/ci_mpc_runs/isaac_c3plus/cube5` (R+boxS / R+cube5S / R+cube5camS / R+cube5camSN, seeds 0-2, parallel 3) +
   video (`cube5_video`, R+cube5camSNv) launched 11:34, killed by PID at 11:37 before any run finished (user: contact

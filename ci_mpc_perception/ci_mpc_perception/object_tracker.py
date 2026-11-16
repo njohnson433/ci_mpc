@@ -83,10 +83,23 @@ class ObjectTracker(Node):
         dp("wrist_full_only", True)                # wrist cameras only with the full top face in view
         dp("dump_dir", "")                         # every dump_every-th frame per camera: raw world points + poses (npz)
         dp("dump_every", 15)
+        # object gate (real FR3, 2026-11-16, c3push_1146): half of all ZED fits were robot parts leaking through the hand
+        # mask (fingertips at push height: 24 points, top 25 mm; hand housing: top 0.15 m); the planner switched to them
+        # when the box track went stale and chased its own hand. Keep only fits whose top is in object_top [lo, hi] (base
+        # z, m) and whose sides are in object_ext [min, max] (m). On that run: 276 of 792 fits kept, all on the box path.
+        # hi <= lo = off (default; Isaac unchanged).
+        dp("object_top", [0.0, 0.0])
+        dp("object_ext", [0.0, 0.0])
+        # FR3 joint offsets added to the measured q for the hand / arm mask (wrist_gemini_handeye.yaml joint_offsets_rad:
+        # ~7 mm at the hand); zeros = off (Isaac)
+        dp("joint_offsets", [0.0] * 7)
         gp = lambda n: self.get_parameter(n).value  # noqa: E731
         cfg = yaml.safe_load(open(gp("config")))
         self.table_z, self.lo, self.hi, self.stride = gp("table_z"), gp("table_lo"), gp("table_hi"), gp("stride")
         self.joint_stamp = gp("joint_stamp")
+        self.obj_top, self.obj_ext = list(gp("object_top")), list(gp("object_ext"))
+        self.q_off = np.array(gp("joint_offsets"), float)
+        assert len(self.q_off) == 7, "joint_offsets needs 7 values"
         self.wrist_full_only = gp("wrist_full_only")
         sw, ss = gp("meas_std_wrist"), gp("meas_std_static")
         want = [c for c in gp("cameras") if c]
@@ -132,7 +145,7 @@ class ObjectTracker(Node):
     def on_js(self, msg):
         if all(n in msg.name for n in ARM):
             t = self.stamp(msg) if self.joint_stamp == "header" else self.get_clock().now().nanoseconds * 1e-9
-            self.js.append((t, np.array([msg.position[msg.name.index(n)] for n in ARM])))
+            self.js.append((t, np.array([msg.position[msg.name.index(n)] for n in ARM]) + self.q_off))
 
     def hand_pose(self, t):
         if not self.js:
@@ -176,6 +189,14 @@ class ObjectTracker(Node):
         P = T.object_points(P, self.table_z, self.lo, self.hi, Th, capsules=self.capsules)
         fits = [f for f in (T.fit_top(cl) for cl in T.clusters(P))
                 if f is not None and f["top"] > self.table_z + 0.015]          # objects >= 15 mm tall
+        if self.obj_top[1] > self.obj_top[0]:
+            n0 = len(fits)
+            fits = [f for f in fits if self.obj_top[0] <= f["top"] <= self.obj_top[1]]
+            self.drops["gate: top"] += n0 - len(fits)
+        if self.obj_ext[1] > self.obj_ext[0]:
+            n0 = len(fits)
+            fits = [f for f in fits if min(f["ext"]) >= self.obj_ext[0] and max(f["ext"]) <= self.obj_ext[1]]
+            self.drops["gate: size"] += n0 - len(fits)
         for f in fits:
             f["edges"] = T.edge_support(f, table)
         self.tracker.step(t, fits, c["R"], cam=name, full_only=c["wrist"] and self.wrist_full_only)
