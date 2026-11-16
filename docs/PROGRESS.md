@@ -1656,6 +1656,13 @@ Read this before starting work (and before re-investigating something "new").
   3 c3 <-> repos cycles. Fix: --plan-blend 0.12 s smoothstep cross-fade (689b7f2). Also track_age by measurement stamp.
 - **c3push_1207:** 16.2 N force abort (new 15 N / 50 ms guard fired before Franka's reflex): fingers landed on the cube in a
   repos descent because the tracker froze the cube at yaw -57 deg (src-3f/af 406733a fixed gate + freshness).
+- **Gemini depth bench (robot off, 2 drivers, registered depth 848x530 @ 30 requested), `ros2 topic hz` over ~25 s:** SW align
+  18.4 / 15.5 Hz (gaps <= 0.7 s, load avg 7.5) in one run, 7.5 / 5.3 Hz (gaps <= 3.7 s) in another; HW align 11.2 / 10.2 Hz
+  (gaps <= 3.2 s), containers ~45-50 % CPU total. USB 3.2 on both. Not good enough for a fallback yet; caveat: `ros2 topic
+  hz` (Python, ~1 MB images, two at once) may itself under-report - measure inside the tracker (frames per camera in its
+  5 s log line) before tuning. **Process slip (src-eb):** the first bench run's drivers were still up for ~30 s after
+  c3push_1214 started (12:14:18; I killed them ~12:14:50, load avg 7.5). No reflex in 1214 (it aborted on the tracker crash
+  fixed by src-59 24a27e6), but bench tests must check for a robot session right before AND stay short / supervised.
 - **Next:** add back one group at a time onto v4: v5_m_fric (hybrid friction), v6_m_integ (3000 integral set),
   v7_m_nsdamp (2.0), v8_m_offset (joint offset), v9_m_rotdamp (0.65 / 0.5).
 
