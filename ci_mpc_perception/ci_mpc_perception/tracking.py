@@ -227,11 +227,23 @@ class Track:
         x[2] = wrap(x[2])
         return x, (np.eye(6) - K @ H) @ P
 
+    @staticmethod
+    def _update_lin(x, P, H, z, R):
+        y = z - H @ x
+        S = H @ P @ H.T + R
+        K = P @ H.T @ np.linalg.inv(S)
+        x = x + K @ y
+        x[2] = wrap(x[2])
+        return x, (np.eye(6) - K @ H) @ P
+
     @classmethod
     def _apply(cls, x, P, m):
         if m[1] == "face":
             n, d, var = m[2]
             return cls._update_face(x, P, n, d, var)
+        if m[1] == "lin":
+            H, z, R = m[2]
+            return cls._update_lin(x, P, H, z, R)
         z, R = m[2]
         return cls._update(x, P, z, R)
 
@@ -279,16 +291,23 @@ class Track:
             self.x, self.P = self._apply(self.x, self.P, m)
             self.t = m[0]
 
-    def contact(self, t, p_xy, r, size, std=0.001, coast=2.0, span_tol=0.5, touch_tol=0.0015):
-        """Pusher contact as a ONE-SIDED measurement (src-eb, 2026-11-16): if the fingertip (centre p_xy, radius r) overlaps
-        the predicted box footprint (size = full xy extents), the touched face is put where the fingertip is, along that
-        face's normal; a fingertip more than touch_tol outside the face changes nothing (it can push the estimate, pull it
-        at most touch_tol, so a wrong contact guess cannot drag the box). Accepted only within `coast` s of the last CAMERA measurement, so a box that
-        rotates or slips away under contact goes stale (and the runner retreats) instead of coasting on contact alone.
-        Why: on the real FR3 every touch made the ZED track stale (cube + finger merged fits rejected, c3push_1221) and the
-        hand occludes the ZED in contact (c3push_1202). Returns True if applied."""
-        if size is None or t < self.t or t - getattr(self, "last_cam", self.last_meas) > coast:
-            return False
+    def contact(self, t, p_xy, r, size, v_p=None, std=0.001, coast=2.0, span_tol=0.5, touch_tol=0.0015, approach=0.005,
+                contact_only_after=0.2):
+        """Pusher contact as a ONE-SIDED measurement (src-eb, 2026-11-16): if the fingertip (centre p_xy, radius r, velocity
+        v_p) overlaps the predicted box footprint (size = full xy extents), the touched face is put where the fingertip is,
+        along that face's normal. A fingertip just touching (gap < touch_tol) counts only while it moves INTO the face
+        (normal speed > approach): a pusher leaving slowly otherwise dragged the estimate 14.7 mm with it at 50 Hz (src-59
+        fake cp1). Accepted only within `coast` s of the last CAMERA measurement. While the track is contact-only (no camera
+        fit for > contact_only_after s), pseudo-measurements hold the yaw rate and the tangential velocity near zero: one face
+        constraint pins neither, and the velocity model spun / slid the box (fake cp2: yaw 12 -> -22 deg vs 5-8 true).
+        Why: on the real FR3 every touch made the ZED track stale (c3push_1221) and the hand occludes the ZED in contact.
+        Returns "" if applied, else the rejection reason (for the node's counters)."""
+        if size is None:
+            return "no_size"
+        if t < self.t:
+            return "late"
+        if t - getattr(self, "last_cam", self.last_meas) > coast:
+            return "coast"
         _, x, _ = self.estimate(t)
         c, s_ = math.cos(x[2]), math.sin(x[2])
         Rb = np.array([[c, -s_], [s_, c]])
@@ -297,19 +316,28 @@ class Track:
         k = int(np.argmax(np.abs(loc) / (half + r)))        # the face the fingertip is closest to crossing
         j = 1 - k
         pen = half[k] + r - abs(loc[k])
-        # touching (gap < touch_tol) counts too: once the filter has the push velocity, the prediction keeps pace with
-        # the pusher and a strict overlap test would stop applying contact (the track then went stale mid-push in the
-        # offline test). Pull is limited to touch_tol.
-        if pen <= -touch_tol or abs(loc[j]) > half[j] + span_tol * r:
-            return False
+        if abs(loc[j]) > half[j] + span_tol * r:
+            return "span"
         n = Rb[:, k] * (1.0 if loc[k] >= 0 else -1.0)     # outward normal of the touched face (towards the pusher)
+        if pen <= -touch_tol:
+            return "gap"
+        if pen <= 0.0:
+            vn = None if v_p is None else float(n @ np.asarray(v_p, float))
+            if vn is None or vn > -approach:
+                return "touch_leaving"
         d = float(n @ np.asarray(p_xy, float)) - (half[k] + r)
         self.pending.append((t, "face", (n, d, std ** 2)))
+        if t - getattr(self, "last_cam", self.last_meas) > contact_only_after:
+            tg = np.array([-n[1], n[0]])
+            H = np.zeros((2, 6))
+            H[0, 5] = 1.0                                   # yaw rate ~ 0
+            H[1, 3], H[1, 4] = tg[0], tg[1]                 # tangential velocity ~ 0
+            self.pending.append((t, "lin", (H, np.zeros(2), np.diag([0.05 ** 2, 0.005 ** 2]))))
         self.pending.sort(key=lambda m: m[0])
         self.last_seen = max(self.last_seen, t)
         self.last_meas = max(self.last_meas, t)
         self._commit()
-        return True
+        return ""
 
     def estimate(self, t_out=None):
         """(t, state) with the pending measurements replayed; predicted to t_out if given (else at the newest one)."""

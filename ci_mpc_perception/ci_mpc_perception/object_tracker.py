@@ -16,12 +16,15 @@ import bisect
 import collections
 import json
 import math
+import threading
 
 import numpy as np
 import pinocchio as pin
 import rclpy
 import yaml
 from nav_msgs.msg import Odometry
+from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
+from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from sensor_msgs.msg import CameraInfo, Image, JointState
 from vision_msgs.msg import Detection3D, Detection3DArray, ObjectHypothesisWithPose
@@ -109,6 +112,10 @@ class ObjectTracker(Node):
         dp("contact_r", 0.0088)
         dp("pusher_z", 0.1041)
         dp("contact_rate", 50.0)
+        # stride for the wrist cameras (0 = stride): 848x530 depth at stride 2 is ~110k points per frame; with two Geminis at
+        # 30 Hz + the ZED the single callback thread fell behind and 50 % of wrist frames found no joint state at their
+        # stamp (c3push_1244). Joint states now have their own thread as well.
+        dp("stride_wrist", 0)
         gp = lambda n: self.get_parameter(n).value  # noqa: E731
         cfg = yaml.safe_load(open(gp("config")))
         self.table_z, self.lo, self.hi, self.stride = gp("table_z"), gp("table_lo"), gp("table_hi"), gp("stride")
@@ -142,6 +149,9 @@ class ObjectTracker(Node):
         lock = [j for j in range(1, full.njoints) if full.names[j] not in ARM]
         self.model = pin.buildReducedModel(full, lock, pin.neutral(full))
         self.data = self.model.createData()
+        self.data_c = self.model.createData()          # contact FK runs on the joint-state thread
+        self.js_lock = threading.Lock()
+        self.stride_wrist = int(gp("stride_wrist")) or self.stride
         self.hand = self.model.getFrameId(cfg["mount"]["parent_frame"])
         self.flange = self.model.getFrameId("fr3_link8")
         self.link_frames = [self.model.getFrameId(n) for n in ("fr3_link4", "fr3_link5", "fr3_link6", "fr3_link7")]
@@ -154,9 +164,11 @@ class ObjectTracker(Node):
         # box top for the contact test: the object gate's lower top bound + its 15 mm tolerance (= table + H), else 5 cm
         self.box_top = (self.obj_top[0] + 0.015) if self.obj_top[1] > self.obj_top[0] else self.table_z + 0.05
         self.n_contact = 0
+        self.contact_rej = collections.Counter()
         self.pub = self.create_publisher(Odometry, "/perception/tracks", 50)
         self.pub_det = self.create_publisher(Detection3DArray, "/perception/detections", 10)
-        self.create_subscription(JointState, "/joint_states", self.on_js, 200)
+        self.cg_js = MutuallyExclusiveCallbackGroup()
+        self.create_subscription(JointState, "/joint_states", self.on_js, 200, callback_group=self.cg_js)
         for name, c in self.cams.items():
             c["info"] = None
             info_topic = "depth" if (self.depth_only and c["wrist"]) else "color"
@@ -186,33 +198,46 @@ class ObjectTracker(Node):
     def on_js(self, msg):
         if all(n in msg.name for n in ARM):
             t = self.stamp(msg) if self.joint_stamp == "header" else self.get_clock().now().nanoseconds * 1e-9
-            self.js.append((t, np.array([msg.position[msg.name.index(n)] for n in ARM]) + self.q_off))
+            q = np.array([msg.position[msg.name.index(n)] for n in ARM]) + self.q_off
+            with self.js_lock:
+                self.js.append((t, q))
             if self.contact_push and t - self.contact_t >= self.contact_dt:
                 self.contact_t = t
-                self.feed_contact(t, self.js[-1][1])
+                self.feed_contact(t, q)
 
     def feed_contact(self, t, q):
         """pusher fingertip from FK at the joint-state stamp -> one-sided face measurement on every sized track"""
-        pin.framesForwardKinematics(self.model, self.data, q)
-        M = self.data.oMf[self.hand]
+        pin.framesForwardKinematics(self.model, self.data_c, q)
+        M = self.data_c.oMf[self.hand]
         p = M.translation + M.rotation[:, 2] * self.pusher_z
+        prev = getattr(self, "_p_prev", None)
+        v = None if prev is None or t - prev[0] <= 1e-4 or t - prev[0] > 0.2 else (p[:2] - prev[1]) / (t - prev[0])
+        self._p_prev = (t, p[:2].copy())
         if p[2] - self.contact_r > self.box_top:
             return
-        for tr in self.tracker.tracks.values():
-            size = next(iter(tr.size_cam.values()), None)
-            if size is not None and tr.contact(t, p[:2], self.contact_r, size):
+        with self.js_lock:          # the tracker is also stepped from the image thread
+            self._contact_tracks(t, p, v)
+
+    def _contact_tracks(self, t, p, v):
+        for tr in list(self.tracker.tracks.values()):
+            why = tr.contact(t, p[:2], self.contact_r, next(iter(tr.size_cam.values()), None), v_p=v)
+            if why == "":
                 self.n_contact += 1
+            elif why not in ("gap",):
+                self.contact_rej[why] += 1
 
     def hand_pose(self, t):
-        if not self.js:
+        with self.js_lock:
+            js = list(self.js)
+        if not js:
             return None
-        ts = [s for s, _ in self.js]
+        ts = [s for s, _ in js]
         i = min(bisect.bisect_left(ts, t), len(ts) - 1)
         if i > 0 and abs(ts[i - 1] - t) < abs(ts[i] - t):
             i -= 1
         if abs(ts[i] - t) > 0.05:
             return None
-        pin.framesForwardKinematics(self.model, self.data, self.js[i][1])
+        pin.framesForwardKinematics(self.model, self.data, js[i][1])
         M = self.data.oMf[self.hand]
         Th = np.eye(4)
         Th[:3, :3], Th[:3, 3] = M.rotation, M.translation
@@ -245,7 +270,7 @@ class ObjectTracker(Node):
             T_wc = Th @ c["T"] if c["wrist"] else c["T"]
         k = c["info"].k
         z = np.frombuffer(msg.data, np.uint16).reshape(msg.height, msg.width).astype(np.float64) / 1000.0
-        P = T.backproject(z, (k[0], k[4], k[2], k[5]), T_wc, self.stride)
+        P = T.backproject(z, (k[0], k[4], k[2], k[5]), T_wc, self.stride_wrist if c["wrist"] else self.stride)
         if self.dump_dir and self.counts[name] % self.dump_every == 0:
             import os
             np.savez_compressed(os.path.join(self.dump_dir, f"{name}_{t:09.3f}.npz"), P=P[::2].astype(np.float32), T_wc=T_wc,
@@ -275,7 +300,8 @@ class ObjectTracker(Node):
         fits = kept
         for f in fits:
             f["edges"] = T.edge_support(f, table)
-        self.tracker.step(t, fits, c["R"], cam=name, full_only=c["wrist"] and self.wrist_full_only)
+        with self.js_lock:
+            self.tracker.step(t, fits, c["R"], cam=name, full_only=c["wrist"] and self.wrist_full_only)
         self.counts[name] += 1
         if self.log:
             self.log.write(json.dumps(dict(t=t, cam=name, fits=[dict(xy=f["xy"].tolist(), yaw=f["yaw"], ext=f["ext"].tolist(),
@@ -289,10 +315,13 @@ class ObjectTracker(Node):
         det = Detection3DArray()
         det.header.frame_id = "base"
         det.header.stamp = header.stamp
-        for tid, tr in self.tracker.tracks.items():
+        with self.js_lock:
+            tracks = list(self.tracker.tracks.items())
+        for tid, tr in tracks:
             if tr.n_meas < 3:
                 continue
-            te, x, P = tr.estimate()
+            with self.js_lock:
+                te, x, P = tr.estimate()
             size = next(iter(tr.size_cam.values()), tr.last_ext)
             o = Odometry()
             o.header.frame_id = "base"
@@ -323,7 +352,7 @@ class ObjectTracker(Node):
     def report(self):
         pm = np.median(self.proc_ms) if self.proc_ms else float("nan")
         self.get_logger().info(f"frames {dict(self.counts)}, tracks {len(self.tracker.tracks)} {self.tracker.stats}, "
-                               f"contact {self.n_contact}, "
+                               f"contact {self.n_contact} rej {dict(self.contact_rej)}, "
                                f"proc {pm:.1f} ms med, dropped {dict(self.drops)}")
         if self.log:
             self.log.flush()
@@ -332,8 +361,10 @@ class ObjectTracker(Node):
 def main():
     rclpy.init()
     node = ObjectTracker()
+    ex = MultiThreadedExecutor(num_threads=2)    # images on one thread, joint states (+ contact) on the other
+    ex.add_node(node)
     try:
-        rclpy.spin(node)
+        ex.spin()
     except (KeyboardInterrupt, rclpy.executors.ExternalShutdownException):
         pass
     finally:

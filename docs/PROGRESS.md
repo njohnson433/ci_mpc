@@ -1705,6 +1705,21 @@ Read this before starting work (and before re-investigating something "new").
   ZERO translation, but the IR stereo origin is ~18 mm from the colour camera -> every wrist point shifted ~2 cm, fingers
   outside their mask. Fix: back to driver registration (depth in the colour frame, factory calibration) + time_domain
   system; depth_only false. Next: hold run with PERC_DUMP_DIR to check the wrist clouds against the ZED cube.
+- **Fake check of the contact measurement (src-59, cp1 / cp2):** cp1 (2 s blind) 1/1 in 45.5 s, 0 retreats (vs 78.4 s, 2
+  retreats without), blind-push error <= 1.7 mm, yaw <= 2.9 deg; coast limit + back-off retreat work. Bugs: (A) most contacts
+  rejected in some phases (18 vs ~70 expected; cause unknown -> contact() now returns a reason, counted in the tracker log
+  line "rej {...}"), (B) contact-only drift of yaw / tangential (cp2: yaw 12 -> -22 deg vs 5-8 true, 12 mm) -> while
+  contact-only (> 0.2 s without a camera fit), pseudo-measurements yaw rate ~ 0 (0.05 rad/s) and tangential velocity ~ 0
+  (5 mm/s), (C) touch band pulled the estimate 14.7 mm after a slowly departing pusher -> the touch band (gap < 1.5 mm)
+  only counts while the fingertip moves INTO the face (> 5 mm/s, FK finite difference). Offline: blind 3 cm/s push 0.4 mm
+  along / 0.0 tangential / 0.00 deg; departing pusher 0.0 mm drag.
+- **c3push_1244 (real hold with dumps, registered depth + system time):** from home both Geminis see the cube top (crude
+  centroid 2-9 mm off, ZED 11 mm by the same crude metric). At the START pose (12 cm behind) the cube is at the edge of
+  their views (camera_1: 3/5 top corners in the image, 40 deg off axis; camera_2: 32 deg off axis) -> partial / sliver fits;
+  projected to the contact pose it is central (9 / 15 deg off axis, 14 / 18 cm): the Geminis should help IN contact (user's
+  point). Still ~50 % of wrist frames "no joint state at stamp": the single tracker thread (2 Geminis @ 30 Hz + ZED, ~18 ms
+  each) starved the joint-state callback -> MultiThreadedExecutor (joint states + contact on their own thread, lock around
+  the tracker) + stride_wrist 4 (runner).
 - **Next:** add back one group at a time onto v4: v5_m_fric (hybrid friction), v6_m_integ (3000 integral set),
   v7_m_nsdamp (2.0), v8_m_offset (joint offset), v9_m_rotdamp (0.65 / 0.5).
 
