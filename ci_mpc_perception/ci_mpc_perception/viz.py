@@ -1,0 +1,137 @@
+"""Live viewer topics for object_tracker (parameter viz, default off; 2026-11-16): what the vision pipeline sees.
+
+  /perception/viz              visualization_msgs/MarkerArray per processed frame (one namespace per camera):
+                                 fit_<cam>       top-face fits that passed the object gate (green outline at the top
+                                                 height, label = side lengths, point count, arrow yaw if any)
+                                 rejected_<cam>  fits dropped by the gate (red outline, label = the reason: top / size)
+                                 tracks          Kalman tracks (blue box: measured within 0.3 s; yellow: frozen / held
+                                                 by contact or hand-over; grey: coasting), label = id, age, n_meas,
+                                                 1-sigma xy / yaw
+                                 camera_<cam>    camera optical centre + view axis (wrist cameras move with the hand)
+  /perception/viz/points_<cam> sensor_msgs/PointCloud2 (x y z float32, frame base), the object points left after the
+                               table / hand / arm removal = what the fitter clusters; decimated to <= max_points, every
+                               points_every-th frame of that camera.
+Draw-only and cheap: the marker build is ~0.2 ms; the cloud is one tobytes(). Never raises into the tracker.
+"""
+import math
+
+import numpy as np
+from geometry_msgs.msg import Point
+from sensor_msgs.msg import PointCloud2, PointField
+from std_msgs.msg import ColorRGBA
+from visualization_msgs.msg import Marker, MarkerArray
+
+FRAME = "base"
+
+
+def _pt(x, y, z):
+    return Point(x=float(x), y=float(y), z=float(z))
+
+
+def _rect(cx, cy, yaw, ext, z):
+    c, s = math.cos(yaw), math.sin(yaw)
+    hx, hy = ext[0] / 2, ext[1] / 2
+    pts = [(hx, hy), (-hx, hy), (-hx, -hy), (hx, -hy), (hx, hy)]
+    return [_pt(cx + c * a - s * b, cy + s * a + c * b, z) for a, b in pts]
+
+
+class TrackerViz:
+    def __init__(self, node, cams, table_z, points_every=3, max_points=4000):
+        self.node, self.tz = node, float(table_z)
+        self.pub = node.create_publisher(MarkerArray, "/perception/viz", 5)
+        self.pub_pts = {c: node.create_publisher(PointCloud2, f"/perception/viz/points_{c}", 2) for c in cams}
+        self.every, self.max_points = int(points_every), int(max_points)
+        self.n = {c: 0 for c in cams}
+        self.n_fail = 0
+        self.n_ids = {}                  # ns -> number of ids published last time (delete the surplus)
+
+    def _m(self, ns, mid, mtype, rgba, scale, stamp):
+        m = Marker()
+        m.header.frame_id, m.header.stamp = FRAME, stamp
+        m.ns, m.id, m.type, m.action = ns, int(mid), mtype, Marker.ADD
+        m.scale.x, m.scale.y, m.scale.z = (float(v) for v in scale)
+        m.color = ColorRGBA(r=float(rgba[0]), g=float(rgba[1]), b=float(rgba[2]), a=float(rgba[3]))
+        m.pose.orientation.w = 1.0
+        m.lifetime.sec = 1               # a camera that stops sending leaves nothing stale behind
+        return m
+
+    def _text(self, ns, mid, x, y, z, txt, rgba, stamp, h=0.011):
+        m = self._m(ns, mid, Marker.TEXT_VIEW_FACING, rgba, (0, 0, h), stamp)
+        m.pose.position = _pt(x, y, z)
+        m.text = txt
+        return m
+
+    def frame(self, cam, stamp, T_wc, P_obj, fits, rejected, tracks, t_now):
+        """tracks = [(tid, track)] (tracking.Track); P_obj = (n, 3) object points in base."""
+        try:
+            self._frame(cam, stamp, T_wc, P_obj, fits, rejected, tracks, t_now)
+        except Exception as e:  # noqa: BLE001
+            self.n_fail += 1
+            if self.n_fail <= 3:
+                self.node.get_logger().warn(f"viz failed: {e!r}")
+
+    def _ns_done(self, arr, ns, n_now, stamp):
+        for i in range(n_now, self.n_ids.get(ns, 0)):
+            m = self._m(ns, i, Marker.LINE_STRIP, (0, 0, 0, 0), (0.001, 0, 0), stamp)
+            m.action = Marker.DELETE
+            arr.markers.append(m)
+        self.n_ids[ns] = n_now
+
+    def _frame(self, cam, stamp, T_wc, P_obj, fits, rejected, tracks, t_now):
+        arr = MarkerArray()
+        for ns_base, lst, rgba in (("fit", fits, (0.15, 0.95, 0.3, 1.0)), ("rejected", rejected, (1.0, 0.2, 0.2, 1.0))):
+            ns = f"{ns_base}_{cam}"
+            for i, f in enumerate(lst):
+                ln = self._m(ns, 2 * i, Marker.LINE_STRIP, rgba, (0.0025, 0, 0), stamp)
+                ln.points = _rect(f["xy"][0], f["xy"][1], f["yaw"], f["ext"], f["top"] + 0.001)
+                arr.markers.append(ln)
+                if ns_base == "fit":
+                    lbl = f"{cam} {1e3 * f['ext'][0]:.0f}x{1e3 * f['ext'][1]:.0f} n{f['n']}"
+                    if f.get("arrow") is not None:
+                        lbl += f" arrow {math.degrees(f['arrow']):.0f}"
+                else:
+                    lbl = f"{cam} REJ {f.get('gate', '')} {1e3 * f['ext'][0]:.0f}x{1e3 * f['ext'][1]:.0f} top+{1e3 * (f['top'] - self.tz):.0f}"
+                arr.markers.append(self._text(ns, 2 * i + 1, f["xy"][0], f["xy"][1], f["top"] + 0.012, lbl, rgba, stamp))
+            self._ns_done(arr, ns, 2 * len(lst), stamp)
+        # tracks
+        ns = "tracks"
+        k = 0
+        for tid, tr in tracks:
+            if tr.n_meas < 3:
+                continue
+            _, x, P = tr.estimate()
+            ext = next(iter(tr.size_cam.values()), tr.last_ext)
+            age = t_now - tr.last_meas
+            frozen = bool(getattr(tr, "frozen", False))
+            rgba = (0.95, 0.85, 0.1, 0.55) if frozen else ((0.2, 0.45, 1.0, 0.55) if age < 0.3 else (0.6, 0.6, 0.6, 0.45))
+            b = self._m(ns, k, Marker.CUBE, rgba, (ext[0], ext[1], 0.004), stamp)
+            b.pose.position = _pt(x[0], x[1], self.tz + 0.003)
+            b.pose.orientation.z, b.pose.orientation.w = math.sin(x[2] / 2), math.cos(x[2] / 2)
+            arr.markers.append(b)
+            sx, sy, syaw = (math.sqrt(max(P[i, i], 0.0)) for i in range(3))
+            lbl = (f"track_{tid}{' FROZEN' if frozen else ''}  age {age:.2f}s  n{tr.n_meas}\n"
+                   f"sd {1e3 * sx:.1f}/{1e3 * sy:.1f} mm {math.degrees(syaw):.1f} deg  v {1e3 * math.hypot(x[3], x[4]):.0f} mm/s")
+            arr.markers.append(self._text(ns, k + 1, x[0], x[1], self.tz + 0.10, lbl, rgba[:3] + (1.0,), stamp, 0.012))
+            k += 2
+        self._ns_done(arr, ns, k, stamp)
+        # camera pose
+        o, zax = T_wc[:3, 3], T_wc[:3, 2]
+        ca = self._m(f"camera_{cam}", 0, Marker.ARROW, (0.9, 0.9, 0.9, 0.8), (0.006, 0.012, 0.015), stamp)
+        ca.points = [_pt(*o), _pt(*(o + 0.12 * zax))]
+        arr.markers.append(ca)
+        arr.markers.append(self._text(f"camera_{cam}", 1, o[0], o[1], o[2] + 0.03, cam, (0.9, 0.9, 0.9, 1.0), stamp))
+        self.pub.publish(arr)
+        # object points
+        self.n[cam] = self.n.get(cam, 0) + 1
+        if cam in self.pub_pts and self.n[cam] % self.every == 0 and P_obj is not None:
+            Q = np.asarray(P_obj, np.float32)
+            if len(Q) > self.max_points:
+                Q = Q[:: int(math.ceil(len(Q) / self.max_points))]
+            pc = PointCloud2()
+            pc.header.frame_id, pc.header.stamp = FRAME, stamp
+            pc.height, pc.width = 1, len(Q)
+            pc.fields = [PointField(name=n_, offset=4 * i, datatype=PointField.FLOAT32, count=1)
+                         for i, n_ in enumerate("xyz")]
+            pc.is_bigendian, pc.point_step, pc.row_step, pc.is_dense = False, 12, 12 * len(Q), True
+            pc.data = np.ascontiguousarray(Q).tobytes()
+            self.pub_pts[cam].publish(pc)

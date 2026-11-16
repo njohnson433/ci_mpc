@@ -188,7 +188,26 @@ def w_cycle(x, t, last_solve, x_gt=None, clutter=None):
                 repos_target=None if c.repos_target is None else np.array(c.repos_target),
                 wall_ms=(time.perf_counter() - w0) * 1e3, crossed=bool(inf.get("crossed", False)),
                 reason=inf.get("reason", ""), curr=float(inf.get("curr", np.nan)), best=float(inf.get("best", np.nan)),
-                route_left=None if _C.get("route") is None else len(_C["route"]), n_route=_C.get("n_route", 0))
+                route_left=None if _C.get("route") is None else len(_C["route"]), n_route=_C.get("n_route", 0),
+                viz=_viz_fields(inf, pl))
+
+
+def _viz_fields(inf, pl):
+    """what the live viewer draws (scripts/real/c3_viz.py, 2026-11-16): the C3+ state plan (object / pusher knots,
+    planner frame = table-relative z), the candidate pusher spots with their rollout costs and the lookahead goal.
+    A few hundred floats per solve; never raises (the planner must not die for the viewer)."""
+    try:
+        X = pl.get("X")
+        xg = inf.get("xg")
+        return dict(obj=None if X is None else np.asarray(X)[:, 7:10].copy(),
+                    quat=None if X is None else np.asarray(X)[:, 3:7].copy(),
+                    ee=None if X is None else np.asarray(X)[:, 0:3].copy(),
+                    cands=np.asarray(inf.get("cands", np.zeros((0, 3)))), costs=np.asarray(inf.get("costs", [])),
+                    tags=list(inf.get("tags", [])), xg_pos=None if xg is None else np.asarray(xg)[7:10].copy(),
+                    xg_quat=None if xg is None else np.asarray(xg)[3:7].copy(),
+                    ok=bool(pl.get("ok", False)), viol=pl.get("viol"))
+    except Exception:  # noqa: BLE001
+        return None
 
 
 # ------------------------------------------------------------------------------------------------ helpers

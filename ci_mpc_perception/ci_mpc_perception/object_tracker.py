@@ -68,6 +68,7 @@ class ObjectTracker(Node):
         super().__init__("object_tracker")
         dp = self.declare_parameter
         dp("config", DEFAULT_CONFIG)
+        dp("viz", False)                           # live viewer topics /perception/viz* (viz.py)
         dp("urdf_path", "/home/njohnson/ci_mpc_assets/fr3_spacer3.urdf")
         dp("table_z", 0.2)
         dp("table_lo", [0.2, -0.4])
@@ -201,6 +202,10 @@ class ObjectTracker(Node):
         self.drops = collections.Counter()
         self.proc_ms = collections.deque(maxlen=200)
         self.log = open(gp("debug_log"), "a") if gp("debug_log") else None
+        self.viz = None
+        if gp("viz"):
+            from ci_mpc_perception.viz import TrackerViz
+            self.viz = TrackerViz(self, list(self.cams), self.table_z)
         self.dump_dir, self.dump_every = gp("dump_dir"), gp("dump_every")
         import os as _os
         if not self.dump_dir and _os.environ.get("PERC_DUMP_DIR"):   # real runs: enable cloud dumps without a param
@@ -335,6 +340,7 @@ class ObjectTracker(Node):
         table = P[(np.abs(P[:, 2] - self.table_z) < 0.006) & (P[:, 0] > self.lo[0]) & (P[:, 0] < self.hi[0])
                   & (P[:, 1] > self.lo[1]) & (P[:, 1] < self.hi[1])]
         P = T.object_points(P, self.table_z, self.lo, self.hi, Th, capsules=self.capsules)
+        P_obj = P
         roi_fits = []
         if self.roi_fit > 0 and len(P):
             z_hi = self.obj_top[1] if self.obj_top[1] > self.obj_top[0] else np.inf
@@ -393,6 +399,9 @@ class ObjectTracker(Node):
             self.tracker.step(t, fits, c["R"], cam=name, full_only=c["wrist"] and self.wrist_full_only,
                               pusher_xy=getattr(self, "pusher_xy", None) if self.contact_push else None)
         self.counts[name] += 1
+        if self.viz is not None:
+            with self.js_lock:
+                self.viz.frame(name, msg.header.stamp, T_wc, P_obj, fits, rejected, list(self.tracker.tracks.items()), t)
         if self.log:
             self.log.write(json.dumps(dict(t=t, cam=name, fits=[dict(xy=f["xy"].tolist(), yaw=f["yaw"], ext=f["ext"].tolist(),
                                                                      top=f["top"], n=f["n"], gate=f.get("gate", ""),

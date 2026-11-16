@@ -5,6 +5,29 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-16 ~15:45 live viewer for the C3+ push runners (RViz2 / Foxglove)
+- What it shows: what C3+ plans, what the vision pipeline sees, and what is commanded. Topics (all frame `base`):
+  - `/c3plus/viz/plan`, one per solve: lookahead goal, predicted object poses over the N knots, pusher knots, the
+    commanded path, candidate pusher spots labelled with their rollout cost.
+  - `/c3plus/viz/state`, 20 Hz: goal, camera box estimate (red when stale), measured pusher vs set-point, lag line,
+    O_F_ext arrow, workspace region, a HUD (mode / reason / errors / plan ms / track age).
+  - `/c3plus/status`: the HUD as JSON.
+  - Perception: `/perception/viz` (gate-passed fits green, rejected fits red with the reason, tracks
+    blue / yellow when frozen / grey when coasting, camera poses) and `/perception/viz/points_<cam>` (object points
+    after table / hand removal).
+- Code: `scripts/real/c3_viz.py`, `ci_mpc_perception/viz.py` (tracker param `viz`, default off), and
+  `scripts/real/viewer.launch.py` + `viewer.rviz`. The robot model comes from its own robot_state_publisher with the
+  `viz/` prefix. `foxglove:=true` adds foxglove_bridge on :8765.
+- Runner hooks: `push_c3plus_real.py` publishes by default (`--no-viz` turns it off). `w_cycle` returns a
+  `viz` dict, which Isaac ignores.
+- Cost: planner markers 1.8 ms per solve + tick; tracker 5 ms per frame with a cloud (cloud every 3rd frame).
+- Checked offline: one real C3+ solve -> 22 plan + 10 state markers; tracker markers delete stale ids; the launch
+  publishes `/viz/robot_description`. Not checked yet: RViz on screen and a closed-loop fake run (an Isaac batch
+  was running at load 70).
+- Usage: `ros2 launch scripts/real/viewer.launch.py` on the runner's ROS_DOMAIN_ID. Record for replay with
+  `ros2 bag record /c3plus/viz/plan /c3plus/viz/state /c3plus/status /perception/viz /perception/viz/points_zed
+  /joint_states`. On real-robot runs prefer a second PC (RViz is ~1 core + GPU).
+
 ### 2026-11-16 ~14:30 pool parked (4/4 fake closed-loop failures); corner-contact stale case (src-59)
 - Fake runs, blind-side 0.05 + `--mu-push 0.4`, `--contact-push`, tracker fa1cd69 + 8eee5e4:
 

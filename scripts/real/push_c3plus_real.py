@@ -138,6 +138,8 @@ def parse_args():
     ap.add_argument("--box-hint", default="", help="x,y: pick the track nearest this if several are on the table")
     ap.add_argument("--perceive-time", type=float, default=20.0)
     ap.add_argument("--perc-hold", type=float, default=1.0, help="box track older than this -> hold the pusher [s]")
+    ap.add_argument("--no-viz", dest="viz", action="store_false", help="don't publish the live viewer topics "
+                    "(/c3plus/viz/*, /perception/viz*; scripts/real/c3_viz.py, view with scripts/real/viewer.sh)")
     ap.add_argument("--perc-abort", type=float, default=6.0, help="box track older than this AFTER the retreat -> abort [s]")
     ap.add_argument("--z-first", type=float, default=0.01, help="if the set-point has to change height by more than this "
                     "[m], change height first and hold xy (down-then-over / up-then-over). With only the 0.05 m/s vertical "
@@ -391,6 +393,7 @@ def main():
                                 *(["-p", f"handeye:={a.joint_offsets}", "-p", f"depth_only:={'true' if a.wrist_depth_only else 'false'}",
                                    "-p", f"wrist_gate:={a.wrist_gate}", "-p", "stride_wrist:=4", "-p", "wrist_every:=3"] if a.wrist_fusion else []),
                                 *(["-p", "arrow:=true"] if a.arrow else []),
+                                *(["-p", "viz:=true"] if a.viz else []),
                                 *(["-p", "contact_push:=true", "-p", f"contact_r:={a.ee_radius}",
                                    "-p", f"pusher_z:={TCP_Z + a.pusher_offset}"] if a.contact_push else []),
                                 # c3push_1146: half the ZED fits were the robot's own fingertips / hand leaking through the
@@ -739,6 +742,10 @@ def main():
                 raise Abort(f"object_tracker exited (code {tracker.returncode}), see perception.log")
             return obs.age()
 
+        viz = None
+        if a.viz:
+            from c3_viz import C3Viz
+            viz = C3Viz(node, table_z, (p0.size[0], p0.size[1], H / 2), region, a.ee_radius, a.perc_hold)
         gi = 0
         pool.submit(w_reset_goal, *goals[0]).result()
         t_goal0 = time.monotonic()
@@ -801,6 +808,8 @@ def main():
                     pool.submit(w_reset_goal, *goals[gi]).result()
                     t_goal0, last_solve, next_solve = time.monotonic(), None, time.monotonic()
                 elif not held:
+                    if viz is not None:
+                        viz.plan(r, last_solve)
                     blend = (cmd, t) if a.plan_blend > 0 else None
                     cmd = r
                     if r["mode"] == "repos" and r["repos_target"] is not None:
@@ -842,6 +851,9 @@ def main():
                                     ("q", st["q"].copy()), ("track_age", min(age, 99.0)), ("f_ext", st["f_ext"].copy())):
                         tj[kk].append(val)
                     next_tj = t + 0.05
+                    if viz is not None:
+                        viz.state(x[IPO], x[IQ], x[IPE], s["sp"], g, gyaw, gi, len(goals), tj["pos_err"][-1],
+                                  tj["ang_err"][-1], min(age, 99.0), st["f_ext"], held, t - t_start, cmd["mode"])
         lift_and_hold("end")
         code = 0
     except (Abort, KeyboardInterrupt) as e:
