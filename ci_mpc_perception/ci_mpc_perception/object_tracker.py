@@ -193,8 +193,10 @@ class ObjectTracker(Node):
                                      lambda m, c=c: c.__setitem__("info", m), 10)
             self.create_subscription(Image, f"/{name}/depth/image_raw", lambda m, n=name: self.on_depth(n, m), 2)
             if self.arrow_on and not c["wrist"]:
-                c["rgb"] = None
-                self.create_subscription(Image, f"/{name}/color/image_raw", lambda m, c=c: c.__setitem__("rgb", m), 2)
+                # a short buffer, matched to the depth stamp: in Isaac the depth comes ~60 ms after its colour image (the
+                # depth_noise node's latency), so "latest colour" was always a newer frame (381 of 384 unmatched, ovn_b1)
+                c["rgb"] = collections.deque(maxlen=12)
+                self.create_subscription(Image, f"/{name}/color/image_raw", lambda m, c=c: c["rgb"].append(m), 5)
         self.counts = collections.Counter()
         self.drops = collections.Counter()
         self.proc_ms = collections.deque(maxlen=200)
@@ -375,8 +377,9 @@ class ObjectTracker(Node):
         for f in fits:
             f["edges"] = T.edge_support(f, table)
         if self.arrow_on and not c["wrist"] and fits:
-            m_ = c.get("rgb")
-            if m_ is not None and abs(self.stamp(m_) - t) < 0.05 and m_.encoding in ("rgb8", "bgr8"):
+            buf = list(c.get("rgb") or [])
+            m_ = min(buf, key=lambda m: abs(self.stamp(m) - t)) if buf else None
+            if m_ is not None and abs(self.stamp(m_) - t) < 0.02 and m_.encoding in ("rgb8", "bgr8"):
                 img = np.frombuffer(m_.data, np.uint8).reshape(m_.height, m_.width, 3)
                 if m_.encoding == "bgr8":
                     img = img[..., ::-1]
