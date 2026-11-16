@@ -380,7 +380,7 @@ def main():
                                 "-p", f"cameras:=[{a.zed}{',camera_1,camera_2' if a.wrist_fusion else ''}]",
                                 "-p", f"anchor_cams:=[{a.zed}]",
                                 *(["-p", f"handeye:={a.joint_offsets}", "-p", "depth_only:=false",
-                                   "-p", f"wrist_gate:={a.wrist_gate}", "-p", "stride_wrist:=4"] if a.wrist_fusion else []),
+                                   "-p", f"wrist_gate:={a.wrist_gate}", "-p", "stride_wrist:=4", "-p", "wrist_every:=3"] if a.wrist_fusion else []),
                                 *(["-p", "contact_push:=true", "-p", f"contact_r:={a.ee_radius}",
                                    "-p", f"pusher_z:={TCP_Z + a.pusher_offset}"] if a.contact_push else []),
                                 # c3push_1146: half the ZED fits were the robot's own fingertips / hand leaking through the

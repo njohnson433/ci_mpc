@@ -308,6 +308,9 @@ class Track:
             return "late"
         if t - getattr(self, "last_cam", self.last_meas) > coast:
             return "coast"
+        # cheap pre-check on the committed state (no replay): far from the box -> "gap" (it ran at 50 Hz on every track)
+        if np.linalg.norm(np.asarray(p_xy, float) - self.x[:2]) > float(np.max(size)) + r + 0.05:
+            return "gap"
         _, x, _ = self.estimate(t)
         c, s_ = math.cos(x[2]), math.sin(x[2])
         Rb = np.array([[c, -s_], [s_, c]])
@@ -316,11 +319,11 @@ class Track:
         k = int(np.argmax(np.abs(loc) / (half + r)))        # the face the fingertip is closest to crossing
         j = 1 - k
         pen = half[k] + r - abs(loc[k])
+        if pen <= -touch_tol:
+            return "gap"                                   # not near the box (checked first: 'span' counts only near it)
         if abs(loc[j]) > half[j] + span_tol * r:
             return "span"
         n = Rb[:, k] * (1.0 if loc[k] >= 0 else -1.0)     # outward normal of the touched face (towards the pusher)
-        if pen <= -touch_tol:
-            return "gap"
         if pen <= 0.0:
             vn = None if v_p is None else float(n @ np.asarray(v_p, float))
             if vn is None or vn > -approach:

@@ -23,8 +23,6 @@ import pinocchio as pin
 import rclpy
 import yaml
 from nav_msgs.msg import Odometry
-from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
-from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from sensor_msgs.msg import CameraInfo, Image, JointState
 from vision_msgs.msg import Detection3D, Detection3DArray, ObjectHypothesisWithPose
@@ -116,6 +114,9 @@ class ObjectTracker(Node):
         # 30 Hz + the ZED the single callback thread fell behind and 50 % of wrist frames found no joint state at their
         # stamp (c3push_1244). Joint states now have their own thread as well.
         dp("stride_wrist", 0)
+        # process only every wrist_every-th frame per wrist camera (2 Geminis at 30 Hz + the ZED overloaded the one callback
+        # thread: queued joint states -> 50 % "no joint state at stamp", c3push_1244)
+        dp("wrist_every", 1)
         gp = lambda n: self.get_parameter(n).value  # noqa: E731
         cfg = yaml.safe_load(open(gp("config")))
         self.table_z, self.lo, self.hi, self.stride = gp("table_z"), gp("table_lo"), gp("table_hi"), gp("stride")
@@ -152,6 +153,8 @@ class ObjectTracker(Node):
         self.data_c = self.model.createData()          # contact FK runs on the joint-state thread
         self.js_lock = threading.Lock()
         self.stride_wrist = int(gp("stride_wrist")) or self.stride
+        self.wrist_every = max(1, int(gp("wrist_every")))
+        self.n_in = collections.Counter()
         self.hand = self.model.getFrameId(cfg["mount"]["parent_frame"])
         self.flange = self.model.getFrameId("fr3_link8")
         self.link_frames = [self.model.getFrameId(n) for n in ("fr3_link4", "fr3_link5", "fr3_link6", "fr3_link7")]
@@ -167,14 +170,13 @@ class ObjectTracker(Node):
         self.contact_rej = collections.Counter()
         self.pub = self.create_publisher(Odometry, "/perception/tracks", 50)
         self.pub_det = self.create_publisher(Detection3DArray, "/perception/detections", 10)
-        self.cg_js = MutuallyExclusiveCallbackGroup()
-        self.create_subscription(JointState, "/joint_states", self.on_js, 200, callback_group=self.cg_js)
+        self.create_subscription(JointState, "/joint_states", self.on_js, 200)
         for name, c in self.cams.items():
             c["info"] = None
             info_topic = "depth" if (self.depth_only and c["wrist"]) else "color"
             self.create_subscription(CameraInfo, f"/{name}/{info_topic}/camera_info",
                                      lambda m, c=c: c.__setitem__("info", m), 10)
-            self.create_subscription(Image, f"/{name}/depth/image_raw", lambda m, n=name: self.on_depth(n, m), 5)
+            self.create_subscription(Image, f"/{name}/depth/image_raw", lambda m, n=name: self.on_depth(n, m), 2)
         self.counts = collections.Counter()
         self.drops = collections.Counter()
         self.proc_ms = collections.deque(maxlen=200)
@@ -256,6 +258,10 @@ class ObjectTracker(Node):
         import time
         t0 = time.perf_counter()
         c = self.cams[name]
+        if c["wrist"]:
+            self.n_in[name] += 1
+            if self.n_in[name] % self.wrist_every:
+                return
         t = self.stamp(msg)
         if c["info"] is None:
             self.drops[f"{name}: no camera_info"] += 1
@@ -361,10 +367,11 @@ class ObjectTracker(Node):
 def main():
     rclpy.init()
     node = ObjectTracker()
-    ex = MultiThreadedExecutor(num_threads=2)    # images on one thread, joint states (+ contact) on the other
-    ex.add_node(node)
+    # single-threaded: a 2-thread MultiThreadedExecutor (joint states on their own thread) raised the per-frame time from
+    # 13 to 60-80 ms (GIL + rclpy executor overhead at 200-500 Hz joint states) and starved the ZED (src-59 fake cp3/cp4,
+    # 4d09402). The load is cut at the source instead: wrist_every, stride_wrist, image queue depth 2.
     try:
-        ex.spin()
+        rclpy.spin(node)
     except (KeyboardInterrupt, rclpy.executors.ExternalShutdownException):
         pass
     finally:
