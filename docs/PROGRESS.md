@@ -1404,6 +1404,18 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Log
 
+### 2026-11-16 hold controller: the matteo branch-point behaviour (v4_matteo) stops the ringing; extras under ablation
+- **Result (ring test, 8 move_to_start moves + 3 s hold, `ringtest_1006`):** `ring_variants/v4_matteo.yaml` = real
+  config with every extra off (tau = J^T F + coriolis, no friction comp, nullspace damping 0, no joint offset, integral
+  350/350/0/50/50/50 limits 2.5/1.5/0.5 no windows/leak/freeze, rot damping 1.3 / rz floor 1.0, as cartesian_impedance_control
+  f8d5fe2): **0/8 never still, all still at 0.5 s, first-1 s p2p max 0.032 mrad, after-1 s max 0.108 mrad.**
+  Current real config (`ringtest_1619`): 2/8 never still, 5.9 / 6.6 mrad, up to 2.8 s; v1_rotdamp1.0 / v3_fricrest0 no
+  better (3.9-14 mrad, 2-6/8 never still). ~200x less ringing: one or more of our additions destabilise the hold.
+- Not yet measured for v4: hold offset from the set-point (j2 gravity error -0.66 Nm was why joint_torque_offset was added)
+  and MPC tracking accuracy (why friction comp was added).
+- **Next:** add back one group at a time onto v4: v5_m_fric (hybrid friction), v6_m_integ (3000 integral set),
+  v7_m_nsdamp (2.0), v8_m_offset (joint offset), v9_m_rotdamp (0.65 / 0.5).
+
 ### 2026-11-13 afternoon (src-5d): wrist Gemini + ZED board calibration on the real FR3; hold-controller ringing
 Tooling (scripts/real, all new unless noted): `board_calib.py` (plan / solve / selftest: joint hand-eye of both
 Geminis + base-T-board + ZED pose; corner order made unique by cell colour; hold-out ZED-vs-wrist bias with >= 2
