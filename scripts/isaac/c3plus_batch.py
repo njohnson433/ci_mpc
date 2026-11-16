@@ -143,14 +143,16 @@ CONFIGS["D+camZrSHY"], CONFIG_ENV["D+camZrSHY"] = CONFIGS["D+camZrSH"], dict(CON
 # push damping (half D: the 37 Hz buzz fix). A = 10 cm box reference (known 30/30 with the sim settings), B = cube true
 # pose, C = cube ZED-fed (today's zedcal_1032 pose, hand-over), D = C on near goals (6-12 cm, the first real pushes).
 REAL = SYM + ["--set", "cp.repos_speed=0.1", "--set", "cp.ws_lo=(0.25,-0.35)", "--set", "cp.ws_hi=(0.75,0.35)",
-              "--timeout", "90"]
+              "--timeout", "90",
+              # db98003 (real runner, after the c3push_1140 table hit): start at z_push + 0.01, vertical limit 0.05 m/s
+              "--max-speed-z", "0.05"]
 P20H = dict(CONTROLLER_CONFIG=os.path.join(CC, "isaac_sim_controllers_spacer3_posture20_Dhalf.yaml"),
             PUSH_FIXED_GAINS=os.path.join(ROOT, "scripts/real/controller_configs/push_gains_Dhalf.yaml"))
-CUBE = ["--object", "box:0.05x0.05x0.05", "--set", "cp.z_push=0.025"]
+CUBE = ["--object", "box:0.05x0.05x0.05", "--set", "cp.z_push=0.025", "--start", "0.38", "0", "0.035"]
 CAMS_Z16 = os.path.join(ROOT, "ci_mpc_perception/config/push_cams_sim_zed1032.yaml")
 CAM16 = ["--obs-source", "perception", "--perception-config", CAMS_Z16]
 CAM16_ENV = dict(CAMERA_CONFIG=CAMS_Z16, CAMERA_NO_RENDER="", PERC_CAMERAS="zed", PERC_ANCHOR="zed", TRACK_HANDOVER="1")
-CONFIGS["R+boxS"], CONFIG_ENV["R+boxS"] = DEFAULT + REAL + ["--set", "cp.z_push=0.03"], P20H
+CONFIGS["R+boxS"], CONFIG_ENV["R+boxS"] = DEFAULT + REAL + ["--set", "cp.z_push=0.03", "--start", "0.38", "0", "0.04"], P20H
 CONFIGS["R+cube5S"], CONFIG_ENV["R+cube5S"] = DEFAULT + REAL + CUBE, dict(P20H, PUSH_SIZE="0.05,0.05,0.05")
 CONFIGS["R+cube5camS"] = DEFAULT + REAL + CUBE + CAM16
 CONFIG_ENV["R+cube5camS"] = dict(P20H, PUSH_SIZE="0.05,0.05,0.05", **CAM16_ENV)

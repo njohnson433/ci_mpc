@@ -496,6 +496,8 @@ def main():
     ap.add_argument("--cmd-rate", type=float, default=200.0, help="command rate [Hz sim]")
     ap.add_argument("--traj-dt", type=float, default=0.05)
     ap.add_argument("--yaw-air", type=float, default=0.03, help="turn the hand only above z_push + this [m]")
+    ap.add_argument("--max-speed-z", type=float, default=0.0, help="vertical set-point speed limit of the streamed plan "
+                    "[m/s sim]; 0 = off (default, as before). Mirrors push_c3plus_real.py --max-speed-z 0.05 (db98003)")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
 
@@ -747,7 +749,10 @@ def main():
         """--reset-per-goal: pusher up, box back to its start pose (sim teleport), pusher to the start pose."""
         nonlocal psi
         xs, _ = state()
-        move_to(np.r_[xs[IPE][:2], a.start[2]], R_yaw(psi), 1.5, settle=0.3)
+        # transit height >= 0.10 (a low --start, e.g. the real runner's z_push + 0.01, would otherwise sweep sideways
+        # through the box's reset pose); with the default start z 0.10 this is unchanged
+        z_tr = max(a.start[2], 0.10)
+        move_to(np.r_[xs[IPE][:2], z_tr], R_yaw(psi), 1.5, settle=0.3)
         ack = os.path.join(a.sync_dir, "reset_ack")
         if os.path.exists(ack):
             os.remove(ack)
@@ -758,9 +763,11 @@ def main():
         while not os.path.exists(ack) and time.time() - t0w < 30:
             rclpy.spin_once(node, timeout_sec=0.01)
             xs, _ = state()
-            publish(np.r_[xs[IPE][:2], a.start[2]], np.zeros(3), R_yaw(psi), True)
+            publish(np.r_[xs[IPE][:2], z_tr], np.zeros(3), R_yaw(psi), True)
         psi = face_yaw(obj0_xy, obj0_yaw, np.array(a.start[:2]), psi0)
-        xs = move_to(a.start, R_yaw(psi), 3.0)
+        if a.start[2] < z_tr:                    # over the start xy first, then straight down
+            move_to(np.r_[a.start[:2], z_tr], R_yaw(psi), 2.0, settle=0.2)
+        xs = move_to(a.start, R_yaw(psi), 3.0 if a.start[2] >= z_tr else 1.5)
         err = float(np.linalg.norm(xs[IPE] - np.asarray(a.start)))
         if err > a.reset_tol:
             # arm stuck (2026-11-07: 8 runs ended a goal at r ~0.75 and the reset slid along r ~0.75 instead of coming
@@ -802,6 +809,7 @@ def main():
     fut, fut_t, last_solve = None, None, None
     cmd = dict(mode="hold", t=np.array([now()]), p=x[IPE][None].copy(), f=np.zeros((1, 3)))
     psi_pending = None
+    sp_z = [None]                        # --max-speed-z state
     next_solve, next_pub, next_tj = now(), now(), now()
     while gi < len(goals):
         rclpy.spin_once(node, timeout_sec=0.001)
@@ -859,6 +867,12 @@ def main():
                 next_solve = t + a.period
         if t >= next_pub:
             p, v = interp(cmd, t)
+            if a.max_speed_z > 0:            # real-runner mirror: rate-limit the set-point height
+                zl = sp_z[0] if sp_z[0] is not None else p[2]
+                dz = float(np.clip(p[2] - zl, -a.max_speed_z / a.cmd_rate, a.max_speed_z / a.cmd_rate))
+                p = np.array([p[0], p[1], zl + dz])
+                v = np.array([v[0], v[1], float(np.clip(v[2], -a.max_speed_z, a.max_speed_z))])
+                sp_z[0] = p[2]
             xs, _ = state()
             if psi_pending is not None and xs is not None and xs[IPE][2] > z_push + a.yaw_air:
                 psi, psi_pending = psi_pending, None
