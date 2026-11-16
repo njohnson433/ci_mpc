@@ -1563,6 +1563,13 @@ Read this before starting work (and before re-investigating something "new").
   gains, no ff, 0.06 m/s): peak hf tau_d 0.16/0.19/0.07 Nm, stop p2p 0.01 mm, lag 12.1 mm, hold error 5.5 mm (z +5.4).
   c3push_1127 (runner default half-D gains, no ff): 0.19/0.21/0.09 Nm, lag 5.8 mm, hold error 2.1 mm. Open: z hold
   error with the controller's own gains (z integral weight 0); ringtest only covered 8 of the 18 poses (--ring 8).
+- **c3push_1140, first real C3+ push attempt (half-D gains, goal-rel 0.06,0.04,30): cartesian_reflex, 0 goals.** Not a
+  controller fault: the runner parks the pusher at start z = table + 0.10, the planner (z_push 0.025) then dropped the
+  set-point 7.5 cm in ~0.45 s (~0.18 m/s, under the 0.20 limit). Lag grew to 44 mm (K e = 110 N >> 18 N clamp: the clamp
+  also swallows the damping term, the arm free-falls at the clamp force), arrived at ~0.25 m/s, overshot 15 mm below the
+  set-point (pusher centre 13 mm above the table), F_ext z -19.7 N -> reflex. The 10-29 pushes descended separately at
+  0.03 m/s and the MPC only moved horizontally. Fix (runner): start at z_push + 0.01 via move_to (default --start-z -1),
+  vertical set-point limit --max-speed-z 0.05. IK: 7 cm lower at the start xy is fine (q4 -2.886, 0.15 rad margin).
 - **Next:** add back one group at a time onto v4: v5_m_fric (hybrid friction), v6_m_integ (3000 integral set),
   v7_m_nsdamp (2.0), v8_m_offset (joint offset), v9_m_rotdamp (0.65 / 0.5).
 

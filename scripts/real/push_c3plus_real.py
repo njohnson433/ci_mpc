@@ -100,7 +100,13 @@ def parse_args():
                     "descent to the start, c3push_1102, with a 37 Hz j2/j4/j6 buzz that grows with joint speed)")
     ap.add_argument("--timeout", type=float, default=90.0, help="per goal [s]")
     ap.add_argument("--yaw-air", type=float, default=0.03, help="turn the hand only above z_push + this [m]")
-    ap.add_argument("--start-z", type=float, default=0.10, help="pusher centre height above the table at start [m]")
+    ap.add_argument("--start-z", type=float, default=-1.0, help="pusher centre height above the table at start [m]; "
+                    "< 0 (default): z_push + 0.01, i.e. move_to (min-jerk) brings the pusher down to the push height 12 cm "
+                    "behind the box. With 0.10 the planner's first plan dropped the set-point 7.5 cm at ~0.18 m/s: lag 44 mm, "
+                    "the 18 N force clamp swallowed the damping, the pusher overshot 15 mm into the table -> cartesian_reflex "
+                    "(c3push_1140)")
+    ap.add_argument("--max-speed-z", type=float, default=0.05, help="vertical set-point speed limit [m/s] (the planner's "
+                    "lifts / descents near the table; 10-29 pushes descended at 0.03)")
     ap.add_argument("--start-back", type=float, default=0.12, help="start this far from the box towards the base [m]")
     # workspace / perception
     ap.add_argument("--region", default="0.30,0.70,-0.30,0.30", help="x0,x1,y0,y1: where the box may be / go [m]")
@@ -476,6 +482,8 @@ def main():
         lim = a.max_speed * dt
         if n > lim:
             step *= lim / n
+        if abs(step[2]) > a.max_speed_z * dt:
+            step *= a.max_speed_z * dt / abs(step[2])
         s["sp"] = s["sp"] + step
         vv_ = np.asarray(v, float)
         if np.linalg.norm(vv_) > a.max_speed:
@@ -552,7 +560,7 @@ def main():
 
         psi0 = float(np.arctan2(R0[1, 0], R0[0, 0]))
         u_ = box_xy / max(np.linalg.norm(box_xy), 1e-6)
-        start = np.r_[box_xy - a.start_back * u_, table_z + a.start_z]
+        start = np.r_[box_xy - a.start_back * u_, table_z + (a.start_z if a.start_z >= 0 else z_push + 0.01)]
         psi = face_yaw(box_xy, box_yaw, start[:2], psi0)
         # up first (never sweep low over the table), then over to the start pose
         p_, *_ = ee()
