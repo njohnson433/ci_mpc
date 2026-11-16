@@ -5,6 +5,31 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-16 ~19:00 dashboard replay (step 2)
+- New real runs log the dashboard stream into the run folder:
+  - `dash.jsonl` (runner: state 20 Hz, plan per solve, events);
+  - `perception_dash.jsonl` (tracker param `viz_log`: <= 10 Hz per camera + every point frame);
+  - ~1.3 MB per minute (demo measurement), flushed every 1 s.
+- Replay tab (`scripts/real/dash_runs.py`):
+  - lists the run folders under `--runs-root` (default ~/ci_mpc_runs/real);
+  - plays one back in the browser: play / 0.25-4x, step per solve (arrow keys), +-5 s, slider, click an event or a
+    chart to seek, "whole run" chart window with a playhead, a log that follows the playhead;
+  - links: `?run=<rel>&t=<s>`, `&nolive=1` for review only; `dashboard.py --replay <dir>`.
+  - Recorded runs go through the live server's event derivation, so replay shows the same mode / hold / track /
+    rejected-fit events.
+- Older runs (the 18 real c3push folders so far) replay from traj.npz + log.jsonl + perception_meas.jsonl +
+  summary.json. They have no plan geometry, candidates or tracks. Perception is put on the traj clock with
+  mtime - t_last - 1 s, so it is aligned to ~1 s.
+- Checked:
+  - c3push_1410 (legacy) loads in 0.33 s / 386 KB; events match the run (goal reached +9.7 s vs 9.8 s logged);
+  - a 45 s demo run with `dashboard_demo.py --out` replays in full (plan ghosts, candidates, tracks, the hold).
+- Fixed on the way: NaN in JSON (C3+ curr / best can be nan; browsers reject NaN, so the message was dropped
+  silently) -> null in C3Viz, TrackerViz and the server.
+- Correction to the 18:45 entry: its SIGTERM check had killed the wrapper shell. Re-checked on the Python process:
+  SIGTERM stops it.
+- Not checked yet: a real run writing dash.jsonl (no robot / fake run while the Isaac batch was running), and playback
+  in a real browser (headless Chrome can only capture still frames, so seek / layout are checked, not play).
+
 ### 2026-11-16 ~18:45 localhost dashboard for the C3+ push runners
 - `python3 scripts/real/dashboard.py` serves http://127.0.0.1:8770 (`--host 0.0.0.0` for a laptop on the lab
   network; no auth). Standard library only: http.server + server-sent events. The page is plain canvas and works offline.

@@ -69,6 +69,7 @@ class ObjectTracker(Node):
         dp = self.declare_parameter
         dp("config", DEFAULT_CONFIG)
         dp("viz", False)                           # live viewer topics /perception/viz* (viz.py)
+        dp("viz_log", "")                          # + replay jsonl of /perception/dash (dashboard.py)
         dp("urdf_path", "/home/njohnson/ci_mpc_assets/fr3_spacer3.urdf")
         dp("table_z", 0.2)
         dp("table_lo", [0.2, -0.4])
@@ -214,7 +215,7 @@ class ObjectTracker(Node):
         self.viz = None
         if gp("viz"):
             from ci_mpc_perception.viz import TrackerViz
-            self.viz = TrackerViz(self, list(self.cams), self.table_z)
+            self.viz = TrackerViz(self, list(self.cams), self.table_z, log_path=gp("viz_log") or None)
         self.dump_dir, self.dump_every = gp("dump_dir"), gp("dump_every")
         import os as _os
         if not self.dump_dir and _os.environ.get("PERC_DUMP_DIR"):   # real runs: enable cloud dumps without a param

@@ -397,7 +397,8 @@ def main():
                                    "-p", f"wrist_gate:={a.wrist_gate}", "-p", "stride_wrist:=4", "-p", "wrist_every:=3"] if a.wrist_fusion else []),
                                 *(["-p", "arrow:=true"] if a.arrow else []),
                                 *(["-p", f"object_size:=[{2 * p0.size[0]}, {2 * p0.size[1]}]"] if a.size_anchor else []),
-                                *(["-p", "viz:=true"] if a.viz else []),
+                                *(["-p", "viz:=true", "-p", f"viz_log:={os.path.join(a.out, 'perception_dash.jsonl')}"]
+                                  if a.viz else []),
                                 *(["-p", "contact_push:=true", "-p", f"contact_r:={a.ee_radius}",
                                    "-p", f"pusher_z:={TCP_Z + a.pusher_offset}"] if a.contact_push else []),
                                 # c3push_1146: half the ZED fits were the robot's own fingertips / hand leaking through the
@@ -749,7 +750,8 @@ def main():
         viz = None
         if a.viz:
             from c3_viz import C3Viz
-            viz = C3Viz(node, table_z, (p0.size[0], p0.size[1], H / 2), region, a.ee_radius, a.perc_hold)
+            viz = C3Viz(node, table_z, (p0.size[0], p0.size[1], H / 2), region, a.ee_radius, a.perc_hold,
+                        log_path=os.path.join(a.out, "dash.jsonl"))
         gi = 0
         pool.submit(w_reset_goal, *goals[0]).result()
         t_goal0 = time.monotonic()
@@ -877,6 +879,8 @@ def main():
         lift_and_hold(msg)
         code = 2
     log_fh.close()
+    if locals().get("viz") is not None:
+        locals()["viz"].close()
     np.savez(os.path.join(a.out, "traj.npz"), **{kk: np.array(v) for kk, v in tj.items()})
     np.save(os.path.join(a.out, "rec.npy"), np.array(rec))
     if obs is not None:

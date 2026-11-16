@@ -20,9 +20,12 @@ is in frame "base"; planner-frame z (table-relative) is shifted by table_z here.
   /c3plus/dash/plan, /c3plus/dash/state   std_msgs/String, the same content as compact JSON (base frame) for the
                      localhost dashboard (scripts/real/dashboard.py); /c3plus/events std_msgs/String, runner events
                      (goal reached / timeout, abort)
+  log_path           every dashboard message also goes to this jsonl ({"ts": wall s, "type": state|plan|event, "data"}),
+                     the run's replay file for dashboard.py (the runner writes <out>/dash.jsonl)
 """
 import json
 import math
+import time
 
 import numpy as np
 from geometry_msgs.msg import Point
@@ -48,8 +51,8 @@ def _quat_yaw(yaw):
 
 
 class C3Viz:
-    def __init__(self, node, table_z, half, region=None, pusher_r=0.012, perc_hold=1.0):
-        """half = object half extents (x, y, z) [m]; region = (x0, x1, y0, y1) or None."""
+    def __init__(self, node, table_z, half, region=None, pusher_r=0.012, perc_hold=1.0, log_path=None):
+        """half = object half extents (x, y, z) [m]; region = (x0, x1, y0, y1) or None; log_path = replay jsonl."""
         self.node, self.tz, self.half = node, float(table_z), np.asarray(half, float)
         self.region, self.pr, self.perc_hold = region, float(pusher_r), float(perc_hold)
         self.pub_plan = node.create_publisher(MarkerArray, "/c3plus/viz/plan", 2)
@@ -60,6 +63,29 @@ class C3Viz:
         self.pub_event = node.create_publisher(String, "/c3plus/events", 20)
         self.hud = {}
         self.n_fail = 0
+        self.log = open(log_path, "a") if log_path else None
+        self._flush_t = 0.0
+
+    def _log(self, kind, payload_json):
+        """append one replay line (payload already JSON); flushed once a second, never raises"""
+        if self.log is None:
+            return
+        try:
+            now = time.time()
+            self.log.write(f'{{"ts": {now:.4f}, "type": "{kind}", "data": {payload_json}}}\n')
+            if now - self._flush_t > 1.0:
+                self.log.flush()
+                self._flush_t = now
+        except Exception:  # noqa: BLE001
+            pass
+
+    def close(self):
+        if self.log is not None:
+            try:
+                self.log.close()
+            except Exception:  # noqa: BLE001
+                pass
+            self.log = None
 
     # ------------------------------------------------------------------ helpers
     def _m(self, ns, mid, mtype, rgba, scale=(0.01, 0.01, 0.01), stamp=None):
@@ -159,7 +185,9 @@ class C3Viz:
                  cands=[] if C is None or not len(C) else
                  [[round(float(c[0]), 4), round(float(c[1]), 4), tags[i] if i < len(tags) else "new",
                    float(costs[i]) if np.isfinite(costs[i]) else None] for i, c in enumerate(C)])
-        self.pub_dplan.publish(String(data=json.dumps(d, default=_json_default)))
+        js = json.dumps(_clean(d), default=_json_default)
+        self.pub_dplan.publish(String(data=js))
+        self._log("plan", js)
         self.hud.update(mode=mode, reason=r.get("reason", ""), plan_ms=r.get("wall_ms"), qp_ok=v.get("ok"),
                         solve_s=solve_s, curr=r.get("curr"), best=r.get("best"))
 
@@ -240,12 +268,16 @@ class C3Viz:
                  track_age=float(track_age), held=bool(held), lag=float(np.linalg.norm(e - sp_base)),
                  cmd_mode=cmd_mode, region=self.region, perc_hold=self.perc_hold, table_z=self.tz,
                  pusher_r=self.pr)
-        self.pub_dstate.publish(String(data=json.dumps(d, default=_json_default)))
+        js = json.dumps(_clean(d), default=_json_default)
+        self.pub_dstate.publish(String(data=js))
+        self._log("state", js)
 
     def event(self, text, level="info"):
         """one line for the dashboard's event log (goal results, aborts). Never raises."""
         try:
-            self.pub_event.publish(String(data=json.dumps(dict(wall=self._now(), level=level, text=str(text)))))
+            js = json.dumps(dict(wall=self._now(), level=level, text=str(text)))
+            self.pub_event.publish(String(data=js))
+            self._log("event", js)
         except Exception:  # noqa: BLE001
             pass
 
@@ -259,3 +291,18 @@ def _json_default(o):
     if isinstance(o, np.ndarray):
         return o.tolist()
     return str(o)
+
+
+def _clean(o):
+    """NaN / inf -> None, numpy -> python: browsers' JSON.parse rejects NaN (the message would be dropped)"""
+    if isinstance(o, dict):
+        return {k: _clean(v) for k, v in o.items()}
+    if isinstance(o, (list, tuple)):
+        return [_clean(v) for v in o]
+    if isinstance(o, np.ndarray):
+        return _clean(o.tolist())
+    if isinstance(o, (float, np.floating)):
+        return float(o) if math.isfinite(o) else None
+    if isinstance(o, np.integer):
+        return int(o)
+    return o

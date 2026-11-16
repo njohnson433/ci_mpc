@@ -11,6 +11,10 @@ the tracker param viz, which push_c3plus_real.py sets unless --no-viz). Standard
 server-sent events); the page draws with plain canvas, so it works offline.
 Server-side events (kept across page reloads): goal change, mode change, hold on / off, QP failure, planner reason
 changes, |F| above --force-warn, track appeared / lost / frozen, rejected-fit bursts, runner silent.
+Replay: the page's Replay tab lists the run folders under --runs-root (default ~/ci_mpc_runs/real) and plays one back in
+the browser (timeline, speed, step per solve, click an event to jump). New runs log dash.jsonl / perception_dash.jsonl;
+older runs replay from traj.npz + log.jsonl + perception_meas.jsonl (no plan geometry, see dash_runs.py).
+  python3 scripts/real/dashboard.py --replay ~/ci_mpc_runs/real/mpc_free/c3push_1410   # opens with that run
 Load: one Python process, ~20 small JSON messages/s per client; the browser can run on another machine.
 """
 import os
@@ -26,6 +30,9 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+import sys  # noqa: E402
+sys.path.insert(0, HERE)
+import dash_runs  # noqa: E402
 PAGE = os.path.join(HERE, "dashboard", "index.html")
 
 
@@ -48,12 +55,12 @@ class Hub:
         self._last_hist = 0.0
         self._last_perc_send = {}
         self._rej = collections.Counter()
-        self._rej_t = time.time()
+        self._rej_t = None
         self._tracks = {}
 
     # -------------------------------------------------------------- fan-out
     def _send(self, kind, payload):
-        msg = json.dumps(dict(type=kind, data=payload))
+        msg = _js(dict(type=kind, data=payload))
         for q in list(self.clients):
             try:
                 q.put_nowait(msg)
@@ -67,8 +74,8 @@ class Hub:
         self._send("event", e)
 
     # -------------------------------------------------------------- inputs
-    def on_state(self, d):
-        ts = time.time()
+    def on_state(self, d, ts=None):
+        ts = time.time() if ts is None else ts
         d["ts"] = ts
         p = self._prev
         if self.silent:
@@ -96,8 +103,8 @@ class Hub:
                     self.history.popleft()
         self._send("state", d)
 
-    def on_plan(self, d):
-        ts = time.time()
+    def on_plan(self, d, ts=None):
+        ts = time.time() if ts is None else ts
         d["ts"] = ts
         p = self._prev
         if p.get("mode") is not None and d["mode"] != p["mode"]:
@@ -111,12 +118,14 @@ class Hub:
             self.plan = d
         self._send("plan", d)
 
-    def on_perc(self, d):
-        ts = time.time()
+    def on_perc(self, d, ts=None):
+        ts = time.time() if ts is None else ts
         d["ts"] = ts
         cam = d["cam"]
         for f in d.get("rejected", []):
             self._rej[(cam, f.get("gate") or "?")] += 1
+        if self._rej_t is None:
+            self._rej_t = ts
         if ts - self._rej_t > 5.0 and self._rej:
             self.event("rejected fits (5 s): " + ", ".join(f"{c} {g} x{n}" for (c, g), n in sorted(self._rej.items())),
                        "muted", ts)
@@ -155,6 +164,31 @@ class Hub:
                         state=self.state, now=time.time())
 
 
+def _js(o):
+    """JSON the browser can parse: NaN / inf -> null"""
+    return json.dumps(o, default=float).replace("NaN", "null").replace("-Infinity", "null").replace("Infinity", "null")
+
+
+def replay_events(msgs, force_warn):
+    """the live server's derived events (mode changes, holds, tracks, ...) for a recorded run, on its own clock"""
+    h = Hub(1e9, force_warn)
+    h.events = collections.deque(maxlen=100000)
+    for m in msgs:
+        d, ts = m["data"], m["ts"]
+        try:
+            if m["type"] == "state":
+                h.on_state(dict(d), ts)
+            elif m["type"] == "plan":
+                h.on_plan(dict(d), ts)
+            elif m["type"] == "perc":
+                h.on_perc(dict(d), ts)
+            elif m["type"] == "event":
+                h.event(d.get("text", ""), d.get("level", "info"), ts)
+        except (KeyError, TypeError, ValueError):
+            pass
+    return list(h.events)
+
+
 def ros_thread(hub, stop):
     import rclpy
     from rclpy.qos import QoSProfile
@@ -182,7 +216,7 @@ def ros_thread(hub, stop):
     rclpy.try_shutdown()
 
 
-def make_handler(hub):
+def make_handler(hub, runs_root, force_warn):
     class H(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
@@ -203,7 +237,20 @@ def make_handler(hub):
                 with open(PAGE, "rb") as fh:
                     self._body(200, "text/html; charset=utf-8", fh.read())
             elif path == "/snapshot":
-                self._body(200, "application/json", json.dumps(hub.snapshot()).encode())
+                self._body(200, "application/json", _js(hub.snapshot()).encode())
+            elif path == "/runs":
+                self._body(200, "application/json", _js(dict(root=runs_root, runs=dash_runs.list_runs(runs_root))).encode())
+            elif path == "/run":
+                from urllib.parse import parse_qs, urlsplit
+                rel = parse_qs(urlsplit(self.path).query).get("path", [""])[0]
+                try:
+                    meta, msgs = dash_runs.load_run(runs_root, rel)
+                except (ValueError, OSError) as e:
+                    self._body(400, "text/plain", str(e).encode())
+                    return
+                ev = replay_events(msgs, force_warn)
+                self._body(200, "application/json", _js(dict(meta=meta, msgs=[m for m in msgs if m["type"] != "event"],
+                                                               events=ev)).encode())
             elif path == "/events":
                 self.send_response(200)
                 self.send_header("Content-Type", "text/event-stream")
@@ -235,6 +282,8 @@ def main():
     ap.add_argument("--port", type=int, default=8770)
     ap.add_argument("--history", type=float, default=300.0, help="chart history kept for page reloads [s]")
     ap.add_argument("--force-warn", type=float, default=12.0, help="event when |F_ext| exceeds this [N]")
+    ap.add_argument("--runs-root", default=os.path.expanduser("~/ci_mpc_runs/real"), help="replay: run folders under here")
+    ap.add_argument("--replay", default="", help="run folder to open in the Replay tab (must be under --runs-root)")
     a = ap.parse_args()
     hub = Hub(a.history, a.force_warn)
     stop = threading.Event()
@@ -242,9 +291,13 @@ def main():
     threading.Thread(target=hub.watchdog, daemon=True).start()
     import signal
     signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
-    srv = ThreadingHTTPServer((a.host, a.port), make_handler(hub))
+    srv = ThreadingHTTPServer((a.host, a.port), make_handler(hub, os.path.realpath(a.runs_root), a.force_warn))
     srv.daemon_threads = True
-    print(f"c3plus dashboard: http://{a.host}:{a.port}  (ROS_DOMAIN_ID={os.environ.get('ROS_DOMAIN_ID', '0')})", flush=True)
+    url = f"http://{a.host}:{a.port}/"
+    if a.replay:
+        from urllib.parse import quote
+        url += "?run=" + quote(os.path.relpath(os.path.realpath(os.path.expanduser(a.replay)), os.path.realpath(a.runs_root)))
+    print(f"c3plus dashboard: {url}  (ROS_DOMAIN_ID={os.environ.get('ROS_DOMAIN_ID', '0')}, runs: {a.runs_root})", flush=True)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

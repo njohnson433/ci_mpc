@@ -39,6 +39,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--goals", default="0.58,0.08,40;0.45,-0.08,0;0.55,0.0,-30", help="x,y,yaw_deg;...")
     ap.add_argument("--duration", type=float, default=0.0, help="stop after this [s] (0 = run until Ctrl-C)")
+    ap.add_argument("--out", default="", help="also write a replayable run folder here (dash.jsonl, perception_dash.jsonl, "
+                    "summary.json), like push_c3plus_real.py --out")
     a = ap.parse_args()
     from ci_mpc_perception.viz import TrackerViz
     tz, half = 0.004, (0.025, 0.025, 0.025)
@@ -49,8 +51,13 @@ def main():
     pc.w_init(cfg)
     rclpy.init()
     node = rclpy.create_node("dashboard_demo")
-    viz = C3Viz(node, tz, half, (0.30, 0.70, -0.30, 0.30), pc.PAD_HALF, 1.0)
-    tv = TrackerViz(node, ["zed"], tz, points_every=3)
+    if a.out:
+        os.makedirs(a.out, exist_ok=True)
+    viz = C3Viz(node, tz, half, (0.30, 0.70, -0.30, 0.30), pc.PAD_HALF, 1.0,
+                log_path=os.path.join(a.out, "dash.jsonl") if a.out else None)
+    tv = TrackerViz(node, ["zed"], tz, points_every=3,
+                    log_path=os.path.join(a.out, "perception_dash.jsonl") if a.out else None)
+    results = []
     rng = np.random.default_rng(0)
     T_zed = np.eye(4)
     T_zed[:3, 3] = [1.15, 0.05, 0.75]
@@ -71,6 +78,8 @@ def main():
         r = pc.w_cycle(x, t - t0, last_solve)
         last_solve = time.perf_counter() - w0
         if r["at_goal"] or t - t_goal0 > 60:
+            results.append(dict(goal=len(results), success=bool(r["at_goal"]), time=t - t_goal0, pos_err=r["pos_err"],
+                                ang_err=r["ang_err"], target=[float(goals[gi][0][0]), float(goals[gi][0][1]), goals[gi][1]]))
             viz.event(f"goal {gi + 1} {'reached' if r['at_goal'] else 'TIMEOUT'} in {t - t_goal0:.1f} s, err "
                       f"{r['pos_err'] * 1e3:.1f} mm / {math.degrees(r['ang_err']):.1f} deg", "good" if r["at_goal"] else "bad")
             gi += 1
@@ -123,6 +132,15 @@ def main():
             time.sleep(max(0.0, 0.05 - (time.monotonic() - tn)))
     viz.event("demo finished")
     time.sleep(0.3)
+    viz.close()
+    if tv.log is not None:
+        tv.log.close()
+    if a.out:
+        import json
+        with open(os.path.join(a.out, "summary.json"), "w") as fh:
+            json.dump(dict(args=dict(mode="demo", object="box:0.05x0.05x0.05", goal=a.goals.split(";"), goal_rel=[],
+                                     region="0.30,0.70,-0.30,0.30", perc_hold=1.0), table_z=tz, results=results,
+                           aborted=None), fh, indent=1, default=float)
     node.destroy_node()
     rclpy.try_shutdown()
 

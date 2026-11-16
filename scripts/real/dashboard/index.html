@@ -76,12 +76,25 @@ table.perc { width: 100%; border-collapse: collapse; font-size: 12.5px; }
 table.perc th { text-align: left; color: var(--muted); font-weight: 500; padding: 3px 6px; border-bottom: 1px solid var(--line); }
 table.perc td { padding: 3px 6px; border-bottom: 1px solid var(--grid); }
 .subtle { color: var(--muted); font-size: 12px; }
+.tabs { display: inline-flex; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
+.tabs button { border: 0; border-radius: 0; padding: 4px 12px; background: var(--bg); }
+.tabs button.on { background: var(--accent); color: #fff; }
+#rbar { display: none; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 16px; border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 52px; z-index: 2; }
+#rbar.on { display: flex; }
+#rbar select#runSel { max-width: 380px; }
+#rslider { flex: 1; min-width: 160px; accent-color: var(--accent); }
+#rtime { min-width: 120px; text-align: right; }
+#rnote { color: var(--warn); font-size: 12px; width: 100%; }
+.ev.future { opacity: .35; }
+.ev.click { cursor: pointer; }
+.ev.click:hover { background: var(--grid); }
 @media (max-width: 1000px) { main, .bottom { grid-template-columns: minmax(0, 1fr); } #table { height: 60vh; } }
 </style>
 </head>
 <body>
 <header>
-  <h1><span id="conn" class="dot"></span>C3+ live</h1>
+  <h1><span id="conn" class="dot"></span>C3+</h1>
+  <span class="tabs"><button id="tabLive" class="on">Live</button><button id="tabReplay">Replay</button></span>
   <span id="mode" class="badge">no data</span>
   <span id="heldBadge" class="badge held" style="display:none">HELD · stale track</span>
   <div class="chip"><span class="k">goal</span><span class="v mono" id="cGoal">–</span></div>
@@ -93,10 +106,22 @@ table.perc td { padding: 3px 6px; border-bottom: 1px solid var(--grid); }
   <div class="chip"><span class="k">|F ext|</span><span class="v mono" id="cF">–</span></div>
   <span class="spacer"></span>
   <select id="viewMode" title="table view"><option value="follow" selected>view: follow</option><option value="region">view: region</option></select>
-  <select id="win" title="chart window"><option value="15">15 s</option><option value="30" selected>30 s</option><option value="60">60 s</option><option value="120">2 min</option><option value="300">5 min</option></select>
+  <select id="win" title="chart window"><option value="15">15 s</option><option value="30" selected>30 s</option><option value="60">60 s</option><option value="120">2 min</option><option value="300">5 min</option><option value="all">whole run</option></select>
   <button id="pause" title="freeze the view (data keeps buffering)">Pause</button>
   <button id="theme" title="toggle light / dark">◐</button>
 </header>
+<div id="rbar">
+  <select id="runSel"><option value="">loading runs …</option></select>
+  <button id="rPlay" title="play / pause (space)">▶</button>
+  <select id="rSpeed" title="speed"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select>
+  <button id="rBack5" title="-5 s (shift+←)">−5 s</button>
+  <button id="rPrev" title="previous solve (←)">⏮ solve</button>
+  <button id="rNext" title="next solve (→)">solve ⏭</button>
+  <button id="rFwd5" title="+5 s (shift+→)">+5 s</button>
+  <input type="range" id="rslider" min="0" max="1000" value="0" step="1">
+  <span id="rtime" class="mono">–</span>
+  <span id="rnote"></span>
+</div>
 <main>
   <section class="panel" id="tableWrap">
     <h2>Table, top-down <span class="subtle" style="text-transform:none;letter-spacing:0">robot base at the bottom · wheel = zoom · drag = pan · double-click = back to auto view</span></h2>
@@ -135,7 +160,15 @@ const S = { state: null, plan: null, perc: {}, hist: [], events: [], paused: fal
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const $ = id => document.getElementById(id);
 const fmt = (v, d = 1) => (v === null || v === undefined || !isFinite(v)) ? "–" : v.toFixed(d);
-const now = () => Date.now() / 1000 + S.offset;          // server clock
+const R = { on: false, t: 0, t0: 0, t1: 1, playing: false, speed: 1, states: [], plans: [], percs: {}, pts: {}, events: [], meta: null };
+const now = () => R.on ? R.t : Date.now() / 1000 + S.offset;          // server clock, or the replay playhead
+function at(arr, t) {            // last element with ts <= t (binary search), or null
+  let lo = 0, hi = arr.length - 1, k = -1;
+  while (lo <= hi) { const m = (lo + hi) >> 1; if (arr[m].ts <= t) { k = m; lo = m + 1; } else hi = m - 1; }
+  return k >= 0 ? arr[k] : null;
+}
+function idxAt(arr, t) { let lo = 0, hi = arr.length - 1, k = -1;
+  while (lo <= hi) { const m = (lo + hi) >> 1; if (arr[m].ts <= t) { k = m; lo = m + 1; } else hi = m - 1; } return k; }
 
 // ------------------------------------------------------------------ data in
 function pushHist(h) {
@@ -158,18 +191,24 @@ function onEvent(e) {
   S.events.push(e); if (S.events.length > 1000) S.events.shift();
   renderLog();
 }
-async function boot() {
+async function loadSnapshot() {
   try {
     const r = await fetch("snapshot"); const snap = await r.json();
     S.offset = snap.now - Date.now() / 1000;
     S.hist = snap.history || []; S.events = snap.events || []; S.plan = snap.plan; S.perc = snap.perc || {};
     if (snap.state) { S.state = snap.state; }
+    S.trailBox = []; S.trailEE = [];
     renderLog();
   } catch (e) { /* server not up yet: SSE will retry */ }
+}
+async function boot() {
+  await loadSnapshot();
+  if (new URLSearchParams(location.search).get("nolive")) return;      // review-only link: no live stream
   const es = new EventSource("events");
   es.onopen = () => $("conn").classList.add("on");
   es.onerror = () => $("conn").classList.remove("on");
   es.onmessage = m => {
+    if (R.on) return;                                     // replaying: live data is re-read from /snapshot on return
     const { type, data } = JSON.parse(m.data);
     if (type === "state") onState(data);
     else if (type === "plan") S.plan = data;
@@ -182,6 +221,7 @@ async function boot() {
 function renderHeader() {
   const d = S.state, pl = S.plan;
   const live = d && (now() - d.ts < 1.5);
+  if (R.on) $("rtime").textContent = `${(R.t - R.t0).toFixed(1)} / ${(R.t1 - R.t0).toFixed(1)} s`;
   $("tableOverlay").style.display = d ? "none" : "flex";
   const m = $("mode");
   const mode = pl ? pl.mode : null;
@@ -420,6 +460,8 @@ for (const c of CHARTS) {
   const el = $("ch_" + c.key);
   el.addEventListener("pointermove", e => { const r = el.getBoundingClientRect(); hoverT = { px: e.clientX - r.left, w: r.width }; });
   el.addEventListener("pointerleave", () => { hoverT = null; });
+  el.addEventListener("click", e => { if (!R.on || !el._map) return; const r = el.getBoundingClientRect(), m = el._map;
+    seek(m.t0 + (e.clientX - r.left - m.L0) / m.pw * m.span); });
 }
 function drawChart(c, t1) {
   const el = $("ch_" + c.key), g = el.getContext("2d"), dpr = window.devicePixelRatio || 1;
@@ -427,8 +469,10 @@ function drawChart(c, t1) {
   if (el.width !== Math.round(W * dpr) || el.height !== Math.round(H * dpr)) { el.width = Math.round(W * dpr); el.height = Math.round(H * dpr); }
   g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
   const L0 = 42, R0 = 6, T0 = 18, B0 = 14, pw = W - L0 - R0, ph = H - T0 - B0;
-  const t0 = t1 - S.win, X = t => L0 + (t - t0) / S.win * pw;
-  const pts = S.hist.filter(h => h.ts >= t0 - 1);
+  const whole = S.win === "all" && R.on, span = whole ? Math.max(1, R.t1 - R.t0) : (S.win === "all" ? 300 : S.win);
+  const tEnd = whole ? R.t0 + span : t1, t0 = tEnd - span, X = t => L0 + (t - t0) / span * pw;
+  el._map = { L0, pw, t0, span };
+  const pts = S.hist.filter(h => h.ts >= t0 - 1 && h.ts <= tEnd + 0.05);
   // bands
   for (let i = 0; i < pts.length - 1; i++) {
     const h = pts[i], band = h.held ? "--band-held" : (h.mode === "c3" ? "--band-c3" : (h.mode === "repos" ? "--band-repos" : null));
@@ -463,13 +507,16 @@ function drawChart(c, t1) {
   };
   line(vals, c.color); if (c.f2) line(vals2, c.color2);
   // x ticks every 5 / 10 s
-  const step = S.win > 60 ? 30 : (S.win > 20 ? 10 : 5);
+  const step = span > 120 ? 30 : (span > 60 ? 15 : (span > 20 ? 5 : 2));
   g.fillStyle = css("--muted");
-  for (let k = Math.ceil(t0 / step) * step; k <= t1; k += step) { const x = X(k); g.fillText(`-${(t1 - k).toFixed(0)}s`, x - 10, H - 2); }
+  if (R.on) {          // replay: run time since start, + the playhead
+    for (let k = Math.ceil((t0 - R.t0) / step) * step; R.t0 + k <= tEnd; k += step) { const x = X(R.t0 + k); if (x >= L0) g.fillText(`${k}s`, x - 6, H - 2); }
+    g.strokeStyle = css("--ink"); g.lineWidth = 1.5; g.beginPath(); g.moveTo(X(R.t), T0); g.lineTo(X(R.t), T0 + ph); g.stroke(); g.lineWidth = 1;
+  } else for (let k = Math.ceil(t0 / step) * step; k <= t1; k += step) { const x = X(k); g.fillText(`-${(t1 - k).toFixed(0)}s`, x - 10, H - 2); }
   // readout: hover time or latest
   let idx = pts.length - 1;
   if (hoverT && pts.length) {
-    const th = t0 + (hoverT.px - L0) / pw * S.win; idx = 0; let best = Infinity;
+    const th = t0 + (hoverT.px - L0) / pw * span; idx = 0; let best = Infinity;
     pts.forEach((h, i) => { const dd = Math.abs(h.ts - th); if (dd < best) { best = dd; idx = i; } });
     g.strokeStyle = css("--muted"); g.beginPath(); g.moveTo(X(pts[idx].ts), T0); g.lineTo(X(pts[idx].ts), T0 + ph); g.stroke();
   }
@@ -486,8 +533,17 @@ function hms(ts) { const d = new Date((ts - S.offset) * 1000); return d.toLocale
 function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
 function renderLog() {
   const el = $("log");
-  el.innerHTML = S.events.slice(-400).reverse().map(e => `<div class="ev ${e.level}"><span class="t">${hms(e.ts)}</span><span class="x">${esc(e.text)}</span></div>`).join("");
+  const list = R.on ? R.events : S.events.slice(-400);
+  const rows = list.map((e, i) => [e, i]);
+  if (!R.on) rows.reverse();                            // live: newest on top; replay: chronological, follows the playhead
+  el.innerHTML = rows.map(([e, i]) => R.on
+    ? `<div class="ev ${e.level} click${e.ts > R.t ? " future" : ""}" data-i="${i}"><span class="t">${e.ts >= R.t0 ? "+" : "−"}${Math.abs(e.ts - R.t0).toFixed(1)} s</span><span class="x">${esc(e.text)}</span></div>`
+    : `<div class="ev ${e.level}"><span class="t">${hms(e.ts)}</span><span class="x">${esc(e.text)}</span></div>`).join("");
+  if (R.on) { const past = el.querySelectorAll(".ev.click:not(.future)"); const cur = past[past.length - 1];
+    if (cur) el.scrollTop = cur.offsetTop - el.offsetTop - el.clientHeight / 2; else el.scrollTop = 0; }
 }
+$("log").addEventListener("click", e => { const row = e.target.closest(".ev.click"); if (!row || !R.on) return;
+  const ev = R.events[+row.dataset.i]; if (ev) seek(ev.ts - 0.5); });
 function renderPerc() {
   const cams = Object.entries(S.perc);
   if (!cams.length) return;
@@ -514,25 +570,109 @@ function renderPerc() {
 }
 
 // ------------------------------------------------------------------ loop + controls
-$("win").onchange = e => { S.win = +e.target.value; };
+$("win").onchange = e => { S.win = e.target.value === "all" ? "all" : +e.target.value; };
 $("pause").onclick = e => { S.paused = !S.paused; e.target.classList.toggle("on", S.paused); e.target.textContent = S.paused ? "Paused" : "Pause"; if (!S.paused) S.frozenT = null; };
 $("theme").onclick = () => { const r = document.documentElement; const dark = matchMedia("(prefers-color-scheme: dark)").matches;
   const cur = r.dataset.theme || (dark ? "dark" : "light"); r.dataset.theme = cur === "dark" ? "light" : "dark";
   try { localStorage.setItem("c3dash.theme", r.dataset.theme); } catch (e) {} };
 try { const th = localStorage.getItem("c3dash.theme"); if (th) document.documentElement.dataset.theme = th; } catch (e) {}
-let lastPerc = 0;
+// ------------------------------------------------------------------ replay
+function setTab(replay) {
+  $("tabLive").classList.toggle("on", !replay); $("tabReplay").classList.toggle("on", replay);
+  $("rbar").classList.toggle("on", replay);
+  if (!replay && R.on) { R.on = false; R.playing = false; S.state = null; S.plan = null; S.perc = {}; S.hist = []; S.events = [];
+    history.replaceState(null, "", location.pathname); loadSnapshot(); }
+  if (replay) listRuns();
+}
+$("tabLive").onclick = () => setTab(false);
+$("tabReplay").onclick = () => setTab(true);
+async function listRuns(select) {
+  try {
+    const r = await (await fetch("runs")).json();
+    const cur = select || (R.meta && R.meta.path) || "";
+    $("runSel").innerHTML = `<option value="">— pick a run (${r.runs.length} under ${esc(r.root)}) —</option>` + r.runs.map(x => {
+      const d = new Date(x.mtime * 1000);
+      const when = d.toLocaleDateString([], { month: "2-digit", day: "2-digit" }) + " " + d.toLocaleTimeString([], { hour12: false, hour: "2-digit", minute: "2-digit" });
+      return `<option value="${esc(x.path)}" ${x.path === cur ? "selected" : ""}>${esc(x.path)} · ${when} · ${x.mode} ${x.n ? x.ok + "/" + x.n : ""}${x.aborted ? " · ABORT" : ""} · ${x.kind}</option>`;
+    }).join("");
+  } catch (e) { $("runSel").innerHTML = `<option>could not list runs</option>`; }
+}
+$("runSel").onchange = e => { if (e.target.value) loadRun(e.target.value); };
+async function loadRun(path) {
+  $("rnote").textContent = "loading …";
+  let r;
+  try { const resp = await fetch("run?path=" + encodeURIComponent(path)); if (!resp.ok) throw new Error(await resp.text()); r = await resp.json(); }
+  catch (e) { $("rnote").textContent = "load failed: " + e.message; return; }
+  R.meta = r.meta; R.states = []; R.plans = []; R.percs = {}; R.pts = {};
+  for (const m of r.msgs) {
+    const d = m.data; d.ts = m.ts;
+    if (m.type === "state") R.states.push(d);
+    else if (m.type === "plan") R.plans.push(d);
+    else if (m.type === "perc") { (R.percs[d.cam] = R.percs[d.cam] || []).push(d); if (d.pts) (R.pts[d.cam] = R.pts[d.cam] || []).push(d); }
+  }
+  R.events = r.events || [];
+  if (!R.states.length) { $("rnote").textContent = "this run has no state samples"; return; }
+  R.t0 = R.states[0].ts; R.t1 = R.states[R.states.length - 1].ts;
+  // chart history: every state + the plan in force at that time
+  let k = -1;
+  S.hist = R.states.map(st => { while (k + 1 < R.plans.length && R.plans[k + 1].ts <= st.ts) k++; const pl = k >= 0 ? R.plans[k] : {};
+    return { ts: st.ts, pos_err: st.pos_err, ang_err: st.ang_err, track_age: st.track_age, lag: st.lag, fn: st.fn, held: st.held,
+             mode: pl.mode, plan_ms: pl.plan_ms, curr: pl.curr, best: pl.best }; });
+  R.on = true; R.playing = false; $("rPlay").textContent = "▶";
+  S.win = "all"; $("win").value = "all";                    // a recorded run: show it whole, the playhead moves
+  const nres = (r.meta.results || []).length, ok = (r.meta.results || []).filter(x => x.success).length;
+  $("rnote").textContent = [r.meta.note, `${nres ? ok + "/" + nres + " goals" : "no goal results"}${r.meta.aborted ? " · aborted: " + r.meta.aborted : ""}`].filter(Boolean).join(" · ");
+  history.replaceState(null, "", "?run=" + encodeURIComponent(path));
+  view.s = 0; seek(R.t0);
+}
+function seek(t) {
+  if (!R.on) return;
+  R.t = Math.max(R.t0, Math.min(R.t1, t));
+  S.state = at(R.states, R.t); S.plan = at(R.plans, R.t);
+  S.perc = {};
+  for (const [cam, arr] of Object.entries(R.percs)) {
+    const p = at(arr, R.t); if (!p) continue; const q = Object.assign({}, p);
+    const pf = R.pts[cam] ? at(R.pts[cam], R.t) : null; if (pf && R.t - pf.ts < 1.5) q.pts = pf.pts; S.perc[cam] = q;
+  }
+  const i1 = idxAt(R.states, R.t), i0 = Math.max(0, idxAt(R.states, R.t - 15));
+  const sl = i1 >= 0 ? R.states.slice(i0, i1 + 1) : [];
+  S.trailBox = sl.map(s => [s.ts, s.box[0], s.box[1]]); S.trailEE = sl.map(s => [s.ts, s.ee[0], s.ee[1]]);
+  $("rslider").value = Math.round((R.t - R.t0) / Math.max(1e-6, R.t1 - R.t0) * 1000);
+  renderLogSoon();
+}
+let logTimer = null;
+function renderLogSoon() { if (logTimer) return; logTimer = setTimeout(() => { logTimer = null; renderLog(); }, 200); }
+$("rslider").oninput = e => seek(R.t0 + (+e.target.value) / 1000 * (R.t1 - R.t0));
+$("rPlay").onclick = () => { if (!R.on) return; if (R.t >= R.t1) seek(R.t0); R.playing = !R.playing; $("rPlay").textContent = R.playing ? "❚❚" : "▶"; };
+$("rSpeed").onchange = e => { R.speed = +e.target.value; };
+const stepSolve = dir => { if (!R.on || !R.plans.length) return; R.playing = false; $("rPlay").textContent = "▶";
+  const i = idxAt(R.plans, R.t + (dir > 0 ? 1e-6 : -1e-6)); const j = Math.max(0, Math.min(R.plans.length - 1, dir > 0 ? i + 1 : i));
+  seek(R.plans[j].ts); };
+$("rPrev").onclick = () => stepSolve(-1); $("rNext").onclick = () => stepSolve(1);
+$("rBack5").onclick = () => seek(R.t - 5); $("rFwd5").onclick = () => seek(R.t + 5);
+document.addEventListener("keydown", e => {
+  if (!R.on || e.target.tagName === "SELECT" || e.target.tagName === "INPUT" && e.target.type !== "range") return;
+  if (e.key === " ") { e.preventDefault(); $("rPlay").click(); }
+  else if (e.key === "ArrowLeft") { e.preventDefault(); e.shiftKey ? seek(R.t - 5) : stepSolve(-1); }
+  else if (e.key === "ArrowRight") { e.preventDefault(); e.shiftKey ? seek(R.t + 5) : stepSolve(1); }
+});
+let lastPerc = 0, lastFrame = performance.now();
 function frame() {
+  const nowMs = performance.now(), dtf = (nowMs - lastFrame) / 1000; lastFrame = nowMs;
+  if (R.on && R.playing) { seek(R.t + dtf * R.speed); if (R.t >= R.t1) { R.playing = false; $("rPlay").textContent = "▶"; } }
   if (!S.paused) {
     renderHeader(); drawTable();
     // idle runner: keep the charts on the last data instead of scrolling it out of the window
     const lastTs = S.hist.length ? S.hist[S.hist.length - 1].ts : null;
-    const t1 = lastTs !== null && now() - lastTs > 2 ? lastTs + 1 : now();
+    const t1 = R.on ? R.t : (lastTs !== null && now() - lastTs > 2 ? lastTs + 1 : now());
     for (const c of CHARTS) drawChart(c, t1);
     if (Date.now() - lastPerc > 250) { renderPerc(); lastPerc = Date.now(); }
   } else if (hoverT) { const t1 = S.frozenT || (S.frozenT = now()); for (const c of CHARTS) drawChart(c, t1); }
   requestAnimationFrame(frame);
 }
-boot(); requestAnimationFrame(frame);
+boot().then(async () => { const u = new URLSearchParams(location.search), q = u.get("run");
+  if (q) { setTab(true); listRuns(q); await loadRun(q); if (u.get("t")) seek(R.t0 + parseFloat(u.get("t"))); } });
+requestAnimationFrame(frame);
 </script>
 </body>
 </html>

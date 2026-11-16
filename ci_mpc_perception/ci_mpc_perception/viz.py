@@ -13,7 +13,8 @@
                                points_every-th frame of that camera.
   /perception/dash             std_msgs/String, compact JSON of the same per frame (fits, rejected, tracks, camera
                                position, <= 300 top-down object points every points_every-th frame) for the localhost
-                               dashboard (scripts/real/dashboard.py).
+                               dashboard (scripts/real/dashboard.py). log_path (tracker param viz_log): the same as
+                               replay jsonl ({"ts", "type": "perc", "data"}), <= 10 Hz per camera + every point frame.
 Draw-only and cheap: the marker build is ~0.2 ms; the cloud is one tobytes(). Never raises into the tracker.
 """
 import json
@@ -40,8 +41,10 @@ def _rect(cx, cy, yaw, ext, z):
 
 
 class TrackerViz:
-    def __init__(self, node, cams, table_z, points_every=3, max_points=4000):
+    def __init__(self, node, cams, table_z, points_every=3, max_points=4000, log_path=None):
         self.node, self.tz = node, float(table_z)
+        self.log = open(log_path, "a") if log_path else None
+        self._log_t, self._flush_t = {}, 0.0
         self.pub = node.create_publisher(MarkerArray, "/perception/viz", 5)
         self.pub_dash = node.create_publisher(String, "/perception/dash", 10)
         self.pub_pts = {c: node.create_publisher(PointCloud2, f"/perception/viz/points_{c}", 2) for c in cams}
@@ -166,4 +169,14 @@ class TrackerViz:
             Q = np.asarray(P_obj)
             Q = Q[:: max(1, int(math.ceil(len(Q) / 300)))]
             d["pts"] = np.round(np.c_[Q[:, :2], Q[:, 2] - self.tz], 4).tolist()
-        self.pub_dash.publish(String(data=json.dumps(d)))
+        js = json.dumps(d).replace("NaN", "null").replace("Infinity", "null")   # browsers reject NaN
+        self.pub_dash.publish(String(data=js))
+        if self.log is not None:
+            import time
+            now = time.time()
+            if "pts" in d or now - self._log_t.get(cam, 0.0) >= 0.1:
+                self._log_t[cam] = now
+                self.log.write(f'{{"ts": {now:.4f}, "type": "perc", "data": {js}}}\n')
+                if now - self._flush_t > 1.0:        # the runner kills the tracker at the end: lose <= 1 s
+                    self.log.flush()
+                    self._flush_t = now
