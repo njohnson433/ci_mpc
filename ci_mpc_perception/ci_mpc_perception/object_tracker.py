@@ -117,6 +117,11 @@ class ObjectTracker(Node):
         # process only every wrist_every-th frame per wrist camera (2 Geminis at 30 Hz + the ZED overloaded the one callback
         # thread: queued joint states -> 50 % "no joint state at stamp", c3push_1244)
         dp("wrist_every", 1)
+        # roi_fit [m]: for every sized track, fit the top face from the points inside its PREDICTED footprint dilated by
+        # roi_fit (and below the object gate's top bound) before clustering the rest. With the hand behind the cube the
+        # ZED's cube cluster merged with robot / flying edge pixels (38 x 203 mm, top 72) and the object gate dropped it ->
+        # track lost at the start pose (c3push_1307; also 1244, 1202). 0 = off.
+        dp("roi_fit", 0.0)
         gp = lambda n: self.get_parameter(n).value  # noqa: E731
         cfg = yaml.safe_load(open(gp("config")))
         self.table_z, self.lo, self.hi, self.stride = gp("table_z"), gp("table_lo"), gp("table_hi"), gp("stride")
@@ -155,6 +160,7 @@ class ObjectTracker(Node):
         self.stride_wrist = int(gp("stride_wrist")) or self.stride
         self.wrist_every = max(1, int(gp("wrist_every")))
         self.n_in = collections.Counter()
+        self.roi_fit = float(gp("roi_fit"))
         self.hand = self.model.getFrameId(cfg["mount"]["parent_frame"])
         self.flange = self.model.getFrameId("fr3_link8")
         self.link_frames = [self.model.getFrameId(n) for n in ("fr3_link4", "fr3_link5", "fr3_link6", "fr3_link7")]
@@ -284,8 +290,27 @@ class ObjectTracker(Node):
         table = P[(np.abs(P[:, 2] - self.table_z) < 0.006) & (P[:, 0] > self.lo[0]) & (P[:, 0] < self.hi[0])
                   & (P[:, 1] > self.lo[1]) & (P[:, 1] < self.hi[1])]
         P = T.object_points(P, self.table_z, self.lo, self.hi, Th, capsules=self.capsules)
-        fits = [f for f in (T.fit_top(cl) for cl in T.clusters(P))
-                if f is not None and f["top"] > self.table_z + 0.015]          # objects >= 15 mm tall
+        roi_fits = []
+        if self.roi_fit > 0 and len(P):
+            z_hi = self.obj_top[1] if self.obj_top[1] > self.obj_top[0] else np.inf
+            with self.js_lock:
+                trs = [(tid, tr.estimate(t)[1], next(iter(tr.size_cam.values()), None))
+                       for tid, tr in self.tracker.tracks.items() if tr.n_meas >= 3]
+            for tid, x, size in trs:
+                if size is None:
+                    continue
+                c_, s_ = math.cos(x[2]), math.sin(x[2])
+                d_ = P[:, :2] - x[:2]
+                loc = np.stack([c_ * d_[:, 0] + s_ * d_[:, 1], -s_ * d_[:, 0] + c_ * d_[:, 1]], axis=1)
+                m = np.all(np.abs(loc) < np.asarray(size) / 2 + self.roi_fit, axis=1) & (P[:, 2] < z_hi)
+                if m.sum() >= 40:
+                    f = T.fit_top(P[m])
+                    if f is not None and f["top"] > self.table_z + 0.015:
+                        f["roi"] = tid
+                        roi_fits.append(f)
+                P = P[~m]                                                     # the rest is clustered as before
+        fits = roi_fits + [f for f in (T.fit_top(cl) for cl in T.clusters(P))
+                           if f is not None and f["top"] > self.table_z + 0.015]          # objects >= 15 mm tall
         # object gate: failing fits are DROPPED (not used to update or spawn). History: ed3d925 dropped them; c3push_1154
         # then lost the cube near the hand -> d8f1eb1 kept them for existing tracks; that cause was really fit_top's
         # one-sided band (6d3f7f1). c3push_1207: kept merged cube + finger fits in contact (53 x 128, 66 x 147 mm, yaw 30)
@@ -312,6 +337,7 @@ class ObjectTracker(Node):
         if self.log:
             self.log.write(json.dumps(dict(t=t, cam=name, fits=[dict(xy=f["xy"].tolist(), yaw=f["yaw"], ext=f["ext"].tolist(),
                                                                      top=f["top"], n=f["n"], gate=f.get("gate", ""),
+                                                                     roi=f.get("roi", -1),
                                                                      edges=[bool(e[2]) for e in f.get("edges", ())])
                                                                 for f in fits + rejected])) + "\n")
         self.publish(msg.header)

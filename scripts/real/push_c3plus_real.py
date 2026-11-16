@@ -390,6 +390,7 @@ def main():
                                 # re-selected onto the fingers and the planner chased them. Gate fits by top height and side
                                 # length, and mask the arm with the calibrated joint offsets (src-3f/af, object_tracker.py)
                                 "-p", f"object_top:=[{table_z + H - 0.015}, {table_z + H + 0.015}]",
+                                "-p", "roi_fit:=0.008",   # fit tracked boxes inside their predicted footprint + 8 mm (c3push_1307)
                                 "-p", f"object_ext:=[{0.6 * 2 * min(p0.size[:2])}, {1.5 * 2 * max(p0.size[:2])}]",
                                 "-p", f"joint_offsets:={q_off.tolist()}",
                                 "-p", f"stride:={a.tracker_stride}", "-p", f"urdf_path:={a.urdf}",

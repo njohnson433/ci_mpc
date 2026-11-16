@@ -1759,6 +1759,14 @@ Read this before starting work (and before re-investigating something "new").
   depth->colour translation is slightly wrong; within the object gate (+-15 mm). **camera_2 is 8-9 mm off in y in both
   modes** (camera_1 2-3 mm): a calibration offset (hand-eye / joint offsets) for src-9b's calibration session. Next: push with
   GEMINI_DEPTH=only --wrist-depth-only.
+- **c3push_1307 (push, GEMINI_DEPTH=only --wrist-fusion --wrist-depth-only --contact-push): robot link PERFECT (success 1.000,
+  0 of 7331 samples bad, 37 s)** -> the reflexes were the Geminis' colour streams / SW registration. Aborted on perception:
+  at the start pose (hand 12 cm behind the cube) the ZED's cube cluster merged with robot / flying edge pixels (38 x 203 mm,
+  top 72) and the object gate dropped it from ~16 s; also seen in 1244 (0 fits at the end) and partly in 1202. Wrist fits
+  at that pose are grazing slivers. Contact never applied (coast: no camera fit for > 2 s). Fix: `roi_fit` (tracker) - for
+  every sized track, fit the top face from the points inside its PREDICTED footprint + 8 mm (below the gate's top bound)
+  before clustering the rest. Offline on 1244's ZED dumps with the hand at the start pose (cluster fits: none in 5 of 8
+  frames): 8/8 recovered, centre 2.7 mm med / 4.0 max off, no oversize (15 mm margin: 6.2 / 8.2 mm, 2 oversize).
 - **Next:** add back one group at a time onto v4: v5_m_fric (hybrid friction), v6_m_integ (3000 integral set),
   v7_m_nsdamp (2.0), v8_m_offset (joint offset), v9_m_rotdamp (0.65 / 0.5).
 
