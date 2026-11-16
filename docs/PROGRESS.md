@@ -1732,6 +1732,15 @@ Read this before starting work (and before re-investigating something "new").
   point). Still ~50 % of wrist frames "no joint state at stamp": the single tracker thread (2 Geminis @ 30 Hz + ZED, ~18 ms
   each) starved the joint-state callback -> MultiThreadedExecutor (joint states + contact on their own thread, lock around
   the tracker) + stride_wrist 4 (runner).
+- **4d09402 regressed (src-59 fake cp3 / cp4):** a 2-thread executor took the tracker from 13 to 60-80 ms/frame (GIL +
+  rclpy executor overhead at 200-500 Hz joint states), ZED starved (gaps to 2 s), 0/1 with ~30 retreats -> reverted in
+  d1f9947 (single thread; Gemini load cut by wrist_every 3 + stride 4 + queue 2; contact gap check before span).
+  **d1f9947 fake (cp5 / cp6): 1/1 in 45.8 / 33.0 s**, proc 13-19 ms, ZED 11.9 Hz (max gap 86 ms), error mean 1.7 / 1.6 mm,
+  no drag. Remaining: stationary presses rejected as touch_leaving (239 in cp5) and the zero yaw-rate hold froze yaw while
+  the box rotated 20-40 deg/s (14-28 deg error until the ZED returned) -> touch band now rejected only while the fingertip
+  clearly LEAVES (outward > 5 mm/s), and the contact-only hold keeps yaw rate / tangential velocity at their values at the
+  last camera fit (std 0.1 rad/s, 1 cm/s). Offline: press 50/50 applied, departing drag 0.0 mm, rotating box keeps
+  turning (62.7 vs 58.7 deg after 1.5 s), blind push 0.4 mm.
 - **Next:** add back one group at a time onto v4: v5_m_fric (hybrid friction), v6_m_integ (3000 integral set),
   v7_m_nsdamp (2.0), v8_m_offset (joint offset), v9_m_rotdamp (0.65 / 0.5).
 

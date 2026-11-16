@@ -281,6 +281,7 @@ class Track:
             if len(lst) >= 5:
                 self.size_cam[cam] = np.median(np.array(lst), axis=0)
         self._commit()
+        self.v_cam = self.estimate(t)[1][3:6].copy()       # velocities at this camera fit (contact-only hold reference)
 
     def _commit(self):
         """commit what is older than the window behind the newest measurement"""
@@ -324,18 +325,22 @@ class Track:
         if abs(loc[j]) > half[j] + span_tol * r:
             return "span"
         n = Rb[:, k] * (1.0 if loc[k] >= 0 else -1.0)     # outward normal of the touched face (towards the pusher)
-        if pen <= 0.0:
-            vn = None if v_p is None else float(n @ np.asarray(v_p, float))
-            if vn is None or vn > -approach:
-                return "touch_leaving"
+        if pen <= 0.0 and v_p is not None and float(n @ np.asarray(v_p, float)) > approach:
+            # touching band: rejected only while the fingertip clearly LEAVES the face (outward > approach); a stationary
+            # press must count (src-59 cp5 / cp6: "not approaching" rejected 239 presses and the track went stale)
+            return "touch_leaving"
         d = float(n @ np.asarray(p_xy, float)) - (half[k] + r)
         self.pending.append((t, "face", (n, d, std ** 2)))
         if t - getattr(self, "last_cam", self.last_meas) > contact_only_after:
+            # hold the yaw rate and the tangential velocity at their values at the last camera fit (not zero: an off-centre
+            # push really rotates the box, fake cp5 / cp6 20-40 deg/s; free, the velocity model spun it the wrong way, cp2)
             tg = np.array([-n[1], n[0]])
+            vc = getattr(self, "v_cam", np.zeros(3))         # (vx, vy, wz) at the last camera fit
             H = np.zeros((2, 6))
-            H[0, 5] = 1.0                                   # yaw rate ~ 0
-            H[1, 3], H[1, 4] = tg[0], tg[1]                 # tangential velocity ~ 0
-            self.pending.append((t, "lin", (H, np.zeros(2), np.diag([0.05 ** 2, 0.005 ** 2]))))
+            H[0, 5] = 1.0
+            H[1, 3], H[1, 4] = tg[0], tg[1]
+            z = np.array([vc[2], float(tg @ vc[:2])])
+            self.pending.append((t, "lin", (H, z, np.diag([0.1 ** 2, 0.01 ** 2]))))
         self.pending.sort(key=lambda m: m[0])
         self.last_seen = max(self.last_seen, t)
         self.last_meas = max(self.last_meas, t)
