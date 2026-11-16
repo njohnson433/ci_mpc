@@ -1637,6 +1637,19 @@ Read this before starting work (and before re-investigating something "new").
   0.8 x the z limit, move to the start side of the last box estimate at 0.08 m/s, resume when fresh; perc_abort counts
   after the retreat). Open: hf tau_d still 1.0-1.9 Nm (j4) at 0.2-0.5 rad/s in the planner phase (38-54 s) vs <= 0.24 on
   the descent -> look at what the planner commands there (contact? repos with z / yaw?).
+- **Gemini fallback (user decision 2026-11-16, after the Isaac evidence that always-on wrist fusion cost 18-30 mm in contact):**
+  wrist Geminis only while the ZED has not seen the box for 0.5 s, never spawning tracks, + pusher-contact propagation.
+  Split: src-3f/af = tracker (handeye / wrist_fallback / contact_push params, Isaac test); src-eb = drivers + runner.
+  Done here: GEMINI_DEPTH=1 c3push starts both Geminis with depth registered to colour (848x530 @ 30 = smallest colour
+  profile of the Gemini 305; 640x400 colour does not exist), names by serial from wrist_gemini_handeye.yaml; runner
+  --wrist-fallback / --contact-push (727b827, default off). Bench: depth 16UC1 848x530 in camera_N_color_optical_frame;
+  rate only ~10 Hz with 1 s gaps in a 6 s window (re-measure with CPU over 30 s).
+- **Smoothness (user: "pushing was not very smooth", c3push_1202):** solves ~121 ms p50 / 142 p90 vs --period 0.07 (Isaac
+  counts latency in sim time, so the real loop has relatively more), plan target jumps up to 13.8 mm per 5 ms at plan
+  switches (30 > 5 mm in 15 s), set-point clipped by speed / leash in 47 % of samples, c3 pusher speed 0.046 +- 0.038 m/s,
+  3 c3 <-> repos cycles. Fix: --plan-blend 0.12 s smoothstep cross-fade (689b7f2). Also track_age by measurement stamp.
+- **c3push_1207:** 16.2 N force abort (new 15 N / 50 ms guard fired before Franka's reflex): fingers landed on the cube in a
+  repos descent because the tracker froze the cube at yaw -57 deg (src-3f/af 406733a fixed gate + freshness).
 - **Next:** add back one group at a time onto v4: v5_m_fric (hybrid friction), v6_m_integ (3000 integral set),
   v7_m_nsdamp (2.0), v8_m_offset (joint offset), v9_m_rotdamp (0.65 / 0.5).
 
