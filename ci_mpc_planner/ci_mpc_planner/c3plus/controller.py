@@ -96,6 +96,11 @@ class ControllerParams:
     roll_resolution: int = 4
     solve_time_alpha: float = 0.95       # solve_time_filter_alpha
     nominal_solve_time: float = 0.07     # lockstep (sim paused while solving): stands in for the filtered solve
+    # predict_x0 clamp time [s]; 0 = dairlib rule (dt = min(0.1, filtered solve time)). The clamp (+-2 dt^2 position,
+    # +-2 dt velocity) scales with the solve time, so a faster solver (eval_workers: ~36 ms vs ~100 ms) shrinks the
+    # anchoring window 20 -> 2.6 mm and each plan restarts from the measured (lagging) EE; > 0 fixes dt (src-59,
+    # 2026-11-16, fake runs: with the pool the plan stayed 1.6 mm off the face)
+    predict_clamp_dt: float = 0.0
                                          # time in the x0 prediction clamp (their loop ran at ~14 Hz)
     ws_lo: tuple = (0.23, -0.507)
     ws_hi: tuple = (0.80, 0.507)
@@ -477,7 +482,7 @@ class SamplingC3:
         p = np.array([np.interp(tq, c.t, c.p[:, j]) for j in range(3)])
         i = int(np.clip(np.searchsorted(c.t, tq) - 1, 0, len(c.t) - 2))
         v = (c.p[i + 1] - c.p[i]) / (c.t[i + 1] - c.t[i]) if tq < c.t[-1] else np.zeros(3)
-        dt = min(0.1, self.fst if self.fst > 0 else self.cp.nominal_solve_time)
+        dt = self.cp.predict_clamp_dt or min(0.1, self.fst if self.fst > 0 else self.cp.nominal_solve_time)
         xp = x.copy()
         xp[IPE] = np.clip(p, x[IPE] - 2 * dt * dt, x[IPE] + 2 * dt * dt)
         xp[IVE] = np.clip(v, x[IVE] - 2 * dt, x[IVE] + 2 * dt)
