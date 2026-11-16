@@ -198,6 +198,24 @@ for _g, _sfx in (("configs_near_cube", "N"), ("configs_near_cube_ho", "H")):
         CONFIG_ENV[f"O{_sfx}{_name}"] = dict(_env, **_envx)
 
 
+# --- end-game levers (src-59, 2026-11-16, PROGRESS "why today's real C3+ pushes differed"): on the real arm the main
+# push lands within 7-29 mm in 2.5-6 s, then each try ends on the 16-loop progress check after ~1.7 s, followed by a
+# 3-4 s repos (61-69 % of the solves in the long runs); end-game plans barely enter the face and often touch a corner.
+# One lever each, on top of ON+T (held-out OH+T analogues for the winners only):
+#   E1 progress window x2 | E2 softer progress rule (cost must fall 25 % instead of 50 %) | E3 lower repos waypoint
+#   (7.5 cm instead of 10.6 cm above the table: the 5 cm cube's top + 2.5 cm) | E4 samples kept 1 cm off the face ends
+#   | E5 start 6 cm behind the cube instead of 12 cm (first c3 episode never reached it on the real arm: ~6 s lost)
+END_GAME = {"+T+E1": ["--set", "cp.progress_loops=32"],
+            "+T+E2": ["--set", "cp.progress_drop=0.25"],
+            "+T+E3": ["--set", "cp.repos_height=0.075"],
+            "+T+E4": ["--set", "cp.face_margin=0.01"],
+            "+T+E5": ["--start", "0.44", "0", "0.035"]}
+for _sfx in ("N", "H"):
+    for _name, _args in END_GAME.items():
+        CONFIGS[f"O{_sfx}{_name}"] = CONFIGS[f"O{_sfx}+T"] + _args
+        CONFIG_ENV[f"O{_sfx}{_name}"] = dict(CONFIG_ENV[f"O{_sfx}+T"])
+
+
 def seed_extra(c, s):
     """(extra args, extra env) for config c, seed s: per-seed goal sets / clutter layouts."""
     if c in ("D+far", "D+clutter", "D+clutterR", "D+clutterRA", "D+clutterM1", "D+clutterRxy"):
