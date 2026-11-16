@@ -80,8 +80,16 @@ Read this before starting work (and before re-investigating something "new").
   (was 0.9789: pose-independent, scale kept 1.0215); board surface (image geometry) +9.7 mm; table (scaled depth)
   +2.6..5.9 mm off the board, ~0.4 deg tilt -> runner --table-z-expect 0.004 (+-0.02). The runner reads the new joint
   offsets from wrist_gemini_handeye.yaml at start.
-- **Where to resume:** (1) user: Desk profile v2 active, real box L x W x H + mass, board off the table; (2) robot:
-  c3push --mode perceive (table should read ~+0.004 flat; box size vs --object), --mode hold (first run of the posture-spring
+- Runner checks the robot's ACTIVE Desk EE profile (FrankaRobotState f_t_ee + inertia_ee mass vs --ee-profile; 564960e).
+  User: v2 (fr3_hand_2x_gemini_bracket_v2) is active. **Real object: 5 x 5 x 5 cm printed PLA cube** (half the sim box;
+  mass not weighed yet, planner default 0.05 kg); z_push = H/2 = 25 mm, yaw symmetry pi/2.
+- **Fake push with the 5 cm cube: 1/3** (10 cm box: 2/2 on the same fake). Goal 0 reached 36.7 s (4.8 mm); goals 1 / 2
+  TIMEOUT at 17 / 8 mm after 90 s: the cube got within 10-25 mm in ~25 s, then ~70 % of cycles were repositioning with
+  mm-scale gains (near-goal convergence). Tracking fine (size 51 x 50 mm, camera vs truth 0.97 mm med). The fake's
+  physics (frictionless pusher, quasi-static limit surface) cannot judge convergence: needs an Isaac 5 cm cube run (GT +
+  camera-fed) before tuning anything; all planner tuning so far was on the 10 cm box. argparse: a negative first
+  --goal-rel value needs --goal-rel=-0.06,...
+- **Where to resume:** (1) robot: c3push --object box:0.05x0.05x0.05 --mode perceive (table should read ~+0.004 flat; box size vs --object), --mode hold (first run of the posture-spring
   config on the arm), then single short --goal-rel pushes; (3) box-at-known-pose check of the ZED depth scale.
 
 ### 2026-11-14 real ZED 2i depth noise (HD720, static scene: table + robot, 60 frames; scripts/zed_depth_noise.py)

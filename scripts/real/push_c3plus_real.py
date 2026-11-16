@@ -73,8 +73,8 @@ def parse_args():
     ap.add_argument("--mode", choices=["perceive", "hold", "push"], default="push")
     ap.add_argument("--out", default=os.path.expanduser(f"~/ci_mpc_runs/real/c3push/run_{time.strftime('%H%M%S')}"))
     ap.add_argument("--goal", action="append", default=[], metavar="X,Y,YAW_DEG", help="absolute goal (base frame)")
-    ap.add_argument("--goal-rel", action="append", default=[], metavar="DX,DY,DYAW_DEG",
-                    help="goal relative to the box pose found at start (base-frame offsets)")
+    ap.add_argument("--goal-rel", action="append", default=[], metavar="DX,DY,DYAW_DEG",  # negative first value: --goal-rel=-0.06,0.1,45
+                    help="goal relative to the box pose found at start (base-frame offsets); write --goal-rel=-0.06,... when DX < 0")
     ap.add_argument("--object", default="box:0.10x0.10x0.06", help="planner object: box:LxWxH (measured full extents, m)")
     ap.add_argument("--mass", type=float, default=0.05, help="planner object mass [kg] (sim default 0.05)")
     ap.add_argument("--mu-ee", type=float, default=0.42)
