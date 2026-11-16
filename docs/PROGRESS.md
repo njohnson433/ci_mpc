@@ -1741,6 +1741,14 @@ Read this before starting work (and before re-investigating something "new").
   clearly LEAVES (outward > 5 mm/s), and the contact-only hold keeps yaw rate / tangential velocity at their values at the
   last camera fit (std 0.1 rad/s, 1 cm/s). Offline: press 50/50 applied, departing drag 0.0 mm, rotating box keeps
   turning (62.7 vs 58.7 deg after 1.5 s), blind push 0.4 mm.
+- **c3push_1259 (push, GEMINI_DEPTH=1 --wrist-fusion --contact-push): communication_constraints_violation reflex** while
+  moving to the start (runner abort "robot state frozen"). Tracker fine (3-5 ms/frame, Geminis 10 Hz each, no "no joint
+  state" drops). Robot link success_rate: every run without Geminis 1.000 (114640 / 120229 / 122152), with Geminis 0.990
+  (hold runs 124130 / 124449, 20 samples) and 0.280 here (382 samples) -> the Gemini drivers disturb the 1 kHz link at load
+  ~2 (NIC IRQ CPU 30, USB IRQ CPU 27, nothing pinned). Fix 1 (one lever): session pins the franka stack to ROBOT_CPUS 28-31,
+  everything else to OTHER_CPUS 0-23 (PIN=0 off). If it persists: Geminis depth-only (no colour stream, ~27 MB/s less USB
+  per camera, no SW alignment). Correction: the 27-34 mm wrist offset in c3push_1241 also appears in the REGISTERED run 1244
+  at the same start pose -> it was the grazing view, not depth-only; depth-only alignment still unverified from home.
 - **Next:** add back one group at a time onto v4: v5_m_fric (hybrid friction), v6_m_integ (3000 integral set),
   v7_m_nsdamp (2.0), v8_m_offset (joint offset), v9_m_rotdamp (0.65 / 0.5).
 

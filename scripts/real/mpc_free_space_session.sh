@@ -124,7 +124,17 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 echo "--- 1. franka_hardware on $ROBOT_IP (ROS_DOMAIN_ID $ROS_DOMAIN_ID), log $LOG/launch.log"
-setsid ros2 launch franka_bringup franka.launch.py robot_type:=fr3 robot_ip:="$ROBOT_IP" load_gripper:=$([ "${GRIPPER:-0}" = 1 ] && echo true || echo false) \
+# CPU pinning (2026-11-16): with both wrist Geminis running, the robot's 1 kHz link degraded (success_rate min 0.99 in the
+# hold runs c3push_1241 / 1244, 0.28 in c3push_1259 -> communication_constraints_violation reflex) at load ~2; without them
+# success_rate stayed 1.000 in every run. The franka stack gets ROBOT_CPUS (28-31, next to the NIC IRQ on CPU 30), everything
+# else this script starts (cameras, ZED, tracker, runner, recorder) OTHER_CPUS (0-23; USB IRQ is on 27). PIN=0 = off.
+if [ "${PIN:-1}" = 1 ]; then
+  taskset -cp "${OTHER_CPUS:-0-23}" $$ > /dev/null      # children inherit
+  ROBOT_PIN="taskset -c ${ROBOT_CPUS:-28-31}"
+else
+  ROBOT_PIN=""
+fi
+setsid $ROBOT_PIN ros2 launch franka_bringup franka.launch.py robot_type:=fr3 robot_ip:="$ROBOT_IP" load_gripper:=$([ "${GRIPPER:-0}" = 1 ] && echo true || echo false) \
   joint_state_rate:=200 use_rviz:=false > "$LOG/launch.log" 2>&1 &
 LAUNCH_PID=$!
 for i in $(seq 60); do
