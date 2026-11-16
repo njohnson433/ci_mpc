@@ -89,6 +89,10 @@ Read this before starting work (and before re-investigating something "new").
   physics (frictionless pusher, quasi-static limit surface) cannot judge convergence: needs an Isaac 5 cm cube run (GT +
   camera-fed) before tuning anything; all planner tuning so far was on the 10 cm box. argparse: a negative first
   --goal-rel value needs --goal-rel=-0.06,...
+- First c3push robot runs (user, 10:51 perceive / 10:52 hold) stopped before any push motion: zed_publisher.py failed with
+  `ImportError: librcl_action.so`. Cause: `sg zed` is setgid, so the loader drops LD_LIBRARY_PATH; ROS must be sourced
+  inside the sg shell (PYTHONPATH unset first, the numpy-1 shim breaks the ZED SDK). Fixed in the session script; the exact
+  launch block re-tested in the session environment without the robot: 11.9 Hz, 51 ms, clean pidfile stop.
 - **Where to resume:** (1) robot: c3push --object box:0.05x0.05x0.05 --mode perceive (table should read ~+0.004 flat; box size vs --object), --mode hold (first run of the posture-spring
   config on the arm), then single short --goal-rel pushes; (3) box-at-known-pose check of the ZED depth scale.
 

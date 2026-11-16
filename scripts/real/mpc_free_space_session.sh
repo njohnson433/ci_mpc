@@ -203,10 +203,12 @@ HANDEYE_CFG=$(cd "$HERE/../../ci_mpc_perception/config" && pwd)/wrist_gemini_han
 if [ "$PRESET" = c3push ]; then
   mkdir -p "$D"; cp "$PARAMS" "$D/params.yaml"
   ZED_PIDFILE=$D/zed.pid
-  # rclpy from the ROS setup, but without the numpy-1 shim: the ZED SDK needs numpy 2 (zed_publisher.py docstring)
-  ZPP=$(echo "$PYTHONPATH" | tr : '\n' | grep -v ros_numpy1 | paste -sd:)
+  # sg is setgid: the loader drops LD_LIBRARY_PATH, so rclpy cannot find librcl_action.so unless ROS is sourced INSIDE the
+  # sg shell (2026-11-16, first c3push runs). PYTHONPATH cleared first: the numpy-1 shim breaks the ZED SDK (numpy 2).
   echo "--- ZED depth publisher (HD720 NEURAL, 640x360) -> /zed/depth/image_raw, log $LOG/zed.log"
-  sg zed -c "env PYTHONPATH=$ZPP python3 -u $HERE/zed_publisher.py --pidfile $ZED_PIDFILE" > "$LOG/zed.log" 2>&1 &
+  sg zed -c "bash -c 'unset PYTHONPATH; source /opt/ros/humble/setup.bash && source $HOME/franka_ros2_ws/install/setup.bash \
+    && export ROS_DOMAIN_ID=$ROS_DOMAIN_ID RMW_IMPLEMENTATION=$RMW_IMPLEMENTATION \
+    && exec python3 -u $HERE/zed_publisher.py --pidfile $ZED_PIDFILE'" > "$LOG/zed.log" 2>&1 &
   for _ in $(seq 30); do grep -q "frames" "$LOG/zed.log" 2>/dev/null && break; sleep 0.5; done
   grep -q "zed_publisher: ZED" "$LOG/zed.log" || { echo "ZED publisher did not start:"; tail -5 "$LOG/zed.log"; exit 1; }
   echo "--- 4. push_c3plus_real.py $* -> $D"
