@@ -1570,6 +1570,11 @@ Read this before starting work (and before re-investigating something "new").
   set-point (pusher centre 13 mm above the table), F_ext z -19.7 N -> reflex. The 10-29 pushes descended separately at
   0.03 m/s and the MPC only moved horizontally. Fix (runner): start at z_push + 0.01 via move_to (default --start-z -1),
   vertical set-point limit --max-speed-z 0.05. IK: 7 cm lower at the start xy is fine (q4 -2.886, 0.15 rad margin).
+- **Runner safeguards (agreed with src-3f/af, who owns the Isaac side and mirrors db98003 there):** --leash 0.006 (per
+  axis set-point within 6 mm of the measured pusher = 15 N < 18 N clamp, ff zeroed on a leashed axis), --table-guard 0.012
+  (abort + lift if the pusher centre or its 3 m/s^2 predicted stop is below table + 12 mm), --max-force 15 N / 0.05 s (was
+  25 / 0.1, slower than Franka's ~20 N reflex), gripper start check (/franka_gripper/joint_states width <= 2 mm, else
+  refuse). Compiles; fake-robot check pending.
 - **Next:** add back one group at a time onto v4: v5_m_fric (hybrid friction), v6_m_integ (3000 integral set),
   v7_m_nsdamp (2.0), v8_m_offset (joint offset), v9_m_rotdamp (0.65 / 0.5).
 

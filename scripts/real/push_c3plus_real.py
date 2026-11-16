@@ -134,7 +134,17 @@ def parse_args():
     ap.add_argument("--max-speed", type=float, default=0.20, help="set-point speed limit [m/s]")
     ap.add_argument("--max-lag", type=float, default=0.04, help="abort if the pusher is this far from the set-point [m]")
     ap.add_argument("--max-lag-time", type=float, default=0.25, help="... for this long [s]")
-    ap.add_argument("--max-force", type=float, default=25.0, help="abort above this external force for 0.1 s [N]")
+    ap.add_argument("--max-force", type=float, default=15.0, help="abort above this external force for --max-force-time "
+                    "[N] (was 25 N / 0.1 s: can never beat Franka's ~20 N cartesian_reflex, c3push_1140 hit -19.7 N)")
+    ap.add_argument("--max-force-time", type=float, default=0.05, help="[s]")
+    ap.add_argument("--leash", type=float, default=0.006, help="per axis, the commanded set-point stays within this of the "
+                    "measured pusher [m] (6 mm x K 2500 = 15 N < the controller's 18 N clamp, which otherwise swallows the "
+                    "damping: c3push_1140 lagged 44 mm and overshot 15 mm into the table); velocity ff is zeroed on a "
+                    "leashed axis; <= 0 = off")
+    ap.add_argument("--table-guard", type=float, default=0.012, help="abort + lift if the pusher centre, or its predicted "
+                    "stop at 3 m/s^2, is below table + this [m]; <= 0 = off")
+    ap.add_argument("--gripper-max-width", type=float, default=0.002, help="refuse to start if /franka_gripper/joint_states "
+                    "reports a wider opening [m] (pusher = closed fingertips); < 0 = skip the check")
     ap.add_argument("--z-floor", type=float, default=0.012, help="pusher centre at least this above the table [m]")
     ap.add_argument("--reach", default="0.25,0.80", help="pusher xy radius limits from the base axis [m]")
     return ap.parse_args()
@@ -464,11 +474,17 @@ def main():
                 raise Abort(f"pusher {lag * 1e3:.0f} mm from the set-point for {a.max_lag_time} s (blocked / collision?)")
         else:
             s["lag_t"] = None
+        if a.table_guard > 0:
+            pg, vg, *_ = ee()
+            z_stop = pg[2] - (vg[2] ** 2 / (2 * 3.0) if vg[2] < 0 else 0.0)
+            if z_stop < table_z + a.table_guard:
+                raise Abort(f"table guard: pusher centre {1e3 * (pg[2] - table_z):.1f} mm above the table (predicted stop "
+                            f"{1e3 * (z_stop - table_z):.1f} mm) < {1e3 * a.table_guard:.0f} mm")
         f = float(np.linalg.norm(st["f_ext"]))
         if f > a.max_force:
             s["f_hi_t"] = s.get("f_hi_t") or tn
-            if tn - s["f_hi_t"] > 0.1:
-                raise Abort(f"external force {f:.1f} N > {a.max_force} N for 0.1 s")
+            if tn - s["f_hi_t"] > a.max_force_time:
+                raise Abort(f"external force {f:.1f} N > {a.max_force} N for {a.max_force_time} s")
         else:
             s["f_hi_t"] = None
 
@@ -485,9 +501,15 @@ def main():
         if abs(step[2]) > a.max_speed_z * dt:
             step *= a.max_speed_z * dt / abs(step[2])
         s["sp"] = s["sp"] + step
-        vv_ = np.asarray(v, float)
+        vv_ = np.asarray(v, float).copy()
         if np.linalg.norm(vv_) > a.max_speed:
             vv_ = vv_ * a.max_speed / np.linalg.norm(vv_)
+        if a.leash > 0:
+            p_meas, *_ = ee()
+            lo, hi = p_meas - a.leash, p_meas + a.leash
+            leashed = (s["sp"] < lo) | (s["sp"] > hi)
+            s["sp"] = np.clip(s["sp"], lo, hi)
+            vv_[leashed] = 0.0
         _, _, _, dp, dR = ee()
         tcp_true = s["sp"] - R_des[:, 2] * a.pusher_offset
         tcp_cmd, R_cmd = tcp_true + dp, dR @ R_des
@@ -544,6 +566,20 @@ def main():
     tj = {kk: [] for kk in ("t", "goal", "t_goal", "obj", "yaw", "ee", "sp", "pd", "mode", "pos_err", "ang_err", "psi",
                             "q", "track_age", "f_ext")}
     obs = None
+    if a.gripper_max_width >= 0:
+        gw = {}
+        node.create_subscription(JointState, "/franka_gripper/joint_states",
+                                 lambda m: gw.__setitem__("w", float(sum(m.position))), 10)
+        t0w = time.monotonic()
+        while "w" not in gw and time.monotonic() - t0w < 3.0:
+            spin(0.05)
+        if "w" not in gw:
+            sys.exit("REFUSED: no /franka_gripper/joint_states within 3 s (gripper node not loaded? GRIPPER=1); "
+                     "--gripper-max-width -1 skips the check")
+        print(f"push_c3plus_real: gripper width {gw['w'] * 1e3:.1f} mm", flush=True)
+        if gw["w"] > a.gripper_max_width:
+            sys.exit(f"REFUSED: gripper open {gw['w'] * 1e3:.1f} mm > {a.gripper_max_width * 1e3:.1f} mm: the pusher is the "
+                     f"closed fingertips (close it: ros2 action send_goal /franka_gripper/move ... width 0)")
     try:
         # start-up guard: holding the current pose must not move the arm (EE frame / offset mapping mismatch)
         _, _, R0, *_ = ee()
