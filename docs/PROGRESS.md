@@ -1588,6 +1588,12 @@ Read this before starting work (and before re-investigating something "new").
   (abort + lift if the pusher centre or its 3 m/s^2 predicted stop is below table + 12 mm), --max-force 15 N / 0.05 s (was
   25 / 0.1, slower than Franka's ~20 N reflex), gripper start check (/franka_gripper/joint_states width <= 2 mm, else
   refuse). Compiles; fake-robot check pending.
+- **c3push_1146 (first push after db98003, before d39a6a8):** start at z_push + 1 cm worked (descent hf tau_d <= 0.24 Nm,
+  pusher >= 19.8 mm above the table, max f_ext 8.2 N, lag median 2.7 / max 12.8 mm); aborted "box left the region" because
+  the tracker fed the robot's own fingertips as the box (src-3f/af: object_tracker ed3d925 object_top / object_ext gates +
+  joint offsets; runner passes them, 89a9156). Second finding: the planner's hand-yaw changes arrive as 25-70 deg steps
+  and were sent unlimited -> joint 7 at up to 3.9 rad/s (limit 2.6), 37 Hz buzz back at 3.4 Nm hf tau_d j4 (38-56 s).
+  Fix: --max-rot-speed 0.6 rad/s orientation rate limit in publish() (shortest-path axis-angle steps; unit-tested).
 - **Next:** add back one group at a time onto v4: v5_m_fric (hybrid friction), v6_m_integ (3000 integral set),
   v7_m_nsdamp (2.0), v8_m_offset (joint offset), v9_m_rotdamp (0.65 / 0.5).
 

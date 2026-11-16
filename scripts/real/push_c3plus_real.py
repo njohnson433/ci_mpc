@@ -137,6 +137,10 @@ def parse_args():
     ap.add_argument("--max-force", type=float, default=15.0, help="abort above this external force for --max-force-time "
                     "[N] (was 25 N / 0.1 s: can never beat Franka's ~20 N cartesian_reflex, c3push_1140 hit -19.7 N)")
     ap.add_argument("--max-force-time", type=float, default=0.05, help="[s]")
+    ap.add_argument("--max-rot-speed", type=float, default=0.6, help="hand orientation set-point rate limit [rad/s]: the "
+                    "planner's yaw changes (repos, face_yaw) arrive as 25-70 deg steps; unlimited, they whipped joint 7 to "
+                    "3.9 rad/s (> its 2.6 limit) and excited the 37 Hz buzz again (c3push_1146: 3.4 Nm hf tau_d j4). "
+                    "10-29 pushes: --w-max 0.4")
     ap.add_argument("--leash", type=float, default=0.006, help="per axis, the commanded set-point stays within this of the "
                     "measured pusher [m] (6 mm x K 2500 = 15 N < the controller's 18 N clamp, which otherwise swallows the "
                     "damping: c3push_1140 lagged 44 mm and overshot 15 mm into the table); velocity ff is zeroed on a "
@@ -508,6 +512,20 @@ def main():
         if abs(step[2]) > a.max_speed_z * dt:
             step *= a.max_speed_z * dt / abs(step[2])
         s["sp"] = s["sp"] + step
+        # orientation rate limit (axis-angle step from the last commanded orientation towards R_des)
+        if s.get("R") is None:
+            s["R"] = R_des.copy()
+        dR_ = R_des @ s["R"].T
+        ang = float(np.arccos(np.clip((np.trace(dR_) - 1.0) / 2.0, -1.0, 1.0)))
+        amax = a.max_rot_speed * dt
+        if ang > amax and ang > 1e-9:
+            axis = np.array([dR_[2, 1] - dR_[1, 2], dR_[0, 2] - dR_[2, 0], dR_[1, 0] - dR_[0, 1]]) / (2 * np.sin(ang))
+            if not np.all(np.isfinite(axis)) or np.linalg.norm(axis) < 0.5:   # ang ~ pi: any axis perpendicular, use z
+                axis = np.array([0.0, 0.0, 1.0])
+            axis /= np.linalg.norm(axis)
+            Kx = np.array([[0, -axis[2], axis[1]], [axis[2], 0, -axis[0]], [-axis[1], axis[0], 0]])
+            R_des = (np.eye(3) + np.sin(amax) * Kx + (1 - np.cos(amax)) * Kx @ Kx) @ s["R"]
+        s["R"] = R_des.copy()
         vv_ = np.asarray(v, float).copy()
         if np.linalg.norm(vv_) > a.max_speed:
             vv_ = vv_ * a.max_speed / np.linalg.norm(vv_)
