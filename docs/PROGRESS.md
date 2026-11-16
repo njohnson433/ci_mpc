@@ -1935,6 +1935,12 @@ Read this before starting work (and before re-investigating something "new").
   never arrived (blue cube, no arrow; ON+T+A/s0 stopped, rerun later); (3) arrow_yaw works in the face's bounding box
   (0.45 ms/call instead of ~28; tracker had gone 15 -> 43 ms/frame). ON+T+A/s1: arrow read in 426/426 ZED frames, branch
   confirmed 415x, no wrong flips. Real frames at the tracker's 640x360: 41-43 px, 178-179 deg.
+- **Runner hang (Isaac + real):** ovn_b1 ON/s0 (old tracker) went stale at the start (track lost / switched although the
+  ZED kept measuring) and HUNG: the goal timeout is only evaluated on a solve result, and a held run starts no solves -> no
+  timeout until the batch job limit (90 min wall). Fix: while held, one solve is started once the goal time is over, so the
+  normal TIMEOUT branch records it and moves on. Runs already started keep the old code; ON/s0 is redone in 1b.
+- **Load:** 4 instances + 3 planner workers at ~440 % CPU each (unbounded BLAS threads in the spawned pool) -> load ~55 on
+  32 cores, RTF 0.18. Equal across this batch's configs, so left as is tonight; cap OMP/OPENBLAS threads for future batches.
 - **Next:** add back one group at a time onto v4: v5_m_fric (hybrid friction), v6_m_integ (3000 integral set),
   v7_m_nsdamp (2.0), v8_m_offset (joint offset), v9_m_rotdamp (0.65 / 0.5).
 

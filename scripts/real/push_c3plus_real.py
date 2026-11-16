@@ -811,7 +811,9 @@ def main():
                                                  ang_err=r["ang_err"], wall_ms=r["wall_ms"], solve=last_solve,
                                                  reason=r["reason"], curr=r["curr"], best=r["best"], psi=psi,
                                                  track_age=age)) + "\n")
-            if fut is None and t >= next_solve and not held:
+            # a held (stale-track) run must still reach its goal timeout: the timeout is evaluated on a solve result, and
+            # with no solves while held a run hung until the batch job limit (ovn_b1 ON/s0, src-eb 2026-11-16)
+            if fut is None and t >= next_solve and (not held or t - t_goal0 > a.timeout):
                 fut, fut_t = pool.submit(w_cycle, x, t, last_solve), t
                 next_solve = t + a.period
             if t >= next_pub:

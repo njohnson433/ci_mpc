@@ -928,7 +928,9 @@ def main():
                                              psi=psi, dec_contact=r["dec_contact"], dec_k0=r["dec_k0"],
                                              viol=r["viol"], lam_ee0=r["lam_ee0"], route_left=r.get("route_left"),
                                              n_route=r.get("n_route"))) + "\n")
-        if fut is None and t >= next_solve and not held:
+        # a held (stale-track) run must still reach its goal timeout: the timeout is evaluated on a solve result, and
+        # with no solves while held a run hung until the batch job limit (ovn_b1 ON/s0, src-eb 2026-11-16)
+        if fut is None and t >= next_solve and (not held or t - t_goal0 > a.timeout):
             xs, _ = state()
             xo, _ = state(observed=True)
             if xs is not None:
