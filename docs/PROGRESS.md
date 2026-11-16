@@ -5,6 +5,18 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-16 ~12:58 tracker contact fixes on the fake: 4d09402 regressed (2 threads), d1f9947 1/1 x2 (src-59)
+- 4d09402 (joint states on a second executor thread): proc 13 -> 60-80 ms/frame, ZED 11.9 -> 7.7 Hz with up to
+  2.0 s gaps. Both fake runs failed: 0/1, ~30 retreats each, the track going stale while the box was visible.
+- d1f9947 (single-threaded executor again, gap check before span): proc 13-19 ms, ZED 11.9 Hz, no gaps.
+  Blind 2 s: 1/1 in 45.8 s. Blind 4 s: 1/1 in 33.0 s. 2 retreats each.
+  Estimate vs truth: mean 1.7 / 1.6 mm, p95 8.6 / 3.8 mm. No drag when the pusher leaves.
+- Still open (sent to src-eb):
+  - A stationary press (fingertip slower than 5 mm/s) is rejected as 'touch_leaving' (239 rejects), so the track goes
+    stale while pressing.
+  - The contact-only yaw-rate hold freezes yaw while the box actually rotates (14-28 deg error, 4-9 mm), until the
+    ZED re-locks.
+
 ### 2026-11-16 ~12:45 fake check of tracker fusion 2832236 (--contact-push): pushes work, 2 tracker bugs (src-59)
 - Fake robot, robot off, `fake_push_robot.py --blind-contact` (box hidden from the ZED after 1 s of contact). 5 cm cube at
   (0.475, -0.104, -7 deg), goal +10 cm y. Blind 2 s: 1/1 in 45.5 s, no retreats (78.4 s with 2 retreats without contact).
