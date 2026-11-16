@@ -127,6 +127,12 @@ class ObjectTracker(Node):
         # arrow: read a dark arrow drawn on the box top face from the STATIC cameras' colour image (pixel-aligned with their
         # depth) and use it to pick the yaw branch (360 deg instead of mod 90; tracking.arrow_yaw / Track.arrow)
         dp("arrow", False)
+        # object_size [L, W] (m): the box's KNOWN footprint. A static-camera face fit shorter than it on an axis is cut at
+        # the far edge (seen at a grazing angle): put the centre half the known size behind the edge facing the camera.
+        # Isaac ovn_b1 (ON+T s0 / ON+T+C3 s0, ~14k ZED fits each): the estimate sat ~5.5 mm towards the ZED; raw error med
+        # 4.2 / p90 7.2 mm -> 1.2 / 2.5 mm offline. Most fine-correction misses had the cube truly within 5 mm while the
+        # estimate said 5-10 mm. [] = off. (Real ZED faces read 54-57 mm, i.e. not shorter -> mostly inactive there.)
+        dp("object_size", [0.0])
         gp = lambda n: self.get_parameter(n).value  # noqa: E731
         cfg = yaml.safe_load(open(gp("config")))
         self.table_z, self.lo, self.hi, self.stride = gp("table_z"), gp("table_lo"), gp("table_hi"), gp("stride")
@@ -167,6 +173,9 @@ class ObjectTracker(Node):
         self.n_in = collections.Counter()
         self.roi_fit = float(gp("roi_fit"))
         self.arrow_on = bool(gp("arrow"))
+        osz = [float(v) for v in gp("object_size")]
+        self.obj_size = np.array(osz[:2]) if len(osz) >= 2 and min(osz[:2]) > 0 else None
+        self.n_size_anchor = 0
         self.n_arrow = collections.Counter()
         self.hand = self.model.getFrameId(cfg["mount"]["parent_frame"])
         self.flange = self.model.getFrameId("fr3_link8")
@@ -382,6 +391,22 @@ class ObjectTracker(Node):
         fits = kept
         for f in fits:
             f["edges"] = T.edge_support(f, table)
+        if self.obj_size is not None and not c["wrist"]:
+            cam_xy = T_wc[:2, 3]
+            for f in fits:
+                xy, a, ext = f["xy"], f["yaw"], f["ext"]
+                sz = self.obj_size if abs(self.obj_size[0] - self.obj_size[1]) < 1e-6 else \
+                    (self.obj_size if (ext[0] - ext[1]) * (self.obj_size[0] - self.obj_size[1]) >= 0 else self.obj_size[::-1])
+                c_new = xy.copy()
+                for i in range(2):
+                    if ext[i] < sz[i] - 0.002:
+                        ax = np.array([math.cos(a + i * math.pi / 2), math.sin(a + i * math.pi / 2)])
+                        toward = 1.0 if ax @ (cam_xy - xy) >= 0 else -1.0     # the edge facing the camera is the real one
+                        c_new = c_new - toward * ax * (sz[i] - ext[i]) / 2
+                if np.any(c_new != xy):
+                    f["xy"] = c_new
+                    f["ext"] = np.maximum(ext, sz)
+                    self.n_size_anchor += 1
         if self.arrow_on and not c["wrist"] and fits:
             buf = list(c.get("rgb") or [])
             m_ = min(buf, key=lambda m: abs(self.stamp(m) - t)) if buf else None
@@ -453,7 +478,7 @@ class ObjectTracker(Node):
         pm = np.median(self.proc_ms) if self.proc_ms else float("nan")
         self.get_logger().info(f"frames {dict(self.counts)}, tracks {len(self.tracker.tracks)} {self.tracker.stats}, "
                                f"contact {self.n_contact} rej {dict(self.contact_rej)} static {self.n_static} freeze {self.n_freeze}, "
-                               f"arrow {dict(self.n_arrow)}, "
+                               f"arrow {dict(self.n_arrow)}, size_anchor {self.n_size_anchor}, "
                                f"proc {pm:.1f} ms med, dropped {dict(self.drops)}")
         if self.log:
             self.log.flush()

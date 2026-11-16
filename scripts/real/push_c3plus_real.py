@@ -124,6 +124,9 @@ def parse_args():
                     "wrist fit may only update a track it agrees with (--wrist-gate + 2 sigma, yaw gate), never start one, "
                     "and is vetoed by a disagreeing ZED fit < 0.5 s old (src-eb tracker fusion, 2026-11-16)")
     ap.add_argument("--wrist-gate", type=float, default=0.015, help="[m] wrist fit vs track prediction")
+    ap.add_argument("--size-anchor", action="store_true", help="tracker object_size = the box footprint: a ZED face fit "
+                    "shorter than it is anchored at the camera-side edge (Isaac: estimate 5.5 mm towards the ZED, 4.2 -> 1.2 mm "
+                    "median error offline; real ZED faces read larger, so mostly inactive - check on the robot first)")
     ap.add_argument("--arrow", action="store_true", help="the box has a dark arrow drawn on its top face (real: black marker "
                     "on the red cube): the tracker reads it from the ZED colour image (session ZED_RGB=1) and the yaw is "
                     "tracked / planned over 360 deg instead of mod 90 (goal yaws then mean where the arrow points)")
@@ -393,6 +396,7 @@ def main():
                                 *(["-p", f"handeye:={a.joint_offsets}", "-p", f"depth_only:={'true' if a.wrist_depth_only else 'false'}",
                                    "-p", f"wrist_gate:={a.wrist_gate}", "-p", "stride_wrist:=4", "-p", "wrist_every:=3"] if a.wrist_fusion else []),
                                 *(["-p", "arrow:=true"] if a.arrow else []),
+                                *(["-p", f"object_size:=[{2 * p0.size[0]}, {2 * p0.size[1]}]"] if a.size_anchor else []),
                                 *(["-p", "viz:=true"] if a.viz else []),
                                 *(["-p", "contact_push:=true", "-p", f"contact_r:={a.ee_radius}",
                                    "-p", f"pusher_z:={TCP_Z + a.pusher_offset}"] if a.contact_push else []),

@@ -412,6 +412,9 @@ def start_perception(cfg_path, out, seed, table_z, table_xy):
                                   # PERC_ROI=0.008: fit tracked boxes inside their predicted footprint + margin first
                                   + (["-p", f"roi_fit:={float(os.environ['PERC_ROI'])}"]
                                      if os.environ.get("PERC_ROI") else [])
+                                  # PERC_SIZE=L,W: known box footprint -> anchor static-camera face fits cut at the far edge
+                                  + (["-p", f"object_size:=[{os.environ['PERC_SIZE']}]"]
+                                     if os.environ.get("PERC_SIZE") else [])
                                   # PERC_ARROW=1: 360 deg yaw from the arrow on the top face (ZED colour)
                                   + (["-p", "arrow:=true"] if os.environ.get("PERC_ARROW") == "1" else [])
                                   # PERC_WRIST_GATE=0.015: wrist fits only update a track they agree with

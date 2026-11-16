@@ -190,6 +190,8 @@ for _g, _sfx in (("configs_near_cube", "N"), ("configs_near_cube_ho", "H")):
                                 ("+T+W2", [], dict(T_ENV, PERC_CAMERAS="zed,camera_1,camera_2", PERC_WRIST_GATE="0.015")),
                                 # A = arrow on the top face (black on a red cube, like the real one): the tracker reads it
                                 # from the ZED colour image, yaw tracked and planned over 360 deg (goal yaws now count fully)
+                                # S = known-size anchoring of ZED face fits (ovn_b1 analysis: estimate 5.5 mm towards the ZED)
+                                ("+T+S", [], dict(T_ENV, PERC_SIZE="0.05,0.05")),
                                 ("+T+A", ["--set", "cp.yaw_symmetry=6.283185307179586"],
                                  dict(T_ENV, PUSH_OBJECT="box:0.05x0.05x0.05", PUSH_ARROW="1", PERC_ARROW="1"))):
         CONFIGS[f"O{_sfx}{_name}"] = _base + _args
