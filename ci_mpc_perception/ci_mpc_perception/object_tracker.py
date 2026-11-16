@@ -464,6 +464,12 @@ class ObjectTracker(Node):
             o.pose.covariance = cov
             o.twist.twist.linear.x, o.twist.twist.linear.y = float(x[3]), float(x[4])
             o.twist.twist.angular.z = float(x[5])
+            # twist.covariance[0] = CAMERA age at the stamp: s since the last camera fit (contact and static-hold updates
+            # also move the stamp, so the stamp alone looked fresh while the hand hovered over the box and hid it from the
+            # ZED: Isaac ovn_ho OH+T+S s0 goal 3, robot and estimate frozen for 68 s, 15 mm off; c3push_1202 on the robot)
+            tc = [0.0] * 36
+            tc[0] = float(max(0.0, te - getattr(tr, "last_cam", te)))
+            o.twist.covariance = tc
             self.pub.publish(o)
             d = Detection3D()
             d.header = det.header

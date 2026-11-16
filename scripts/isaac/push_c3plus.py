@@ -295,7 +295,7 @@ class PerceptionSource:
                                          np.array([m.pose.pose.position.x, m.pose.pose.position.y]),
                                          2 * np.arctan2(q.z, q.w),
                                          np.array([m.twist.twist.linear.x, m.twist.twist.linear.y]),
-                                         m.twist.twist.angular.z, time.time())
+                                         m.twist.twist.angular.z, time.time(), float(m.twist.covariance[0]))
 
     def reset(self, t_sim=None, hint_xy=None, hint_yaw=None):
         self.sel, self.last = None, None
@@ -311,6 +311,15 @@ class PerceptionSource:
         """seconds since the last measurement of track tid (default: the selected one); inf if unknown."""
         v = self.tracks.get(self.sel if tid is None else tid)
         return np.inf if v is None else max(0.0, self.clock() - v[0])
+
+    def cam_age(self, tid=None):
+        """seconds since the last CAMERA fit of the track (contact / static-hold updates do not count); inf if unknown."""
+        v = self.tracks.get(self.sel if tid is None else tid)
+        return np.inf if v is None else max(0.0, self.clock() - v[0]) + v[6]
+
+    def stale(self, perc_hold, cam_stale=0.0):
+        """--retreat-z trigger: no measurement for perc_hold s, or (cam_stale > 0) no camera fit for cam_stale s."""
+        return self.age() > perc_hold or (cam_stale > 0 and self.cam_age() > cam_stale)
 
     def fresh(self):
         now_ = self.clock()
@@ -558,6 +567,9 @@ def main():
                     "keep planning on the last estimate). Mirrors push_c3plus_real.py 4346a1b (c3push_1202: the hand hid "
                     "the cube from the ZED and holding kept it hidden)")
     ap.add_argument("--perc-hold", type=float, default=1.0, help="--retreat-z: stale-track threshold [s sim]")
+    ap.add_argument("--cam-stale", type=float, default=0.0, help="--retreat-z also when the box had no CAMERA fit for this "
+                    "long [s sim] (contact / static-hold updates keep the track stamp fresh: ovn_ho OH+T+S s0, hand hovering "
+                    "over the box, robot + estimate frozen 68 s). 0 = off; > contact coast (2 s), e.g. 4")
     ap.add_argument("--max-speed-z", type=float, default=0.0, help="vertical set-point speed limit of the streamed plan "
                     "[m/s sim]; 0 = off (default, as before). Mirrors push_c3plus_real.py --max-speed-z 0.05 (db98003)")
     a = ap.parse_args()
@@ -884,7 +896,8 @@ def main():
             if obs.sel is None:              # after a reset: select the box track first (else age = inf -> retreat)
                 obs.update()
             age = obs.age()                  # sim time since the selected track's last measurement
-            if age > a.perc_hold and not held:
+            stale = obs.stale(a.perc_hold, a.cam_stale)
+            if stale and not held:
                 held = True
                 n_retreat += 1
                 xs, _ = state()
@@ -898,7 +911,7 @@ def main():
                     t1_ = t + max(0.2, (p1_[2] - p0_[2]) / vz_)
                     t2_ = t1_ + max(0.2, float(np.linalg.norm(p2_[:2] - p1_[:2])) / 0.08)
                     cmd = dict(mode="hold", t=np.array([t, t1_, t2_]), p=np.stack([p0_, p1_, p2_]), f=np.zeros((3, 3)))
-            elif age <= a.perc_hold and held:
+            elif not stale and held:
                 held = False
                 next_solve = t
         if fut is not None and fut.done():

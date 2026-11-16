@@ -141,6 +141,9 @@ def parse_args():
     ap.add_argument("--box-hint", default="", help="x,y: pick the track nearest this if several are on the table")
     ap.add_argument("--perceive-time", type=float, default=20.0)
     ap.add_argument("--perc-hold", type=float, default=1.0, help="box track older than this -> hold the pusher [s]")
+    ap.add_argument("--cam-stale", type=float, default=0.0, help="also hold / retreat when the box had no CAMERA fit for "
+                    "this long [s] (contact / static-hold updates keep the track stamp fresh while the hand hides the box; "
+                    "Isaac ovn_ho: frozen 68 s). 0 = off; must exceed the contact coast (2 s), e.g. 4")
     ap.add_argument("--no-viz", dest="viz", action="store_false", help="don't publish the live viewer topics "
                     "(/c3plus/viz/*, /perception/viz*; scripts/real/c3_viz.py, view with scripts/real/viewer.sh)")
     ap.add_argument("--perc-abort", type=float, default=6.0, help="box track older than this AFTER the retreat -> abort [s]")
@@ -772,7 +775,8 @@ def main():
             bxy = x[IPO][:2]
             if not (region[0] - 0.03 <= bxy[0] <= region[1] + 0.03 and region[2] - 0.03 <= bxy[1] <= region[3] + 0.03):
                 raise Abort(f"box at {np.round(bxy, 3).tolist()} left the region")
-            if age > a.perc_hold and not held:          # stale box: no new solves; retreat out of the ZED's view
+            stale = obs.stale(a.perc_hold, a.cam_stale)
+            if stale and not held:          # stale box: no new solves; retreat out of the ZED's view
                 held = True
                 p0_ = x[IPE].copy()
                 if a.retreat_z > 0:
@@ -801,7 +805,7 @@ def main():
                     print(f"push_c3plus_real: box track {age:.1f} s old: holding", flush=True)
                     if viz is not None:
                         viz.event(f"box track {age:.1f} s old: holding", "warn")
-            elif age <= a.perc_hold and held:
+            elif not stale and held:
                 held = False
             if fut is not None and fut.done():
                 r = fut.result()

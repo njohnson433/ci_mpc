@@ -2113,6 +2113,14 @@ Read this before starting work (and before re-investigating something "new").
   perception unchanged (4.5-4.6 mm, ~20 meas/sim-s). So seed spread (batch 1 per-seed 3-10/10) or a faster planner chasing
   the biased estimate harder - not separable from these runs. Cross-batch numbers are not comparable; within-batch are.
   Queued after held-out + src-59's E1..E5 (b3): b4 = top-2 E levers + S (ON+T+S+Ex, s0 s1), hard stop 08:40.
+- **Hand-hides-box deadlock (ovn_ho OH+T+S s0 goal 3):** robot AND estimate frozen for 68 s, estimate 15 mm off. The
+  pusher hovered 9 mm above the cube's edge; the ZED saw only a 12x28 mm sliver (correctly gated 'size'), so no camera
+  fits - but contact / static-hold updates kept moving the track stamp, so the runner's stale-track retreat never fired
+  and the planner stayed in repos without moving. Same pattern as c3push_1202 on the robot. Frequency: 5 episodes in 23
+  runs (~230 goals; ON+T+A s0/s4, ON+T+W1 s0, OH+T+S s0) - rare, not why held-out is harder. Fix (opt-in, off by
+  default): tracker publishes the CAMERA age in twist.covariance[0]; PerceptionSource.cam_age()/stale(); runners
+  `--cam-stale s` also retreat after s without a camera fit (> contact coast 2 s; e.g. 4). Isaac config +T+S+K. Unit
+  tested (camera fresh / contact-only 5 s / no measurement); not yet run closed loop (machine busy all night).
 - **Next:** add back one group at a time onto v4: v5_m_fric (hybrid friction), v6_m_integ (3000 integral set),
   v7_m_nsdamp (2.0), v8_m_offset (joint offset), v9_m_rotdamp (0.65 / 0.5).
 
