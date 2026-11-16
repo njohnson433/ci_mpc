@@ -1413,6 +1413,10 @@ Read this before starting work (and before re-investigating something "new").
   better (3.9-14 mrad, 2-6/8 never still). ~200x less ringing: one or more of our additions destabilise the hold.
 - Not yet measured for v4: hold offset from the set-point (j2 gravity error -0.66 Nm was why joint_torque_offset was added)
   and MPC tracking accuracy (why friction comp was added).
+- **DECISION (user, 2026-11-16): v4_matteo is the real LLC from now on.** cartesian_impedance_control
+  `config/real_robot_controllers.yaml` = v4 (commit 67fe94c, branch isaac-sim-pinocchio); `controller_configs/
+  real_robot_controllers_push.yaml` re-based on it (+ posture spring 20, untested). Not changed: mpc_real.yaml commanded
+  damping (rotation half of 1.3 x critical, set while the MPC runs) and the Isaac controller configs.
 - **Next:** add back one group at a time onto v4: v5_m_fric (hybrid friction), v6_m_integ (3000 integral set),
   v7_m_nsdamp (2.0), v8_m_offset (joint offset), v9_m_rotdamp (0.65 / 0.5).
 
