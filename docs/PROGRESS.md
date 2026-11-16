@@ -1930,6 +1930,11 @@ Read this before starting work (and before re-investigating something "new").
 - **Overnight batch 1 (started ~14:55, ovn_b1):** ON, ON+T, ON+T+C3, ON+T+A x seeds 0-2, parallel 4. Smoke ON+T s0 (old
   tracker, stopped after 3 goals): 3/3, 4.4 / 3.4 / 3.9 mm, ~7 min wall per goal alone (estimates revised: ~70-90 min per
   10-goal run). Next: batch 2 (C4, W1, + best), then held-out OH for the winners.
+- **Arrow in Isaac, three fixes before it worked:** (1) colour frames buffered and matched to the depth stamp (Isaac depth
+  arrives ~60 ms after its colour image: 381/384 unmatched); (2) run_impedance_test starts Isaac with `env -i` -> PUSH_ARROW
+  never arrived (blue cube, no arrow; ON+T+A/s0 stopped, rerun later); (3) arrow_yaw works in the face's bounding box
+  (0.45 ms/call instead of ~28; tracker had gone 15 -> 43 ms/frame). ON+T+A/s1: arrow read in 426/426 ZED frames, branch
+  confirmed 415x, no wrong flips. Real frames at the tracker's 640x360: 41-43 px, 178-179 deg.
 - **Next:** add back one group at a time onto v4: v5_m_fric (hybrid friction), v6_m_integ (3000 integral set),
   v7_m_nsdamp (2.0), v8_m_offset (joint offset), v9_m_rotdamp (0.65 / 0.5).
 

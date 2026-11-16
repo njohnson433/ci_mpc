@@ -198,13 +198,18 @@ def arrow_yaw(face_pts, top_z, T_wc, K, rgb, dark_frac=0.55, min_px=15, min_elon
         return None
     uv = np.stack([fx * pc[:, 0] / pc[:, 2] + cx, fy * pc[:, 1] / pc[:, 2] + cy], 1)
     h, w = rgb.shape[:2]
-    hull = cv2.convexHull(np.round(uv).astype(np.int32))
-    poly = np.zeros((h, w), np.uint8)
+    # work in the face's bounding box only (the full-image version took the tracker from ~15 to ~43 ms per frame, Isaac)
+    u0, v0 = max(0, int(np.floor(uv[:, 0].min())) - 2), max(0, int(np.floor(uv[:, 1].min())) - 2)
+    u1, v1 = min(w, int(np.ceil(uv[:, 0].max())) + 3), min(h, int(np.ceil(uv[:, 1].max())) + 3)
+    if u1 - u0 < 4 or v1 - v0 < 4:
+        return None
+    hull = cv2.convexHull(np.round(uv - [u0, v0]).astype(np.int32))
+    poly = np.zeros((v1 - v0, u1 - u0), np.uint8)
     cv2.fillConvexPoly(poly, hull, 1)
     poly = cv2.erode(poly, np.ones((3, 3), np.uint8)).astype(bool)
     if poly.sum() < 30:
         return None
-    img = rgb.astype(np.float32)
+    img = rgb[v0:v1, u0:u1].astype(np.float32)
     val = img.max(-1)
     red = img[..., 0] - np.maximum(img[..., 1], img[..., 2])
     fv = float(np.median(val[poly]))
@@ -215,6 +220,7 @@ def arrow_yaw(face_pts, top_z, T_wc, K, rgb, dark_frac=0.55, min_px=15, min_elon
     vd, ud = np.where(dark)
     if len(ud) < min_px:
         return None
+    vd, ud = vd + v0, ud + u0                             # back to full-image pixel coordinates
     rays = np.stack([(ud - cx) / fx, (vd - cy) / fy, np.ones(len(ud))], 1) @ T_wc[:3, :3].T
     ok = np.abs(rays[:, 2]) > 1e-6
     lam = (top_z - T_wc[2, 3]) / rays[ok, 2]
