@@ -54,6 +54,9 @@ p.add_argument("--blind-contact", type=float, default=0.0, help="after the pushe
                "hide the box from the fake ZED for this long [s] (forces a stale track -> retreat that starts IN CONTACT, as "
                "on the real robot where the hand next to the cube spoils the ZED fits: c3push_1219 / 1221); 0 = off")
 p.add_argument("--blind-max", type=int, default=2, help="at most this many --blind-contact episodes")
+p.add_argument("--mu-push", type=float, default=0.0, help="Coulomb friction at the pusher-box contact (0 = frictionless, "
+               "the old model: only the normal component pushes). With mu > 0 the pusher's tangential motion during a push "
+               "drags the contact point (sticking up to the friction cone), as the planner's LCS assumes (mu_ee 0.42)")
 p.add_argument("--occlude-hand", action="store_true", help="draw the hand into the ZED depth as two cylinders along the "
                "hand axis: the pusher finger (r 9 mm, tip to 10 cm) and the hand body (r 5 cm, 10-25 cm above the tip). "
                "Occludes the box from the camera side, adds hand pixels next to it (real c3push_1315: the descending "
@@ -161,10 +164,20 @@ def push_box(pc):
             n = (d - cp) / dist
             pen = R_PUSH - dist
         F = -n
+        if a.mu_push > 0 and push_box.prev is not None:
+            # friction: this step's pusher motion (box frame) = normal part (into the box) + tangential part; the contact
+            # force tilts towards the tangential motion by min(mu, |tangential| / into) (sticking inside the cone,
+            # sliding at its edge); only while pushing in
+            dl = R2.T @ (pc[:2] - push_box.prev[:2])
+            into = -float(dl @ n)
+            tv = dl + into * n
+            tn = float(np.linalg.norm(tv))
+            if into > 1e-9 and tn > 1e-9:
+                F = -n + min(a.mu_push, tn / into) * tv / tn
         m = cp[0] * F[1] - cp[1] * F[0]
         w = m / c2
         vc = F + w * np.array([-cp[1], cp[0]])      # contact point velocity per unit "twist"
-        k = pen / max(float(vc @ F), 1e-6)
+        k = pen / max(float(vc @ -n), 1e-6)          # resolve the penetration along the normal
         box[:2] += R2 @ (k * F)
         box[2] += k * w
 
@@ -190,6 +203,7 @@ ci = CameraInfo()
 ci.width, ci.height, ci.distortion_model, ci.d = ZW, ZH, "plumb_bob", [0.0] * 5
 ci.k = [fx, 0.0, cx, 0.0, fy, cy, 0.0, 0.0, 1.0]
 truth = open(a.truth, "w") if a.truth else None
+push_box.prev = None
 print(f"fake_push_robot: box {box.round(3).tolist()} size {L}x{W}x{H}, table z {a.table_z}, joint offsets "
       f"{np.round(q_off * 1e3, 1).tolist()} mrad", flush=True)
 t_next, t_zed, t_tr, n = time.monotonic(), 0.0, 0.0, 0
@@ -213,6 +227,7 @@ while rclpy.ok():
     Mt = fk(q + q_off)                              # the true arm
     pc = Mt.translation + Mt.rotation[:, 2] * PUSH_OFF
     push_box(pc)
+    push_box.prev = pc.copy()
     if a.blind_contact > 0 and n_blind < a.blind_max and time.monotonic() >= blind_until:
         if box_gap(pc) < 0.003:
             t_contact = t_contact or time.monotonic()
