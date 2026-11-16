@@ -11,7 +11,7 @@ background). Per placement of the board (one boardcal run each; move the board b
                 base-T-zed = the pose that best reprojects those corners onto the wrist chain's boards (the ZED does
                 not move the boards: its bias relative to the wrist chain stays visible).
 Numbers (what the push needs, entry 2026-10-30 14:35: ZED-vs-wrist relative bias <= ~0.5 mm):
-  - wrist chain spread: board corners in base from every image (as handeye_calib.py), per camera
+  - wrist chain spread: board corners in base from every image , per camera
   - camera_1 vs camera_2: the board from each camera's own solve, corner disagreement [mm]
   - ZED vs wrist (needs >= 2 placements): base-T-zed fitted without placement k, board k's corners from the ZED vs from
     the wrist chain: mean offset (= the relative bias, base x/y/z) and rms / max [mm]. With one placement this cannot be
@@ -38,7 +38,7 @@ from scipy.optimize import least_squares
 HERE = os.path.dirname(os.path.abspath(__file__))
 MOUNT_CFG = os.path.join(HERE, "..", "..", "ci_mpc_perception", "config", "wrist_mount_2x_gemini_sim.yaml")
 COLS, ROWS, SQ = 11, 8, 0.03
-EE_TCP_Z = 0.1114      # EE TCP from the flange: Franka Hand 103.4 mm + 8 mm ring (desk_ee_hand_2x_gemini_v1); planning
+EE_TCP_Z = 0.1114      # EE TCP from the flange: Franka Hand 103.4 mm + 8 mm ring (old v1 profile); planning
 SPACER = 0.003         # mount frame M = hand mounting face = flange + 3 mm bracket plate (user 2026-11-13)
 R_HOME = np.diag([1.0, -1.0, -1.0])  # EE orientation at home (fr3 ready pose, EE x forward, z down)
 

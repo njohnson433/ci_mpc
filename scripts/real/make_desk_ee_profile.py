@@ -64,7 +64,7 @@ def main():
                    "8 mm ring; without the hand: the ring's outer face, 8 mm)")
     p.add_argument("--name", default="")
     p.add_argument("--spacer", type=float, default=SPACER, help="[m] bracket plate between flange and hand")
-    p.add_argument("--out", default=os.path.join(HERE, "desk_ee_hand_2x_gemini_v1.endeffector-profile.json"))
+    p.add_argument("--out", default=os.path.join(HERE, "desk_ee_hand_2x_gemini_v2.endeffector-profile.json"))
     a = p.parse_args()
     SPACER = a.spacer
 

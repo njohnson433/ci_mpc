@@ -22,7 +22,7 @@
 #             set-points around home (translations up to 6 cm, tilts up to 0.25 rad, rz 0.4 rad), at each: 1 s settle,
 #             then the first --cam-topic frame received after it + q at that moment (arm static, so no time sync
 #             needed). Saves <out>/handeye/img_NN.png, poses.json (q, base-T-EE of the --ee-profile frame, set-point),
-#             camera_info.json. Calibrate offline with handeye_calib.py.
+#             camera_info.json. Calibrate offline with board_calib.py / kin_calib.py.
 #             --cam-topic a,b (several cameras, e.g. both wrist Geminis): one image per camera per pose,
 #             img_NN_<cam>.png + camera_info_<cam>.json (<cam> = first topic component), poses.json "cams" / "imgs".
 #             --he-plan plan.json: absolute TCP set-points instead of the offsets about home (board_calib.py --plan;

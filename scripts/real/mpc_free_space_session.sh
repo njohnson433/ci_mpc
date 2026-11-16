@@ -16,8 +16,6 @@
 #   approach  no MPC: arm_id_real.py approach: stage A smooth-approach descents in free air, false contact triggers ~3 min
 #   touch   no MPC: arm_id_real.py touch: descend onto a flat surface 3-5 cm under the fingertips, live contact detection,
 #           presses 0/1/2/3/0 N, back up (--reps N)
-#   handeye no MPC: arm_id_real.py handeye: also starts the Orbbec driver (~/orbbec_ws, Gemini 305 colour 1280x800,
-#           no depth); 22 poses around home over the checkerboard, image + q each; then handeye_calib.py   ~3 min
 #   boardcal no MPC: full calibration with the 9x12 / 30 mm checkerboard flat on the table, in full view of the ZED
 #           (board_calib.py): (1) wrist Geminis -> EE (hand-eye), (2) board -> base, (3) ZED -> base, one run.
 #           The board is found automatically: wrist cameras look from home (+ tilts), three 3 cm moves measure each
@@ -68,7 +66,6 @@ case "$PRESET" in
   armid) DRIVER=arm ;;
   approach) DRIVER=approach ;;
   touch) DRIVER=touch ;;
-  handeye) DRIVER=handeye; CAMERA=1 ;;
   boardcal|zedcal|boardguide) DRIVER=handeye; CAMERA=2; ZED=1 ;;
   ringtest) DRIVER=ring; [ "${RING_LOAD:-0}" = 1 ] && { CAMERA=2; ZED=1; } ;;
   push) DRIVER=push; CAMERA=1; GRIPPER=1 ;;
