@@ -6,7 +6,13 @@ Read this before starting work (and before re-investigating something "new").
 ## Where to resume
 
 ### 2026-11-16 ZED re-calibrated at HD720 (zedcal x3, masked plan); wrist cameras found swapped on the mount
-- **Final ZED pose: `~/ci_mpc_runs/real/mpc_free/zedcal_1032/zed_static_camera.yaml`** (placements zedcal_1016 /
+- **UPDATE (same day): wrist hand-eye + joint offsets re-fitted offline** (kin_calib.py full mode on zedcal_1016/1026/1032,
+  49 wrist images; no robot run). Held-out cam-vs-cam 0.3-1.1 mm (was 3.1-3.5 with the Nov-13 hand-eye), ZED-vs-wrist in-plane
+  0.3-1.3 mm. Joint offsets j2-j6 now [14.8, 9.2, -1.9, 19.0, 1.9] mrad (Nov 13: [14.1, 9.1, 3.4, 17.4, -3.9]). Saved to
+  wrist_gemini_handeye.yaml. ZED pose recomputed with it: zedcal_1032/zed_static_camera.yaml = t (1.1026, 0.4505, 0.4816) m,
+  0.31 px, hold-out in-plane 0.32 / 1.39 / 0.76 mm (old one kept as zed_static_camera.pre_refit.yaml). All 3 cameras
+  now at ~1 mm. ZED NEURAL depth reads 2.1 % short (src-3f); zed_publisher scales it (7581835). The fits here use image corners only.
+- Pre-refit ZED pose (superseded): `~/ci_mpc_runs/real/mpc_free/zedcal_1032/zed_static_camera.pre_refit.yaml` (placements zedcal_1016 /
   1026 / 1032, HD720): t (1.1092, 0.4433, 0.4900) m, reprojection 0.51 px, hold-out in-plane bias 1.05 / 2.02 / 3.25 mm.
   Every solve today (P1-P3, P2-P3, P2-P4) puts the ZED within ~2 mm of this. The ZED had moved ~7 deg in pitch since
   boardcal_1721 (src-3f: live image 123 px / 36 px off), so the 1721 pose is stale.
