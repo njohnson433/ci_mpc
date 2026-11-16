@@ -129,6 +129,10 @@ def parse_args():
     ap.add_argument("--perceive-time", type=float, default=20.0)
     ap.add_argument("--perc-hold", type=float, default=1.0, help="box track older than this -> hold the pusher [s]")
     ap.add_argument("--perc-abort", type=float, default=6.0, help="box track older than this AFTER the retreat -> abort [s]")
+    ap.add_argument("--z-first", type=float, default=0.01, help="if the set-point has to change height by more than this "
+                    "[m], change height first and hold xy (down-then-over / up-then-over). With only the 0.05 m/s vertical "
+                    "limit, a plan resumed from the retreat height went diagonally down and the fingertips landed on the "
+                    "cube's top edge (c3push_1221: -16 N z abort); <= 0 = off")
     ap.add_argument("--plan-blend", type=float, default=0.12, help="cross-fade from the old to a new plan over this [s] "
                     "(smoothstep) instead of switching instantly: solves take ~120 ms on the robot PC (> --period 0.07), "
                     "and consecutive plans disagreed by up to 13.8 mm at the switch (c3push_1202: 30 set-point steps > 5 mm "
@@ -523,6 +527,19 @@ def main():
         s["t_pub"] = tn
         tgt = clip_sp(target)
         step = tgt - s["sp"]
+        if a.z_first > 0 and abs(step[2]) > a.z_first:
+            step[:2] = 0.0                     # height first, xy waits
+        # never descend onto the box: below its top + clearance, the pusher's xy must be outside the box footprint
+        # dilated by the fingertip radius + 5 mm (box pose = the planner's current estimate)
+        if step[2] < 0 and s.get("box") is not None:
+            bxy_, byaw_ = s["box"]
+            c_, sn_ = np.cos(byaw_), np.sin(byaw_)
+            d_ = s["sp"][:2] - bxy_
+            loc = np.abs([c_ * d_[0] + sn_ * d_[1], -sn_ * d_[0] + c_ * d_[1]])
+            over = np.all(loc < np.asarray(p0.size[:2]) + a.ee_radius + 0.005)
+            if over and s["sp"][2] + step[2] < table_z + H + a.ee_radius + 0.01:
+                step[2] = 0.0
+
         n = float(np.linalg.norm(step))
         lim = a.max_speed * dt
         if n > lim:
@@ -708,6 +725,7 @@ def main():
             check()
             x = state()
             age = track_age()
+            s["box"] = (x[IPO][:2].copy(), float(yaw_of(x[IQ])))
             if age > a.perc_abort + (retreat_T if held else 0.0):
                 raise Abort(f"box track lost for {age:.1f} s")
             bxy = x[IPO][:2]

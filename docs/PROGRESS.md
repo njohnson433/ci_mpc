@@ -1663,6 +1663,13 @@ Read this before starting work (and before re-investigating something "new").
   5 s log line) before tuning. **Process slip (src-eb):** the first bench run's drivers were still up for ~30 s after
   c3push_1214 started (12:14:18; I killed them ~12:14:50, load avg 7.5). No reflex in 1214 (it aborted on the tracker crash
   fixed by src-59 24a27e6), but bench tests must check for a robot session right before AND stay short / supervised.
+- **c3push_1221 (src-59 reached the same diagnosis independently):** push along +x reached the cube, track stale in contact
+  (cube + finger fits rejected by the gate since 406733a) -> retreat; resumed, repos to the -y side (correct), stale again
+  at contact height -> retreat; resumed from z 0.11 with a c3 plan to (y -0.106, z 0.025): the 0.05 m/s z limit + free xy
+  made a diagonal path, fingertips landed on the cube's top edge (pusher centre z 0.059 vs top 0.058, f_z -16 N) -> 15 N
+  abort. Fix (runner): --z-first 0.01 (height change > 1 cm: xy waits, down-then-over / up-then-over) + no descent below
+  box top + r + 1 cm while the pusher is over the box footprint (dilated by r + 5 mm). Perception (src-3f): contact now
+  always looks stale -> every touch triggers a retreat; needs contact_push / wrist fallback (or accept merged fits).
 - **Next:** add back one group at a time onto v4: v5_m_fric (hybrid friction), v6_m_integ (3000 integral set),
   v7_m_nsdamp (2.0), v8_m_offset (joint offset), v9_m_rotdamp (0.65 / 0.5).
 
