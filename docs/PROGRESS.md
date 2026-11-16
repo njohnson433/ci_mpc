@@ -1879,6 +1879,15 @@ Read this before starting work (and before re-investigating something "new").
   offsets ~1 mrad -> NOT installed (equivalent). So camera_2's 8-9 mm cube offset (both depth modes) is not its hand-eye:
   camera_2 depth bias or a viewpoint effect of the check. camera_2 is also the camera that stalls -> prime suspect for the
   Gemini link drops. New: GEMINI_CAMS=camera_1 (session) + --wrist-cams camera_1 (runner) to test the link with camera_1 alone.
+- **zedcal_1402:** camera_2 stalled again (pose 7, silent: no driver / kernel error; camera_1 fine) - third camera_2 stall.
+  Both Geminis hang off two cascaded 1-port 5 Gbit hubs each (active extenders?): camera_2 2-3.1.1, camera_1 2-4.1.1 ->
+  hardware swap test needed (swap cables / ports: does the stall follow the cable or the camera). No recalibration needed
+  (refit above). c3push_1405: no box track - the ZED saw nothing (board still on the table / cube outside the region).
+- **c3push_1408: SECOND REAL GOAL, 1/1 in 43.8 s, 4.6 mm / 2.5 deg** (cube from (0.405, -0.202); tracker fa1cd69 phantom
+  guard; GEMINI_DEPTH=only GEMINI_CAMS=camera_1 --wrist-fusion --wrist-cams camera_1 --contact-push). 1 retreat, contact 264,
+  static 72 / freeze 23, spawn_near_pusher 1, no phantom jump. **Link 0.990 (only the usual ~20 samples on the home move)
+  with 4.0 s of j7 > 0.5 rad/s (max 0.64)** vs c3push_1311 (both cameras depth-only) collapse at j7 0.6-0.85 -> camera_2 /
+  its USB chain is the prime suspect for the link drops (n=1). camera_1 fits mostly dropped / gated (partial 57, wrist_gated 26).
 - **Next:** add back one group at a time onto v4: v5_m_fric (hybrid friction), v6_m_integ (3000 integral set),
   v7_m_nsdamp (2.0), v8_m_offset (joint offset), v9_m_rotdamp (0.65 / 0.5).
 
