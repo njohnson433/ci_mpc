@@ -2086,6 +2086,18 @@ Read this before starting work (and before re-investigating something "new").
   contact longer without a camera costs more than it saves -> keep 2 s, C4 dropped. (3) Arrow (old logic, s1/s2): 180 deg
   flips 12 % of the time -> confidence rules (d1c318b) tested in 1b. ON/s0 hung (runner bug, fixed), ON/s1 hit the wall
   limit. Chain v4: 1b = ON+T+A s0/s3/s4 + ON+T s3/s4; batch 2 = ON+T+S / ON+T / ON+T+W1; held-out = OH / OH+T / OH+T+S.
+- **Arrow confidence rules (d1c318b) in closed loop, 1b vs batch 1, yaw over 360 deg vs Isaac truth:**
+
+  | run | logic | goals | yaw med | p95 | > 45 deg | > 135 deg (wrong 180 flip) |
+  |---|---|---|---|---|---|---|
+  | ON+T+A s1 | old | 3/10 | 0.7 | 138 | 8.2 % | 5.0 % |
+  | ON+T+A s2 | old | 4/10 | 0.9 | 179 | 16.2 % | 12.5 % |
+  | ON+T+A s3 | new | 4/10 | 0.6 | 22 | 1.6 % | 0.0 % |
+  | ON+T+A s4 | new | 5/10 | 0.8 | 27 | 2.7 % | 0.8 % |
+
+  Wrong 180 deg flips 5-12.5 % -> 0-0.8 % of the time (3-4 rotations applied per run instead of 76): the rejected weak /
+  partial readings were the flip source. Arrow 360 now usable; its goal rate stays limited by the larger turns.
+  ON+T s3: 3/10 (ON+T 23/40 over 4 seeds: 4, 10, 6, 3 - large seed spread).
 - **Next:** add back one group at a time onto v4: v5_m_fric (hybrid friction), v6_m_integ (3000 integral set),
   v7_m_nsdamp (2.0), v8_m_offset (joint offset), v9_m_rotdamp (0.65 / 0.5).
 
