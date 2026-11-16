@@ -749,11 +749,19 @@ def main():
                 p0_ = x[IPE].copy()
                 if a.retreat_z > 0:
                     u_r = bxy / max(np.linalg.norm(bxy), 1e-6)
-                    p1_ = np.r_[p0_[:2], max(p0_[2], a.retreat_z)]
+                    # back off 8 mm horizontally away from the box first: a retreat that starts in contact would otherwise
+                    # slide up the face still pressing a few N (in-contact set-point inside the box, K 2500) and drag the
+                    # 50 g cube up with mu 0.42 (src-59 review, fake --blind-contact runs)
+                    u_b = p0_[:2] - bxy
+                    u_b = u_b / np.linalg.norm(u_b) if np.linalg.norm(u_b) > 1e-6 else -u_r
+                    pb_ = np.r_[p0_[:2] + 0.008 * u_b, p0_[2]]
+                    p1_ = np.r_[pb_[:2], max(p0_[2], a.retreat_z)]
                     p2_ = np.r_[bxy - a.start_back * u_r, p1_[2]]
-                    t1_ = t + max(0.2, (p1_[2] - p0_[2]) / (0.8 * a.max_speed_z))
+                    tb_ = t + 0.25
+                    t1_ = tb_ + max(0.2, (p1_[2] - p0_[2]) / (0.8 * a.max_speed_z))
                     t2_ = t1_ + max(0.2, float(np.linalg.norm(p2_[:2] - p1_[:2])) / 0.08)
-                    cmd = dict(mode="hold", t=np.array([t, t1_, t2_]), p=np.stack([p0_, p1_, p2_]), f=np.zeros((3, 3)))
+                    cmd = dict(mode="hold", t=np.array([t, tb_, t1_, t2_]), p=np.stack([p0_, pb_, p1_, p2_]),
+                               f=np.zeros((4, 3)))
                     retreat_T = t2_ - t
                     print(f"push_c3plus_real: box track {age:.1f} s old: retreating out of the camera view to "
                           f"{np.round(p2_, 3).tolist()} ({retreat_T:.1f} s)", flush=True)
