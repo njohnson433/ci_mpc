@@ -1523,6 +1523,12 @@ Read this before starting work (and before re-investigating something "new").
   0.57 mrad (0.001 at rest): the joint drive resonates. J^T D J (fixed mpc_real D) = j4 68 (home) -> 133 Nms/rad (start
   pose), j6 27, vs move_to_start 30 / 10: 2-4x too much link-side damping on elastic joints. Tests:
   `--fixed-gains scripts/real/controller_configs/push_gains_Dhalf.yaml` / `push_gains_Dquarter.yaml` at --move-speed 0.06.
+- **FIXED (c3push_1118 / 1119, user: "finally this worked"):** at --move-speed 0.06 + ff, half D (push_gains_Dhalf):
+  peak hf tau_d j2/j4/j6 0.10/0.19/0.11 Nm (was 2.6-2.9/3.2-3.6/2.5-3.1), stop clean (err p2p 0.01 mm), lag 3.4 mm, hold
+  2.2 mm; quarter D: 0.16/0.18/0.07 but settles with 0.18 mm p2p -> **half D is the push runner default** (--fixed-gains),
+  move speed back to 0.06. --move-ff stays opt-in (not needed for stability; only cuts lag ~ D v / K; move_to_start has no
+  velocity ff either). Open: the controller's own critical D (hold, calibration) is still the full value -> add a
+  translational damping scale to the controller and ring-test it before changing the real default.
 - **Next:** add back one group at a time onto v4: v5_m_fric (hybrid friction), v6_m_integ (3000 integral set),
   v7_m_nsdamp (2.0), v8_m_offset (joint offset), v9_m_rotdamp (0.65 / 0.5).
 

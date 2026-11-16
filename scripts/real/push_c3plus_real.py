@@ -88,13 +88,13 @@ def parse_args():
     ap.add_argument("--repos-speed", type=float, default=0.10, help="planner repositioning speed [m/s] (sim 0.18)")
     ap.add_argument("--period", type=float, default=0.07, help="replanning period [s]")
     ap.add_argument("--cmd-rate", type=float, default=200.0, help="set-point rate [Hz]")
-    ap.add_argument("--fixed-gains", default="", help="mpc yaml (e.g. ci_mpc_planner/config/mpc_real.yaml): send its fixed "
-                    "stiffness / damping in every command, as the 2026-10-29 pushes (arm_id_real.py: D 337/214/231/6.4/11.2/"
-                    "6.7) did; default: zeros = the controller's own K and pose-dependent critical D")
-    ap.add_argument("--move-speed", type=float, default=0.03, help="move_to peak set-point speed [m/s]. 0.06 (old default) "
-                    "drove j2/j4/j6 to 0.4 rad/s on the 37 cm descent to the start and excited a 37-40 Hz buzz (1.3-2.0 Nm "
-                    "rms tau_d) with ANY controller config (v0 / v4 / v4 + ff, c3push_1102/1105/1107); it grows with joint "
-                    "speed, as on the 2026-10-29 push (push_1815: 2.0-2.5 Nm at 0.33 rad/s, 0.1-0.9 at <= 0.21)")
+    ap.add_argument("--fixed-gains", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "controller_configs",
+                    "push_gains_Dhalf.yaml"), help="yaml with stiffness / damping lines, sent in every command. DEFAULT "
+                    "push_gains_Dhalf.yaml (mpc_real K, half its D): the controller's critical D put 68-133 Nms/rad on j4 "
+                    "(Franka move_to_start: 30) and the joint drives rang at 37 Hz when moving; with half D the buzz is gone "
+                    "at 0.06 m/s (c3push_1118: hf tau_d j4 0.19 vs 3.2-3.6 Nm). Empty string = zeros = controller K / D")
+    ap.add_argument("--move-speed", type=float, default=0.06, help="move_to peak set-point speed [m/s] (0.03 was only a "
+                    "workaround for the 37 Hz buzz before the half-D gains fixed it)")
     ap.add_argument("--move-ff", action="store_true", help="move_to sends the min-jerk set-point velocity as twist "
                     "feed-forward (without it the controller damping drags against the move: 9-15 mm lag on the 37 cm "
                     "descent to the start, c3push_1102, with a 37 Hz j2/j4/j6 buzz that grows with joint speed)")
