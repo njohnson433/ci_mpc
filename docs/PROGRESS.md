@@ -5,6 +5,27 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-16 ~14:10 fake set on tracker 1f4ee2a (freeze at separation) + fake friction + pool retest (src-59)
+- Fake runs (robot off, `--contact-push`, n=1 each):
+
+  | Run | Result | Retreats | Notes |
+  |---|---|---|---|
+  | blind 4 s | 1/1, 16.5 s | 1 | est p95 5.0 mm; the r2 phantom (52 mm) is gone |
+  | blind-side 0.05, mu 0 | 1/1, 86.6 s | 2 | fine correction 15.3 s |
+  | blind-side 0.05, `--mu-push 0.4` | 1/1, 55.1 s | 0 | fine correction 6.2 s |
+  | same + eval_workers 4 + progress_loops 45 | TIMEOUT, 35.9 mm | 11 | |
+
+- Regression in 1f4ee2a: a hold needs a freeze, and a freeze only happens at an away transition. So a hand
+  approaching the box's ZED side without touching (the c3push_1315 case) goes stale again: a 3.3 s retreat loop,
+  10x, with the estimate within 1 mm. Proposed (src-eb): also freeze at the moment the camera loses the box while
+  the pusher is away.
+- Pool closed loop: 3/3 runs failed. Suspected cause: the predict_x0 clamp scales with the solve time (+-20 mm at
+  100 ms, +-2.6 mm at 36 ms), so each plan restarts from the lagging measured EE. Plan penetration -1.6 mm (others
+  ~0). Opt-in `cp.predict_clamp_dt` (686a2bb) for the next test.
+- Late-phase analysis (all runs): runner limits do not clip in c3 mode (plan point = set-point). The plan slides along
+  side faces, and the fake's contact was frictionless, unlike the planner's LCS (mu_ee 0.42). Fix: `--mu-push`
+  (8b31faf).
+
 ### 2026-11-16 ~13:40 C3+ 3x faster on the CPU (opt-in pool); fake checks: static_hold bug, pool not yet a win (src-59)
 - Planner (20d343d): constraint matrix built densely -> CSC (bit-identical to the lil build; 122-128 -> 105-110 ms
   per step), plus an opt-in candidate process pool `ControllerParams.eval_workers` (runner: `--set
