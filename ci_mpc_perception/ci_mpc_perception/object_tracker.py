@@ -131,6 +131,10 @@ class ObjectTracker(Node):
         self.proc_ms = collections.deque(maxlen=200)
         self.log = open(gp("debug_log"), "a") if gp("debug_log") else None
         self.dump_dir, self.dump_every = gp("dump_dir"), gp("dump_every")
+        import os as _os
+        if not self.dump_dir and _os.environ.get("PERC_DUMP_DIR"):   # real runs: enable cloud dumps without a param
+            self.dump_dir = _os.environ["PERC_DUMP_DIR"]
+            self.dump_every = int(_os.environ.get("PERC_DUMP_EVERY", self.dump_every))
         if self.dump_dir:
             import os
             os.makedirs(self.dump_dir, exist_ok=True)
@@ -189,21 +193,26 @@ class ObjectTracker(Node):
         P = T.object_points(P, self.table_z, self.lo, self.hi, Th, capsules=self.capsules)
         fits = [f for f in (T.fit_top(cl) for cl in T.clusters(P))
                 if f is not None and f["top"] > self.table_z + 0.015]          # objects >= 15 mm tall
-        if self.obj_top[1] > self.obj_top[0]:
-            n0 = len(fits)
-            fits = [f for f in fits if self.obj_top[0] <= f["top"] <= self.obj_top[1]]
-            self.drops["gate: top"] += n0 - len(fits)
-        if self.obj_ext[1] > self.obj_ext[0]:
-            n0 = len(fits)
-            fits = [f for f in fits if min(f["ext"]) >= self.obj_ext[0] and max(f["ext"]) <= self.obj_ext[1]]
-            self.drops["gate: size"] += n0 - len(fits)
+        # object gate: failing fits are KEPT for existing tracks but may not start a new one (tracking.Tracker
+        # spawn_ok). c3push_1154: removing them outright lost the cube once the hand was 12 cm away (its fits went out
+        # of the window: 'gate: top' 148 / 'gate: size' 112 in 10 s) -> "box track lost for 6 s"
+        for f in fits:
+            why = []
+            if self.obj_top[1] > self.obj_top[0] and not (self.obj_top[0] <= f["top"] <= self.obj_top[1]):
+                why.append("top")
+            if self.obj_ext[1] > self.obj_ext[0] and not (min(f["ext"]) >= self.obj_ext[0] and max(f["ext"]) <= self.obj_ext[1]):
+                why.append("size")
+            f["spawn_ok"] = not why
+            f["gate"] = "+".join(why)
+            for w in why:
+                self.drops[f"gate: {w} (no spawn)"] += 1
         for f in fits:
             f["edges"] = T.edge_support(f, table)
         self.tracker.step(t, fits, c["R"], cam=name, full_only=c["wrist"] and self.wrist_full_only)
         self.counts[name] += 1
         if self.log:
             self.log.write(json.dumps(dict(t=t, cam=name, fits=[dict(xy=f["xy"].tolist(), yaw=f["yaw"], ext=f["ext"].tolist(),
-                                                                     top=f["top"], n=f["n"],
+                                                                     top=f["top"], n=f["n"], gate=f.get("gate", ""),
                                                                      edges=[bool(e[2]) for e in f["edges"]])
                                                                 for f in fits])) + "\n")
         self.publish(msg.header)

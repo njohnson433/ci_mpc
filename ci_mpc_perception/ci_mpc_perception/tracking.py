@@ -344,6 +344,12 @@ class Tracker:
                 # (smoke 4 replay, goal 1)
                 self.stats["spawn_blocked"] = self.stats.get("spawn_blocked", 0) + 1
                 continue
+            if best is None and not f.get("spawn_ok", True):
+                # object gate (object_tracker object_top / object_ext): a fit outside the expected box height / size may
+                # update an existing track but never start one (c3push_1146: robot parts spawned tracks the planner
+                # switched to; c3push_1154: dropping such fits outright also dropped the cube near the hand)
+                self.stats["spawn_gated"] = self.stats.get("spawn_gated", 0) + 1
+                continue
             if best is None:
                 tid = self.next_id
                 self.next_id += 1
