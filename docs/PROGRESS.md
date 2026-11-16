@@ -1533,6 +1533,11 @@ Read this before starting work (and before re-investigating something "new").
   new param `translational_damping_scale` (default 1.0); real default + push config: translational 0.5, rotational 0.325,
   rz floor 0.25 (= push_gains_Dhalf on the controller's pose-dependent critical D). Final test: ringtest over the
   zedcal_1026 poses + c3push hold with `--fixed-gains ''` (controller D) at 0.06 m/s without ff.
+- **FINAL TEST PASSED (half damping in the controller, fa0f8ed):** ringtest_1124 (first 8 zedcal_1026 poses incl. pose_04):
+  0/8 never still, all still at 0.5 s, first-1 s max 0.10 mrad, after-1 s max 0.18 mrad. c3push_1126 (controller D, no
+  gains, no ff, 0.06 m/s): peak hf tau_d 0.16/0.19/0.07 Nm, stop p2p 0.01 mm, lag 12.1 mm, hold error 5.5 mm (z +5.4).
+  c3push_1127 (runner default half-D gains, no ff): 0.19/0.21/0.09 Nm, lag 5.8 mm, hold error 2.1 mm. Open: z hold
+  error with the controller's own gains (z integral weight 0); ringtest only covered 8 of the 18 poses (--ring 8).
 - **Next:** add back one group at a time onto v4: v5_m_fric (hybrid friction), v6_m_integ (3000 integral set),
   v7_m_nsdamp (2.0), v8_m_offset (joint offset), v9_m_rotdamp (0.65 / 0.5).
 
