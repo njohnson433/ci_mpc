@@ -144,7 +144,8 @@ CONFIGS["D+camZrSHY"], CONFIG_ENV["D+camZrSHY"] = CONFIGS["D+camZrSH"], dict(CON
 # pose, C = cube ZED-fed (today's zedcal_1032 pose, hand-over), D = C on near goals (6-12 cm, the first real pushes).
 REAL = SYM + ["--set", "cp.repos_speed=0.1", "--set", "cp.ws_lo=(0.25,-0.35)", "--set", "cp.ws_hi=(0.75,0.35)",
               "--timeout", "90"]
-P20H = dict(CONTROLLER_CONFIG=os.path.join(CC, "isaac_sim_controllers_spacer3_posture20_Dhalf.yaml"))
+P20H = dict(CONTROLLER_CONFIG=os.path.join(CC, "isaac_sim_controllers_spacer3_posture20_Dhalf.yaml"),
+            PUSH_FIXED_GAINS=os.path.join(ROOT, "scripts/real/controller_configs/push_gains_Dhalf.yaml"))
 CUBE = ["--object", "box:0.05x0.05x0.05", "--set", "cp.z_push=0.025"]
 CAMS_Z16 = os.path.join(ROOT, "ci_mpc_perception/config/push_cams_sim_zed1032.yaml")
 CAM16 = ["--obs-source", "perception", "--perception-config", CAMS_Z16]

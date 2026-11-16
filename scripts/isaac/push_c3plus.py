@@ -626,6 +626,19 @@ def main():
             x[3:7], x[7:10], x[13:16], x[16:19] = qo, po - [0, 0, a.table_z], ao, lo
         return x, R
 
+    # PUSH_FIXED_GAINS=<yaml with stiffness / damping lines> (2026-11-16): send fixed K / D in every command, as the real
+    # runner does (push_c3plus_real.py --fixed-gains push_gains_Dhalf.yaml); unset = zeros = the controller's own K / D
+    fixed_K, fixed_D = [0.0] * 6, [0.0] * 6
+    if os.environ.get("PUSH_FIXED_GAINS"):
+        for ln in open(os.environ["PUSH_FIXED_GAINS"]):
+            t_ = ln.split("#")[0].strip()
+            if t_.startswith("stiffness:"):
+                fixed_K = [float(v_) for v_ in json.loads(t_.split(":", 1)[1])]
+            elif t_.startswith("damping:"):
+                fixed_D = [float(v_) for v_ in json.loads(t_.split(":", 1)[1])]
+        assert any(fixed_K) and any(fixed_D), "PUSH_FIXED_GAINS: stiffness / damping not found"
+        print(f"push_c3plus: fixed gains K {fixed_K} D {fixed_D}", flush=True)
+
     def publish(p_centre, v, R_des, integral):
         m = MpcCommand()
         m.header.stamp = node.get_clock().now().to_msg()
@@ -634,8 +647,8 @@ def main():
         qx, qy, qz, qw = mat_to_quat(R_des)
         m.pose.orientation.x, m.pose.orientation.y, m.pose.orientation.z, m.pose.orientation.w = qx, qy, qz, qw
         m.twist.linear.x, m.twist.linear.y, m.twist.linear.z = (float(c) for c in v)
-        m.stiffness = [0.0] * 6
-        m.damping = [0.0] * 6
+        m.stiffness = list(fixed_K)
+        m.damping = list(fixed_D)
         m.integral_enabled = bool(integral)
         pub.publish(m)
 
