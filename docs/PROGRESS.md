@@ -1749,6 +1749,16 @@ Read this before starting work (and before re-investigating something "new").
   everything else to OTHER_CPUS 0-23 (PIN=0 off). If it persists: Geminis depth-only (no colour stream, ~27 MB/s less USB
   per camera, no SW alignment). Correction: the 27-34 mm wrist offset in c3push_1241 also appears in the REGISTERED run 1244
   at the same start pose -> it was the grazing view, not depth-only; depth-only alignment still unverified from home.
+- **Robot-link degradation with the Geminis:** c3push_1301 (pinned franka 28-31 / rest 0-23) still reflexed (success 0.19)
+  -> pinning is not it. c3push_1304 (GEMINI_DEPTH=only, hold): link min 0.98, 40 bad samples in 42 s. The link only degrades
+  while the arm MOVES (> ~0.15 rad/s). On the identical descent to the start: registered colour+depth 284-472 bad samples
+  (min 0.19-0.28, reflex) vs depth-only 0-20 (min 0.98-0.99); every Gemini run also loses ~20 samples on the 0.5 rad/s home
+  move; runs without Geminis 0. No USB resets in the kernel log. Open: why motion matters (cables flexing along the arm?).
+  Depth-only alignment from home (camera ~0.55 m): xy as registered (camera_1 (+0.2, -2.5) mm vs (-0.2, -2.3); camera_2
+  (-3.2, -7.9) vs (-5.1, -8.9)), but top heights ~5 mm low (48 / 50 vs 54 / 52 mm; true ~53) -> the driver's zero
+  depth->colour translation is slightly wrong; within the object gate (+-15 mm). **camera_2 is 8-9 mm off in y in both
+  modes** (camera_1 2-3 mm): a calibration offset (hand-eye / joint offsets) for src-9b's calibration session. Next: push with
+  GEMINI_DEPTH=only --wrist-depth-only.
 - **Next:** add back one group at a time onto v4: v5_m_fric (hybrid friction), v6_m_integ (3000 integral set),
   v7_m_nsdamp (2.0), v8_m_offset (joint offset), v9_m_rotdamp (0.65 / 0.5).
 
