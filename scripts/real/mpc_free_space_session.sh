@@ -41,6 +41,14 @@
 #   push    no MPC node: arm_id_real.py push: camera + gripper (closed before the push); look at the red cube from home,
 #           push it --push-length along --push-dir with the stage-2 pushing MPC, look again (correction push);
 #           --push-ctrl ci --ci-cores N: the pushing CI-MPC (solver process pinned to core N)
+#   c3push  C3+ box pushing (Push Anything sampling + local C3+), camera-fed: zed_publisher.py (ZED HD720 NEURAL depth,
+#           decimated 640x360) -> object_tracker (ZED only) -> push_c3plus_real.py; gripper closed (pusher = fingertips);
+#           controller config controller_configs/real_robot_controllers_push.yaml (+ posture spring 20, as Isaac P20).
+#           The runner refuses to start if the ZED does not see a flat table at base z ~0.01 (stale ZED pose: zedcal).
+#           First:  c3push --mode perceive            (no motion: table + box track readout)
+#                   c3push --mode hold                (start-up guard, pusher to the start pose above the box, lift)
+#           then:   c3push --object box:0.10x0.10x0.06 --mass 0.05 --goal-rel 0.08,0.05,30   (base-frame dx,dy,dyaw deg)
+#           results ~/ci_mpc_runs/real/mpc_free/c3push_<HHMM>/ (summary.json, traj.npz, rec.npy, perception.log)
 #   e.g. mpc_free_space_session.sh all --step 0.08 --path-speed 0.08
 #        mpc_free_space_session.sh armid --axes x,z --freqs 0.5,2
 #        mpc_free_space_session.sh armid --chirp-axes z   (+ a 2-6 Hz z chirp, 10 s; arm_model_fit.py scores it)
@@ -60,6 +68,8 @@ case "$PRESET" in
   boardcal|zedcal|boardguide) DRIVER=handeye; CAMERA=2; ZED=1 ;;
   ringtest) DRIVER=ring; [ "${RING_LOAD:-0}" = 1 ] && { CAMERA=2; ZED=1; } ;;
   push) DRIVER=push; CAMERA=1; GRIPPER=1 ;;
+  c3push) DRIVER=c3push; GRIPPER=1; ZEDPUB=1
+          PARAMS=${PARAMS:-$(cd "$(dirname "$0")" && pwd)/controller_configs/real_robot_controllers_push.yaml} ;;
   *) sed -n 2,20p "$0"; exit 1 ;;
 esac
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -183,13 +193,26 @@ echo "--- 3. cartesian_impedance_controller active: the arm holds its pose"
 ros2 control list_controllers | grep -E "cartesian_impedance_controller.*active" > /dev/null \
   || { echo "cartesian_impedance_controller is not active"; exit 1; }
 
-if [ "$PRESET" = push ]; then
+if [ "$PRESET" = push ] || [ "$PRESET" = c3push ]; then
   echo "--- closing the gripper (no object)"
   timeout 30 ros2 action send_goal /franka_gripper/move franka_msgs/action/Move "{width: 0.0, speed: 0.03}" \
     > "$LOG/gripper.txt" 2>&1 && grep -q SUCCEEDED "$LOG/gripper.txt" \
     || { echo "gripper close failed:"; tail -5 "$LOG/gripper.txt"; exit 1; }
 fi
 HANDEYE_CFG=$(cd "$HERE/../../ci_mpc_perception/config" && pwd)/wrist_gemini_handeye.yaml
+if [ "$PRESET" = c3push ]; then
+  mkdir -p "$D"; cp "$PARAMS" "$D/params.yaml"
+  ZED_PIDFILE=$D/zed.pid
+  # rclpy from the ROS setup, but without the numpy-1 shim: the ZED SDK needs numpy 2 (zed_publisher.py docstring)
+  ZPP=$(echo "$PYTHONPATH" | tr : '\n' | grep -v ros_numpy1 | paste -sd:)
+  echo "--- ZED depth publisher (HD720 NEURAL, 640x360) -> /zed/depth/image_raw, log $LOG/zed.log"
+  sg zed -c "env PYTHONPATH=$ZPP python3 -u $HERE/zed_publisher.py --pidfile $ZED_PIDFILE" > "$LOG/zed.log" 2>&1 &
+  for _ in $(seq 30); do grep -q "frames" "$LOG/zed.log" 2>/dev/null && break; sleep 0.5; done
+  grep -q "zed_publisher: ZED" "$LOG/zed.log" || { echo "ZED publisher did not start:"; tail -5 "$LOG/zed.log"; exit 1; }
+  echo "--- 4. push_c3plus_real.py $* -> $D"
+  python3 -u "$HERE/push_c3plus_real.py" --out "$D" "$@" 2>&1 | tee -i "$LOG/c3push.out"
+  exit
+fi
 if [ "$PRESET" = ringtest ]; then
   echo "--- 4. ring test: joint_calib_real.py --ring 8 (controller params: $PARAMS) -> $D"
   mkdir -p "$D"; cp "$PARAMS" "$D/params.yaml"

@@ -1,0 +1,202 @@
+#!/usr/bin/env python3
+"""Fake FR3 + fake static ZED + a pushable box, for testing push_c3plus_real.py without the robot (2026-11-16).
+
+Same topics as the real setup (franka_hardware + zed_publisher.py), so the runner, the object_tracker and the safety
+checks run unchanged:
+  - arm: follows /cartesian_impedance_controller/mpc_command (pose = Desk-profile TCP in the NOMINAL model) with damped
+    least-squares IK; publishes /joint_states (header stamp = system clock, 500 Hz, like franka_hardware) and
+    franka_robot_state (Move mode, O_F_ext_hat_K = 0). The TRUE arm has the src-5d joint offsets (wrist_gemini_handeye.yaml):
+    the world (box contact, rendering) uses FK(q + offsets), the published q is the measured one, so the runner's
+    offset mapping is exercised (without it the pusher would sit a few mm off where the planner thinks it is).
+  - box: planar quasi-static pushing by the pusher sphere (closed-finger block, r 8.8 mm, 0.7 mm past the TCP);
+    ellipsoidal limit surface (v ~ F, w ~ m / c^2, c = sqrt((a^2 + b^2) / 3)); no pusher-box friction.
+  - ZED: depth of table plane + box ray-cast from the camera config's T_base_optical at 640x360 (zed_publisher.py
+    --decimate 2 intrinsics), 0.5 mm noise, ~12 Hz, RELIABLE QoS. The arm is not rendered (no occlusion).
+Ground truth of the box -> --truth (jsonl, 10 Hz).
+  fake_push_robot.py --box 0.50,0.0,10 --size 0.10,0.10,0.06 --truth /tmp/truth.jsonl
+"""
+import os
+
+# one BLAS / OpenMP thread (set before numpy loads; inherited by spawned children): numpy's threaded BLAS ran the first
+# fake test at ~2700 % CPU, load ~20, and caused communication_constraints_violation reflexes on a real-FR3 zedcal run
+# in parallel (src-9b, 2026-11-16 09:46). Same rule as the Isaac tracker / push solver (2026-10-30, 2026-11-13).
+for _v in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
+    os.environ.setdefault(_v, "1")
+import argparse
+import json
+import sys
+import time
+
+import numpy as np
+import pinocchio as pin
+import rclpy
+import yaml
+from ci_mpc_msgs.msg import MpcCommand
+from franka_msgs.msg import FrankaRobotState
+from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
+from sensor_msgs.msg import CameraInfo, Image, JointState
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(HERE))
+ARM = [f"fr3_joint{i}" for i in range(1, 8)]
+
+p = argparse.ArgumentParser()
+p.add_argument("--box", default="0.50,0.0,10", help="x,y,yaw_deg")
+p.add_argument("--size", default="0.10,0.10,0.06", help="full extents L,W,H [m]")
+p.add_argument("--table-z", type=float, default=0.01)
+p.add_argument("--camera-config", default=os.path.join(ROOT, "ci_mpc_perception", "config", "push_cams_real.yaml"))
+p.add_argument("--joint-offsets", default=os.path.join(ROOT, "ci_mpc_perception", "config", "wrist_gemini_handeye.yaml"))
+p.add_argument("--urdf", default=os.path.expanduser("~/ci_mpc_assets/fr3_spacer3.urdf"))
+p.add_argument("--truth", default="")
+p.add_argument("--noise", type=float, default=0.0005, help="depth noise std [m]")
+p.add_argument("--zed-rate", type=float, default=12.0)
+a = p.parse_args()
+
+full = pin.buildModelFromUrdf(a.urdf)
+model = pin.buildReducedModel(full, [j for j in range(1, full.njoints) if full.names[j] not in ARM], pin.neutral(full))
+data = model.createData()
+fid = model.getFrameId("fr3_hand_tcp")
+q_off = np.array(yaml.safe_load(open(a.joint_offsets))["joint_offsets_rad"], float) if a.joint_offsets != "none" else np.zeros(7)
+PUSH_OFF, R_PUSH = 0.1129 - 0.0088 - 0.1034, 0.0088
+q = np.array([0.0, -np.pi / 4, 0.0, -3 * np.pi / 4, 0.0, np.pi / 2, np.pi / 4])
+Q0 = q.copy()
+
+bx, by, byaw = (float(v) for v in a.box.split(","))
+box = np.array([bx, by, np.radians(byaw)])
+L, W, H = (float(v) for v in a.size.split(","))
+hb = np.array([L / 2, W / 2])
+c2 = (hb[0] ** 2 + hb[1] ** 2) / 3.0
+
+zk = yaml.safe_load(open(a.camera_config))["static_cameras"][0]
+T_bz = np.array(zk["T_base_optical"], float)
+ZW, ZH = 640, 360
+fx = fy = 959.8 / 2
+cx, cy = ZW / 2, ZH / 2
+vv, uu = np.mgrid[0:ZH, 0:ZW]
+D_cam = np.stack([(uu - cx) / fx, (vv - cy) / fy, np.ones_like(uu, float)], -1).reshape(-1, 3)
+D_w = D_cam @ T_bz[:3, :3].T
+O_w = T_bz[:3, 3]
+rng = np.random.default_rng(0)
+
+
+def fk(qq):
+    pin.framesForwardKinematics(model, data, qq)
+    return data.oMf[fid].copy()
+
+
+def render():
+    with np.errstate(divide="ignore", invalid="ignore"):
+        t_tab = (a.table_z - O_w[2]) / D_w[:, 2]
+        t_tab[t_tab <= 0] = np.inf
+        c, s_ = np.cos(box[2]), np.sin(box[2])
+        Rb = np.array([[c, -s_, 0], [s_, c, 0], [0, 0, 1]])
+        ctr = np.array([box[0], box[1], a.table_z + H / 2])
+        ob = Rb.T @ (O_w - ctr)
+        db = D_w @ Rb
+        h3 = np.array([hb[0], hb[1], H / 2])
+        t1, t2 = (-h3 - ob) / db, (h3 - ob) / db
+        tmin = np.nanmax(np.minimum(t1, t2), 1)
+        tmax = np.nanmin(np.maximum(t1, t2), 1)
+        t_box = np.where((tmax >= tmin) & (tmax > 0), np.maximum(tmin, 0), np.inf)
+    t = np.minimum(t_tab, t_box)
+    z = np.where(np.isfinite(t), t + rng.normal(0, a.noise, t.shape), 0.0)   # D_cam z = 1: ray parameter = depth
+    return np.clip(z * 1000, 0, 65535).astype(np.uint16).reshape(ZH, ZW)
+
+
+def push_box(pc):
+    """quasi-static: resolve the pusher sphere's penetration into the box footprint (below the box top)."""
+    if pc[2] - R_PUSH > a.table_z + H:
+        return
+    for _ in range(3):
+        c, s_ = np.cos(box[2]), np.sin(box[2])
+        R2 = np.array([[c, -s_], [s_, c]])
+        d = R2.T @ (pc[:2] - box[:2])
+        cp = np.clip(d, -hb, hb)
+        if np.all(np.abs(d) < hb):          # centre inside: out through the nearest face
+            i = int(np.argmin(hb - np.abs(d)))
+            cp = d.copy()
+            cp[i] = np.sign(d[i]) * hb[i]
+            n = np.zeros(2)
+            n[i] = np.sign(d[i])
+            pen = R_PUSH + (hb[i] - abs(d[i]))
+        else:
+            dist = np.linalg.norm(d - cp)
+            if dist >= R_PUSH:
+                return
+            n = (d - cp) / dist
+            pen = R_PUSH - dist
+        F = -n
+        m = cp[0] * F[1] - cp[1] * F[0]
+        w = m / c2
+        vc = F + w * np.array([-cp[1], cp[0]])      # contact point velocity per unit "twist"
+        k = pen / max(float(vc @ F), 1e-6)
+        box[:2] += R2 @ (k * F)
+        box[2] += k * w
+
+
+rclpy.init()
+node = rclpy.create_node("fake_push_robot")
+target = {"p": None, "R": None}
+
+
+def on_cmd(m):
+    o = m.pose.orientation
+    target["p"] = np.array([m.pose.position.x, m.pose.position.y, m.pose.position.z])
+    target["R"] = pin.Quaternion(o.w, o.x, o.y, o.z).toRotationMatrix()
+
+
+node.create_subscription(MpcCommand, "/cartesian_impedance_controller/mpc_command", on_cmd, qos_profile_sensor_data)
+pub_js = node.create_publisher(JointState, "/joint_states", 10)
+pub_rs = node.create_publisher(FrankaRobotState, "/franka_robot_state_broadcaster/robot_state", 10)
+qos_d = QoSProfile(depth=2, reliability=ReliabilityPolicy.RELIABLE, history=HistoryPolicy.KEEP_LAST)
+pub_d = node.create_publisher(Image, "/zed/depth/image_raw", qos_d)
+pub_i = node.create_publisher(CameraInfo, "/zed/color/camera_info", 10)
+ci = CameraInfo()
+ci.width, ci.height, ci.distortion_model, ci.d = ZW, ZH, "plumb_bob", [0.0] * 5
+ci.k = [fx, 0.0, cx, 0.0, fy, cy, 0.0, 0.0, 1.0]
+truth = open(a.truth, "w") if a.truth else None
+print(f"fake_push_robot: box {box.round(3).tolist()} size {L}x{W}x{H}, table z {a.table_z}, joint offsets "
+      f"{np.round(q_off * 1e3, 1).tolist()} mrad", flush=True)
+t_next, t_zed, t_tr, n = time.monotonic(), 0.0, 0.0, 0
+while rclpy.ok():
+    for _ in range(20):
+        rclpy.spin_once(node, timeout_sec=0.0)
+    while time.monotonic() < t_next:
+        rclpy.spin_once(node, timeout_sec=0.0005)
+    t_next = max(t_next + 0.002, time.monotonic())
+    if target["p"] is not None:   # the controller's model = nominal kinematics
+        for _ in range(3):
+            M = fk(q)
+            err = np.r_[target["p"] - M.translation, pin.log3(target["R"] @ M.rotation.T)]
+            pin.computeJointJacobians(model, data, q)
+            J = pin.getFrameJacobian(model, data, fid, pin.LOCAL_WORLD_ALIGNED)
+            Jp = J.T @ np.linalg.inv(J @ J.T + 1e-6 * np.eye(6))
+            dq_ = Jp @ err + (np.eye(7) - Jp @ J) @ (0.05 * (Q0 - q))
+            q = q + dq_ * min(1.0, 0.003 / max(np.abs(dq_).max(), 1e-9))   # <= 1.5 rad/s, direction kept
+    Mt = fk(q + q_off)                              # the true arm
+    push_box(Mt.translation + Mt.rotation[:, 2] * PUSH_OFF)
+    stamp = node.get_clock().now().to_msg()
+    js = JointState()
+    js.header.stamp, js.name, js.position = stamp, list(ARM), q.tolist()
+    js.velocity, js.effort = [0.0] * 7, rng.normal(0, 0.01, 7).tolist()
+    pub_js.publish(js)
+    rs = FrankaRobotState()
+    rs.header.stamp, rs.robot_mode = stamp, 2
+    pub_rs.publish(rs)
+    tn = time.monotonic()
+    if tn >= t_zed:
+        t_zed = tn + 1.0 / a.zed_rate
+        img = Image()
+        img.header.stamp, img.header.frame_id = stamp, "zed_left_optical"
+        img.height, img.width, img.encoding, img.step = ZH, ZW, "16UC1", 2 * ZW
+        img.data = render().tobytes()
+        ci.header = img.header
+        pub_i.publish(ci)
+        pub_d.publish(img)
+    if truth and tn >= t_tr:
+        t_tr = tn + 0.1
+        truth.write(json.dumps(dict(t=time.time(), box=box.tolist(), pusher=(Mt.translation + Mt.rotation[:, 2] * PUSH_OFF).tolist())) + "\n")
+        truth.flush()
+    n += 1
+    if n % 5000 == 0:
+        print(f"fake_push_robot: box {np.round(box, 4).tolist()}", flush=True)

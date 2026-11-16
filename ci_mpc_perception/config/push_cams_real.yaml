@@ -1,0 +1,67 @@
+# REAL FR3 camera setup for C3+ box pushing (push_c3plus_real.py, 2026-11-16). Read by ci_mpc_perception object_tracker.
+# Same as push_cams_sim_zedreal.yaml but the ZED at its REAL base-frame pose (no +0.19 sim-table shift). The tracker runs
+# on the ZED only (cameras:=[zed]); the wrist entries stay so the mount / hand masking match the sim.
+# ZED pose: src-5d boardcal_1721 zed_static_camera_kin.yaml (HD2K fit, wrist chain with joint offsets, 0.23 px, preliminary).
+# The tracker gets HD720 (decimated to 640x360 by scripts/real/zed_publisher.py, intrinsics from camera_info): HD2K and
+# HD720 rectified frames differ by ~2.6 mrad (~2.4 mm at the box range). Replace by an HD720 zedcal fit when it exists.
+mount:
+  parent_frame: fr3_hand
+  mesh: /home/njohnson/franka_ros2_ws/src/ci_mpc/ci_mpc_perception/meshes/wrist_mount_2x_gemini.stl
+  clock_deg: 0.0
+  hand_spacer: 0.003              # 3 mm bracket plate (user via src-5d, 2026-11-13; was 8 mm, STEP misread)
+  mass: 0.075
+cameras:
+  - name: camera_1
+    position: [-0.0859, 0.0669, 0.0201]   # calibrated colour optical centre (src-5d hand-eye, 2026-11-13)
+    z_axis: [0.4260, -0.3930, 0.8149]
+    x_axis: [0.6974, 0.7165, -0.0190]
+    body_centre: [-0.0791, 0.0791, 0.0167]
+  - name: camera_2
+    position: [0.0820, -0.0695, 0.0194]   # calibrated colour optical centre (src-5d hand-eye, 2026-11-13)
+    z_axis: [-0.4222, 0.3962, 0.8154]
+    x_axis: [-0.6995, -0.7145, -0.0150]
+    body_centre: [0.0791, -0.0791, 0.0167]
+camera:                           # Gemini 305 (wrist pair)
+  body_size: [0.042, 0.042, 0.023]
+  body_mass: 0.068
+  collider_margin: 0.004
+  width: 640
+  height: 400
+  hfov_deg: 94.0
+  near: 0.04
+  far: 2.0
+  rate: 30.0
+depth_noise:
+  baseline: 0.018
+  disparity_std_px: 0.08
+  edge_holes_px: 2
+  edge_jump: 0.01
+  dropout: 0.01
+  min_range: 0.04
+  max_range: 1.0
+  latency: 0.06
+# Static cameras in the world (= robot base) frame. eye / target [m]; image x is horizontal (up = world +z).
+static_cameras:
+  - name: zed
+    # REAL ZED pose in the robot base frame (src-5d boardcal_1721, HD2K fit after the bump, preliminary); real table top
+    # ~ base z +0.01, i.e. the ZED ~0.48 m above the table, optical axis 17 deg below horizontal, looking at the robot.
+    T_base_optical:
+      - [-0.536706,  0.263390, -0.801606, 1.140001]
+      - [ 0.842907,  0.124427, -0.523475, 0.463908]
+      - [-0.038137, -0.956631, -0.288794, 0.490281]
+      - [ 0.0, 0.0, 0.0, 1.0]
+    width: 640               # what zed_publisher.py --decimate 2 publishes (the tracker uses camera_info)
+    height: 360
+    hfov_deg: 67.4
+    near: 0.3
+    far: 3.0
+    rate: 30.0
+    depth_noise:                  # ZED 2i: 120.1 mm baseline (calibration); disparity std 0.15 px at 1280 px ASSUMED
+      baseline: 0.1201
+      disparity_std_px: 0.15
+      edge_holes_px: 2
+      edge_jump: 0.02
+      dropout: 0.01
+      min_range: 0.3
+      max_range: 3.0
+      latency: 0.06

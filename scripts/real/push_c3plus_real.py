@@ -1,0 +1,649 @@
+#!/usr/bin/env python3
+"""C3+ box pushing on the REAL FR3, camera-fed (static ZED -> object_tracker), Push Anything sampling + local C3+.
+
+Real-robot version of scripts/isaac/push_c3plus.py (2026-11-16). The planner (solver process, w_init / w_cycle), the
+camera track selection (PerceptionSource), the plan interpolation and the hand-yaw rule are imported from it unchanged.
+What differs from Isaac:
+  - wall clock (time.monotonic) instead of sim time; no box resets, goals are chained from wherever the box ends up;
+  - the box pose comes ONLY from the camera pipeline (ZED depth from zed_publisher.py -> object_tracker, joint_stamp
+    header), also for the at-goal test (there is no ground truth); the start pose of the box is the track found at start;
+  - table height measured from the ZED (or --table-z), with a flatness / height check that refuses a stale ZED pose
+    (2026-11-16: the ZED had been moved since its 11-13 calibration; the table came out tilted 7 deg and 9-16 cm high);
+  - FR3 joint offsets (wrist_gemini_handeye.yaml, src-5d kin_calib): the planner's pusher position uses FK(q + offsets),
+    the frame the ZED pose was calibrated in; commands are mapped back to the controller's nominal model frame
+    (model_source franka = libfranka kinematics without offsets), else the pusher would sit ~5-8 mm off the box;
+  - safety (any of these -> lift 5 cm, hold, exit 2): robot leaves Move mode / state frozen 0.3 s, pusher lags the
+    set-point > --max-lag, external force > --max-force for 0.1 s (Franka O_F_ext_hat_K), box track lost > --perc-abort
+    or box outside the region, Ctrl-C. Set-points are clipped to the region, a z floor above the table and the reach
+    annulus, and rate-limited to --max-speed. Without a command for 50 ms the controller holds (mpc_timeout), so killing
+    this script is safe.
+
+Modes:
+  perceive  no commands: table height + box track readout for --perceive-time s (needs joint_states for the tracker)
+  hold      + start-up guard, move the pusher to the start pose above the box, hold 5 s, lift
+  push      + the C3+ pushing loop over the goals
+
+Run from mpc_free_space_session.sh c3push (bring-up, home, gripper closed, zed_publisher) or by hand against
+fake_push_robot.py (same topics) on an isolated ROS_DOMAIN_ID:
+  push_c3plus_real.py --mode push --object box:0.10x0.10x0.06 --goal-rel 0.08,0.05,30 --out ~/ci_mpc_runs/real/c3push/x
+EE frame: the controller tracks the Desk profile TCP (desk_ee_hand_2x_gemini_v2: 106.4 mm, yaw -45 deg) = fr3_hand_tcp of
+fr3_spacer3.urdf; checked at start (--ee-profile).
+"""
+import os
+
+# one BLAS / OpenMP thread (set before numpy loads; inherited by spawned children): numpy's threaded BLAS ran the first
+# fake test at ~2700 % CPU, load ~20, and caused communication_constraints_violation reflexes on a real-FR3 zedcal run
+# in parallel (src-9b, 2026-11-16 09:46). Same rule as the Isaac tracker / push solver (2026-10-30, 2026-11-13).
+for _v in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
+    os.environ.setdefault(_v, "1")
+import argparse
+import ast
+import concurrent.futures as cf
+import json
+import multiprocessing as mp
+import os
+import subprocess
+import sys
+import time
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(HERE))
+sys.path.insert(0, os.path.join(ROOT, "scripts", "isaac"))
+import push_c3plus as pc  # noqa: E402  (puts mujoco_push / ci_mpc_planner on sys.path)
+from c3plus import C3Options  # noqa: E402
+from controller import ControllerParams  # noqa: E402
+from lcs import IPE, IPO, IQ, PlannerParams, yaw_of  # noqa: E402
+from objects import make_object  # noqa: E402
+from push_c3plus import (ARM, PAD_HALF, TCP_Z, TIP_Z, PerceptionSource, R_yaw, face_yaw, interp,  # noqa: E402
+                         mat_to_quat, slerp, w_cycle, w_init, w_reset_goal, wrap)
+
+MODES = {0: "other", 1: "idle", 2: "move", 3: "guiding", 4: "reflex", 5: "user stopped", 6: "automatic error recovery"}
+# Isaac defaults (c3plus_batch.py DEFAULT + COMMON + D+camZrSH): the sim's best camera-fed config
+PLANNER_DEFAULTS = ["c3.rho_scale=1.73", "cp.radius_lim=(0.28,0.78)", "cp.pos_tol=0.005", "cp.ang_tol=0.05"]
+
+
+class Abort(Exception):
+    pass
+
+
+def parse_args():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--mode", choices=["perceive", "hold", "push"], default="push")
+    ap.add_argument("--out", default=os.path.expanduser(f"~/ci_mpc_runs/real/c3push/run_{time.strftime('%H%M%S')}"))
+    ap.add_argument("--goal", action="append", default=[], metavar="X,Y,YAW_DEG", help="absolute goal (base frame)")
+    ap.add_argument("--goal-rel", action="append", default=[], metavar="DX,DY,DYAW_DEG",
+                    help="goal relative to the box pose found at start (base-frame offsets)")
+    ap.add_argument("--object", default="box:0.10x0.10x0.06", help="planner object: box:LxWxH (measured full extents, m)")
+    ap.add_argument("--mass", type=float, default=0.05, help="planner object mass [kg] (sim default 0.05)")
+    ap.add_argument("--mu-ee", type=float, default=0.42)
+    ap.add_argument("--mu-ground", type=float, default=0.46)
+    ap.add_argument("--set", action="append", default=[], metavar="cp.KEY=VAL", help="planner overrides (after defaults)")
+    ap.add_argument("--N", type=int, default=7)
+    ap.add_argument("--admm", type=int, default=3)
+    ap.add_argument("--g-scale", type=float, default=0.1)
+    ap.add_argument("--samples", type=int, default=4)
+    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--repos-speed", type=float, default=0.10, help="planner repositioning speed [m/s] (sim 0.18)")
+    ap.add_argument("--period", type=float, default=0.07, help="replanning period [s]")
+    ap.add_argument("--cmd-rate", type=float, default=200.0, help="set-point rate [Hz]")
+    ap.add_argument("--timeout", type=float, default=90.0, help="per goal [s]")
+    ap.add_argument("--yaw-air", type=float, default=0.03, help="turn the hand only above z_push + this [m]")
+    ap.add_argument("--start-z", type=float, default=0.10, help="pusher centre height above the table at start [m]")
+    ap.add_argument("--start-back", type=float, default=0.12, help="start this far from the box towards the base [m]")
+    # workspace / perception
+    ap.add_argument("--region", default="0.30,0.70,-0.30,0.30", help="x0,x1,y0,y1: where the box may be / go [m]")
+    ap.add_argument("--table-z", default="auto", help="table top in base z [m], or auto (from the ZED)")
+    ap.add_argument("--table-z-expect", type=float, default=0.01, help="auto: refuse if the ZED table is not within "
+                    "--table-z-tol of this (src-5d: real table top ~ base z +0.01)")
+    ap.add_argument("--table-z-tol", type=float, default=0.02)
+    ap.add_argument("--table-tilt-max", type=float, default=1.0, help="auto: refuse above this table tilt [deg]")
+    ap.add_argument("--camera-config", default=os.path.join(ROOT, "ci_mpc_perception", "config", "push_cams_real.yaml"))
+    ap.add_argument("--zed", default="zed", help="static camera name (topics /<name>/depth/image_raw, camera_info)")
+    ap.add_argument("--tracker-stride", type=int, default=1, help="object_tracker stride (1 at zed_publisher decimate 2)")
+    ap.add_argument("--box-hint", default="", help="x,y: pick the track nearest this if several are on the table")
+    ap.add_argument("--perceive-time", type=float, default=20.0)
+    ap.add_argument("--perc-hold", type=float, default=1.0, help="box track older than this -> hold the pusher [s]")
+    ap.add_argument("--perc-abort", type=float, default=6.0, help="box track older than this -> abort [s]")
+    # robot / frames
+    ap.add_argument("--urdf", default=os.path.expanduser("~/ci_mpc_assets/fr3_spacer3.urdf"))
+    ap.add_argument("--ee-profile", default=os.path.join(HERE, "desk_ee_hand_2x_gemini_v2.endeffector-profile.json"))
+    ap.add_argument("--joint-offsets", default=os.path.join(ROOT, "ci_mpc_perception", "config", "wrist_gemini_handeye.yaml"),
+                    help="yaml with joint_offsets_rad (src-5d kin_calib), or none")
+    ap.add_argument("--ee-radius", type=float, default=PAD_HALF)
+    ap.add_argument("--pusher-offset", type=float, default=TIP_Z - PAD_HALF - TCP_Z)
+    # safety
+    ap.add_argument("--max-speed", type=float, default=0.20, help="set-point speed limit [m/s]")
+    ap.add_argument("--max-lag", type=float, default=0.04, help="abort if the pusher is this far from the set-point [m]")
+    ap.add_argument("--max-lag-time", type=float, default=0.25, help="... for this long [s]")
+    ap.add_argument("--max-force", type=float, default=25.0, help="abort above this external force for 0.1 s [N]")
+    ap.add_argument("--z-floor", type=float, default=0.012, help="pusher centre at least this above the table [m]")
+    ap.add_argument("--reach", default="0.25,0.80", help="pusher xy radius limits from the base axis [m]")
+    return ap.parse_args()
+
+
+def main():
+    a = parse_args()
+    os.makedirs(a.out, exist_ok=True)
+    region = [float(v) for v in a.region.split(",")]
+    reach = [float(v) for v in a.reach.split(",")]
+    spec = make_object(a.object, a.mass)
+    p0 = spec.parts[0]
+    assert len(spec.parts) == 1 and p0.kind == "box", "real runner: single boxes only (box:LxWxH)"
+    H = 2 * p0.size[2]
+    sym = np.pi / 2 if abs(p0.size[0] - p0.size[1]) < 1e-6 else np.pi
+    pc.OBJ_PARTS = [((0.0, 0.0), tuple(p0.size[:2]))]
+
+    # ---- planner settings: Isaac defaults, real-robot adjustments, then --set
+    z_push = float(np.clip(H / 2, a.ee_radius + 0.006, 0.031))
+    sets = PLANNER_DEFAULTS + [f"cp.yaw_symmetry={sym}", f"cp.z_push={z_push}", f"cp.repos_speed={a.repos_speed}",
+                               f"cp.ws_lo=({region[0] - 0.05},{region[2] - 0.05})",
+                               f"cp.ws_hi=({region[1] + 0.05},{region[3] + 0.05})"] + a.set
+    over = {"cp": {}, "c3": {}, "pp": {}}
+    for s in sets:
+        k, v = s.split("=", 1)
+        grp, key = k.split(".", 1)
+        try:
+            v = ast.literal_eval(v)
+        except (ValueError, SyntaxError):
+            pass
+        over[grp][key] = v
+    for grp, cls in (("cp", ControllerParams), ("c3", C3Options), ("pp", PlannerParams)):
+        bad = set(over[grp]) - set(cls.__dataclass_fields__)
+        assert not bad, f"--set: unknown {grp} fields {bad}"
+    cp_ = ControllerParams(**over["cp"])
+    z_push = cp_.z_push
+
+    import pinocchio as pin
+    import rclpy
+    import yaml
+    from ci_mpc_msgs.msg import MpcCommand
+    from rclpy.qos import qos_profile_sensor_data
+    from sensor_msgs.msg import CameraInfo, Image, JointState
+    try:
+        from franka_msgs.msg import FrankaRobotState
+    except ImportError:
+        FrankaRobotState = None
+
+    # ---- kinematics: nominal (= the controller's model) and corrected (joint offsets, = the camera calibration frame)
+    full = pin.buildModelFromUrdf(a.urdf)
+    model = pin.buildReducedModel(full, [j for j in range(1, full.njoints) if full.names[j] not in ARM], pin.neutral(full))
+    data = model.createData()
+    fid, flange = model.getFrameId("fr3_hand_tcp"), model.getFrameId("fr3_link8")
+    q_off = np.zeros(7)
+    if a.joint_offsets.lower() != "none":
+        q_off = np.array(yaml.safe_load(open(a.joint_offsets))["joint_offsets_rad"], float)
+    # EE profile check: the controller tracks the profile TCP; this script commands fr3_hand_tcp of the URDF
+    tcp = json.load(open(a.ee_profile))["tcp"]
+    F_T_EE = pin.SE3(pin.rpy.rpyToMatrix(*(tcp["rotation"][k] for k in ("roll", "pitch", "yaw"))),
+                     np.array([tcp["translation"][k] for k in ("x", "y", "z")]))
+    pin.framesForwardKinematics(model, data, pin.neutral(model))
+    d_ee = (data.oMf[flange] * F_T_EE).actInv(data.oMf[fid])
+    if np.linalg.norm(d_ee.translation) > 1e-3 or np.linalg.norm(pin.log3(d_ee.rotation)) > 1e-2:
+        sys.exit(f"EE profile {os.path.basename(a.ee_profile)} != {os.path.basename(a.urdf)} fr3_hand_tcp "
+                 f"({np.round(d_ee.translation * 1e3, 1).tolist()} mm): every command would be off")
+
+    def fk(q, dq=None):
+        if dq is None:
+            pin.framesForwardKinematics(model, data, q)
+            return data.oMf[fid].copy(), None
+        pin.forwardKinematics(model, data, q, dq)
+        pin.updateFramePlacements(model, data)
+        return data.oMf[fid].copy(), pin.getFrameJacobian(model, data, fid, pin.LOCAL_WORLD_ALIGNED) @ dq
+
+    rclpy.init()
+    node = rclpy.create_node("push_c3plus_real")
+    st = {"q": None, "dq": np.zeros(7), "js_t": None, "tau": None, "tau_t": None, "mode": None,
+          "f_ext": np.zeros(3), "f_hi_t": None}
+
+    def on_js(m):
+        if not all(n in m.name for n in ARM):
+            return
+        idx = [m.name.index(n) for n in ARM]
+        st["q"] = np.array([m.position[i] for i in idx])
+        st["dq"] = np.array([m.velocity[i] for i in idx]) if len(m.velocity) == len(m.name) else np.zeros(7)
+        st["js_t"] = time.monotonic()
+        tau = tuple(m.effort[i] for i in idx) if len(m.effort) == len(m.name) else None
+        if tau is None or tau != st["tau"]:     # measured torques are never bit-identical; frozen after a reflex
+            st["tau"], st["tau_t"] = tau, time.monotonic()
+
+    def on_rs(m):
+        st["mode"] = m.robot_mode
+        w = m.o_f_ext_hat_k.wrench.force
+        st["f_ext"] = np.array([w.x, w.y, w.z])
+
+    node.create_subscription(JointState, "/joint_states", on_js, qos_profile_sensor_data)
+    if FrankaRobotState is not None:
+        node.create_subscription(FrankaRobotState, "/franka_robot_state_broadcaster/robot_state", on_rs, 10)
+    pub = node.create_publisher(MpcCommand, "/cartesian_impedance_controller/mpc_command", qos_profile_sensor_data)
+
+    def spin(sec=0.0):
+        t_end = time.monotonic() + sec
+        rclpy.spin_once(node, timeout_sec=0.0005)
+        while time.monotonic() < t_end:
+            rclpy.spin_once(node, timeout_sec=0.001)
+
+    t0w = time.monotonic()
+    while st["q"] is None and time.monotonic() - t0w < 5.0:
+        spin(0.05)
+    if st["q"] is None:
+        sys.exit("no /joint_states with the 7 FR3 joints within 5 s")
+
+    def ee():
+        """(pusher centre true [base], velocity, R true, dp model-true, R model R_true^T) at the current joint state."""
+        q, dq = st["q"], st["dq"]
+        Mt, Jv = fk(q + q_off, dq)
+        Mn, _ = fk(q)
+        R = Mt.rotation
+        p = Mt.translation + R[:, 2] * a.pusher_offset
+        w = Jv[3:]
+        v = Jv[:3] + np.cross(w, R[:, 2] * a.pusher_offset)
+        return p, v, R, Mn.translation - Mt.translation, Mn.rotation @ R.T
+
+    p_now, _, R_now, dp_mt, _ = ee()
+    print(f"push_c3plus_real: pusher centre {np.round(p_now, 4).tolist()} m (joint offsets "
+          f"{'on' if q_off.any() else 'off'}: nominal - corrected {np.round(dp_mt * 1e3, 1).tolist()} mm), "
+          f"robot mode {MODES.get(st['mode'], st['mode'])}", flush=True)
+
+    # ---- table height from the ZED (one depth frame), flatness / height check
+    zcfg = yaml.safe_load(open(a.camera_config))
+    zk = next(k for k in zcfg["static_cameras"] if k["name"] == a.zed)
+    T_bz = np.array(zk["T_base_optical"], float)
+    zbuf = {}
+    node.create_subscription(CameraInfo, f"/{a.zed}/color/camera_info", lambda m: zbuf.__setitem__("info", m), 10)
+    node.create_subscription(Image, f"/{a.zed}/depth/image_raw", lambda m: zbuf.__setitem__("depth", m), 2)
+    t0w = time.monotonic()
+    while not ("info" in zbuf and "depth" in zbuf) and time.monotonic() - t0w < 15.0:
+        spin(0.05)
+    if "depth" not in zbuf or "info" not in zbuf:
+        sys.exit(f"no /{a.zed}/depth/image_raw + camera_info within 15 s (zed_publisher.py running? same ROS_DOMAIN_ID?)")
+    m, k = zbuf["depth"], zbuf["info"].k
+    dimg = np.frombuffer(m.data, np.uint16).reshape(m.height, m.width).astype(float) / 1000.0
+    vv, uu = np.mgrid[0:m.height, 0:m.width]
+    ok = dimg > 0
+    pcam = np.stack([(uu[ok] - k[2]) * dimg[ok] / k[0], (vv[ok] - k[5]) * dimg[ok] / k[4], dimg[ok]], 1)
+    P = pcam @ T_bz[:3, :3].T + T_bz[:3, 3]
+    inreg = (P[:, 0] > region[0]) & (P[:, 0] < region[1]) & (P[:, 1] > region[2]) & (P[:, 1] < region[3])
+    S = P[inreg & (np.abs(P[:, 2] - a.table_z_expect) < 0.15)]
+    table = dict(n=int(len(S)))
+    if len(S) > 500:
+        h, e = np.histogram(S[:, 2], bins=np.arange(a.table_z_expect - 0.15, a.table_z_expect + 0.15, 0.002))
+        pk = e[h.argmax()] + 0.001
+        T_ = S[np.abs(S[:, 2] - pk) < 0.006]
+        A = np.c_[T_[:, 0], T_[:, 1], np.ones(len(T_))]
+        c, *_ = np.linalg.lstsq(A, T_[:, 2], rcond=None)
+        tilt = float(np.degrees(np.arctan(np.hypot(c[0], c[1]))))
+        zc = float(c @ [np.mean(region[:2]), np.mean(region[2:]), 1.0])
+        # the peak picks one slice of a tilted plane; the spread over the region tells the truth
+        table.update(z=zc, tilt_deg=tilt, peak=float(pk), rms_mm=float(1e3 * np.std(T_[:, 2] - A @ c)), n_plane=int(len(T_)))
+    print(f"push_c3plus_real: ZED table in the region: {table}", flush=True)
+    if a.table_z == "auto":
+        if "z" not in table or abs(table["z"] - a.table_z_expect) > a.table_z_tol or table["tilt_deg"] > a.table_tilt_max:
+            sys.exit(f"REFUSED: the ZED does not see a flat table at z {a.table_z_expect:+.3f} +- {a.table_z_tol} m in the "
+                     f"region (got {table}). The ZED pose in {os.path.basename(a.camera_config)} is stale (camera moved?): "
+                     f"run mpc_free_space_session.sh zedcal, or pass --table-z to override")
+        table_z = table["z"]
+    else:
+        table_z = float(a.table_z)
+    json.dump(dict(table=table, table_z=table_z), open(os.path.join(a.out, "table.json"), "w"), indent=1)
+
+    # ---- object tracker (ZED only, hand-over on: the sim's D+camZrSH)
+    from ament_index_python.packages import get_package_prefix
+    exe = os.path.join(get_package_prefix("ci_mpc_perception"), "lib", "ci_mpc_perception", "object_tracker")
+    lo, hi = [region[0] - 0.05, region[2] - 0.05], [region[1] + 0.05, region[3] + 0.05]
+    env = dict(os.environ, OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1", MKL_NUM_THREADS="1", TRACK_HANDOVER="1")
+    plog = open(os.path.join(a.out, "perception.log"), "w")
+    tracker = subprocess.Popen([exe, "--ros-args", "-p", f"config:={a.camera_config}", "-p", f"table_z:={table_z}",
+                                "-p", f"table_lo:={lo}", "-p", f"table_hi:={hi}", "-p", "joint_stamp:=header",
+                                "-p", f"cameras:=[{a.zed}]", "-p", f"anchor_cams:=[{a.zed}]",
+                                "-p", f"stride:={a.tracker_stride}", "-p", f"urdf_path:={a.urdf}",
+                                "-p", f"debug_log:={os.path.join(a.out, 'perception_meas.jsonl')}"],
+                               stdout=plog, stderr=subprocess.STDOUT, env=env)
+    from vision_msgs.msg import Detection3DArray
+    dets = {}
+    node.create_subscription(Detection3DArray, "/perception/detections",
+                             lambda m: dets.update({d.id: (d.bbox.size.x, d.bbox.size.y) for d in m.detections}), 10)
+    probe = PerceptionSource(node, [0.0, 0.0], table_z + H, 0.0, sym)
+
+    pool = None
+    out = dict(args=vars(a), planner_sets=sets, table_z=table_z, table=table, results=[], aborted=None)
+
+    def finish(code):
+        if pool is not None:
+            pool.shutdown(cancel_futures=True)
+        tracker.terminate()
+        try:
+            tracker.wait(5)
+        except subprocess.TimeoutExpired:
+            tracker.kill()
+        json.dump(out, open(os.path.join(a.out, "summary.json"), "w"), indent=1, default=float)
+        print(f"push_c3plus_real: wrote {os.path.join(a.out, 'summary.json')}", flush=True)
+        node.destroy_node()
+        rclpy.try_shutdown()
+        return code
+
+    # wait for box tracks in the region (needs a few ZED frames)
+    t0w, tr = time.monotonic(), {}
+    while time.monotonic() - t0w < 30.0:
+        spin(0.05)
+        tr = {kk: v for kk, v in probe.fresh().items()
+              if region[0] <= v[1][0] <= region[1] and region[2] <= v[1][1] <= region[3]}
+        if tr and time.monotonic() - t0w > 3.0:
+            break
+    if not tr:
+        print(f"push_c3plus_real: FAIL no box track in the region {region} within 30 s (see {plog.name})", flush=True)
+        return finish(3)
+    if len(tr) > 1 and not a.box_hint:
+        print("push_c3plus_real: FAIL several tracks on the table, pass --box-hint x,y: " +
+              ", ".join(f"{kk} {np.round(v[1], 3).tolist()}" for kk, v in tr.items()), flush=True)
+        return finish(3)
+    ref = np.array([float(v) for v in a.box_hint.split(",")]) if a.box_hint else None
+    sel = min(tr, key=lambda kk: 0 if ref is None else np.linalg.norm(tr[kk][1] - ref))
+    box_xy, box_yaw = tr[sel][1].copy(), float(tr[sel][2])
+    size = dets.get(sel)
+    print(f"push_c3plus_real: box track {sel} at {np.round(box_xy, 4).tolist()}, yaw {np.degrees(box_yaw):.1f} deg "
+          f"(mod {np.degrees(sym):.0f}); tracker size {None if size is None else np.round(size, 3).tolist()} vs "
+          f"--object {np.round(2 * np.array(p0.size), 3).tolist()}", flush=True)
+    if size is not None and max(size) > 0 and abs(sorted(size)[1] - 2 * max(p0.size[:2])) > 0.02:
+        print("push_c3plus_real: WARNING the tracked box size differs > 2 cm from --object", flush=True)
+    out["box_start"] = dict(xy=box_xy.tolist(), yaw=box_yaw, track=sel, size=size)
+
+    if a.mode == "perceive":
+        t0w, hist = time.monotonic(), []
+        while time.monotonic() - t0w < a.perceive_time:
+            spin(0.1)
+            f = probe.fresh()
+            if sel in f:
+                hist.append([time.monotonic() - t0w, *f[sel][1], f[sel][2]])
+        h_ = np.array(hist)
+        if len(h_):
+            out["perceive"] = dict(n=len(h_), xy_std_mm=(1e3 * h_[:, 1:3].std(0)).tolist(),
+                                   yaw_std_deg=float(np.degrees(np.std(h_[:, 3]))), mean=h_[:, 1:].mean(0).tolist())
+            print(f"push_c3plus_real: perceive {len(h_)} readings over {a.perceive_time:.0f} s: xy std "
+                  f"{np.round(1e3 * h_[:, 1:3].std(0), 2).tolist()} mm, yaw std {np.degrees(np.std(h_[:, 3])):.2f} deg",
+                  flush=True)
+        return finish(0)
+
+    # ---- goals
+    goals = []
+    for g in a.goal:
+        x_, y_, yd = (float(v) for v in g.split(","))
+        goals.append((np.array([x_, y_]), np.radians(yd)))
+    for g in a.goal_rel:
+        dx, dy, dyd = (float(v) for v in g.split(","))
+        goals.append((box_xy + [dx, dy], box_yaw + np.radians(dyd)))
+    if a.mode == "push" and not goals:
+        print("push_c3plus_real: FAIL no --goal / --goal-rel", flush=True)
+        return finish(1)
+    for g, gy in goals:
+        if not (region[0] <= g[0] <= region[1] and region[2] <= g[1] <= region[3]):
+            print(f"push_c3plus_real: FAIL goal {np.round(g, 3).tolist()} outside the region {region}", flush=True)
+            return finish(1)
+    print("push_c3plus_real: goals " + "; ".join(f"({g[0]:.3f}, {g[1]:.3f}, {np.degrees(gy):.0f} deg)" for g, gy in goals),
+          flush=True)
+
+    # ---- set-point stream with clipping, rate limit, model-frame mapping; watchdog
+    s = {"sp": p_now.copy(), "t_pub": time.monotonic(), "lag_t": None, "watch": False, "aborting": False}
+    rec = []    # t, pusher true (3), set-point (3), plan target (3), f_ext (3), mode code
+
+    def clip_sp(p):
+        q = np.array(p, float)
+        q[0] = np.clip(q[0], region[0] - 0.10, region[1] + 0.10)
+        q[1] = np.clip(q[1], region[2] - 0.10, region[3] + 0.10)
+        r = np.hypot(q[0], q[1])
+        if r < reach[0] or r > reach[1]:
+            q[:2] *= np.clip(r, *reach) / max(r, 1e-6)
+        q[2] = max(q[2], table_z + a.z_floor)
+        return q
+
+    def check():
+        """watchdog: raise Abort on robot mode / frozen state / lag / force."""
+        if not s["watch"] or s["aborting"]:
+            return
+        tn = time.monotonic()
+        if st["mode"] is not None and st["mode"] != 2:
+            raise Abort(f"robot left Move mode: {MODES.get(st['mode'], st['mode'])} (reflex? see launch.log)")
+        if tn - (st["js_t"] or tn) > 0.3 or (st["tau"] is not None and tn - (st["tau_t"] or tn) > 0.3):
+            raise Abort("robot state frozen / no /joint_states for 0.3 s (reflex? communication_constraints_violation?)")
+        p, *_ = ee()
+        lag = float(np.linalg.norm(p - s["sp"]))
+        # sustained only: Isaac (cam3mm, 6 runs) had the pusher > 40 mm behind the plan in 0.9 % of samples (max 78 mm,
+        # replan jumps; median 2.6 mm), a block / collision persists
+        if lag > a.max_lag:
+            s["lag_t"] = s["lag_t"] or tn
+            if tn - s["lag_t"] > a.max_lag_time:
+                raise Abort(f"pusher {lag * 1e3:.0f} mm from the set-point for {a.max_lag_time} s (blocked / collision?)")
+        else:
+            s["lag_t"] = None
+        f = float(np.linalg.norm(st["f_ext"]))
+        if f > a.max_force:
+            s["f_hi_t"] = s.get("f_hi_t") or tn
+            if tn - s["f_hi_t"] > 0.1:
+                raise Abort(f"external force {f:.1f} N > {a.max_force} N for 0.1 s")
+        else:
+            s["f_hi_t"] = None
+
+    def publish(target, v, R_des, integral, mode_code=-1):
+        tn = time.monotonic()
+        dt = min(max(tn - s["t_pub"], 1e-4), 0.05)
+        s["t_pub"] = tn
+        tgt = clip_sp(target)
+        step = tgt - s["sp"]
+        n = float(np.linalg.norm(step))
+        lim = a.max_speed * dt
+        if n > lim:
+            step *= lim / n
+        s["sp"] = s["sp"] + step
+        vv_ = np.asarray(v, float)
+        if np.linalg.norm(vv_) > a.max_speed:
+            vv_ = vv_ * a.max_speed / np.linalg.norm(vv_)
+        _, _, _, dp, dR = ee()
+        tcp_true = s["sp"] - R_des[:, 2] * a.pusher_offset
+        tcp_cmd, R_cmd = tcp_true + dp, dR @ R_des
+        m_ = MpcCommand()
+        m_.header.stamp = node.get_clock().now().to_msg()
+        m_.pose.position.x, m_.pose.position.y, m_.pose.position.z = (float(c) for c in tcp_cmd)
+        qx, qy, qz, qw = mat_to_quat(R_cmd)
+        m_.pose.orientation.x, m_.pose.orientation.y, m_.pose.orientation.z, m_.pose.orientation.w = qx, qy, qz, qw
+        m_.twist.linear.x, m_.twist.linear.y, m_.twist.linear.z = (float(c) for c in vv_)
+        m_.stiffness = [0.0] * 6
+        m_.damping = [0.0] * 6
+        m_.integral_enabled = bool(integral)
+        pub.publish(m_)
+        p, *_ = ee()
+        rec.append([tn - t_start, *p, *s["sp"], *tgt, *st["f_ext"], mode_code])
+
+    def move_to(p1, R1, speed=0.06, settle=0.8):
+        """min-jerk set-point line to p1 (true pusher centre, base frame) + slerp to R1, integral on."""
+        p_, _, R_, *_ = ee()
+        p_a, q_a, q_b = s["sp"].copy(), mat_to_quat(R_), mat_to_quat(R1)
+        T = max(1.5, float(np.linalg.norm(np.asarray(p1) - p_a)) / speed * 1.875)   # min-jerk peak = 1.875 x mean
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < T + settle:
+            spin(0.004)
+            check()
+            u = min(1.0, (time.monotonic() - t0) / T)
+            h = 10 * u ** 3 - 15 * u ** 4 + 6 * u ** 5
+            publish(p_a + (np.asarray(p1) - p_a) * h, np.zeros(3), quat_to_R(slerp(q_a, q_b, h)), True)
+
+    def quat_to_R(qd):
+        xq, yq, zq, wq = qd
+        return np.array([[1 - 2 * (yq * yq + zq * zq), 2 * (xq * yq - zq * wq), 2 * (xq * zq + yq * wq)],
+                         [2 * (xq * yq + zq * wq), 1 - 2 * (xq * xq + zq * zq), 2 * (yq * zq - xq * wq)],
+                         [2 * (xq * zq - yq * wq), 2 * (yq * zq + xq * wq), 1 - 2 * (xq * xq + yq * yq)]])
+
+    def lift_and_hold(reason):
+        """abort / end: pusher 5 cm up (if the robot still moves), hold 1 s."""
+        s["aborting"] = True
+        if reason and st["mode"] in (None, 2):
+            try:
+                p_, _, R_, *_ = ee()
+                s["sp"] = p_.copy()
+                t0 = time.monotonic()
+                while time.monotonic() - t0 < 1.5:
+                    spin(0.004)
+                    publish(p_ + [0, 0, 0.05 * min(1.0, (time.monotonic() - t0) / 1.0)], np.zeros(3), R_, True)
+            except Exception as e:  # noqa: BLE001
+                print(f"push_c3plus_real: lift failed: {e}", flush=True)
+
+    t_start = time.monotonic()
+    log_fh = open(os.path.join(a.out, "log.jsonl"), "w")
+    tj = {kk: [] for kk in ("t", "goal", "t_goal", "obj", "yaw", "ee", "sp", "pd", "mode", "pos_err", "ang_err", "psi",
+                            "q", "track_age", "f_ext")}
+    obs = None
+    try:
+        # start-up guard: holding the current pose must not move the arm (EE frame / offset mapping mismatch)
+        _, _, R0, *_ = ee()
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < 1.0:
+            spin(0.004)
+            publish(p_now, np.zeros(3), R0, True)
+        jump = float(np.linalg.norm(ee()[0] - p_now))
+        print(f"push_c3plus_real: start-up hold: arm moved {jump * 1e3:.1f} mm", flush=True)
+        if jump > 0.003:
+            raise Abort(f"arm moved {jump * 1e3:.1f} mm when the hold started: EE frame / joint-offset mapping wrong "
+                        f"(--ee-profile must be the active Desk profile)")
+        s["watch"] = True
+
+        psi0 = float(np.arctan2(R0[1, 0], R0[0, 0]))
+        u_ = box_xy / max(np.linalg.norm(box_xy), 1e-6)
+        start = np.r_[box_xy - a.start_back * u_, table_z + a.start_z]
+        psi = face_yaw(box_xy, box_yaw, start[:2], psi0)
+        # up first (never sweep low over the table), then over to the start pose
+        p_, *_ = ee()
+        move_to(np.r_[p_[:2], max(p_[2], start[2])], R_yaw(psi))
+        move_to(start, R_yaw(psi))
+        p_, *_ = ee()
+        print(f"push_c3plus_real: at start {np.round(p_, 4).tolist()} (target {np.round(start, 4).tolist()}), hand yaw "
+              f"{np.degrees(psi):.0f} deg", flush=True)
+        if a.mode == "hold":
+            t0 = time.monotonic()
+            while time.monotonic() - t0 < 5.0:
+                spin(0.004)
+                check()
+                publish(start, np.zeros(3), R_yaw(psi), True)
+            out["hold"] = dict(err_mm=float(1e3 * np.linalg.norm(ee()[0] - start)))
+            print(f"push_c3plus_real: hold error {out['hold']['err_mm']:.1f} mm", flush=True)
+            lift_and_hold("end")
+            log_fh.close()
+            np.save(os.path.join(a.out, "rec.npy"), np.array(rec))
+            return finish(0)
+
+        # ---- planner (solver in a spawned process, as in Isaac)
+        cfg = dict(object=a.object, mass=a.mass, mu_ee=a.mu_ee, mu_ground=a.mu_ground, ee_radius=a.ee_radius, N=a.N,
+                   admm=a.admm, samples=a.samples, seed=a.seed, g_scale=a.g_scale, over=over, aware=False, route=False,
+                   route_mode="pose", multi=0, table_z=table_z)
+        pool = cf.ProcessPoolExecutor(max_workers=1, mp_context=mp.get_context("spawn"), initializer=w_init,
+                                      initargs=(cfg,))
+        # the probe has been subscribed since start (a new PerceptionSource has no tracks yet: track age inf -> abort)
+        obs = probe
+        obs.reset(None, box_xy, box_yaw)
+        obs.sel = sel
+
+        def state():
+            p, v, _, _, _ = ee()
+            po, qo, lo_, ao = obs.update()
+            x = np.zeros(19)
+            x[0:3] = p - [0, 0, table_z]
+            x[3:7] = qo
+            x[7:10] = np.asarray(po) - [0, 0, table_z]
+            x[10:13] = v
+            x[13:16] = ao
+            x[16:19] = lo_
+            return x
+
+        def track_age():
+            t_ = obs.tracks.get(obs.sel)
+            return np.inf if t_ is None else time.time() - t_[5]
+
+        gi = 0
+        pool.submit(w_reset_goal, *goals[0]).result()
+        t_goal0 = time.monotonic()
+        fut, fut_t, last_solve = None, None, None
+        x = state()
+        cmd = dict(mode="hold", t=np.array([time.monotonic()]), p=x[IPE][None].copy(), f=np.zeros((1, 3)))
+        psi_pending, held = None, False
+        next_solve = next_pub = next_tj = time.monotonic()
+        while gi < len(goals):
+            rclpy.spin_once(node, timeout_sec=0.0005)
+            t = time.monotonic()
+            check()
+            x = state()
+            age = track_age()
+            if age > a.perc_abort:
+                raise Abort(f"box track lost for {age:.1f} s")
+            bxy = x[IPO][:2]
+            if not (region[0] - 0.03 <= bxy[0] <= region[1] + 0.03 and region[2] - 0.03 <= bxy[1] <= region[3] + 0.03):
+                raise Abort(f"box at {np.round(bxy, 3).tolist()} left the region")
+            if age > a.perc_hold and not held:          # stale box: freeze the pusher where it is, no new solves
+                held = True
+                cmd = dict(mode="hold", t=np.array([t]), p=x[IPE][None].copy(), f=np.zeros((1, 3)))
+                print(f"push_c3plus_real: box track {age:.1f} s old: holding", flush=True)
+            elif age <= a.perc_hold and held:
+                held = False
+            if fut is not None and fut.done():
+                r = fut.result()
+                last_solve, fut = t - fut_t, None
+                if r["at_goal"] or t - t_goal0 > a.timeout:
+                    okg = bool(r["at_goal"])
+                    out["results"].append(dict(goal=gi, success=okg, time=t - t_goal0, pos_err=r["pos_err"],
+                                               ang_err=r["ang_err"], target=[*goals[gi][0].tolist(), goals[gi][1]]))
+                    print(f"push_c3plus_real: goal {gi} {'reached' if okg else 'TIMEOUT'} in {t - t_goal0:.1f} s, err "
+                          f"{r['pos_err'] * 1e3:.1f} mm / {np.degrees(r['ang_err']):.1f} deg (camera)", flush=True)
+                    gi += 1
+                    if gi >= len(goals):
+                        break
+                    pool.submit(w_reset_goal, *goals[gi]).result()
+                    t_goal0, last_solve, next_solve = time.monotonic(), None, time.monotonic()
+                elif not held:
+                    cmd = r
+                    if r["mode"] == "repos" and r["repos_target"] is not None:
+                        psi_new = face_yaw(x[IPO][:2], yaw_of(x[IQ]), r["repos_target"][:2], psi0)
+                        if abs(wrap(psi_new - psi)) > np.radians(2):
+                            psi_pending = psi_new
+                    log_fh.write(json.dumps(dict(t=fut_t - t_start, goal=gi, mode=r["mode"], pos_err=r["pos_err"],
+                                                 ang_err=r["ang_err"], wall_ms=r["wall_ms"], solve=last_solve,
+                                                 reason=r["reason"], curr=r["curr"], best=r["best"], psi=psi,
+                                                 track_age=age)) + "\n")
+            if fut is None and t >= next_solve and not held:
+                fut, fut_t = pool.submit(w_cycle, x, t, last_solve), t
+                next_solve = t + a.period
+            if t >= next_pub:
+                p, v = interp(cmd, t)
+                if psi_pending is not None and x[IPE][2] > z_push + a.yaw_air:
+                    psi, psi_pending = psi_pending, None
+                mc = {"c3": 0, "repos": 1}.get(cmd["mode"], -1)
+                publish(np.asarray(p) + [0, 0, table_z], v, R_yaw(psi), cmd["mode"] == "hold", mc)
+                next_pub = max(next_pub + 1.0 / a.cmd_rate, t)
+                if t >= next_tj:
+                    g, gyaw = goals[gi]
+                    for kk, val in (("t", t - t_start), ("goal", gi), ("t_goal", t - t_goal0), ("obj", x[IPO].copy()),
+                                    ("yaw", float(yaw_of(x[IQ]))), ("ee", x[IPE].copy()), ("sp", s["sp"] - [0, 0, table_z]),
+                                    ("pd", np.asarray(p, float)), ("mode", mc),
+                                    ("pos_err", float(np.linalg.norm(x[IPO][:2] - g))),
+                                    ("ang_err", float(abs(wrap(yaw_of(x[IQ]) - gyaw)))), ("psi", psi),
+                                    ("q", st["q"].copy()), ("track_age", min(age, 99.0)), ("f_ext", st["f_ext"].copy())):
+                        tj[kk].append(val)
+                    next_tj = t + 0.05
+        lift_and_hold("end")
+        code = 0
+    except (Abort, KeyboardInterrupt) as e:
+        msg = str(e) if isinstance(e, Abort) else "Ctrl-C"
+        print(f"push_c3plus_real: ABORT: {msg}", flush=True)
+        out["aborted"] = msg
+        lift_and_hold(msg)
+        code = 2
+    log_fh.close()
+    np.savez(os.path.join(a.out, "traj.npz"), **{kk: np.array(v) for kk, v in tj.items()})
+    np.save(os.path.join(a.out, "rec.npy"), np.array(rec))
+    if obs is not None:
+        out["perception"] = obs.stats
+    n_ok = sum(r["success"] for r in out["results"])
+    print(f"SUMMARY real c3plus box: {n_ok}/{len(goals)} goals ({len(out['results'])} attempted)"
+          f"{', ABORTED: ' + out['aborted'] if out['aborted'] else ''} -> {a.out}", flush=True)
+    return finish(code)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

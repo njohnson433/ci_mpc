@@ -5,6 +5,38 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-16 real-robot runner for camera-fed C3+ box pushing (push_c3plus_real.py), not yet on the robot
+- **New:** `scripts/real/push_c3plus_real.py` (planner / PerceptionSource / interp / face_yaw imported unchanged from the
+  Isaac runner; wall clock; box pose from the ZED tracker only, also for at-goal), `scripts/real/fake_push_robot.py` (fake
+  FR3 with the true joint offsets + quasi-static box + ZED depth ray-cast), `mpc_free_space_session.sh c3push` (home,
+  gripper closed, zed_publisher, runner; modes perceive / hold / push), `scripts/real/controller_configs/
+  real_robot_controllers_push.yaml` (real config + posture spring 20, critical nullspace damping as Isaac P20, UNTESTED on
+  the arm), `ci_mpc_perception/config/push_cams_real.yaml` (ZED at its real base pose), `objects.make_object("box:LxWxH")`.
+- **ZED publisher QoS bug:** zed_publisher.py published depth best-effort; object_tracker subscribes RELIABLE, an
+  incompatible pair (the tracker would have received nothing). Now RELIABLE depth 2: 13.4 Hz delivered at 1280x720 (age
+  138 ms med), 11.8 Hz at `--decimate 2` 640x360 (age 50 ms, default; tracker stride 1 = 640x360 points vs the sim's 480x270).
+- **The ZED has moved since its 11-13 calibration.** Live image vs boardcal_1721/1738 HD720 frames: 123 px vertical / 36 px
+  horizontal shift (~7 deg pitch, 2 deg yaw); with the 1721 pose the table comes out tilted ~7 deg, 9-16 cm high. The
+  runner now refuses to start unless the ZED sees a flat table (tilt < 1 deg) at z 0.01 +- 0.02 in the push region.
+  src-9b is running zedcal x3-4 (HD720, all placements) on 2026-11-16; the result replaces the pose in push_cams_real.yaml.
+- **Joint offsets matter for pushing:** nominal vs corrected (src-5d offsets) pusher position differ by ~7 mm at home
+  ([-1.7, -6.7, 3.1] mm). The planner uses FK(q + offsets) (the ZED calibration frame); commands are mapped back to the
+  controller's nominal model. Fake test: the true pusher reached the commanded start within 0.1 mm.
+- Safety: set-points clipped (region +- 10 cm, reach 0.25-0.80 m, pusher centre >= table + 12 mm) and rate-limited to 0.2 m/s;
+  abort (lift 5 cm, hold) on robot mode != Move / state frozen 0.3 s, pusher > 40 mm behind the set-point for 0.25 s
+  (instant trips would false-alarm: Isaac cam3mm had > 40 mm in 0.9 % of samples, replan jumps), |O_F_ext_hat_K| > 25 N for
+  0.1 s, box track > 6 s old (hold after 1 s) or out of the region, Ctrl-C. repos_speed 0.10 (sim 0.18); z_push = box H/2
+  clipped to [14.8, 31] mm.
+- Fake tests (domain 78): perceive OK (table 10.3 vs 10.0 mm, box 0.8 mm / 0.0 deg off, size 101x100 for 100x100); hold
+  OK; push NOT yet passed: 1st run aborted at once (new PerceptionSource had no messages yet -> track age inf; fixed by
+  reusing the probe), 2nd / 3rd aborted on the lag check during the first C3 approach (the fake's IK lagged 30-40 mm; it was
+  running at ~2700 % CPU from threaded BLAS). That load caused **communication_constraints_violation reflexes on src-9b's
+  real zedcal run (09:46)**; tests stopped. Fix: OMP/OPENBLAS/MKL = 1 set at the top of both scripts (inherited by the solver
+  process), and the lag abort now needs 0.25 s persistence. Rerun the fake push test only when no robot session runs.
+- **Where to resume:** (1) after src-9b's zedcal: new ZED pose -> push_cams_real.yaml; (2) fake push test with capped
+  threads (taskset), no robot session in parallel; (3) user: Desk profile v2 active, real box L x W x H + mass, clear
+  table; (4) robot: c3push --mode perceive, --mode hold (posture-spring config hold test), then single --goal-rel pushes.
+
 ### 2026-11-14 real ZED 2i depth noise (HD720, static scene: table + robot, 60 frames; scripts/zed_depth_noise.py)
 | depth mode | range m | temporal std Z mm | sigma_d temporal px | spatial plane residual (single frame) |
 |---|---|---|---|---|

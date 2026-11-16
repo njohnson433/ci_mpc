@@ -31,6 +31,10 @@ class ObjectSpec:
 
 
 def make_object(kind: str, mass: float = 0.4) -> ObjectSpec:
+    if kind.startswith("box:"):
+        # measured box, "box:LxWxH" full extents in metres (real FR3 runner, 2026-11-16), e.g. box:0.10x0.10x0.06
+        L, W, H = (float(v) for v in kind[4:].split("x"))
+        return ObjectSpec("box", [Part("box", (L / 2, W / 2, H / 2))], mass=mass)
     if kind == "box":
         return ObjectSpec("box", [Part("box", (0.05, 0.05, 0.03))], mass=mass)
     if kind == "rect":
