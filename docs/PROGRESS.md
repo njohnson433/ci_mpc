@@ -1767,6 +1767,16 @@ Read this before starting work (and before re-investigating something "new").
   every sized track, fit the top face from the points inside its PREDICTED footprint + 8 mm (below the gate's top bound)
   before clustering the rest. Offline on 1244's ZED dumps with the hand at the start pose (cluster fits: none in 5 of 8
   frames): 8/8 recovered, centre 2.7 mm med / 4.0 max off, no oversize (15 mm margin: 6.2 / 8.2 mm, 2 oversize).
+- **c3push_1311 (push, depth-only Geminis + wrist fusion + contact + roi_fit): the cube was pushed the full +10 cm**
+  (y -0.101 -> +0.010 in ~12 s, track age <= 0.5 s through contact, 169 contact updates), then ~50 s of fine correction within
+  ~1 cm of the goal (tol 5 mm) with 5 stale-track retreats, then a communication reflex at +87 s. Link: perfect most of the
+  run; bad stretches at +51 s (39 samples, min 0.74) and +87-90 s (1046 samples, min 0.25), both during fast JOINT 7
+  rotations (0.6-0.85 rad/s); no USB errors in the kernel log (the UVC re-enumeration at 13:13:18 is the driver release at
+  session end). Summary of the day: no Geminis -> link 1.000 in every run; Geminis colour + SW registration -> severe drops
+  while moving; depth-only -> mostly 1.000 but drops with fast j7 rotation. Hypothesis (unconfirmed): the Gemini USB cables
+  flexing / twisting across j7 (or picking up drive noise) -> hardware check (routing, strain relief, shielding, active
+  cables). Until then: push WITHOUT the Geminis (contact_push + roi_fit cover the ZED gaps). Near-goal dithering: separate
+  issue (5 mm tolerance vs ~5-10 mm estimate noise in contact, solve time 162 ms vs 70 ms period; src-59 on the solver).
 - **Next:** add back one group at a time onto v4: v5_m_fric (hybrid friction), v6_m_integ (3000 integral set),
   v7_m_nsdamp (2.0), v8_m_offset (joint offset), v9_m_rotdamp (0.65 / 0.5).
 
