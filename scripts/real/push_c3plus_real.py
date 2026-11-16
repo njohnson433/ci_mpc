@@ -88,6 +88,9 @@ def parse_args():
     ap.add_argument("--repos-speed", type=float, default=0.10, help="planner repositioning speed [m/s] (sim 0.18)")
     ap.add_argument("--period", type=float, default=0.07, help="replanning period [s]")
     ap.add_argument("--cmd-rate", type=float, default=200.0, help="set-point rate [Hz]")
+    ap.add_argument("--fixed-gains", default="", help="mpc yaml (e.g. ci_mpc_planner/config/mpc_real.yaml): send its fixed "
+                    "stiffness / damping in every command, as the 2026-10-29 pushes (arm_id_real.py: D 337/214/231/6.4/11.2/"
+                    "6.7) did; default: zeros = the controller's own K and pose-dependent critical D")
     ap.add_argument("--move-speed", type=float, default=0.03, help="move_to peak set-point speed [m/s]. 0.06 (old default) "
                     "drove j2/j4/j6 to 0.4 rad/s on the 37 cm descent to the start and excited a 37-40 Hz buzz (1.3-2.0 Nm "
                     "rms tau_d) with ANY controller config (v0 / v4 / v4 + ff, c3push_1102/1105/1107); it grows with joint "
@@ -133,6 +136,16 @@ def parse_args():
 
 def main():
     a = parse_args()
+    FIXED_K, FIXED_D = [0.0] * 6, [0.0] * 6
+    if a.fixed_gains:
+        for line in open(a.fixed_gains):
+            t_ = line.strip()
+            if t_.startswith("stiffness:"):
+                FIXED_K = [float(v) for v in json.loads(t_.split(":", 1)[1].split("#")[0])]
+            elif t_.startswith("damping:"):
+                FIXED_D = [float(v) for v in json.loads(t_.split(":", 1)[1].split("#")[0])]
+        assert len(FIXED_K) == 6 and len(FIXED_D) == 6 and any(FIXED_D), f"stiffness / damping not found in {a.fixed_gains}"
+        print(f"push_c3plus_real: fixed gains from {a.fixed_gains}: K {FIXED_K} D {FIXED_D}", flush=True)
     os.makedirs(a.out, exist_ok=True)
     region = [float(v) for v in a.region.split(",")]
     reach = [float(v) for v in a.reach.split(",")]
@@ -474,8 +487,8 @@ def main():
         qx, qy, qz, qw = mat_to_quat(R_cmd)
         m_.pose.orientation.x, m_.pose.orientation.y, m_.pose.orientation.z, m_.pose.orientation.w = qx, qy, qz, qw
         m_.twist.linear.x, m_.twist.linear.y, m_.twist.linear.z = (float(c) for c in vv_)
-        m_.stiffness = [0.0] * 6
-        m_.damping = [0.0] * 6
+        m_.stiffness = FIXED_K
+        m_.damping = FIXED_D
         m_.integral_enabled = bool(integral)
         pub.publish(m_)
         p, *_ = ee()

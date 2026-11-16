@@ -1512,6 +1512,10 @@ Read this before starting work (and before re-investigating something "new").
   commanded D) shows the same thing scaled by joint speed: 0.1-0.9 Nm at <= 0.21 rad/s, 2.0/2.5/1.6 at 0.33 rad/s
   (return move). The new runner's single 37 cm descent at 0.06 m/s to a folded start (x 0.33, q4 -2.93) is just faster.
   -> `--move-speed` default 0.03 m/s (joint speed ~0.2 rad/s). Mechanism of the 37-40 Hz mode itself still open.
+- **c3push_1111 (--move-speed 0.03 + ff):** max |dq| 0.23 (was 0.40), peak hf tau_d j2/j4/j6 0.65/1.41/0.86 Nm (was
+  2.9/3.6/3.1); still 2-3x push_1815 at the same joint speed (~0.17 rad/s: 0.4-0.55 Nm). Remaining runner differences
+  vs 10-29: pose-dependent controller D (runner sends zeros) vs fixed commanded D 337/214/231/6.4/11.2/6.7, integral on vs
+  off, folded start pose. New flag `--fixed-gains ci_mpc_planner/config/mpc_real.yaml` tests the D difference alone.
 - **Next:** add back one group at a time onto v4: v5_m_fric (hybrid friction), v6_m_integ (3000 integral set),
   v7_m_nsdamp (2.0), v8_m_offset (joint offset), v9_m_rotdamp (0.65 / 0.5).
 
