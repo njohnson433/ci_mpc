@@ -211,6 +211,8 @@ def main():
 
     def on_rs(m):
         st["mode"] = m.robot_mode
+        st["f_t_ee"] = np.array([m.f_t_ee.pose.position.x, m.f_t_ee.pose.position.y, m.f_t_ee.pose.position.z])
+        st["m_ee"] = m.inertia_ee.inertia.m
         w = m.o_f_ext_hat_k.wrench.force
         st["f_ext"] = np.array([w.x, w.y, w.z])
 
@@ -242,6 +244,23 @@ def main():
         v = Jv[:3] + np.cross(w, R[:, 2] * a.pusher_offset)
         return p, v, R, Mn.translation - Mt.translation, Mn.rotation @ R.T
 
+    # the ACTIVE Desk end-effector profile, as the robot reports it (F_T_EE, EE mass), must be --ee-profile: the controller
+    # tracks its TCP and libfranka compensates its mass (wrong profile = every command off / the arm sags or lifts)
+    t0w = time.monotonic()
+    while "f_t_ee" not in st and FrankaRobotState is not None and time.monotonic() - t0w < 3.0:
+        spin(0.05)
+    prof_mass = json.load(open(a.ee_profile))["inertial"]["mass"]
+    if "f_t_ee" in st and np.any(st["f_t_ee"]):
+        d_t = float(np.linalg.norm(st["f_t_ee"] - F_T_EE.translation))
+        d_m = abs(st["m_ee"] - prof_mass)
+        print(f"push_c3plus_real: robot's active EE: TCP {np.round(st['f_t_ee'] * 1e3, 1).tolist()} mm, mass {st['m_ee']:.3f} kg "
+              f"(--ee-profile {os.path.basename(a.ee_profile)}: {np.round(F_T_EE.translation * 1e3, 1).tolist()} mm, "
+              f"{prof_mass:.3f} kg)", flush=True)
+        if d_t > 1e-3 or d_m > 0.02:
+            sys.exit(f"REFUSED: the Desk end-effector profile active on the robot is not {os.path.basename(a.ee_profile)} "
+                     f"(TCP off by {d_t * 1e3:.1f} mm, mass by {d_m:.3f} kg): activate it in Desk (Settings > End effector)")
+    else:
+        print("push_c3plus_real: WARNING robot state reports no EE frame (fake robot?): Desk profile not checked", flush=True)
     p_now, _, R_now, dp_mt, _ = ee()
     print(f"push_c3plus_real: pusher centre {np.round(p_now, 4).tolist()} m (joint offsets "
           f"{'on' if q_off.any() else 'off'}: nominal - corrected {np.round(dp_mt * 1e3, 1).tolist()} mm), "
