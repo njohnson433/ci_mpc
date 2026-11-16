@@ -1872,6 +1872,13 @@ Read this before starting work (and before re-investigating something "new").
   kind of glitch in c3push_1319 at 45 s. Fix: a fit within 7 cm of the LOW pusher (z < box top + 5 cm) may only update a
   track whose predicted footprint contains it: no widened gate, no re-seat, no spawn. Offline: phantom 8 cm off rejected,
   real cube moves of 0.8 / 2.3 cm under the hand still tracked.
+- **zedcal_1358 (ZEDCAL_REFIT for camera_2):** aborted at pose 8 "no fresh frame from camera_2" (driver stalled, no USB error
+  in the kernel log; only a colour-queue overflow warning early). Offline refit with zedcal_1016 / 1026 / 1032 + the 8 camera_2
+  poses of 1358 (hand-eye + joint offsets, each placement held out): camera_1 vs camera_2 rms 0.32-0.81 mm, ZED vs wrist
+  0.46-1.61 mm (1358 held out: 0.78 mm). The refit differs from the saved calibration by 0.2 / 0.5 mm, 0.06 deg, joint
+  offsets ~1 mrad -> NOT installed (equivalent). So camera_2's 8-9 mm cube offset (both depth modes) is not its hand-eye:
+  camera_2 depth bias or a viewpoint effect of the check. camera_2 is also the camera that stalls -> prime suspect for the
+  Gemini link drops. New: GEMINI_CAMS=camera_1 (session) + --wrist-cams camera_1 (runner) to test the link with camera_1 alone.
 - **Next:** add back one group at a time onto v4: v5_m_fric (hybrid friction), v6_m_integ (3000 integral set),
   v7_m_nsdamp (2.0), v8_m_offset (joint offset), v9_m_rotdamp (0.65 / 0.5).
 
