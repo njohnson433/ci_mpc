@@ -2,7 +2,8 @@
 # Same as push_cams_sim_zedreal.yaml but the ZED at its REAL base-frame pose (no +0.19 sim-table shift). The tracker runs
 # on the ZED only (cameras:=[zed]); the wrist entries stay so the mount / hand masking match the sim.
 # ZED pose: src-9b zedcal_1032/zed_static_camera.yaml (2026-11-16 10:35, HD720 = the tracker's resolution, 3 board
-# placements, wrist chain with joint offsets; reprojection 0.51 px, hold-out in-plane bias 1.05 / 2.02 / 3.25 mm). The
+# placements; RE-FIT ~10:55 with the re-fitted wrist hand-eye + joint offsets (commit 83e5449): reprojection 0.31 px,
+# hold-out in-plane bias 0.3 / 1.4 / 0.8 mm; the first fit is zed_static_camera.pre_refit.yaml). The
 # ZED had moved since the 11-13 boardcal_1721 pose (~7 deg). The tracker gets HD720 decimated to 640x360
 # (scripts/real/zed_publisher.py, intrinsics from camera_info). RECALIBRATE (zedcal) whenever the ZED is touched.
 mount:
@@ -47,9 +48,9 @@ static_cameras:
     # REAL ZED pose in the robot base frame (zedcal_1032, HD720); real table top ~ base z +0.01, i.e. the ZED ~0.48 m
     # above the table, optical axis ~24 deg below horizontal, looking at the robot.
     T_base_optical:
-      - [-0.494242,  0.378526, -0.782587, 1.109181]
-      - [ 0.868128,  0.167698, -0.467152, 0.443315]
-      - [-0.045591, -0.910272, -0.411493, 0.489966]
+      - [-0.503976,  0.375796, -0.777680, 1.102647]
+      - [ 0.862415,  0.169522, -0.476972, 0.450468]
+      - [-0.047411, -0.911065, -0.409527, 0.481621]
       - [ 0.0, 0.0, 0.0, 1.0]
     width: 640               # what zed_publisher.py --decimate 2 publishes (the tracker uses camera_info)
     height: 360

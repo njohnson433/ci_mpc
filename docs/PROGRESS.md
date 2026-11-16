@@ -75,8 +75,13 @@ Read this before starting work (and before re-investigating something "new").
   Set-point lag med 0.5 / p99 16 / max 23 mm (no abort); track never lost. CPU ~2.7 cores total (was ~27), solver 95 %,
   fake 89 %, runner 57 %, tracker 31 %. The fake has no arm occlusion and quasi-static physics: this validates plumbing,
   frames, offset mapping and safety logic, not pushing performance.
+- **10:55 src-9b re-fit** wrist hand-eye + joint offsets on today's 3 placements (83e5449) and recomputed the ZED pose (t
+  1.1026, 0.4505, 0.4816; 0.31 px; hold-out 0.3 / 1.4 / 0.8 mm) -> push_cams_real.yaml. Re-check: depth ratio 0.9783
+  (was 0.9789: pose-independent, scale kept 1.0215); board surface (image geometry) +9.7 mm; table (scaled depth)
+  +2.6..5.9 mm off the board, ~0.4 deg tilt -> runner --table-z-expect 0.004 (+-0.02). The runner reads the new joint
+  offsets from wrist_gemini_handeye.yaml at start.
 - **Where to resume:** (1) user: Desk profile v2 active, real box L x W x H + mass, board off the table; (2) robot:
-  c3push --mode perceive (table should read ~+0.010 flat; box size vs --object), --mode hold (first run of the posture-spring
+  c3push --mode perceive (table should read ~+0.004 flat; box size vs --object), --mode hold (first run of the posture-spring
   config on the arm), then single short --goal-rel pushes; (3) box-at-known-pose check of the ZED depth scale.
 
 ### 2026-11-14 real ZED 2i depth noise (HD720, static scene: table + robot, 60 frames; scripts/zed_depth_noise.py)

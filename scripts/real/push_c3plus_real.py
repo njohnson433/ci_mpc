@@ -95,8 +95,9 @@ def parse_args():
     # workspace / perception
     ap.add_argument("--region", default="0.30,0.70,-0.30,0.30", help="x0,x1,y0,y1: where the box may be / go [m]")
     ap.add_argument("--table-z", default="auto", help="table top in base z [m], or auto (from the ZED)")
-    ap.add_argument("--table-z-expect", type=float, default=0.01, help="auto: refuse if the ZED table is not within "
-                    "--table-z-tol of this (src-5d: real table top ~ base z +0.01)")
+    ap.add_argument("--table-z-expect", type=float, default=0.004, help="auto: refuse if the ZED table is not within "
+                    "--table-z-tol of this (zedcal_1032 refit pose + depth scale, 2026-11-16: table +2.6..5.9 mm, the "
+                    "checkerboard surface +9.7 mm from image geometry; the 11-13 chain said ~+0.01)")
     ap.add_argument("--table-z-tol", type=float, default=0.02)
     ap.add_argument("--table-tilt-max", type=float, default=1.0, help="auto: refuse above this table tilt [deg]")
     ap.add_argument("--camera-config", default=os.path.join(ROOT, "ci_mpc_perception", "config", "push_cams_real.yaml"))
