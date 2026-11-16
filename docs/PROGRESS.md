@@ -1615,6 +1615,13 @@ Read this before starting work (and before re-investigating something "new").
   joint offsets; runner passes them, 89a9156). Second finding: the planner's hand-yaw changes arrive as 25-70 deg steps
   and were sent unlimited -> joint 7 at up to 3.9 rad/s (limit 2.6), 37 Hz buzz back at 3.4 Nm hf tau_d j4 (38-56 s).
   Fix: --max-rot-speed 0.6 rad/s orientation rate limit in publish() (shortest-path axis-angle steps; unit-tested).
+- **c3push_1202 (goal-rel 0,0.10,0; all safeguards + tracker fixes d8f1eb1 / 6d3f7f1): first real C3+ push that moved
+  the cube as planned**: y -0.098 -> +0.010 (goal +0.002, 8 mm off at the end, tol 5 mm), no reflex, max lag 9.0 mm (median
+  2.4), max f_ext 6.5 N, pusher >= 22.6 mm above the table. Abort "box track lost 6 s" = hand occluding the ZED (pusher
+  ended on the ZED side of the cube) + freeze-on-stale. Fix: --retreat-z 0.13 (stale track: lift to table + 13 cm at
+  0.8 x the z limit, move to the start side of the last box estimate at 0.08 m/s, resume when fresh; perc_abort counts
+  after the retreat). Open: hf tau_d still 1.0-1.9 Nm (j4) at 0.2-0.5 rad/s in the planner phase (38-54 s) vs <= 0.24 on
+  the descent -> look at what the planner commands there (contact? repos with z / yaw?).
 - **Next:** add back one group at a time onto v4: v5_m_fric (hybrid friction), v6_m_integ (3000 integral set),
   v7_m_nsdamp (2.0), v8_m_offset (joint offset), v9_m_rotdamp (0.65 / 0.5).
 

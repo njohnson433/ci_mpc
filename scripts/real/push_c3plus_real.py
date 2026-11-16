@@ -122,7 +122,11 @@ def parse_args():
     ap.add_argument("--box-hint", default="", help="x,y: pick the track nearest this if several are on the table")
     ap.add_argument("--perceive-time", type=float, default=20.0)
     ap.add_argument("--perc-hold", type=float, default=1.0, help="box track older than this -> hold the pusher [s]")
-    ap.add_argument("--perc-abort", type=float, default=6.0, help="box track older than this -> abort [s]")
+    ap.add_argument("--perc-abort", type=float, default=6.0, help="box track older than this AFTER the retreat -> abort [s]")
+    ap.add_argument("--retreat-z", type=float, default=0.13, help="stale box track: lift the pusher to table + this, then "
+                    "move it to the start side of the last box estimate (--start-back along the radial), out of the ZED's "
+                    "line of sight; <= 0 = old behaviour (freeze in place). c3push_1202: the pusher ended on the ZED side of "
+                    "the cube and freezing there kept the hand in the line of sight until the 6 s abort (src-3f/af)")
     # robot / frames
     ap.add_argument("--urdf", default=os.path.expanduser("~/ci_mpc_assets/fr3_spacer3.urdf"))
     ap.add_argument("--ee-profile", default=os.path.join(HERE, "desk_ee_hand_2x_gemini_v2.endeffector-profile.json"))
@@ -676,7 +680,7 @@ def main():
         fut, fut_t, last_solve = None, None, None
         x = state()
         cmd = dict(mode="hold", t=np.array([time.monotonic()]), p=x[IPE][None].copy(), f=np.zeros((1, 3)))
-        psi_pending, held = None, False
+        psi_pending, held, retreat_T = None, False, 0.0
         next_solve = next_pub = next_tj = time.monotonic()
         while gi < len(goals):
             rclpy.spin_once(node, timeout_sec=0.0005)
@@ -684,15 +688,28 @@ def main():
             check()
             x = state()
             age = track_age()
-            if age > a.perc_abort:
+            if age > a.perc_abort + (retreat_T if held else 0.0):
                 raise Abort(f"box track lost for {age:.1f} s")
             bxy = x[IPO][:2]
             if not (region[0] - 0.03 <= bxy[0] <= region[1] + 0.03 and region[2] - 0.03 <= bxy[1] <= region[3] + 0.03):
                 raise Abort(f"box at {np.round(bxy, 3).tolist()} left the region")
-            if age > a.perc_hold and not held:          # stale box: freeze the pusher where it is, no new solves
+            if age > a.perc_hold and not held:          # stale box: no new solves; retreat out of the ZED's view
                 held = True
-                cmd = dict(mode="hold", t=np.array([t]), p=x[IPE][None].copy(), f=np.zeros((1, 3)))
-                print(f"push_c3plus_real: box track {age:.1f} s old: holding", flush=True)
+                p0_ = x[IPE].copy()
+                if a.retreat_z > 0:
+                    u_r = bxy / max(np.linalg.norm(bxy), 1e-6)
+                    p1_ = np.r_[p0_[:2], max(p0_[2], a.retreat_z)]
+                    p2_ = np.r_[bxy - a.start_back * u_r, p1_[2]]
+                    t1_ = t + max(0.2, (p1_[2] - p0_[2]) / (0.8 * a.max_speed_z))
+                    t2_ = t1_ + max(0.2, float(np.linalg.norm(p2_[:2] - p1_[:2])) / 0.08)
+                    cmd = dict(mode="hold", t=np.array([t, t1_, t2_]), p=np.stack([p0_, p1_, p2_]), f=np.zeros((3, 3)))
+                    retreat_T = t2_ - t
+                    print(f"push_c3plus_real: box track {age:.1f} s old: retreating out of the camera view to "
+                          f"{np.round(p2_, 3).tolist()} ({retreat_T:.1f} s)", flush=True)
+                else:
+                    cmd = dict(mode="hold", t=np.array([t]), p=p0_[None], f=np.zeros((1, 3)))
+                    retreat_T = 0.0
+                    print(f"push_c3plus_real: box track {age:.1f} s old: holding", flush=True)
             elif age <= a.perc_hold and held:
                 held = False
             if fut is not None and fut.done():
