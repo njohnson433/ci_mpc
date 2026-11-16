@@ -1855,6 +1855,15 @@ Read this before starting work (and before re-investigating something "new").
   after 3 s away (old: 6.2 mm in that scenario). r3 / r5 had good estimates (p95 2.5 / 3.9 mm) -> planner side; src-59's
   hypothesis for r5: cycle-counted planner params (progress_loops 16 = 1.6 s at 100 ms/cycle but 0.6 s at 36 ms) abandon
   pushes 3x sooner in wall time -> test eval_workers=4 + cp.progress_loops=45. All fake runs spend 66-70 % in repos.
+- **Fake set on 1f4ee2a (src-59):** s1 blind 4 s 1/1 16.5 s (freeze fix works: blind-push window est mean 3.7 / max 5.4 mm,
+  was 52 mm fresh-but-wrong); s2 blind-side mu 0 1/1 86.6 s (fine correction 15.3 s); s3 blind-side mu 0.4 (fake friction)
+  1/1 55.1 s, fine correction 6.2 s, 0 retreats; s4 mu 0.4 + eval_workers 4 + progress_loops 45 TIMEOUT 35.9 mm (third
+  pool failure in 3; also plan stays off the face, penetration median -1.6 mm -> planner timing at 36 ms/cycle, src-59).
+  **Regression in 1f4ee2a (s4, s2):** hold needed a freeze, freeze only at a contact->away transition -> untouched box
+  occluded by the approaching hand went stale (10x 3.3 s retreat loop); also contact() returned "coast" before "gap", so a
+  far pusher wasn't "away". Fix: freeze when a hold is first needed (camera lost while away; ref = last camera / contact,
+  max 0.6 s old), re-armed by each camera fit / contact; gap tested before coast. Offline (node logic): untouched +
+  occluded 5 s fresh & exact; blind push + lift-off exact (-0.0750); 1 s unanchored -> no hold (stale -> retreat).
 - **Next:** add back one group at a time onto v4: v5_m_fric (hybrid friction), v6_m_integ (3000 integral set),
   v7_m_nsdamp (2.0), v8_m_offset (joint offset), v9_m_rotdamp (0.65 / 0.5).
 

@@ -241,23 +241,29 @@ class ObjectTracker(Node):
             self._static_hold(tr, t, away=(why == "gap"))
 
     def _static_hold(self, tr, t, away):
-        """Pusher not touching the box: it cannot move. At the separation moment the track is frozen at its pose at the last
-        contact / camera time with zero velocity (Track.freeze: the KF had coasted on the push velocity, src-59 fake r2);
-        afterwards, while no camera sees it, zero-velocity holds at 10 Hz keep it fresh - but only if the freeze happened
-        (a track that drifted without contact or camera for > 0.3 s is never re-certified as fresh)."""
+        """Pusher not touching the box: it cannot move. When a hold is first needed (no camera fit for > 0.3 s while away),
+        the track is frozen at its pose at the last contact / camera time with zero velocity (Track.freeze; the KF had
+        coasted on the push velocity, src-59 fake r2), then zero-velocity holds at 10 Hz keep it fresh. A new camera fit
+        re-arms the freeze. If the freeze reference is > 0.6 s old the track is NOT held (a drifted estimate is never
+        re-certified) and goes stale -> the runner retreats. 1f4ee2a only froze at a contact->away transition, so an
+        untouched box occluded by an approaching hand went stale again (src-59 fake s4: 10 retreats in a 3.3 s loop)."""
         if not away:
             tr.away_since = None
+            tr.freeze_cam = None                 # contact: the next hold must freeze again (pose may have changed)
             return
         if getattr(tr, "away_since", None) is None:
             tr.away_since = t
-            tr.hold_ok = tr.freeze(t) or bool(getattr(tr, "frozen", False))
-            if tr.hold_ok:
-                self.n_freeze += 1
-        if getattr(tr, "hold_ok", False) and t - getattr(tr, "last_cam", tr.last_meas) > 0.3 and \
-                t - getattr(tr, "static_t", -1e9) >= 0.1 and tr.n_meas >= 3:
-            if tr.static_hold(t):
-                tr.static_t = t
-                self.n_static += 1
+        last_cam = getattr(tr, "last_cam", tr.last_meas)
+        if t - last_cam <= 0.3 or t - getattr(tr, "static_t", -1e9) < 0.1 or tr.n_meas < 3:
+            return
+        if getattr(tr, "freeze_cam", None) != last_cam:          # first hold since the last camera fit / contact
+            if not tr.freeze(t):
+                return
+            tr.freeze_cam = last_cam
+            self.n_freeze += 1
+        if tr.static_hold(t):
+            tr.static_t = t
+            self.n_static += 1
 
     def hand_pose(self, t):
         with self.js_lock:

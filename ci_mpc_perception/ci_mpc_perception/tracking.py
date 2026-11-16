@@ -293,13 +293,13 @@ class Track:
             self.x, self.P = self._apply(self.x, self.P, m)
             self.t = m[0]
 
-    def freeze(self, t):
+    def freeze(self, t, max_age=0.6):
         """Separation (src-59 fake r2, 4ac8830 bug): quasi-static pushing stops the box the moment contact ends, but the KF
         coasted on the push velocity (~25 mm/s) for the 0.5 s before static_hold started and then froze a pose 26 mm off as
         FRESH. Reset to the pose at the last contact / camera time with zero velocity, at time t. Returns False (nothing
         reset) if that reference is older than 0.3 s: a drifted estimate must not be re-certified."""
         t_ref = max(getattr(self, "last_cam", -1e9), getattr(self, "last_contact", -1e9))
-        if t - t_ref > 0.3 or t < self.t:
+        if t - t_ref > max_age or t < self.t:
             return False
         _, x_ref, P_ref = self.estimate(t_ref)
         _, x_now, P_now = self.estimate(t)
@@ -348,9 +348,9 @@ class Track:
             return "no_size"
         if t < self.t:
             return "late"
-        if t - max(getattr(self, "last_cam", self.last_meas), getattr(self, "static_ref", -1e9)) > coast:
-            return "coast"
-        # cheap pre-check on the committed state (no replay): far from the box -> "gap" (it ran at 50 Hz on every track)
+        # cheap pre-check on the committed state (no replay): far from the box -> "gap" (it ran at 50 Hz on every track).
+        # "gap" is tested BEFORE the coast limit: a far pusher reported as "coast" was not "away" for the static hold, so an
+        # occluded, untouched box went stale (src-59 fake s4, 1f4ee2a)
         if np.linalg.norm(np.asarray(p_xy, float) - self.x[:2]) > float(np.max(size)) + r + 0.05:
             return "gap"
         _, x, _ = self.estimate(t)
@@ -363,6 +363,8 @@ class Track:
         pen = half[k] + r - abs(loc[k])
         if pen <= -touch_tol:
             return "gap"                                   # not near the box (checked first: 'span' counts only near it)
+        if t - max(getattr(self, "last_cam", self.last_meas), getattr(self, "static_ref", -1e9)) > coast:
+            return "coast"
         if abs(loc[j]) > half[j] + span_tol * r:
             return "span"
         n = Rb[:, k] * (1.0 if loc[k] >= 0 else -1.0)     # outward normal of the touched face (towards the pusher)
