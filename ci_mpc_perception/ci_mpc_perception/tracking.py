@@ -102,7 +102,11 @@ def clusters(P, cell=0.004, min_points=40, close_iter=3):
 def fit_top(P, top_band=0.006, min_face=20):
     """Top-face rectangle: dict(center xy, yaw in [-45, 45) deg, extent (along yaw, across), top z, n) or None."""
     top = np.percentile(P[:, 2], 98)
-    face = P[P[:, 2] > top - top_band]
+    # +- band, not just "above top - band": stray points above the face (real ZED, c3push_1158: 9 of 530 cluster points at
+    # 70-100 mm over a 57 mm cube top while the hand was 12 cm away) stayed under the 98th percentile but all passed the
+    # one-sided test, and the min-area rectangle around them read 52 x 92 mm, centre 23 mm off -> gate / oversize lost the
+    # cube. Two-sided on that run: 44 x 52 mm, centre as from home. Isaac renders have no points above a face.
+    face = P[np.abs(P[:, 2] - top) < top_band]
     if len(face) < min_face:
         return None
     (cx, cy), (w, h), ang = cv2.minAreaRect((face[:, :2] * 1000.0).astype(np.float32))

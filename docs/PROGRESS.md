@@ -5,6 +5,18 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-16 ~12:05 cube lost near the hand: fit_top bug (one-sided top band), fixed
+- c3push_1154 (src-eb, robot): "box track lost for 6 s" after my first gate (ed3d925) dropped the cube's fits once the
+  hand was at the start pose 12 cm away. Gate changed to spawn-only (d8f1eb1): gate-failing fits update existing tracks,
+  cannot start one. Offline Tracker test: still not enough when the cube fits are distorted (old oversize rule).
+- c3push_1158 (user, --mode hold, PERC_DUMP_DIR clouds): cube fits 47-51 x 51 mm from home; from 16 s (arm down) 52 x 92 mm,
+  centre +23 mm in x (toward the ZED), 10 % pass the gate. Clouds: the cube cluster gains ~9 stray points at 70-100 mm
+  above it (edge artifacts with the arm in the background). **fit_top took the face as z > p98 - 6 mm with no upper bound**:
+  the strays (1.7 % < 2 %) did not move p98 but all joined the face; minAreaRect stretched to 92 mm. Fix: |z - p98| < 6 mm.
+  Same clouds: near-hand fits 43.8 x 52.5 mm, centre (0.4692, -0.0978) = as from home, 100 % pass; far fits unchanged.
+- Also seen: hand / arm parts at (0.45, 0.15) top 0.15 and fingertip blobs (0.32-0.34, -0.09) top 0.06-0.07, now only
+  spawn-gated (no tracks).
+
 ### 2026-11-16 ~11:50 c3push_1146: the planner chased the robot's own hand (tracker gate added)
 - Run (user, db98003 start-at-push-height): start OK (pusher 39.9 mm vs 37.8 target), cube pushed +3.5 cm in x, then
   ABORT "box left the region" at (0.264, -0.238). The ZED saw the real cube fine to the end ((0.497, -0.072), ~390 points).
