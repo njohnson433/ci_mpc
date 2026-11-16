@@ -30,6 +30,12 @@ Read this before starting work (and before re-investigating something "new").
   stale-track retreat (1411 42.6 s). 1315/1352 were fixed by src-eb (freeze / phantom guard).
 - Main push landing: <=11 mm (1410, 1319, 1408) or 23-29 mm with ~35 deg turn (1411, 1352). This does not set the
   total time on its own (1319 landed at 7 mm and still took 48 s more).
+- Friction from the logs: not identifiable. Cube-table friction is ~0.23 N (0.05 kg x g x 0.46). The O_F_ext observer
+  reads 1.2-2.9 N horizontally in free air (offset varies with pose) and 3.6-4.5 N in moving contact, so the
+  friction is ~10x below the observer's noise floor. The slide after release is ~0.2 mm. mu_ee (stick/slip of the
+  finger on the face) is only weakly observable, because the tracker places the box using the finger contact.
+  If measured later: tilt test (mu = tan angle, table surface and finger pad), then Isaac configs where the sim
+  friction differs from the planner model (all Isaac runs so far use PUSH_MU = model). Parked by the user 2026-11-16.
 - Levers to test (Isaac suite first, one at a time): start in repos / smaller start_back; progress window in seconds
   and/or a softer progress_drop when within ~2 cm; a lower repos height for small corrections; a face_margin to
   keep end-game samples off the corners; estimate smoothing while static.
