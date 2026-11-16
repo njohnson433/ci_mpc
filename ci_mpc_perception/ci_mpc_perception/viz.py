@@ -11,14 +11,18 @@
   /perception/viz/points_<cam> sensor_msgs/PointCloud2 (x y z float32, frame base), the object points left after the
                                table / hand / arm removal = what the fitter clusters; decimated to <= max_points, every
                                points_every-th frame of that camera.
+  /perception/dash             std_msgs/String, compact JSON of the same per frame (fits, rejected, tracks, camera
+                               position, <= 300 top-down object points every points_every-th frame) for the localhost
+                               dashboard (scripts/real/dashboard.py).
 Draw-only and cheap: the marker build is ~0.2 ms; the cloud is one tobytes(). Never raises into the tracker.
 """
+import json
 import math
 
 import numpy as np
 from geometry_msgs.msg import Point
 from sensor_msgs.msg import PointCloud2, PointField
-from std_msgs.msg import ColorRGBA
+from std_msgs.msg import ColorRGBA, String
 from visualization_msgs.msg import Marker, MarkerArray
 
 FRAME = "base"
@@ -39,6 +43,7 @@ class TrackerViz:
     def __init__(self, node, cams, table_z, points_every=3, max_points=4000):
         self.node, self.tz = node, float(table_z)
         self.pub = node.create_publisher(MarkerArray, "/perception/viz", 5)
+        self.pub_dash = node.create_publisher(String, "/perception/dash", 10)
         self.pub_pts = {c: node.create_publisher(PointCloud2, f"/perception/viz/points_{c}", 2) for c in cams}
         self.every, self.max_points = int(points_every), int(max_points)
         self.n = {c: 0 for c in cams}
@@ -121,6 +126,7 @@ class TrackerViz:
         arr.markers.append(ca)
         arr.markers.append(self._text(f"camera_{cam}", 1, o[0], o[1], o[2] + 0.03, cam, (0.9, 0.9, 0.9, 1.0), stamp))
         self.pub.publish(arr)
+        self._dash(cam, stamp, T_wc, P_obj, fits, rejected, tracks, t_now)
         # object points
         self.n[cam] = self.n.get(cam, 0) + 1
         if cam in self.pub_pts and self.n[cam] % self.every == 0 and P_obj is not None:
@@ -135,3 +141,29 @@ class TrackerViz:
             pc.is_bigendian, pc.point_step, pc.row_step, pc.is_dense = False, 12, 12 * len(Q), True
             pc.data = np.ascontiguousarray(Q).tobytes()
             self.pub_pts[cam].publish(pc)
+
+    def _dash(self, cam, stamp, T_wc, P_obj, fits, rejected, tracks, t_now):
+        r4 = lambda v: round(float(v), 4)  # noqa: E731
+
+        def fit(f):
+            return dict(xy=[r4(f["xy"][0]), r4(f["xy"][1])], yaw=r4(f["yaw"]), ext=[r4(f["ext"][0]), r4(f["ext"][1])],
+                        top=r4(f["top"] - self.tz), n=int(f["n"]), gate=f.get("gate", ""),
+                        arrow=None if f.get("arrow") is None else r4(f["arrow"]))
+        trs = []
+        for tid, tr in tracks:
+            if tr.n_meas < 3:
+                continue
+            _, x, P = tr.estimate()
+            ext = next(iter(tr.size_cam.values()), tr.last_ext)
+            trs.append(dict(id=int(tid), xy=[r4(x[0]), r4(x[1])], yaw=r4(x[2]), ext=[r4(ext[0]), r4(ext[1])],
+                            v=[r4(x[3]), r4(x[4])], age=r4(t_now - tr.last_meas), n=int(tr.n_meas),
+                            frozen=bool(getattr(tr, "frozen", False)),
+                            sd=[r4(math.sqrt(max(P[i, i], 0.0))) for i in range(3)]))
+        d = dict(cam=cam, t=t_now, wall=self.node.get_clock().now().nanoseconds * 1e-9, fits=[fit(f) for f in fits],
+                 rejected=[fit(f) for f in rejected], tracks=trs, cam_xyz=[r4(v) for v in T_wc[:3, 3]],
+                 cam_dir=[r4(v) for v in T_wc[:3, 2]], table_z=self.tz)
+        if P_obj is not None and len(P_obj) and self.n.get(cam, 0) % self.every == self.every - 1:
+            Q = np.asarray(P_obj)
+            Q = Q[:: max(1, int(math.ceil(len(Q) / 300)))]
+            d["pts"] = np.round(np.c_[Q[:, :2], Q[:, 2] - self.tz], 4).tolist()
+        self.pub_dash.publish(String(data=json.dumps(d)))

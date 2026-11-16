@@ -17,6 +17,9 @@ is in frame "base"; planner-frame z (table-relative) is shifted by table_z here.
                        pusher (measured, green) + setpoint (orange) + lag line, force (O_F_ext_hat_K, 1 cm/N),
                        region (workspace), hud (mode / reason / errors / solve time / track age)
   /c3plus/status     std_msgs/String, JSON of the hud numbers (for Foxglove / logging)
+  /c3plus/dash/plan, /c3plus/dash/state   std_msgs/String, the same content as compact JSON (base frame) for the
+                     localhost dashboard (scripts/real/dashboard.py); /c3plus/events std_msgs/String, runner events
+                     (goal reached / timeout, abort)
 """
 import json
 import math
@@ -52,6 +55,9 @@ class C3Viz:
         self.pub_plan = node.create_publisher(MarkerArray, "/c3plus/viz/plan", 2)
         self.pub_state = node.create_publisher(MarkerArray, "/c3plus/viz/state", 2)
         self.pub_status = node.create_publisher(String, "/c3plus/status", 10)
+        self.pub_dplan = node.create_publisher(String, "/c3plus/dash/plan", 5)
+        self.pub_dstate = node.create_publisher(String, "/c3plus/dash/state", 5)
+        self.pub_event = node.create_publisher(String, "/c3plus/events", 20)
         self.hud = {}
         self.n_fail = 0
 
@@ -141,6 +147,19 @@ class C3Viz:
                 lbl = f"{tag} {cost:.3g}" if np.isfinite(cost) else f"{tag} FAIL"
                 arr.markers.append(self._text("samples", 100 + i, c + [0, 0, 0.025], lbl, rgba[:3] + (1.0,), 0.012, st))
         self.pub_plan.publish(arr)
+
+        def _xyyaw(P, Q):
+            return [[round(float(p[0]), 4), round(float(p[1]), 4), round(2 * math.atan2(q[3], q[0]), 4)] for p, q in zip(P, Q)]
+        d = dict(t=self._now(), mode=mode, reason=r.get("reason", ""), plan_ms=r.get("wall_ms"), qp_ok=v.get("ok"),
+                 solve_s=solve_s, curr=r.get("curr"), best=r.get("best"),
+                 obj=None if v.get("obj") is None else _xyyaw(v["obj"], v["quat"]),
+                 ee=None if v.get("ee") is None else np.round(np.asarray(v["ee"])[:, :2], 4).tolist(),
+                 path=None if r.get("p") is None else np.round(np.asarray(r["p"])[:, :2], 4).tolist(),
+                 lookahead=None if v.get("xg_pos") is None else _xyyaw([v["xg_pos"]], [v["xg_quat"]])[0],
+                 cands=[] if C is None or not len(C) else
+                 [[round(float(c[0]), 4), round(float(c[1]), 4), tags[i] if i < len(tags) else "new",
+                   float(costs[i]) if np.isfinite(costs[i]) else None] for i, c in enumerate(C)])
+        self.pub_dplan.publish(String(data=json.dumps(d, default=_json_default)))
         self.hud.update(mode=mode, reason=r.get("reason", ""), plan_ms=r.get("wall_ms"), qp_ok=v.get("ok"),
                         solve_s=solve_s, curr=r.get("curr"), best=r.get("best"))
 
@@ -214,6 +233,24 @@ class C3Viz:
         arr.markers.append(self._text("hud", 0, [bo[0], bo[1], self.tz + 0.20], "\n".join(lines), hud_rgba, 0.018, st))
         self.pub_state.publish(arr)
         self.pub_status.publish(String(data=json.dumps(self.hud, default=_json_default)))
+        d = dict(t=t, wall=self._now(), box=[float(bo[0]), float(bo[1]), yaw], half=self.half.tolist(),
+                 goal=[float(goal_xy[0]), float(goal_xy[1]), float(goal_yaw)], gi=int(gi), n_goals=int(n_goals),
+                 ee=e.tolist(), sp=np.asarray(sp_base, float).tolist(), f=None if f_ext is None else
+                 np.asarray(f_ext[:3], float).tolist(), fn=fn, pos_err=float(pos_err), ang_err=float(ang_err),
+                 track_age=float(track_age), held=bool(held), lag=float(np.linalg.norm(e - sp_base)),
+                 cmd_mode=cmd_mode, region=self.region, perc_hold=self.perc_hold, table_z=self.tz,
+                 pusher_r=self.pr)
+        self.pub_dstate.publish(String(data=json.dumps(d, default=_json_default)))
+
+    def event(self, text, level="info"):
+        """one line for the dashboard's event log (goal results, aborts). Never raises."""
+        try:
+            self.pub_event.publish(String(data=json.dumps(dict(wall=self._now(), level=level, text=str(text)))))
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _now(self):
+        return self.node.get_clock().now().nanoseconds * 1e-9
 
 
 def _json_default(o):

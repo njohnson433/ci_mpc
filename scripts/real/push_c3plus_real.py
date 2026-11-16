@@ -789,12 +789,16 @@ def main():
                     cmd = dict(mode="hold", t=np.array([t, tb_, t1_, t2_]), p=np.stack([p0_, pb_, p1_, p2_]),
                                f=np.zeros((4, 3)))
                     retreat_T = t2_ - t
+                    if viz is not None:
+                        viz.event(f"box track {age:.1f} s old: retreat out of the camera view", "warn")
                     print(f"push_c3plus_real: box track {age:.1f} s old: retreating out of the camera view to "
                           f"{np.round(p2_, 3).tolist()} ({retreat_T:.1f} s)", flush=True)
                 else:
                     cmd = dict(mode="hold", t=np.array([t]), p=p0_[None], f=np.zeros((1, 3)))
                     retreat_T = 0.0
                     print(f"push_c3plus_real: box track {age:.1f} s old: holding", flush=True)
+                    if viz is not None:
+                        viz.event(f"box track {age:.1f} s old: holding", "warn")
             elif age <= a.perc_hold and held:
                 held = False
             if fut is not None and fut.done():
@@ -806,6 +810,10 @@ def main():
                                                ang_err=r["ang_err"], target=[*goals[gi][0].tolist(), goals[gi][1]]))
                     print(f"push_c3plus_real: goal {gi} {'reached' if okg else 'TIMEOUT'} in {t - t_goal0:.1f} s, err "
                           f"{r['pos_err'] * 1e3:.1f} mm / {np.degrees(r['ang_err']):.1f} deg (camera)", flush=True)
+                    if viz is not None:
+                        viz.event(f"goal {gi + 1} {'reached' if okg else 'TIMEOUT'} in {t - t_goal0:.1f} s, err "
+                                  f"{r['pos_err'] * 1e3:.1f} mm / {np.degrees(r['ang_err']):.1f} deg",
+                                  "good" if okg else "bad")
                     gi += 1
                     if gi >= len(goals):
                         break
@@ -863,6 +871,8 @@ def main():
     except (Abort, KeyboardInterrupt) as e:
         msg = str(e) if isinstance(e, Abort) else "Ctrl-C"
         print(f"push_c3plus_real: ABORT: {msg}", flush=True)
+        if locals().get("viz") is not None:
+            locals()["viz"].event(f"ABORT: {msg}", "bad")
         out["aborted"] = msg
         lift_and_hold(msg)
         code = 2

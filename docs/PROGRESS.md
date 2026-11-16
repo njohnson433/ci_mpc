@@ -5,6 +5,28 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-16 ~18:45 localhost dashboard for the C3+ push runners
+- `python3 scripts/real/dashboard.py` serves http://127.0.0.1:8770 (`--host 0.0.0.0` for a laptop on the lab
+  network; no auth). Standard library only: http.server + server-sent events. The page is plain canvas and works offline.
+- Page:
+  - top-down table (follow / region view): goal, camera box (red when stale), C3+ object plan, lookahead, sent path,
+    candidates with costs, pusher / set-point / lag, force, fits / rejected fits / tracks, ZED object points, 15 s trails;
+  - synced time series with c3 / repos / held bands: position and yaw error, track age vs perc_hold, plan ms vs the
+    70 ms period, lag, |F|, rollout cost current / best (log);
+  - event log: goal results, holds, aborts from the runner (`/c3plus/events`), plus server-side events: mode changes
+    with the reason, QP not ok, |F| > 12 N, track appeared / lost / frozen, rejected fits per 5 s, runner silent;
+  - perception table: per camera and per track.
+- Feeds: JSON topics next to the markers (`/c3plus/dash/{state,plan}`, `/perception/dash`). The dashboard keeps
+  5 min of history and the events across page reloads.
+- `scripts/real/dashboard_demo.py`: demo feed without robot or Isaac. The real C3+ planner with "perfect execution"
+  plus a fake ZED, through the real C3Viz / TrackerViz code.
+- Checked with the demo + headless Chrome screenshots. Bugs fixed on the way:
+  - "idle" badge while live: liveness now comes from the server timestamp;
+  - one 5.6e7 cost spike flattened the cost chart: log scale;
+  - the region view made the box tiny: follow view is the default;
+  - rclpy swallowed SIGTERM: own handler, `kill <pid>` stops it.
+- Not checked yet: a real or fake-robot run (the Isaac batch was running).
+
 ### 2026-11-16 ~16:30 why today's real C3+ pushes differed (src-59, offline log analysis, no runs)
 - Runs: contact-push c3push_1311/1315/1319/1352/1408/1410/1411, goal +10 cm in y. Tolerances 5 mm / 0.05 rad (90 deg
   symmetry). Planner friction model all day: mu_ee 0.42 (pusher-cube), mu_ground 0.46 (cube-table), m_obj 0.05 kg

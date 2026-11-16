@@ -1,0 +1,538 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>C3+ Live</title>
+<style>
+:root {
+  --bg: #f6f7f9; --panel: #ffffff; --ink: #1b1f24; --muted: #66707c; --line: #dfe3e8; --grid: #eceff3;
+  --accent: #3b6fe0; --good: #1f9d55; --warn: #c98a00; --bad: #d64545;
+  --box: #3b6fe0; --stale: #d64545; --goal: #1f9d55; --plan: #8a4de8; --look: #d9b600; --path-c3: #c43fbf;
+  --path-repos: #e07a10; --pusher: #1f9d55; --sp: #e07a10; --force: #d64545; --fit: #1f9d55; --rej: #d64545;
+  --track: #3b6fe0; --frozen: #c9a300; --cand-curr: #3b6fe0; --cand-target: #0aa5a5; --cand-new: #8c96a3;
+  --cand-buf: #b8c0ca; --pts-zed: #0aa5c8; --pts-w1: #e08a00; --pts-w2: #d24fb0;
+  --band-c3: rgba(196, 63, 191, .07); --band-repos: rgba(224, 122, 16, .09); --band-held: rgba(214, 69, 69, .14);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1216; --panel: #171b21; --ink: #e6e9ee; --muted: #8a94a1; --line: #2a3039; --grid: #20262e;
+    --accent: #6f9bff; --good: #3fcf7f; --warn: #f0b429; --bad: #ff6b6b;
+    --box: #6f9bff; --stale: #ff6b6b; --goal: #3fcf7f; --plan: #a67bff; --look: #f0d43a; --path-c3: #ff6be8;
+    --path-repos: #ff9f43; --pusher: #3fcf7f; --sp: #ff9f43; --force: #ff6b6b; --fit: #3fcf7f; --rej: #ff6b6b;
+    --track: #6f9bff; --frozen: #f0d43a; --cand-curr: #6f9bff; --cand-target: #2ee6e6; --cand-new: #c2cad4;
+    --cand-buf: #69737f; --pts-zed: #36d0f0; --pts-w1: #ffad33; --pts-w2: #ff7ad9;
+    --band-c3: rgba(255, 107, 232, .07); --band-repos: rgba(255, 159, 67, .09); --band-held: rgba(255, 107, 107, .16);
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f1216; --panel: #171b21; --ink: #e6e9ee; --muted: #8a94a1; --line: #2a3039; --grid: #20262e;
+  --accent: #6f9bff; --good: #3fcf7f; --warn: #f0b429; --bad: #ff6b6b;
+  --box: #6f9bff; --stale: #ff6b6b; --goal: #3fcf7f; --plan: #a67bff; --look: #f0d43a; --path-c3: #ff6be8;
+  --path-repos: #ff9f43; --pusher: #3fcf7f; --sp: #ff9f43; --force: #ff6b6b; --fit: #3fcf7f; --rej: #ff6b6b;
+  --track: #6f9bff; --frozen: #f0d43a; --cand-curr: #6f9bff; --cand-target: #2ee6e6; --cand-new: #c2cad4;
+  --cand-buf: #69737f; --pts-zed: #36d0f0; --pts-w1: #ffad33; --pts-w2: #ff7ad9;
+  --band-c3: rgba(255, 107, 232, .07); --band-repos: rgba(255, 159, 67, .09); --band-held: rgba(255, 107, 107, .16);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--bg); color: var(--ink); font: 13px/1.4 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 0; z-index: 2; }
+header h1 { font-size: 15px; margin: 0 6px 0 0; font-weight: 650; letter-spacing: .2px; }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--bad); display: inline-block; margin-right: 6px; vertical-align: middle; }
+.dot.on { background: var(--good); }
+.chip { display: inline-flex; flex-direction: column; padding: 2px 10px; border-left: 1px solid var(--line); min-width: 74px; }
+.chip .k { color: var(--muted); font-size: 11px; }
+.chip .v { font-weight: 600; font-size: 14px; }
+.badge { padding: 3px 9px; border-radius: 99px; font-weight: 650; font-size: 12px; background: var(--grid); color: var(--muted); }
+.badge.c3 { background: var(--band-c3); color: var(--path-c3); }
+.badge.repos { background: var(--band-repos); color: var(--path-repos); }
+.badge.held { background: var(--band-held); color: var(--bad); }
+.spacer { flex: 1; }
+button, select { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+button.on { border-color: var(--accent); color: var(--accent); }
+main { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 12px; padding: 12px 16px; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; min-width: 0; }
+.panel h2 { font-size: 12px; margin: 0 0 6px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .6px; display: flex; align-items: center; gap: 8px; }
+#tableWrap { position: relative; }
+#table { width: 100%; height: min(70vh, 720px); display: block; border-radius: 6px; cursor: grab; touch-action: none; }
+#tableOverlay { position: absolute; inset: 40px 12px 12px; display: none; align-items: center; justify-content: center; color: var(--muted); pointer-events: none; font-size: 15px; }
+.layers { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 8px; color: var(--muted); font-size: 12px; }
+.layers label { display: inline-flex; gap: 4px; align-items: center; cursor: pointer; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px; font-size: 11.5px; color: var(--muted); }
+.sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+#charts { display: flex; flex-direction: column; gap: 2px; }
+.chart { position: relative; }
+.chart canvas { width: 100%; height: 86px; display: block; }
+.chart .ttl { position: absolute; left: 44px; top: 2px; font-size: 11.5px; color: var(--muted); pointer-events: none; }
+.chart .ttl b { color: var(--ink); font-weight: 600; }
+.bottom { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 12px; }
+#log { height: 260px; overflow-y: auto; font-size: 12.5px; }
+.ev { display: grid; grid-template-columns: 78px 1fr; gap: 8px; padding: 3px 2px; border-bottom: 1px solid var(--grid); }
+.ev .t { color: var(--muted); }
+.ev.warn .x { color: var(--warn); } .ev.bad .x { color: var(--bad); font-weight: 600; } .ev.good .x { color: var(--good); font-weight: 600; } .ev.muted .x { color: var(--muted); }
+table.perc { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+table.perc th { text-align: left; color: var(--muted); font-weight: 500; padding: 3px 6px; border-bottom: 1px solid var(--line); }
+table.perc td { padding: 3px 6px; border-bottom: 1px solid var(--grid); }
+.subtle { color: var(--muted); font-size: 12px; }
+@media (max-width: 1000px) { main, .bottom { grid-template-columns: minmax(0, 1fr); } #table { height: 60vh; } }
+</style>
+</head>
+<body>
+<header>
+  <h1><span id="conn" class="dot"></span>C3+ live</h1>
+  <span id="mode" class="badge">no data</span>
+  <span id="heldBadge" class="badge held" style="display:none">HELD · stale track</span>
+  <div class="chip"><span class="k">goal</span><span class="v mono" id="cGoal">–</span></div>
+  <div class="chip"><span class="k">pos err</span><span class="v mono" id="cPos">–</span></div>
+  <div class="chip"><span class="k">yaw err</span><span class="v mono" id="cAng">–</span></div>
+  <div class="chip"><span class="k">track age</span><span class="v mono" id="cAge">–</span></div>
+  <div class="chip"><span class="k">plan</span><span class="v mono" id="cPlan">–</span></div>
+  <div class="chip"><span class="k">lag</span><span class="v mono" id="cLag">–</span></div>
+  <div class="chip"><span class="k">|F ext|</span><span class="v mono" id="cF">–</span></div>
+  <span class="spacer"></span>
+  <select id="viewMode" title="table view"><option value="follow" selected>view: follow</option><option value="region">view: region</option></select>
+  <select id="win" title="chart window"><option value="15">15 s</option><option value="30" selected>30 s</option><option value="60">60 s</option><option value="120">2 min</option><option value="300">5 min</option></select>
+  <button id="pause" title="freeze the view (data keeps buffering)">Pause</button>
+  <button id="theme" title="toggle light / dark">◐</button>
+</header>
+<main>
+  <section class="panel" id="tableWrap">
+    <h2>Table, top-down <span class="subtle" style="text-transform:none;letter-spacing:0">robot base at the bottom · wheel = zoom · drag = pan · double-click = back to auto view</span></h2>
+    <canvas id="table"></canvas>
+    <div id="tableOverlay">waiting for /c3plus/dash/state …</div>
+    <div class="layers" id="layers"></div>
+    <div class="legend">
+      <span><i class="sw" style="background:var(--goal)"></i>goal</span>
+      <span><i class="sw" style="background:var(--box)"></i>box (camera)</span>
+      <span><i class="sw" style="background:var(--plan)"></i>C3+ object plan</span>
+      <span><i class="sw" style="background:var(--look)"></i>lookahead</span>
+      <span><i class="sw" style="background:var(--path-c3)"></i>sent path (c3)</span>
+      <span><i class="sw" style="background:var(--path-repos)"></i>sent path (repos)</span>
+      <span><i class="sw" style="background:var(--pusher)"></i>pusher</span>
+      <span><i class="sw" style="background:var(--sp)"></i>set-point</span>
+      <span><i class="sw" style="background:var(--fit)"></i>fit</span>
+      <span><i class="sw" style="background:var(--rej)"></i>rejected fit</span>
+      <span><i class="sw" style="background:var(--frozen)"></i>frozen track</span>
+      <span><i class="sw" style="background:var(--cand-curr)"></i>/<i class="sw" style="background:var(--cand-target)"></i>/<i class="sw" style="background:var(--cand-new)"></i>candidates: current / target / new</span>
+    </div>
+  </section>
+  <section class="panel">
+    <h2>Time series <span class="subtle" style="text-transform:none;letter-spacing:0">bands: <span style="color:var(--path-c3)">c3</span> · <span style="color:var(--path-repos)">repos</span> · <span style="color:var(--bad)">held</span></span></h2>
+    <div id="charts"></div>
+  </section>
+  <div class="bottom">
+    <section class="panel"><h2>Events</h2><div id="log" class="mono"></div></section>
+    <section class="panel"><h2>Perception</h2><div id="perc"><span class="subtle">waiting for /perception/dash (tracker param viz) …</span></div></section>
+  </div>
+</main>
+<script>
+"use strict";
+// ------------------------------------------------------------------ state
+const S = { state: null, plan: null, perc: {}, hist: [], events: [], paused: false, win: 30,
+            trailBox: [], trailEE: [], lastMsg: 0, offset: 0 };
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const $ = id => document.getElementById(id);
+const fmt = (v, d = 1) => (v === null || v === undefined || !isFinite(v)) ? "–" : v.toFixed(d);
+const now = () => Date.now() / 1000 + S.offset;          // server clock
+
+// ------------------------------------------------------------------ data in
+function pushHist(h) {
+  S.hist.push(h);
+  const keep = 330;
+  while (S.hist.length && h.ts - S.hist[0].ts > keep) S.hist.shift();
+}
+function onState(d) {
+  S.state = d; S.lastMsg = Date.now();
+  const last = S.hist[S.hist.length - 1];
+  if (!last || d.ts - last.ts >= 0.1) {
+    const pl = S.plan || {};
+    pushHist({ ts: d.ts, pos_err: d.pos_err, ang_err: d.ang_err, track_age: d.track_age, lag: d.lag, fn: d.fn,
+               held: d.held, mode: pl.mode, plan_ms: pl.plan_ms, curr: pl.curr, best: pl.best });
+  }
+  S.trailBox.push([d.ts, d.box[0], d.box[1]]); S.trailEE.push([d.ts, d.ee[0], d.ee[1]]);
+  for (const tr of [S.trailBox, S.trailEE]) while (tr.length && d.ts - tr[0][0] > 15) tr.shift();
+}
+function onEvent(e) {
+  S.events.push(e); if (S.events.length > 1000) S.events.shift();
+  renderLog();
+}
+async function boot() {
+  try {
+    const r = await fetch("snapshot"); const snap = await r.json();
+    S.offset = snap.now - Date.now() / 1000;
+    S.hist = snap.history || []; S.events = snap.events || []; S.plan = snap.plan; S.perc = snap.perc || {};
+    if (snap.state) { S.state = snap.state; }
+    renderLog();
+  } catch (e) { /* server not up yet: SSE will retry */ }
+  const es = new EventSource("events");
+  es.onopen = () => $("conn").classList.add("on");
+  es.onerror = () => $("conn").classList.remove("on");
+  es.onmessage = m => {
+    const { type, data } = JSON.parse(m.data);
+    if (type === "state") onState(data);
+    else if (type === "plan") S.plan = data;
+    else if (type === "perc") { const old = S.perc[data.cam]; if (!data.pts && old && old.pts && data.ts - old.ts < 1.5) data.pts = old.pts; S.perc[data.cam] = data; }
+    else if (type === "event") onEvent(data);
+  };
+}
+
+// ------------------------------------------------------------------ header
+function renderHeader() {
+  const d = S.state, pl = S.plan;
+  const live = d && (now() - d.ts < 1.5);
+  $("tableOverlay").style.display = d ? "none" : "flex";
+  const m = $("mode");
+  const mode = pl ? pl.mode : null;
+  m.textContent = !d ? "no data" : (live ? (mode || d.cmd_mode || "–") : "idle");
+  m.className = "badge " + (live && mode ? mode : "");
+  $("heldBadge").style.display = d && d.held && live ? "" : "none";
+  if (!d) return;
+  $("cGoal").textContent = `${d.gi + 1}/${d.n_goals}`;
+  $("cPos").textContent = fmt(d.pos_err * 1e3) + " mm";
+  $("cAng").textContent = fmt(d.ang_err * 57.2958) + "°";
+  const age = $("cAge"); age.textContent = fmt(d.track_age, 2) + " s";
+  age.style.color = d.track_age > d.perc_hold ? css("--bad") : "";
+  $("cPlan").textContent = pl ? fmt(pl.plan_ms, 0) + " ms" : "–";
+  $("cPlan").style.color = pl && pl.plan_ms > 70 ? css("--warn") : "";
+  $("cLag").textContent = fmt(d.lag * 1e3) + " mm";
+  $("cF").textContent = fmt(d.fn) + " N";
+  $("cF").style.color = d.fn > 12 ? css("--warn") : "";
+}
+
+// ------------------------------------------------------------------ table view
+const LAYERS = [["grid", "grid", 1], ["trails", "trails (15 s)", 1], ["points", "object points", 1], ["fits", "fits", 1],
+                ["tracks", "tracks", 1], ["plan", "C3+ plan", 1], ["cands", "candidates + costs", 1], ["path", "sent path", 1],
+                ["force", "force", 1], ["labels", "labels", 1]];
+const L = {};
+for (const [k, lbl, on] of LAYERS) {
+  L[k] = !!on;
+  const id = "ly_" + k;
+  $("layers").insertAdjacentHTML("beforeend", `<label><input type="checkbox" id="${id}" ${on ? "checked" : ""}>${lbl}</label>`);
+  $(id).onchange = e => { L[k] = e.target.checked; };
+}
+const cv = $("table"), ctx = cv.getContext("2d");
+const view = { cx: 0.5, cy: 0.0, s: 0, auto: true };      // centre (x, y) [m] + px per m
+let viewMode = "follow";
+function fitView(snap = true) {
+  // follow: the box, goal, pusher, candidates and plan, >= 22 cm across, smoothed; region: the whole workspace
+  const d = S.state; const W = cv.clientWidth, H = cv.clientHeight;
+  let r = d && d.region ? d.region : [0.3, 0.7, -0.3, 0.3];
+  if (viewMode === "follow" && d) {
+    const P = [[d.box[0], d.box[1]], [d.goal[0], d.goal[1]], [d.ee[0], d.ee[1]]];
+    if (S.plan && now() - S.plan.ts < 1) (S.plan.cands || []).forEach(c => P.push([c[0], c[1]]));
+    let x0 = Math.min(...P.map(p => p[0])), x1 = Math.max(...P.map(p => p[0])), y0 = Math.min(...P.map(p => p[1])), y1 = Math.max(...P.map(p => p[1]));
+    const m = 0.06, span = 0.22;
+    x0 -= m; x1 += m; y0 -= m; y1 += m;
+    if (x1 - x0 < span) { const c = (x0 + x1) / 2; x0 = c - span / 2; x1 = c + span / 2; }
+    if (y1 - y0 < span) { const c = (y0 + y1) / 2; y0 = c - span / 2; y1 = c + span / 2; }
+    r = [x0, x1, y0, y1];
+  }
+  const cx = (r[0] + r[1]) / 2, cy = (r[2] + r[3]) / 2, sc = 0.92 * Math.min(H / (r[1] - r[0] + 0.02), W / (r[3] - r[2] + 0.02));
+  const k = snap || !view.s ? 1 : 0.06;
+  view.cx += (cx - view.cx) * k; view.cy += (cy - view.cy) * k; view.s = view.s ? view.s * Math.pow(sc / view.s, k) : sc;
+  view.auto = true;
+}
+// robot base at the bottom: world +x = screen up, world +y = screen left
+const W2S = (x, y) => [cv.clientWidth / 2 - (y - view.cy) * view.s, cv.clientHeight / 2 - (x - view.cx) * view.s];
+const S2W = (px, py) => [view.cx + (cv.clientHeight / 2 - py) / view.s, view.cy + (cv.clientWidth / 2 - px) / view.s];
+cv.addEventListener("wheel", e => {
+  e.preventDefault();
+  const r = cv.getBoundingClientRect(); const [wx, wy] = S2W(e.clientX - r.left, e.clientY - r.top);
+  const k = Math.exp(-e.deltaY * 0.0015); view.s *= k; view.auto = false;
+  view.cx = wx - (wx - view.cx) / k; view.cy = wy - (wy - view.cy) / k;
+}, { passive: false });
+let drag = null;
+cv.addEventListener("pointerdown", e => { drag = [e.clientX, e.clientY, view.cx, view.cy]; cv.setPointerCapture(e.pointerId); cv.style.cursor = "grabbing"; });
+cv.addEventListener("pointermove", e => { if (!drag) return; view.cx = drag[2] + (e.clientY - drag[1]) / view.s; view.cy = drag[3] + (e.clientX - drag[0]) / view.s; view.auto = false; });
+cv.addEventListener("pointerup", () => { drag = null; cv.style.cursor = "grab"; });
+cv.addEventListener("dblclick", () => fitView(true));
+$("viewMode").onchange = e => { viewMode = e.target.value; fitView(true); };
+
+function rectPath(x, y, yaw, hx, hy) {
+  const c = Math.cos(yaw), s = Math.sin(yaw);
+  ctx.beginPath();
+  [[hx, hy], [-hx, hy], [-hx, -hy], [hx, -hy]].forEach(([a, b], i) => {
+    const [px, py] = W2S(x + c * a - s * b, y + s * a + c * b); i ? ctx.lineTo(px, py) : ctx.moveTo(px, py);
+  });
+  ctx.closePath();
+}
+function fwdTick(x, y, yaw, len) {
+  const [a, b] = W2S(x, y), [c, d] = W2S(x + len * Math.cos(yaw), y + len * Math.sin(yaw));
+  ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(c, d); ctx.stroke();
+}
+function polyline(P, close) {
+  ctx.beginPath(); P.forEach((p, i) => { const [a, b] = W2S(p[0], p[1]); i ? ctx.lineTo(a, b) : ctx.moveTo(a, b); });
+  if (close) ctx.closePath();
+}
+function circle(x, y, rpx) { const [a, b] = W2S(x, y); ctx.beginPath(); ctx.arc(a, b, rpx, 0, 2 * Math.PI); }
+function label(x, y, txt, col, dx = 8, dy = -8) {
+  if (!L.labels) return;
+  const [a, b] = W2S(x, y);
+  ctx.font = "11px ui-monospace, Menlo, Consolas, monospace"; ctx.fillStyle = col; ctx.fillText(txt, a + dx, b + dy);
+}
+
+function drawTable() {
+  const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  if (!view.s) fitView(true); else if (view.auto) fitView(false);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = css("--panel"); ctx.fillRect(0, 0, W, H);
+  const d = S.state, pl = S.plan;
+  // grid (5 cm, 10 cm stronger) + axes labels
+  if (L.grid) {
+    const [x0, y1] = S2W(0, 0), [x1, y0] = S2W(W, H);
+    const xa = Math.min(x0, x1), xb = Math.max(x0, x1), ya = Math.min(y0, y1), yb = Math.max(y0, y1);
+    ctx.lineWidth = 1;
+    for (let g = Math.floor(xa / 0.05) * 0.05; g <= xb; g += 0.05) {
+      const major = Math.abs(Math.round(g / 0.05)) % 2 === 0;
+      ctx.strokeStyle = major ? css("--line") : css("--grid");
+      const [, py] = W2S(g, 0); ctx.beginPath(); ctx.moveTo(0, py); ctx.lineTo(W, py); ctx.stroke();
+      if (major) { ctx.fillStyle = css("--muted"); ctx.font = "10px ui-monospace, monospace"; ctx.fillText(`x ${g.toFixed(1)}`, 4, py - 3); }
+    }
+    for (let g = Math.floor(ya / 0.05) * 0.05; g <= yb; g += 0.05) {
+      const major = Math.abs(Math.round(g / 0.05)) % 2 === 0;
+      ctx.strokeStyle = major ? css("--line") : css("--grid");
+      const [px] = W2S(0, g); ctx.beginPath(); ctx.moveTo(px, 0); ctx.lineTo(px, H); ctx.stroke();
+      if (major) { ctx.fillStyle = css("--muted"); ctx.font = "10px ui-monospace, monospace"; ctx.fillText(`y ${g.toFixed(1)}`, px + 3, H - 4); }
+    }
+  }
+  if (!d) return;
+  const hx = d.half[0], hy = d.half[1], scale = view.s;
+  // region
+  if (d.region) {
+    const [x0, x1, y0, y1] = d.region; ctx.setLineDash([6, 4]); ctx.strokeStyle = css("--muted"); ctx.lineWidth = 1;
+    polyline([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], true); ctx.stroke(); ctx.setLineDash([]);
+  }
+  // goal
+  ctx.fillStyle = css("--goal") + "33"; ctx.strokeStyle = css("--goal"); ctx.lineWidth = 2;
+  rectPath(d.goal[0], d.goal[1], d.goal[2], hx, hy); ctx.fill(); ctx.stroke(); fwdTick(d.goal[0], d.goal[1], d.goal[2], hx * 1.5);
+  label(d.goal[0], d.goal[1], `goal ${d.gi + 1}`, css("--goal"), 10, hy * scale + 14);
+  // perception points
+  if (L.points) {
+    const colors = { zed: css("--pts-zed"), camera_1: css("--pts-w1"), camera_2: css("--pts-w2") };
+    for (const [cam, p] of Object.entries(S.perc)) {
+      if (!p.pts || now() - p.ts > 2) continue;
+      ctx.fillStyle = colors[cam] || css("--muted");
+      for (const q of p.pts) { const [a, b] = W2S(q[0], q[1]); ctx.fillRect(a - 1, b - 1, 2, 2); }
+    }
+  }
+  // trails
+  if (L.trails) {
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = css("--box") + "88"; polyline(S.trailBox.map(p => [p[1], p[2]])); ctx.stroke();
+    ctx.strokeStyle = css("--pusher") + "88"; polyline(S.trailEE.map(p => [p[1], p[2]])); ctx.stroke();
+  }
+  // fits / tracks
+  for (const [cam, p] of Object.entries(S.perc)) {
+    if (now() - p.ts > 1.5) continue;
+    if (L.fits) {
+      ctx.lineWidth = 1.5;
+      for (const f of p.fits) { ctx.strokeStyle = css("--fit"); rectPath(f.xy[0], f.xy[1], f.yaw, f.ext[0] / 2, f.ext[1] / 2); ctx.stroke(); }
+      ctx.setLineDash([4, 3]);
+      for (const f of p.rejected) {
+        ctx.strokeStyle = css("--rej"); rectPath(f.xy[0], f.xy[1], f.yaw, f.ext[0] / 2, f.ext[1] / 2); ctx.stroke();
+        label(f.xy[0], f.xy[1], `${cam} ✗ ${f.gate} ${(f.ext[0] * 1e3).toFixed(0)}×${(f.ext[1] * 1e3).toFixed(0)}`, css("--rej"), 8, 14);
+      }
+      ctx.setLineDash([]);
+    }
+  }
+  if (L.tracks) {
+    const anyP = Object.values(S.perc).sort((a, b) => b.ts - a.ts)[0];
+    if (anyP && now() - anyP.ts < 1.5) for (const t of anyP.tracks) {
+      const col = t.frozen ? css("--frozen") : (t.age < 0.3 ? css("--track") : css("--muted"));
+      ctx.strokeStyle = col; ctx.lineWidth = 1; ctx.setLineDash([2, 3]);
+      rectPath(t.xy[0], t.xy[1], t.yaw, t.ext[0] / 2 + 0.004, t.ext[1] / 2 + 0.004); ctx.stroke(); ctx.setLineDash([]);
+      label(t.xy[0], t.xy[1], `#${t.id}${t.frozen ? " frozen" : ""} ${t.age.toFixed(2)}s σ${(t.sd[0] * 1e3).toFixed(1)}mm`, col, -(t.ext[1] / 2) * scale - 10, -(t.ext[0] / 2) * scale - 8);
+    }
+  }
+  // plan
+  const planFresh = pl && now() - pl.ts < 1.0;
+  if (planFresh && L.plan) {
+    if (pl.obj) {
+      pl.obj.forEach((o, k) => { if (!k) return; const a = 0.15 + 0.5 * k / pl.obj.length;
+        ctx.strokeStyle = css("--plan"); ctx.globalAlpha = a; ctx.lineWidth = 1.2; rectPath(o[0], o[1], o[2], hx, hy); ctx.stroke(); });
+      ctx.globalAlpha = 1; ctx.strokeStyle = css("--plan"); ctx.lineWidth = 1.5; polyline(pl.obj); ctx.stroke();
+    }
+    if (pl.lookahead) {
+      const la = pl.lookahead; ctx.fillStyle = css("--look") + "30"; ctx.strokeStyle = css("--look"); ctx.lineWidth = 1.5;
+      rectPath(la[0], la[1], la[2], hx, hy); ctx.fill(); ctx.stroke();
+    }
+    if (pl.ee) { ctx.fillStyle = css("--path-c3"); for (const e of pl.ee) { circle(e[0], e[1], 2.5); ctx.fill(); } }
+  }
+  if (planFresh && L.path && pl.path) {
+    ctx.strokeStyle = pl.mode === "repos" ? css("--path-repos") : css("--path-c3"); ctx.lineWidth = 3;
+    polyline(pl.path); ctx.stroke();
+  }
+  if (planFresh && L.cands && pl.cands) {
+    const fin = pl.cands.map((c, i) => [i, c[3]]).filter(([i, c]) => i > 0 && c !== null);
+    const ib = fin.length ? fin.reduce((a, b) => (b[1] < a[1] ? b : a))[0] : -1;
+    pl.cands.forEach((c, i) => {
+      const col = c[3] === null ? css("--bad") : ({ curr: css("--cand-curr"), target: css("--cand-target"), new: css("--cand-new"), buffer: css("--cand-buf") }[c[2]] || css("--muted"));
+      ctx.strokeStyle = col; ctx.lineWidth = i === ib ? 2.5 : 1.5;
+      circle(c[0], c[1], Math.max(4, d.pusher_r * scale) * (i === ib ? 1.5 : 1)); ctx.stroke();
+      label(c[0], c[1], c[3] === null ? "FAIL" : (c[3] >= 1e4 ? c[3].toExponential(1) : c[3].toPrecision(3)), col, Math.max(4, d.pusher_r * scale) + 3, 4);
+    });
+  }
+  // box (camera estimate)
+  const stale = d.track_age > d.perc_hold;
+  const bc = stale ? css("--stale") : css("--box");
+  ctx.fillStyle = bc + "40"; ctx.strokeStyle = bc; ctx.lineWidth = 2;
+  rectPath(d.box[0], d.box[1], d.box[2], hx, hy); ctx.fill(); ctx.stroke();
+  ctx.strokeStyle = css("--ink"); ctx.lineWidth = 1.5; fwdTick(d.box[0], d.box[1], d.box[2], hx * 1.2);
+  label(d.box[0], d.box[1], stale ? `box  STALE ${d.track_age.toFixed(1)}s` : "box", bc, hy * scale + 6, -hx * scale - 6);
+  // pusher + set-point + lag + force
+  const rp = Math.max(4, d.pusher_r * scale);
+  const [ea, eb] = W2S(d.ee[0], d.ee[1]), [sa, sb] = W2S(d.sp[0], d.sp[1]);
+  ctx.strokeStyle = css("--sp"); ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(ea, eb); ctx.lineTo(sa, sb); ctx.stroke();
+  ctx.fillStyle = css("--sp"); circle(d.sp[0], d.sp[1], rp * 0.55); ctx.fill();
+  ctx.fillStyle = css("--pusher") + "cc"; ctx.strokeStyle = css("--pusher"); circle(d.ee[0], d.ee[1], rp); ctx.fill(); ctx.stroke();
+  label(d.ee[0], d.ee[1], `z ${((d.ee[2] - d.table_z) * 1e3).toFixed(0)} mm`, css("--pusher"), rp + 4, rp + 10);
+  if (L.force && d.f && d.fn > 0.5) {
+    const k = 0.01; const tx = d.ee[0] + k * d.f[0], ty = d.ee[1] + k * d.f[1];
+    const [ta, tb] = W2S(tx, ty); ctx.strokeStyle = css("--force"); ctx.fillStyle = css("--force"); ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.moveTo(ea, eb); ctx.lineTo(ta, tb); ctx.stroke();
+    const ang = Math.atan2(tb - eb, ta - ea); ctx.beginPath(); ctx.moveTo(ta, tb);
+    ctx.lineTo(ta - 9 * Math.cos(ang - 0.4), tb - 9 * Math.sin(ang - 0.4)); ctx.lineTo(ta - 9 * Math.cos(ang + 0.4), tb - 9 * Math.sin(ang + 0.4)); ctx.fill();
+    label(tx, ty, `${d.fn.toFixed(1)} N`, css("--force"), 6, -4);
+  }
+  // scale bar
+  const bar = 0.05 * scale; ctx.strokeStyle = css("--muted"); ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(W - 16 - bar, H - 14); ctx.lineTo(W - 16, H - 14); ctx.stroke();
+  ctx.fillStyle = css("--muted"); ctx.font = "10px ui-monospace, monospace"; ctx.fillText("5 cm", W - 16 - bar, H - 18);
+  if (pl && pl.reason && planFresh) { ctx.fillStyle = css("--muted"); ctx.font = "12px ui-sans-serif, system-ui"; ctx.fillText(`planner: ${pl.reason}`, 10, 18); }
+}
+
+// ------------------------------------------------------------------ charts
+const CHARTS = [
+  { key: "pos_err", title: "position error", unit: "mm", f: h => h.pos_err * 1e3, color: "--accent", ref: [5, "tol 5 mm"], min: [0, 20] },
+  { key: "ang_err", title: "yaw error", unit: "°", f: h => h.ang_err * 57.2958, color: "--plan", ref: [2.86, "tol"], min: [0, 10] },
+  { key: "track_age", title: "track age", unit: "s", f: h => h.track_age, color: "--box", ref: [1.0, "hold"], min: [0, 1.5], refFromState: "perc_hold" },
+  { key: "plan_ms", title: "plan time", unit: "ms", f: h => h.plan_ms, color: "--path-c3", ref: [70, "period"], min: [0, 100] },
+  { key: "lag", title: "pusher lag", unit: "mm", f: h => h.lag * 1e3, color: "--sp", min: [0, 10] },
+  { key: "fn", title: "|F ext|", unit: "N", f: h => h.fn, color: "--force", ref: [12, "warn"], min: [0, 15] },
+  { key: "cost", title: "rollout cost", unit: "", f: h => h.curr, f2: h => h.best, color: "--muted", color2: "--good", legend: ["current", "best"], log: true },
+];
+let hoverT = null;
+for (const c of CHARTS) {
+  $("charts").insertAdjacentHTML("beforeend", `<div class="chart"><canvas id="ch_${c.key}"></canvas><div class="ttl" id="tt_${c.key}"></div></div>`);
+  const el = $("ch_" + c.key);
+  el.addEventListener("pointermove", e => { const r = el.getBoundingClientRect(); hoverT = { px: e.clientX - r.left, w: r.width }; });
+  el.addEventListener("pointerleave", () => { hoverT = null; });
+}
+function drawChart(c, t1) {
+  const el = $("ch_" + c.key), g = el.getContext("2d"), dpr = window.devicePixelRatio || 1;
+  const W = el.clientWidth, H = el.clientHeight;
+  if (el.width !== Math.round(W * dpr) || el.height !== Math.round(H * dpr)) { el.width = Math.round(W * dpr); el.height = Math.round(H * dpr); }
+  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  const L0 = 42, R0 = 6, T0 = 18, B0 = 14, pw = W - L0 - R0, ph = H - T0 - B0;
+  const t0 = t1 - S.win, X = t => L0 + (t - t0) / S.win * pw;
+  const pts = S.hist.filter(h => h.ts >= t0 - 1);
+  // bands
+  for (let i = 0; i < pts.length - 1; i++) {
+    const h = pts[i], band = h.held ? "--band-held" : (h.mode === "c3" ? "--band-c3" : (h.mode === "repos" ? "--band-repos" : null));
+    if (!band) continue; g.fillStyle = css(band);
+    const xa = Math.max(L0, X(h.ts)), xb = Math.min(L0 + pw, X(pts[i + 1].ts)); if (xb > xa) g.fillRect(xa, T0, xb - xa + 0.5, ph);
+  }
+  const tf = v => (v === null || v === undefined || !isFinite(v)) ? null : (c.log ? (v > 0 ? Math.log10(v) : null) : v);
+  const vals = pts.map(h => tf(c.f(h))), vals2 = c.f2 ? pts.map(h => tf(c.f2(h))) : [];
+  let lo = Infinity, hi = -Infinity;
+  for (const v of vals.concat(vals2)) if (v !== null && v !== undefined && isFinite(v)) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+  if (c.min) { lo = Math.min(lo, c.min[0]); hi = Math.max(hi, c.min[1]); }
+  if (!isFinite(lo)) { lo = 0; hi = 1; }
+  if (hi - lo < 1e-9) hi = lo + 1;
+  const pad = (hi - lo) * 0.08; hi += pad; if (!c.min) lo -= pad;
+  const Y = v => T0 + ph - (v - lo) / (hi - lo) * ph;
+  g.strokeStyle = css("--line"); g.lineWidth = 1; g.strokeRect(L0 + 0.5, T0 + 0.5, pw, ph);
+  g.fillStyle = css("--muted"); g.font = "10px ui-monospace, monospace"; g.textAlign = "right";
+  const ax0 = v => Math.abs(v) >= 1e4 ? (v / 1e3).toFixed(0) + "k" : (Math.abs(v) >= 1e3 ? (v / 1e3).toFixed(1) + "k" : (Math.abs(v) >= 10 ? v.toFixed(0) : v.toFixed(2)));
+  const ax = v => c.log ? ax0(Math.pow(10, v)) : ax0(v);
+  g.fillText(ax(hi), L0 - 4, T0 + 8); g.fillText(ax(lo), L0 - 4, T0 + ph); g.textAlign = "left";
+  let ref = c.ref ? c.ref[0] : null;
+  if (c.refFromState && S.state) ref = S.state[c.refFromState];
+  if (ref !== null && ref >= lo && ref <= hi) {
+    g.setLineDash([4, 3]); g.strokeStyle = css("--muted"); g.beginPath(); g.moveTo(L0, Y(ref)); g.lineTo(L0 + pw, Y(ref)); g.stroke(); g.setLineDash([]);
+    g.fillText(c.ref[1], L0 + pw - 40, Y(ref) - 3);
+  }
+  const line = (vs, col) => {
+    g.strokeStyle = css(col); g.lineWidth = 1.6; g.beginPath(); let pen = false;
+    pts.forEach((h, i) => { const v = vs[i]; if (v === null || v === undefined || !isFinite(v)) { pen = false; return; }
+      const x = X(h.ts), y = Y(Math.min(hi, Math.max(lo, v))); if (x < L0) return; pen ? g.lineTo(x, y) : g.moveTo(x, y); pen = true; });
+    g.stroke();
+  };
+  line(vals, c.color); if (c.f2) line(vals2, c.color2);
+  // x ticks every 5 / 10 s
+  const step = S.win > 60 ? 30 : (S.win > 20 ? 10 : 5);
+  g.fillStyle = css("--muted");
+  for (let k = Math.ceil(t0 / step) * step; k <= t1; k += step) { const x = X(k); g.fillText(`-${(t1 - k).toFixed(0)}s`, x - 10, H - 2); }
+  // readout: hover time or latest
+  let idx = pts.length - 1;
+  if (hoverT && pts.length) {
+    const th = t0 + (hoverT.px - L0) / pw * S.win; idx = 0; let best = Infinity;
+    pts.forEach((h, i) => { const dd = Math.abs(h.ts - th); if (dd < best) { best = dd; idx = i; } });
+    g.strokeStyle = css("--muted"); g.beginPath(); g.moveTo(X(pts[idx].ts), T0); g.lineTo(X(pts[idx].ts), T0 + ph); g.stroke();
+  }
+  const raw = (f, i) => i >= 0 && f ? f(pts[i]) : null;
+  const v = raw(c.f, idx), v2 = raw(c.f2, idx);
+  const pr = x => (x === null || x === undefined || !isFinite(x)) ? "–" : (Math.abs(x) >= 100 ? x.toFixed(0) : x.toFixed(2));
+  $("tt_" + c.key).innerHTML = (c.f2
+    ? `${c.title}: <b style="color:${css(c.color)}">${c.legend[0]} ${pr(v)}</b> · <b style="color:${css(c.color2)}">${c.legend[1]} ${pr(v2)}</b>`
+    : `${c.title}: <b>${pr(v)}</b> ${c.unit}`) + (c.log ? ` <span style="opacity:.7">(log)</span>` : "");
+}
+
+// ------------------------------------------------------------------ events + perception
+function hms(ts) { const d = new Date((ts - S.offset) * 1000); return d.toLocaleTimeString([], { hour12: false }) + "." + String(Math.floor(d.getMilliseconds() / 100)); }
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+function renderLog() {
+  const el = $("log");
+  el.innerHTML = S.events.slice(-400).reverse().map(e => `<div class="ev ${e.level}"><span class="t">${hms(e.ts)}</span><span class="x">${esc(e.text)}</span></div>`).join("");
+}
+function renderPerc() {
+  const cams = Object.entries(S.perc);
+  if (!cams.length) return;
+  const t = now();
+  let h = `<table class="perc"><tr><th>camera</th><th>last frame</th><th>fits</th><th>rejected</th><th>points</th></tr>`;
+  for (const [cam, p] of cams) {
+    const age = t - p.ts, rej = p.rejected.map(f => f.gate).join(", ");
+    h += `<tr><td>${esc(cam)}</td><td class="mono" style="color:${age > 1 ? css("--bad") : ""}">${age.toFixed(1)} s ago</td>
+      <td class="mono">${p.fits.length}${p.fits.length ? " · " + p.fits.map(f => `${(f.ext[0] * 1e3).toFixed(0)}×${(f.ext[1] * 1e3).toFixed(0)} n${f.n}`).join(", ") : ""}</td>
+      <td class="mono" style="color:${p.rejected.length ? css("--bad") : ""}">${p.rejected.length}${rej ? " · " + esc(rej) : ""}</td>
+      <td class="mono">${p.pts ? p.pts.length : "–"}</td></tr>`;
+  }
+  h += `</table>`;
+  const last = cams.map(c => c[1]).sort((a, b) => b.ts - a.ts)[0];
+  h += `<table class="perc" style="margin-top:10px"><tr><th>track</th><th>x, y [m]</th><th>yaw</th><th>size [mm]</th><th>age</th><th>σ xy / yaw</th><th>speed</th><th>state</th></tr>`;
+  for (const tr of last.tracks) {
+    h += `<tr><td>#${tr.id}</td><td class="mono">${tr.xy[0].toFixed(3)}, ${tr.xy[1].toFixed(3)}</td><td class="mono">${(tr.yaw * 57.2958).toFixed(1)}°</td>
+      <td class="mono">${(tr.ext[0] * 1e3).toFixed(0)}×${(tr.ext[1] * 1e3).toFixed(0)}</td><td class="mono">${tr.age.toFixed(2)} s</td>
+      <td class="mono">${(tr.sd[0] * 1e3).toFixed(1)}/${(tr.sd[1] * 1e3).toFixed(1)} mm · ${(tr.sd[2] * 57.2958).toFixed(1)}°</td>
+      <td class="mono">${(Math.hypot(tr.v[0], tr.v[1]) * 1e3).toFixed(0)} mm/s</td>
+      <td style="color:${tr.frozen ? css("--frozen") : ""}">${tr.frozen ? "frozen" : (tr.age < 0.3 ? "measured" : "coasting")}</td></tr>`;
+  }
+  $("perc").innerHTML = h + `</table>`;
+}
+
+// ------------------------------------------------------------------ loop + controls
+$("win").onchange = e => { S.win = +e.target.value; };
+$("pause").onclick = e => { S.paused = !S.paused; e.target.classList.toggle("on", S.paused); e.target.textContent = S.paused ? "Paused" : "Pause"; if (!S.paused) S.frozenT = null; };
+$("theme").onclick = () => { const r = document.documentElement; const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+  const cur = r.dataset.theme || (dark ? "dark" : "light"); r.dataset.theme = cur === "dark" ? "light" : "dark";
+  try { localStorage.setItem("c3dash.theme", r.dataset.theme); } catch (e) {} };
+try { const th = localStorage.getItem("c3dash.theme"); if (th) document.documentElement.dataset.theme = th; } catch (e) {}
+let lastPerc = 0;
+function frame() {
+  if (!S.paused) {
+    renderHeader(); drawTable();
+    // idle runner: keep the charts on the last data instead of scrolling it out of the window
+    const lastTs = S.hist.length ? S.hist[S.hist.length - 1].ts : null;
+    const t1 = lastTs !== null && now() - lastTs > 2 ? lastTs + 1 : now();
+    for (const c of CHARTS) drawChart(c, t1);
+    if (Date.now() - lastPerc > 250) { renderPerc(); lastPerc = Date.now(); }
+  } else if (hoverT) { const t1 = S.frozenT || (S.frozenT = now()); for (const c of CHARTS) drawChart(c, t1); }
+  requestAnimationFrame(frame);
+}
+boot(); requestAnimationFrame(frame);
+</script>
+</body>
+</html>
