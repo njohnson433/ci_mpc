@@ -2098,6 +2098,21 @@ Read this before starting work (and before re-investigating something "new").
   Wrong 180 deg flips 5-12.5 % -> 0-0.8 % of the time (3-4 rotations applied per run instead of 76): the rejected weak /
   partial readings were the flip source. Arrow 360 now usable; its goal rate stays limited by the larger turns.
   ON+T s3: 3/10 (ON+T 23/40 over 4 seeds: 4, 10, 6, 3 - large seed spread).
+- **BATCH 2 (ovn_b2, BLAS 1 thread, same goals/seeds as batch 1): KNOWN-SIZE ANCHORING WINS.**
+
+  | config | s0 | s1 | s2 | goals | estimate err med |
+  |---|---|---|---|---|---|
+  | **ON+T+S** (object_size 5 cm) | 6 | 6 | 8 | **20/30** | **1.3 mm** |
+  | ON+T (reference, same batch) | 2 | 3 | 4 | 9/30 | 4.5-4.6 mm |
+  | ON+T+W1 (wrist camera_1) | 4 | 6 | (running) | 10/20 | - |
+
+  2.2x the reference's goals under identical conditions; mechanism = the 5.5 mm ZED bias removed (est. error 4.6 ->
+  1.3 mm), so the planner stops "correcting" a cube that is already at the goal. Remaining S misses are mostly yaw
+  (0.09-0.22 rad vs 0.05 tol). The reference fell from 20/30 (batch 1) to 9/30: NOT a slower planner - the BLAS cap made
+  solves FASTER (wall 260-275 -> 150-168 ms, sim latency 33 -> 17 ms; batch 1 had oversubscribed threads at load 65);
+  perception unchanged (4.5-4.6 mm, ~20 meas/sim-s). So seed spread (batch 1 per-seed 3-10/10) or a faster planner chasing
+  the biased estimate harder - not separable from these runs. Cross-batch numbers are not comparable; within-batch are.
+  Queued after held-out + src-59's E1..E5 (b3): b4 = top-2 E levers + S (ON+T+S+Ex, s0 s1), hard stop 08:40.
 - **Next:** add back one group at a time onto v4: v5_m_fric (hybrid friction), v6_m_integ (3000 integral set),
   v7_m_nsdamp (2.0), v8_m_offset (joint offset), v9_m_rotdamp (0.65 / 0.5).
 
