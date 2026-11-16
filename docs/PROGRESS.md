@@ -5,6 +5,29 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-16 ZED re-calibrated at HD720 (zedcal x3, masked plan); wrist cameras found swapped on the mount
+- **Final ZED pose: `~/ci_mpc_runs/real/mpc_free/zedcal_1032/zed_static_camera.yaml`** (placements zedcal_1016 /
+  1026 / 1032, HD720): t (1.1092, 0.4433, 0.4900) m, reprojection 0.51 px, hold-out in-plane bias 1.05 / 2.02 / 3.25 mm.
+  Every solve today (P1-P3, P2-P3, P2-P4) puts the ZED within ~2 mm of this. The ZED had moved ~7 deg in pitch since
+  boardcal_1721 (src-3f: live image 123 px / 36 px off), so the 1721 pose is stale.
+- **Wrist Geminis were physically swapped** (serial ...0003Y now on the -y face, ...00M6 on +y; or the bracket rotated
+  180 deg on the flange, indistinguishable here). zedcal_1000 as saved: 170-376 mm board scatter, ZED 1.7 m off; with
+  the T_ee_cam exchanged: 0.8-1.7 mm. Fixed in wrist_gemini_handeye.yaml (c49e085). Cam-vs-cam now 4.3-4.9 mm (Nov 13:
+  0.7-1.1), so the hand-eye itself is a few mm off (cameras likely re-mounted): this, not the placement count, limits
+  the ZED hold-out to 1-3 mm. A boardcal would restore <= 1 mm (needed for reconstruction, not for pushing).
+- What failed on the way: (1) USB: after the 09:29 reboot both Geminis came up on USB2-only ports 1-6/1-7 behind
+  USB2-only hub halves; re-plugging at 09:40 brought them back on 2-3/2-4 (USB3). camera_2's camera-end plug drops on
+  wrist moves: strain-relieve it. (2) Reflex communication_constraints_violation: another session's fake-robot test at
+  ~2700 % CPU (load 20); robot runs need an idle machine. (3) FCI off after the power cycle. (4) Auto board search
+  from home failed (the swap). (5) Finger tips over the board corner: 3/36 detections at yaw 128 deg ->
+  `PLAN_MASKS=~/ci_mpc_runs/real/mpc_free/finger_masks_20261116.npz` (= the Nov-13 camera_2 mask for both cameras;
+  fits today's fingers) -> 8/8 per camera. (6) Board 22 cm off-centre (y 0.218): only 2 masked candidates for camera_1;
+  keep |y| <= ~0.15 m.
+- Working recipe: locate the board with the ZED (`board_calib.py --board-from-zed <4 HD720 frames> --zed-pose <pose>`),
+  then `PLAN_MASKS=... ZEDCAL_WITH="<earlier dirs>" mpc_free_space_session.sh zedcal --plan xy:x,y,yaw,8`.
+- Side note: /etc/security/limits.d/99-realtime.conf has `priority 99` = nice 19 for the whole login session
+  (since Sep 9); probably meant rtprio only. Not the cause of today's reflex.
+
 ### 2026-11-16 real-robot runner for camera-fed C3+ box pushing (push_c3plus_real.py), not yet on the robot
 - **New:** `scripts/real/push_c3plus_real.py` (planner / PerceptionSource / interp / face_yaw imported unchanged from the
   Isaac runner; wall clock; box pose from the ZED tracker only, also for at-goal), `scripts/real/fake_push_robot.py` (fake
