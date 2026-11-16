@@ -2019,6 +2019,20 @@ Read this before starting work (and before re-investigating something "new").
   (ratio >= 1.3) and not partial (>= 60 % of the usual pixel count, partials kept out of that history); 180 deg needs 6
   consistent readings (90 deg: 3). Unit tests: 180 x5 -> no flip, x6 -> flip, weak / partial x20 -> no flip, 90 x3 -> flip.
   Real frames: head ratio 1.70 / 1.26 / 1.69. A s1 ran the old code; later A runs use this.
+- **BATCH 1 RESULT (ovn_b1, 5 cm cube ZED-fed, near goals any yaw, 90 s, unbounded BLAS, RTF ~0.17):**
+
+  | config | goals 90 s | within 60 s | t med | final pos med | estimate p50 / p95 | yaw360 > 45 deg |
+  |---|---|---|---|---|---|---|
+  | ON (baseline tracker) | **0/20** | 0/20 | - | 45 mm | 4.7 / 11.3 mm | 0.1 % |
+  | **ON+T** (today's real tracker) | **20/30** (4, 10, 6) | 12/30 | 54.6 s | 4.8 mm | 4.6 / 15.5 mm | 7.7 % |
+  | ON+T+C3 (contact coast 3 s) | 14/30 (5, 4, 5) | 8/30 | 56.4 s | 4.5 mm | 4.6 / 16.1 mm | 5.6 % |
+  | ON+T+A (arrow, 360 deg goals: not comparable) | 7/20 (3, 4) | 3/20 | 71.8 s | 5.6 mm | 4.8 / 44.0 mm | 12.1 % |
+
+  (1) Today's tracker changes are decisive in sim too (0/20 -> 20/30; baseline: stale in contact, holds, never finishes,
+  errors 10-88 mm; its runs hit the 90 min wall limit). (2) Contact coast 3 s is worse than 2 s (14 vs 20/30): trusting
+  contact longer without a camera costs more than it saves -> keep 2 s, C4 dropped. (3) Arrow (old logic, s1/s2): 180 deg
+  flips 12 % of the time -> confidence rules (d1c318b) tested in 1b. ON/s0 hung (runner bug, fixed), ON/s1 hit the wall
+  limit. Chain v4: 1b = ON+T+A s0/s3/s4 + ON+T s3/s4; batch 2 = ON+T+S / ON+T / ON+T+W1; held-out = OH / OH+T / OH+T+S.
 - **Next:** add back one group at a time onto v4: v5_m_fric (hybrid friction), v6_m_integ (3000 integral set),
   v7_m_nsdamp (2.0), v8_m_offset (joint offset), v9_m_rotdamp (0.65 / 0.5).
 
