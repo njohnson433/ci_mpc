@@ -1417,6 +1417,12 @@ Read this before starting work (and before re-investigating something "new").
   `config/real_robot_controllers.yaml` = v4 (commit 67fe94c, branch isaac-sim-pinocchio); `controller_configs/
   real_robot_controllers_push.yaml` re-based on it (+ posture spring 20, untested). Not changed: mpc_real.yaml commanded
   damping (rotation half of 1.3 x critical, set while the MPC runs) and the Isaac controller configs.
+- **First zedcal runs on v4 (zedcal_1010/1016/1026, 54 holds):** the slow 5-7 mrad ringing is gone (still at capture median
+  0.02 mrad vs 0.08; 0 vs 4/18 skipped as moving) EXCEPT zedcal_1026 pose_04 (q [-0.117,-0.141,-0.175,-2.307,0.035,1.838,
+  0.485]): a **37 Hz buzz, j6 2.4-3.6 mrad p2p, tau_d 10-14 Nm p2p on j2/j4/j6**. It started 1.4 s into the 2.6 s
+  move_to_start move (Franka joint PD, before the switch) and the v4 hold (rot damping 1.3 x critical) sustained it for 7+ s
+  without decay. Same band as the 2026-10-28 wrist buzz that motivated rotational_damping_scale 0.65 -> v9_m_rotdamp is the
+  first add-back to test, replayed on the zedcal poses: `--ring-targets zedcal_1026/joint_calib.json`.
 - **Next:** add back one group at a time onto v4: v5_m_fric (hybrid friction), v6_m_integ (3000 integral set),
   v7_m_nsdamp (2.0), v8_m_offset (joint offset), v9_m_rotdamp (0.65 / 0.5).
 
