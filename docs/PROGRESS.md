@@ -5,6 +5,38 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-16 ~13:40 C3+ 3x faster on the CPU (opt-in pool); fake checks: static_hold bug, pool not yet a win (src-59)
+- Planner (20d343d): constraint matrix built densely -> CSC (bit-identical to the lil build; 122-128 -> 105-110 ms
+  per step), plus an opt-in candidate process pool `ControllerParams.eval_workers` (runner: `--set
+  cp.eval_workers=4`).
+  - Speed: 37-43 ms per step (p90 44-51, max 62-77) against the 70 ms replan period.
+  - Plans: bit-identical to serial over 250 replayed fake states.
+  - CPU: 2.3 cores at a 70 ms period.
+  - Bug fixed on the way: `_costs` sets the C3 options' g_lam / g_eta each step, so the options go with each task.
+  - Check: `scripts/real/c3_pool_check.py <run>/traj.npz`.
+  - GPU not used: the QPs are tiny (a few hundred variables), and the old `scripts/gpu_mpc_server.py` is the peg
+    sampler, not C3+.
+- Fake checks with tracker 4ac8830, `--contact-push` (13:23-13:36, robot off):
+
+  | Run | Result | Retreats |
+  |---|---|---|
+  | blind 2 s | 1/1, 66.6 s | 0 |
+  | blind 4 s | TIMEOUT, 42.8 mm | 0 |
+  | `--occlude-hand` | TIMEOUT, 12.4 mm | 0 |
+  | `--blind-side 0.05` | 1/1, 77.1 s | 1 |
+  | `--blind-side 0.05` + eval_workers 4 | TIMEOUT, 27.3 mm | 2 |
+
+  All runs: tracker 13.5 ms per frame, ZED 11.9 Hz, no gaps.
+  - Blind 4 s failure, tracker, safety-relevant: after the pusher lifted, the KF coasted on the push velocity
+    (26 mm in 0.8 s). static_hold then froze that wrong pose as FRESH (age 0.1-0.2 s). The planner pushed a
+    phantom box, error up to 52 mm. Proposed fix (sent to src-eb): zero velocity at separation, freeze the pose from
+    the last contact or camera time.
+  - `--occlude-hand` and eval_workers timeouts: estimates were good (p95 2.5 / 3.9 mm), so the cause is planner side.
+    The eval_workers run stalled at 27 mm with 82 % of the time in repositioning. Suspected cause: cycle-counted
+    `progress_loops` 16 is a 0.6 s window at 36 ms per cycle (1.6 s before). Next test: `cp.progress_loops=45`.
+    Only one run per setting so far, and fake times are noisy (33-77 s for the same setup).
+- fake_push_robot (d4e44ec): `--occlude-hand` (hand cylinders ray-cast into the ZED depth) and `--blind-side D`.
+
 ### 2026-11-16 ~12:58 tracker contact fixes on the fake: 4d09402 regressed (2 threads), d1f9947 1/1 x2 (src-59)
 - 4d09402 (joint states on a second executor thread): proc 13 -> 60-80 ms/frame, ZED 11.9 -> 7.7 Hz with up to
   2.0 s gaps. Both fake runs failed: 0/1, ~30 retreats each, the track going stale while the box was visible.
