@@ -123,6 +123,10 @@ def parse_args():
     ap.add_argument("--perceive-time", type=float, default=20.0)
     ap.add_argument("--perc-hold", type=float, default=1.0, help="box track older than this -> hold the pusher [s]")
     ap.add_argument("--perc-abort", type=float, default=6.0, help="box track older than this AFTER the retreat -> abort [s]")
+    ap.add_argument("--plan-blend", type=float, default=0.12, help="cross-fade from the old to a new plan over this [s] "
+                    "(smoothstep) instead of switching instantly: solves take ~120 ms on the robot PC (> --period 0.07), "
+                    "and consecutive plans disagreed by up to 13.8 mm at the switch (c3push_1202: 30 set-point steps > 5 mm "
+                    "in 15 s, set-point clipped by the speed limit / leash in 47 %% of samples); 0 = off")
     ap.add_argument("--retreat-z", type=float, default=0.13, help="stale box track: lift the pusher to table + this, then "
                     "move it to the start side of the last box estimate (--start-back along the radial), out of the ZED's "
                     "line of sight; <= 0 = old behaviour (freeze in place). c3push_1202: the pusher ended on the ZED side of "
@@ -671,8 +675,10 @@ def main():
             return x
 
         def track_age():
-            t_ = obs.tracks.get(obs.sel)
-            return np.inf if t_ is None else time.time() - t_[5]
+            # seconds since the selected track was last MEASURED (its stamp, system clock = ZED SDK stamps), not since the
+            # tracker last republished it: a frozen, unmeasured track looked fresh for up to 3 s (c3push_1207, src-3f/af
+            # 406733a)
+            return obs.age()
 
         gi = 0
         pool.submit(w_reset_goal, *goals[0]).result()
@@ -680,7 +686,7 @@ def main():
         fut, fut_t, last_solve = None, None, None
         x = state()
         cmd = dict(mode="hold", t=np.array([time.monotonic()]), p=x[IPE][None].copy(), f=np.zeros((1, 3)))
-        psi_pending, held, retreat_T = None, False, 0.0
+        psi_pending, held, retreat_T, blend = None, False, 0.0, None
         next_solve = next_pub = next_tj = time.monotonic()
         while gi < len(goals):
             rclpy.spin_once(node, timeout_sec=0.0005)
@@ -727,6 +733,7 @@ def main():
                     pool.submit(w_reset_goal, *goals[gi]).result()
                     t_goal0, last_solve, next_solve = time.monotonic(), None, time.monotonic()
                 elif not held:
+                    blend = (cmd, t) if a.plan_blend > 0 else None
                     cmd = r
                     if r["mode"] == "repos" and r["repos_target"] is not None:
                         psi_new = face_yaw(x[IPO][:2], yaw_of(x[IQ]), r["repos_target"][:2], psi0)
@@ -741,6 +748,15 @@ def main():
                 next_solve = t + a.period
             if t >= next_pub:
                 p, v = interp(cmd, t)
+                if blend is not None and not held:
+                    w_ = (t - blend[1]) / a.plan_blend
+                    if w_ >= 1.0:
+                        blend = None
+                    else:
+                        w_ = w_ * w_ * (3 - 2 * w_)
+                        p_o, v_o = interp(blend[0], t)
+                        p = (1 - w_) * np.asarray(p_o) + w_ * np.asarray(p)
+                        v = (1 - w_) * np.asarray(v_o) + w_ * np.asarray(v)
                 if psi_pending is not None and x[IPE][2] > z_push + a.yaw_air:
                     psi, psi_pending = psi_pending, None
                 mc = {"c3": 0, "repos": 1}.get(cmd["mode"], -1)

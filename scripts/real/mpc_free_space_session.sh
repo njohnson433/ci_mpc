@@ -56,6 +56,8 @@
 #        mpc_free_space_session.sh armid --chirp-axes z   (+ a 2-6 Hz z chirp, 10 s; arm_model_fit.py scores it)
 # Env: ROBOT_IP (192.168.1.200), ROS_DOMAIN_ID (61), GRIPPER=1 (load the Franka Hand gripper node), CAM_FPS (30;
 #      10 if the camera is on USB 2: 1280x800 colour only at 10 fps there).
+#      GEMINI_DEPTH=1 (c3push): both wrist Geminis with depth registered to colour (848x530 @ 30) for
+#      the tracker's wrist fallback (push_c3plus_real.py --wrist-fallback); names by serial from wrist_gemini_handeye.yaml.
 # Results: ~/ci_mpc_runs/real/mpc_free/<preset>_<HHMM>/ (mpc_free_space.json, raw.npz, mpc_node.log), session logs next
 # to them.
 PRESET=$1; shift
@@ -69,7 +71,7 @@ case "$PRESET" in
   boardcal|zedcal|boardguide) DRIVER=handeye; CAMERA=2; ZED=1 ;;
   ringtest) DRIVER=ring; [ "${RING_LOAD:-0}" = 1 ] && { CAMERA=2; ZED=1; } ;;
   push) DRIVER=push; CAMERA=1; GRIPPER=1 ;;
-  c3push) DRIVER=c3push; GRIPPER=1; ZEDPUB=1
+  c3push) DRIVER=c3push; GRIPPER=1; ZEDPUB=1; [ "${GEMINI_DEPTH:-0}" = 1 ] && CAMERA=3
           PARAMS=${PARAMS:-$(cd "$(dirname "$0")" && pwd)/controller_configs/real_robot_controllers_push.yaml} ;;
   *) sed -n 2,20p "$0"; exit 1 ;;
 esac
@@ -152,6 +154,27 @@ camera_2 $SER2" > "$LOG/gemini_serials.txt"
     color_width:=1280 color_height:=800 color_fps:=${CAM_FPS:-15} enable_depth:=false enable_point_cloud:=false \
     > "$LOG/camera_2.log" 2>&1 &
   CAM2_PID=$!
+elif [ "$CAMERA" = 3 ]; then  # both wrist Geminis WITH depth registered to colour (tracker wrist fallback), names by serial
+  source ~/orbbec_ws/install/local_setup.bash
+  HE=$HERE/../../ci_mpc_perception/config/wrist_gemini_handeye.yaml
+  python3 - "$HE" > "$LOG/gemini_serials.txt" <<'PYEOF'
+import sys, yaml
+for c in yaml.safe_load(open(sys.argv[1]))["cameras"]:
+    print(c["topic_name"], c["serial"])
+PYEOF
+  # colour 848x530 @ 30 is the smallest Gemini 305 colour profile (640x400 colour does not exist); registered depth comes
+  # out 848x530 16UC1 in camera_N_color_optical_frame (driver test 2026-11-16)
+  echo "--- wrist Geminis with depth (registered to colour, 848x530 @ 30): $(paste -sd' ' "$LOG/gemini_serials.txt")"
+  CAM_PIDS=""
+  while read -r NAME SER; do
+    setsid ros2 launch orbbec_camera gemini_301_series.launch.py camera_name:="$NAME" serial_number:="$SER" device_num:=2 \
+      color_width:=848 color_height:=530 color_fps:=30 depth_width:=0 depth_height:=0 \
+      depth_fps:=30 enable_depth:=true depth_registration:=true align_mode:=SW align_target_stream:=COLOR \
+      enable_point_cloud:=false enable_colored_point_cloud:=false > "$LOG/$NAME.log" 2>&1 &
+    CAM_PIDS="$CAM_PIDS $!"
+    sleep 2
+  done < "$LOG/gemini_serials.txt"
+  CAM_PID=$(echo $CAM_PIDS | awk '{print $1}'); CAM2_PID=$(echo $CAM_PIDS | awk '{print $2}')
 elif [ -n "$CAMERA" ]; then
   source ~/orbbec_ws/install/local_setup.bash
   echo "--- camera: orbbec_camera gemini_301_series (Gemini 305), log $LOG/camera.log"
