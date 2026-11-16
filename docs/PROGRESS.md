@@ -5,6 +5,20 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-16 ~12:45 fake check of tracker fusion 2832236 (--contact-push): pushes work, 2 tracker bugs (src-59)
+- Fake robot, robot off, `fake_push_robot.py --blind-contact` (box hidden from the ZED after 1 s of contact). 5 cm cube at
+  (0.475, -0.104, -7 deg), goal +10 cm y. Blind 2 s: 1/1 in 45.5 s, no retreats (78.4 s with 2 retreats without contact).
+  Blind 4 s: 1/1 in 51.6 s; the track goes stale after the 2 s coast, then back-off 8 mm + lift (fbe5ce2) as designed.
+- Good: while contact was applied, estimate vs truth stayed <= 1.7 mm / 2.9 deg (2 s windows).
+- Bug 1, drag: contact's touch band pulls the face up to 1.5 mm per update, and at 50 Hz the pulls add up. A pusher
+  moving away slowly dragged the estimate 14.7 mm off a still box while the ZED fits were within 1.2 mm.
+- Bug 2, contact-only drift: a single face measurement pins neither yaw nor the tangential direction. Over 1.9 s blind
+  the yaw estimate drifted from 6 to -22 deg (truth 5-8) and xy went 12 mm off.
+- Also: in one window (box turned 31 deg) contact was not applied at all (age grew while pressing), and only 18
+  contacts in 1.4 s of pressing (50 Hz gives ~70). Cause not found.
+- Handed to src-eb (owns tracking.py), with fix ideas: touch band only when the fingertip moves into the face; a
+  tangential/yaw hold while contact-only. Not for the real robot until fixed.
+
 ### 2026-11-16 12:12 fake check on the current stack: 2/2
 - Runner 689b7f2 (src-eb: plan cross-fade 0.12 s, track age by measurement stamp, retreat, leash, 0.6 rad/s) + tracker
   406733a; 5 cm cube at (0.47, -0.10): +10 cm y 36.7 s (truth 3.7 mm / 2.8 deg), then (0.06, 0, +30) 52.1 s (truth 1.9 mm /
