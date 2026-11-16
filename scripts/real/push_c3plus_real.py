@@ -124,6 +124,8 @@ def parse_args():
                     "wrist fit may only update a track it agrees with (--wrist-gate + 2 sigma, yaw gate), never start one, "
                     "and is vetoed by a disagreeing ZED fit < 0.5 s old (src-eb tracker fusion, 2026-11-16)")
     ap.add_argument("--wrist-gate", type=float, default=0.015, help="[m] wrist fit vs track prediction")
+    ap.add_argument("--wrist-cams", default="camera_1,camera_2", help="wrist cameras the tracker uses with --wrist-fusion "
+                    "(match the session's GEMINI_CAMS)")
     ap.add_argument("--wrist-depth-only", action="store_true", help="Geminis run depth-only (session GEMINI_DEPTH=only): "
                     "tracker maps depth with T_color_depth from the hand-eye yaml")
     ap.add_argument("--contact-push", action="store_true", help="tracker: the pusher fingertip (FK) is a one-sided measurement "
@@ -379,7 +381,7 @@ def main():
     plog = open(os.path.join(a.out, "perception.log"), "w")
     tracker = subprocess.Popen([exe, "--ros-args", "-p", f"config:={a.camera_config}", "-p", f"table_z:={table_z}",
                                 "-p", f"table_lo:={lo}", "-p", f"table_hi:={hi}", "-p", "joint_stamp:=header",
-                                "-p", f"cameras:=[{a.zed}{',camera_1,camera_2' if a.wrist_fusion else ''}]",
+                                "-p", f"cameras:=[{a.zed}{(',' + a.wrist_cams) if a.wrist_fusion else ''}]",
                                 "-p", f"anchor_cams:=[{a.zed}]",
                                 *(["-p", f"handeye:={a.joint_offsets}", "-p", f"depth_only:={'true' if a.wrist_depth_only else 'false'}",
                                    "-p", f"wrist_gate:={a.wrist_gate}", "-p", "stride_wrist:=4", "-p", "wrist_every:=3"] if a.wrist_fusion else []),

@@ -57,7 +57,7 @@
 # Env: ROBOT_IP (192.168.1.200), ROS_DOMAIN_ID (61), GRIPPER=1 (load the Franka Hand gripper node), CAM_FPS (30;
 #      10 if the camera is on USB 2: 1280x800 colour only at 10 fps there).
 #      GEMINI_DEPTH=1 (c3push): both wrist Geminis, depth registered to colour (848x530 @ 30), for the tracker's wrist fusion
-#      (push_c3plus_real.py --wrist-fusion); names by serial from wrist_gemini_handeye.yaml.
+#      (push_c3plus_real.py --wrist-fusion); names by serial from wrist_gemini_handeye.yaml. GEMINI_CAMS=camera_1 = only those.
 # Results: ~/ci_mpc_runs/real/mpc_free/<preset>_<HHMM>/ (mpc_free_space.json, raw.npz, mpc_node.log), session logs next
 # to them.
 PRESET=$1; shift
@@ -172,6 +172,13 @@ import sys, yaml
 for c in yaml.safe_load(open(sys.argv[1]))["cameras"]:
     print(c["topic_name"], c["serial"])
 PYEOF
+  # GEMINI_CAMS=camera_1 (comma list): start only these wrist Geminis (2026-11-16: camera_2 stalled mid-run in zedcal_1358
+  # with no USB error, and its depth reads the cube 8-9 mm off although its hand-eye agrees with camera_1 / ZED to < 1 mm
+  # -> test the link drops with camera_1 alone)
+  if [ -n "$GEMINI_CAMS" ]; then
+    grep -E "^($(echo "$GEMINI_CAMS" | tr ',' '|')) " "$LOG/gemini_serials.txt" > "$LOG/gemini_serials.sel"
+    mv "$LOG/gemini_serials.sel" "$LOG/gemini_serials.txt"
+  fi
   # depth REGISTERED to colour by the driver (factory calibration) at 848x530 @ 30 (smallest colour profile), host-clock
   # stamps. c3push_1241 (hold, depth-only + T_color_depth from depth_to_color, which reported ZERO translation): wrist fits
   # 27-34 mm off the ZED cube (the IR stereo origin is ~18 mm from the colour camera) and 60 % of frames dropped as
