@@ -1871,7 +1871,7 @@ Read this before starting work (and before re-investigating something "new").
   gate) took the cube track via the widened occlusion gate (-6 cm) / anchor re-seat (and spawned tracks, handover). Same
   kind of glitch in c3push_1319 at 45 s. Fix: a fit within 7 cm of the LOW pusher (z < box top + 5 cm) may only update a
   track whose predicted footprint contains it: no widened gate, no re-seat, no spawn. Offline: phantom 8 cm off rejected,
-  real cube moves of 0.8 / 2.3 mm under the hand still tracked.
+  real cube moves of 0.8 / 2.3 cm under the hand still tracked.
 - **Next:** add back one group at a time onto v4: v5_m_fric (hybrid friction), v6_m_integ (3000 integral set),
   v7_m_nsdamp (2.0), v8_m_offset (joint offset), v9_m_rotdamp (0.65 / 0.5).
 
