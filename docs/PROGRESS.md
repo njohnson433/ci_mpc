@@ -1506,6 +1506,12 @@ Read this before starting work (and before re-investigating something "new").
   the whole descent: move_to sends twist 0, so D drags against the move (lag ~ D v / K). New flag `--move-ff` (min-jerk
   velocity as twist feed-forward). Discriminating runs: (1) old default `ring_variants/v0_baseline.yaml` on the same
   descent (does the LLC change matter at all? the push runner is new today), (2) real default + `--move-ff`.
+- **Descent buzz is NOT the controller config and NOT the planner** (`--mode hold`: no C3+ commands, only move_to):
+  c3push_1102 (v4) / 1105 (OLD v0_baseline) / 1107 (v4 + --move-ff) all 1.3-1.4 / 1.9-2.0 / 1.5 Nm hf tau_d rms j2/j4/j6 on
+  the fast part (|dq| 0.38-0.40 rad/s); ff cut the lag 15 -> 5 mm but not the buzz. The 2026-10-29 push (push_1815, fixed
+  commanded D) shows the same thing scaled by joint speed: 0.1-0.9 Nm at <= 0.21 rad/s, 2.0/2.5/1.6 at 0.33 rad/s
+  (return move). The new runner's single 37 cm descent at 0.06 m/s to a folded start (x 0.33, q4 -2.93) is just faster.
+  -> `--move-speed` default 0.03 m/s (joint speed ~0.2 rad/s). Mechanism of the 37-40 Hz mode itself still open.
 - **Next:** add back one group at a time onto v4: v5_m_fric (hybrid friction), v6_m_integ (3000 integral set),
   v7_m_nsdamp (2.0), v8_m_offset (joint offset), v9_m_rotdamp (0.65 / 0.5).
 

@@ -88,6 +88,10 @@ def parse_args():
     ap.add_argument("--repos-speed", type=float, default=0.10, help="planner repositioning speed [m/s] (sim 0.18)")
     ap.add_argument("--period", type=float, default=0.07, help="replanning period [s]")
     ap.add_argument("--cmd-rate", type=float, default=200.0, help="set-point rate [Hz]")
+    ap.add_argument("--move-speed", type=float, default=0.03, help="move_to peak set-point speed [m/s]. 0.06 (old default) "
+                    "drove j2/j4/j6 to 0.4 rad/s on the 37 cm descent to the start and excited a 37-40 Hz buzz (1.3-2.0 Nm "
+                    "rms tau_d) with ANY controller config (v0 / v4 / v4 + ff, c3push_1102/1105/1107); it grows with joint "
+                    "speed, as on the 2026-10-29 push (push_1815: 2.0-2.5 Nm at 0.33 rad/s, 0.1-0.9 at <= 0.21)")
     ap.add_argument("--move-ff", action="store_true", help="move_to sends the min-jerk set-point velocity as twist "
                     "feed-forward (without it the controller damping drags against the move: 9-15 mm lag on the 37 cm "
                     "descent to the start, c3push_1102, with a 37 Hz j2/j4/j6 buzz that grows with joint speed)")
@@ -477,8 +481,9 @@ def main():
         p, *_ = ee()
         rec.append([tn - t_start, *p, *s["sp"], *tgt, *st["f_ext"], mode_code])
 
-    def move_to(p1, R1, speed=0.06, settle=0.8):
+    def move_to(p1, R1, speed=None, settle=0.8):
         """min-jerk set-point line to p1 (true pusher centre, base frame) + slerp to R1, integral on."""
+        speed = a.move_speed if speed is None else speed
         p_, _, R_, *_ = ee()
         p_a, q_a, q_b = s["sp"].copy(), mat_to_quat(R_), mat_to_quat(R1)
         T = max(1.5, float(np.linalg.norm(np.asarray(p1) - p_a)) / speed * 1.875)   # min-jerk peak = 1.875 x mean
