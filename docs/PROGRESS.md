@@ -1941,6 +1941,11 @@ Read this before starting work (and before re-investigating something "new").
   normal TIMEOUT branch records it and moves on. Runs already started keep the old code; ON/s0 is redone in 1b.
 - **Load:** 4 instances + 3 planner workers at ~440 % CPU each (unbounded BLAS threads in the spawned pool) -> load ~55 on
   32 cores, RTF 0.18. Equal across this batch's configs, so left as is tonight; cap OMP/OPENBLAS threads for future batches.
+- **Batch 1 status 15:35:** C3 s0 4/7, T s0 2/7, A s1 2/6, ON s1 0/2 (misses = 90 s timeouts at 4-12 mm: fine correction).
+  The near goals include ANY target yaw (real tests: ~0), and A plans over 360 deg (up to 180 deg turns vs <= 45 deg with
+  the 90 deg symmetry) -> A's goal rate is not comparable; A is judged on 360 deg yaw tracking accuracy. Load ~70, RTF
+  0.17. Chain v2: 1b unchanged; batch 2 (C4, W1, + T as in-batch reference) and held-out (OH, OH+T, OH+T+C3) with BLAS /
+  OpenMP threads capped at 1.
 - **Next:** add back one group at a time onto v4: v5_m_fric (hybrid friction), v6_m_integ (3000 integral set),
   v7_m_nsdamp (2.0), v8_m_offset (joint offset), v9_m_rotdamp (0.65 / 0.5).
 
