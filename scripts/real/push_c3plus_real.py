@@ -88,6 +88,9 @@ def parse_args():
     ap.add_argument("--repos-speed", type=float, default=0.10, help="planner repositioning speed [m/s] (sim 0.18)")
     ap.add_argument("--period", type=float, default=0.07, help="replanning period [s]")
     ap.add_argument("--cmd-rate", type=float, default=200.0, help="set-point rate [Hz]")
+    ap.add_argument("--move-ff", action="store_true", help="move_to sends the min-jerk set-point velocity as twist "
+                    "feed-forward (without it the controller damping drags against the move: 9-15 mm lag on the 37 cm "
+                    "descent to the start, c3push_1102, with a 37 Hz j2/j4/j6 buzz that grows with joint speed)")
     ap.add_argument("--timeout", type=float, default=90.0, help="per goal [s]")
     ap.add_argument("--yaw-air", type=float, default=0.03, help="turn the hand only above z_push + this [m]")
     ap.add_argument("--start-z", type=float, default=0.10, help="pusher centre height above the table at start [m]")
@@ -485,7 +488,8 @@ def main():
             check()
             u = min(1.0, (time.monotonic() - t0) / T)
             h = 10 * u ** 3 - 15 * u ** 4 + 6 * u ** 5
-            publish(p_a + (np.asarray(p1) - p_a) * h, np.zeros(3), quat_to_R(slerp(q_a, q_b, h)), True)
+            hd = (30 * u ** 2 - 60 * u ** 3 + 30 * u ** 4) / T if (a.move_ff and u < 1.0) else 0.0
+            publish(p_a + (np.asarray(p1) - p_a) * h, (np.asarray(p1) - p_a) * hd, quat_to_R(slerp(q_a, q_b, h)), True)
 
     def quat_to_R(qd):
         xq, yq, zq, wq = qd

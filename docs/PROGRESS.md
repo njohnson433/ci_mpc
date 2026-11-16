@@ -1500,6 +1500,12 @@ Read this before starting work (and before re-investigating something "new").
   both (0.03-0.05). Hold error 5.4 mm, z 6.4 mm high: v4 integral has z weight 0 (old 3000 + window fixed z stiction).
   Next lever: posture spring off (`PARAMS=<real default> c3push --mode hold`): it is the only push-only extra, untested,
   and adds 8.9 Nms/rad joint damping through a 0.01-damped pinv.
+- **c3push_1102 (real default, no posture spring):** descent buzz unchanged (hf tau_d rms 1.80/2.65/2.07 vs 1.84/2.69/2.13
+  with the spring) -> posture spring ruled out. Set-point stream clean (200 Hz, 0.22 mm steps). The buzz grows with joint
+  speed (0.05 Nm at |dq| 0.05 rad/s -> 3.6 Nm at 0.4 rad/s, gone within 0.5 s of stopping) and the pusher lags 9-15 mm
+  the whole descent: move_to sends twist 0, so D drags against the move (lag ~ D v / K). New flag `--move-ff` (min-jerk
+  velocity as twist feed-forward). Discriminating runs: (1) old default `ring_variants/v0_baseline.yaml` on the same
+  descent (does the LLC change matter at all? the push runner is new today), (2) real default + `--move-ff`.
 - **Next:** add back one group at a time onto v4: v5_m_fric (hybrid friction), v6_m_integ (3000 integral set),
   v7_m_nsdamp (2.0), v8_m_offset (joint offset), v9_m_rotdamp (0.65 / 0.5).
 
