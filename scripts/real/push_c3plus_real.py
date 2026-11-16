@@ -353,6 +353,13 @@ def main():
     tracker = subprocess.Popen([exe, "--ros-args", "-p", f"config:={a.camera_config}", "-p", f"table_z:={table_z}",
                                 "-p", f"table_lo:={lo}", "-p", f"table_hi:={hi}", "-p", "joint_stamp:=header",
                                 "-p", f"cameras:=[{a.zed}]", "-p", f"anchor_cams:=[{a.zed}]",
+                                # c3push_1146: half the ZED fits were the robot's own fingertips / hand leaking through the
+                                # mask (tracker FK without joint offsets, ~7 mm at the hand); the stale cube track got
+                                # re-selected onto the fingers and the planner chased them. Gate fits by top height and side
+                                # length, and mask the arm with the calibrated joint offsets (src-3f/af, object_tracker.py)
+                                "-p", f"object_top:=[{table_z + H - 0.015}, {table_z + H + 0.015}]",
+                                "-p", f"object_ext:=[{0.6 * 2 * min(p0.size[:2])}, {1.5 * 2 * max(p0.size[:2])}]",
+                                "-p", f"joint_offsets:={q_off.tolist()}",
                                 "-p", f"stride:={a.tracker_stride}", "-p", f"urdf_path:={a.urdf}",
                                 "-p", f"debug_log:={os.path.join(a.out, 'perception_meas.jsonl')}"],
                                stdout=plog, stderr=subprocess.STDOUT, env=env)
