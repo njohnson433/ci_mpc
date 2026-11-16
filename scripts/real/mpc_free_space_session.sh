@@ -71,7 +71,7 @@ case "$PRESET" in
   boardcal|zedcal|boardguide) DRIVER=handeye; CAMERA=2; ZED=1 ;;
   ringtest) DRIVER=ring; [ "${RING_LOAD:-0}" = 1 ] && { CAMERA=2; ZED=1; } ;;
   push) DRIVER=push; CAMERA=1; GRIPPER=1 ;;
-  c3push) DRIVER=c3push; GRIPPER=1; ZEDPUB=1; [ "${GEMINI_DEPTH:-0}" = 1 ] && CAMERA=3
+  c3push) DRIVER=c3push; GRIPPER=1; ZEDPUB=1; case "${GEMINI_DEPTH:-0}" in 1|only) CAMERA=3 ;; esac
           PARAMS=${PARAMS:-$(cd "$(dirname "$0")" && pwd)/controller_configs/real_robot_controllers_push.yaml} ;;
   *) sed -n 2,20p "$0"; exit 1 ;;
 esac
@@ -178,12 +178,18 @@ PYEOF
   # "no joint state at stamp" with time_domain global. A RELIABLE subscriber (the tracker) gets the full rate; ros2 topic
   # hz (best effort) under-reads it.
   echo "--- wrist Geminis, depth registered to colour (848x530 @ 30, system time): $(paste -sd' ' "$LOG/gemini_serials.txt")"
+  # GEMINI_DEPTH=only: depth stream only (no colour, no registration; tracker depth_only + T_color_depth). With colour +
+  # SW registration the robot link degraded to success_rate 0.19-0.28 and reflexed (c3push_1259 / 1301), CPU pinning did
+  # not help (1301) -> test whether the colour streams (~27 MB/s USB each) / alignment are the cause
+  if [ "${GEMINI_DEPTH}" = only ]; then
+    GEM_STREAMS="enable_color:=false enable_depth:=true depth_fps:=30 depth_registration:=false"
+  else
+    GEM_STREAMS="color_width:=848 color_height:=530 color_fps:=30 enable_depth:=true depth_fps:=30 depth_registration:=true align_mode:=SW align_target_stream:=COLOR"
+  fi
   CAM_PIDS=""
   while read -r NAME SER; do
     setsid ros2 launch orbbec_camera gemini_301_series.launch.py camera_name:="$NAME" serial_number:="$SER" device_num:=2 \
-      color_width:=848 color_height:=530 color_fps:=30 enable_depth:=true depth_fps:=30 depth_registration:=true \
-      align_mode:=SW align_target_stream:=COLOR time_domain:=system \
-      enable_point_cloud:=false enable_colored_point_cloud:=false > "$LOG/$NAME.log" 2>&1 &
+      $GEM_STREAMS time_domain:=system enable_point_cloud:=false enable_colored_point_cloud:=false > "$LOG/$NAME.log" 2>&1 &
     CAM_PIDS="$CAM_PIDS $!"
     sleep 2
   done < "$LOG/gemini_serials.txt"
