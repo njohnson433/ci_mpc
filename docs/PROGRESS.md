@@ -1487,6 +1487,11 @@ Read this before starting work (and before re-investigating something "new").
   move_to_start move (Franka joint PD, before the switch) and the v4 hold (rot damping 1.3 x critical) sustained it for 7+ s
   without decay. Same band as the 2026-10-28 wrist buzz that motivated rotational_damping_scale 0.65 -> v9_m_rotdamp is the
   first add-back to test, replayed on the zedcal poses: `--ring-targets zedcal_1026/joint_calib.json`.
+- **c3push_1056 (`--mode hold`, push config = v4 + posture 20):** home hold clean (0.01 mrad, 6-22 s); going down to the
+  start pose (z 0.10) the same **37 Hz buzz** started at ~27 s (j2/j4/j6 tau_d 14-18 Nm p2p) and never decayed (still 1-4
+  mrad at rest, 38-43 s). The runner sends damping 0 -> controller D (1.3 x critical rotation). Second occurrence ->
+  **real default + push config now rotational_damping_scale 0.65 / rz_damping_floor 0.5 (= v9_m_rotdamp)**, cartesian_impedance_control
+  commit after 67fe94c. Validate: c3push --mode hold again + ringtest --ring-targets zedcal_1026/joint_calib.json.
 - **Next:** add back one group at a time onto v4: v5_m_fric (hybrid friction), v6_m_integ (3000 integral set),
   v7_m_nsdamp (2.0), v8_m_offset (joint offset), v9_m_rotdamp (0.65 / 0.5).
 
