@@ -218,7 +218,7 @@ class ObjectTracker(Node):
         if self.log:
             self.log.write(json.dumps(dict(t=t, cam=name, fits=[dict(xy=f["xy"].tolist(), yaw=f["yaw"], ext=f["ext"].tolist(),
                                                                      top=f["top"], n=f["n"], gate=f.get("gate", ""),
-                                                                     edges=[bool(e[2]) for e in f["edges"]])
+                                                                     edges=[bool(e[2]) for e in f.get("edges", ())])
                                                                 for f in fits + rejected])) + "\n")
         self.publish(msg.header)
         self.proc_ms.append(1e3 * (time.perf_counter() - t0))

@@ -688,6 +688,10 @@ def main():
             # seconds since the selected track was last MEASURED (its stamp, system clock = ZED SDK stamps), not since the
             # tracker last republished it: a frozen, unmeasured track looked fresh for up to 3 s (c3push_1207, src-3f/af
             # 406733a)
+            # a dead tracker reads as a stale track: abort with the real cause (c3push_1214: object_tracker KeyError on
+            # a gate-rejected fit, the runner retreated and reported "box track lost")
+            if tracker.poll() is not None:
+                raise Abort(f"object_tracker exited (code {tracker.returncode}), see perception.log")
             return obs.age()
 
         gi = 0
