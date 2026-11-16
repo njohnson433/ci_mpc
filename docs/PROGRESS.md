@@ -1542,7 +1542,7 @@ Read this before starting work (and before re-investigating something "new").
   move speed back to 0.06. --move-ff stays opt-in (not needed for stability; only cuts lag ~ D v / K; move_to_start has no
   velocity ff either). Open: the controller's own critical D (hold, calibration) is still the full value -> add a
   translational damping scale to the controller and ring-test it before changing the real default.
-- **Controller-side half damping (cartesian_impedance_control fa0f8ed, built; NOT pushed - auto-mode blocked the push):**
+- **Controller-side half damping (cartesian_impedance_control fa0f8ed, built; pushed to origin isaac-sim-pinocchio bd47fa4..fa0f8ed by the user):**
   new param `translational_damping_scale` (default 1.0); real default + push config: translational 0.5, rotational 0.325,
   rz floor 0.25 (= push_gains_Dhalf on the controller's pose-dependent critical D). Final test: ringtest over the
   zedcal_1026 poses + c3push hold with `--fixed-gains ''` (controller D) at 0.06 m/s without ff.
