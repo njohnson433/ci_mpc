@@ -56,7 +56,7 @@
 #        mpc_free_space_session.sh armid --chirp-axes z   (+ a 2-6 Hz z chirp, 10 s; arm_model_fit.py scores it)
 # Env: ROBOT_IP (192.168.1.200), ROS_DOMAIN_ID (61), GRIPPER=1 (load the Franka Hand gripper node), CAM_FPS (30;
 #      10 if the camera is on USB 2: 1280x800 colour only at 10 fps there).
-#      GEMINI_DEPTH=1 (c3push): both wrist Geminis, depth only (848x530 @ 30), for the tracker's wrist fusion
+#      GEMINI_DEPTH=1 (c3push): both wrist Geminis, depth registered to colour (848x530 @ 30), for the tracker's wrist fusion
 #      (push_c3plus_real.py --wrist-fusion); names by serial from wrist_gemini_handeye.yaml.
 # Results: ~/ci_mpc_runs/real/mpc_free/<preset>_<HHMM>/ (mpc_free_space.json, raw.npz, mpc_node.log), session logs next
 # to them.
@@ -162,15 +162,17 @@ import sys, yaml
 for c in yaml.safe_load(open(sys.argv[1]))["cameras"]:
     print(c["topic_name"], c["serial"])
 PYEOF
-  # DEPTH ONLY (no colour, no registration): 848x530 16UC1 @ 30 Hz, ~38 % CPU for both; the tracker maps depth into the
-  # calibrated colour frame with T_color_depth from wrist_gemini_handeye.yaml (tracker depth_only:=true). Bench
-  # 2026-11-16: a RELIABLE subscriber (as the tracker) gets 30.0 Hz, gaps <= 0.04 s; best-effort ones (ros2 topic hz)
-  # lose whole ~0.9 MB frames and read 5-10 Hz with 1-3 s gaps - not a camera problem.
-  echo "--- wrist Geminis, depth only (848x530 @ 30): $(paste -sd' ' "$LOG/gemini_serials.txt")"
+  # depth REGISTERED to colour by the driver (factory calibration) at 848x530 @ 30 (smallest colour profile), host-clock
+  # stamps. c3push_1241 (hold, depth-only + T_color_depth from depth_to_color, which reported ZERO translation): wrist fits
+  # 27-34 mm off the ZED cube (the IR stereo origin is ~18 mm from the colour camera) and 60 % of frames dropped as
+  # "no joint state at stamp" with time_domain global. A RELIABLE subscriber (the tracker) gets the full rate; ros2 topic
+  # hz (best effort) under-reads it.
+  echo "--- wrist Geminis, depth registered to colour (848x530 @ 30, system time): $(paste -sd' ' "$LOG/gemini_serials.txt")"
   CAM_PIDS=""
   while read -r NAME SER; do
     setsid ros2 launch orbbec_camera gemini_301_series.launch.py camera_name:="$NAME" serial_number:="$SER" device_num:=2 \
-      enable_color:=false enable_depth:=true depth_fps:=30 depth_registration:=false \
+      color_width:=848 color_height:=530 color_fps:=30 enable_depth:=true depth_fps:=30 depth_registration:=true \
+      align_mode:=SW align_target_stream:=COLOR time_domain:=system \
       enable_point_cloud:=false enable_colored_point_cloud:=false > "$LOG/$NAME.log" 2>&1 &
     CAM_PIDS="$CAM_PIDS $!"
     sleep 2

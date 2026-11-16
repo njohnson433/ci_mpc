@@ -379,7 +379,7 @@ def main():
                                 "-p", f"table_lo:={lo}", "-p", f"table_hi:={hi}", "-p", "joint_stamp:=header",
                                 "-p", f"cameras:=[{a.zed}{',camera_1,camera_2' if a.wrist_fusion else ''}]",
                                 "-p", f"anchor_cams:=[{a.zed}]",
-                                *(["-p", f"handeye:={a.joint_offsets}", "-p", "depth_only:=true",
+                                *(["-p", f"handeye:={a.joint_offsets}", "-p", "depth_only:=false",
                                    "-p", f"wrist_gate:={a.wrist_gate}"] if a.wrist_fusion else []),
                                 *(["-p", "contact_push:=true", "-p", f"contact_r:={a.ee_radius}",
                                    "-p", f"pusher_z:={TCP_Z + a.pusher_offset}"] if a.contact_push else []),

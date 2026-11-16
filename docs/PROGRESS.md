@@ -1684,6 +1684,13 @@ Read this before starting work (and before re-investigating something "new").
   Runner: `--wrist-fusion` (alias --wrist-fallback) + `--wrist-gate`, `--contact-push`; session GEMINI_DEPTH=1 depth-only.
   Node smoke-tested (all params load). Next: fake --blind-contact with --contact-push (src-59), then a real hold run with
   GEMINI_DEPTH=1 --wrist-fusion (no contact) to compare wrist vs ZED fits, then a push.
+- **c3push_1241 (real hold, GEMINI_DEPTH=1 depth-only, --wrist-fusion --contact-push):** ZED cube fits 131, 0.4 mm med off,
+  51 x 55 mm (excellent). Geminis: ~19 Hz into the tracker but 60 % of frames dropped "no joint state at stamp" (driver
+  time_domain global vs robot clock), and near-cube wrist fits were slivers (6 x 10, 13 x 67 mm) 27-34 mm off the cube
+  + ~1700 small 9 x 31 mm fits per camera elsewhere. Likely the depth-only shortcut: the driver's depth_to_color reported
+  ZERO translation, but the IR stereo origin is ~18 mm from the colour camera -> every wrist point shifted ~2 cm, fingers
+  outside their mask. Fix: back to driver registration (depth in the colour frame, factory calibration) + time_domain
+  system; depth_only false. Next: hold run with PERC_DUMP_DIR to check the wrist clouds against the ZED cube.
 - **Next:** add back one group at a time onto v4: v5_m_fric (hybrid friction), v6_m_integ (3000 integral set),
   v7_m_nsdamp (2.0), v8_m_offset (joint offset), v9_m_rotdamp (0.65 / 0.5).
 
