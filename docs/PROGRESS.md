@@ -1998,6 +1998,9 @@ Read this before starting work (and before re-investigating something "new").
   the 90 deg symmetry) -> A's goal rate is not comparable; A is judged on 360 deg yaw tracking accuracy. Load ~70, RTF
   0.17. Chain v2: 1b unchanged; batch 2 (C4, W1, + T as in-batch reference) and held-out (OH, OH+T, OH+T+C3) with BLAS /
   OpenMP threads capped at 1.
+- **ON+T/s0 done: 4/10.** Misses do NOT track the needed rotation (goal 3: 0.9 deg -> miss 8.5 mm; goal 2: 41 deg -> OK):
+  misses are position errors 6.7-15.8 mm at the 90 s timeout = slow fine correction (as on the robot); successes came
+  fast (29-36 s) except goal 2 (79 s). Correction to the 15:35 note: the yaw targets are not the main reason.
 - **Next:** add back one group at a time onto v4: v5_m_fric (hybrid friction), v6_m_integ (3000 integral set),
   v7_m_nsdamp (2.0), v8_m_offset (joint offset), v9_m_rotdamp (0.65 / 0.5).
 
