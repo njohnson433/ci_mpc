@@ -29,7 +29,12 @@ Read this before starting work (and before re-investigating something "new").
   `PLAN_MASKS=~/ci_mpc_runs/real/mpc_free/finger_masks_20261116.npz` (= the Nov-13 camera_2 mask for both cameras;
   fits today's fingers) -> 8/8 per camera. (6) Board 22 cm off-centre (y 0.218): only 2 masked candidates for camera_1;
   keep |y| <= ~0.15 m.
-- Working recipe: locate the board with the ZED (`board_calib.py --board-from-zed <4 HD720 frames> --zed-pose <pose>`),
+- **Now built in (next time just `mpc_free_space_session.sh zedcal`, board moved between runs, ZEDCAL_WITH for the
+  earlier dirs):** the zedcal preset locates the board with the ZED (newest zedcal pose) and uses the finger masks
+  (`ci_mpc_perception/config/wrist_finger_masks.npz`) by default; `ZEDCAL_REFIT=1` also re-fits the wrist hand-eye + joint
+  offsets (`kin_calib.py --init-handeye --save-calib`, gated at held-out cam-vs-cam <= 1.5 mm). Tested offline: the refit
+  reproduces the committed calibration exactly; ZED locate on placement 4 frames -> xy:0.426,0.008,90.1.
+- Manual recipe (what was run today): locate the board with the ZED (`board_calib.py --board-from-zed <4 HD720 frames> --zed-pose <pose>`),
   then `PLAN_MASKS=... ZEDCAL_WITH="<earlier dirs>" mpc_free_space_session.sh zedcal --plan xy:x,y,yaw,8`.
 - Side note: /etc/security/limits.d/99-realtime.conf has `priority 99` = nice 19 for the whole login session
   (since Sep 9); probably meant rtprio only. Not the cause of today's reflex.

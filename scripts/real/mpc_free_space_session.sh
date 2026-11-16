@@ -38,6 +38,10 @@
 #           wrist_gemini_handeye.yaml): board found from one view, AUTO_PER_CAM (8) views per camera, ZED (HD720) ->
 #           base with kin_calib.py. Run it when the ZED moved: 3-4 runs, board moved between them, ZED untouched; pass
 #           the earlier runs' dirs as ZEDCAL_WITH="dir1 dir2" for one fit over all placements with hold-out bias  ~4 min
+#           Defaults (2026-11-16): the board is located by the ZED (last zedcal pose; ZED_POSE=..., ZEDCAL_LOCATE=0: off)
+#           and the views avoid the finger tips (config/wrist_finger_masks.npz; PLAN_MASKS=none: off). Keep the board
+#           within ~0.15 m of the robot's centre line (y), else too few masked views. ZEDCAL_REFIT=1 also re-fits the
+#           wrist hand-eye + joint offsets on all placements and saves them if held-out cam-vs-cam <= 1.5 mm.
 #   push    no MPC node: arm_id_real.py push: camera + gripper (closed before the push); look at the red cube from home,
 #           push it --push-length along --push-dir with the stage-2 pushing MPC, look again (correction push);
 #           --push-ctrl ci --ci-cores N: the pushing CI-MPC (solver process pinned to core N)
@@ -231,7 +235,22 @@ if [ "$PRESET" = boardcal ] || [ "$PRESET" = zedcal ] || [ "$PRESET" = boardguid
   cp "$LOG/gemini_serials.txt" "$D/"
   if [ "$PRESET" = zedcal ]; then
     [ -f "$HANDEYE_CFG" ] || { echo "zedcal: no saved hand-eye $HANDEYE_CFG: run boardcal first"; exit 1; }
-    PLAN_ARGS=(--plan "auto:${AUTO_PER_CAM:-8}" --handeye "$HANDEYE_CFG" --serials "$D/gemini_serials.txt")
+    # finger masks on by default (finger tips over a board corner lost 33/36 views, 2026-11-16); PLAN_MASKS=none: off
+    PLAN_MASKS=${PLAN_MASKS:-$(dirname "$HANDEYE_CFG")/wrist_finger_masks.npz}
+    [ "$PLAN_MASKS" = none ] && PLAN_MASKS=
+    PLAN="auto:${AUTO_PER_CAM:-8}"
+    # board located by the ZED with its last pose (ZED_POSE, default: the newest zedcal_*/zed_static_camera.yaml);
+    # the board only needs to be roughly right (~cm), so a slightly moved ZED still works. Falls back to the auto search.
+    ZED_POSE=${ZED_POSE:-$(ls -t "$OUT"/zedcal_*/zed_static_camera.yaml 2>/dev/null | head -1)}
+    if [ -n "$ZED_POSE" ] && [ "${ZEDCAL_LOCATE:-1}" = 1 ]; then
+      sg zed -c "env -u PYTHONPATH python3 -u $HERE/zed_capture.py --out $D/zed_find --resolution HD720 --count 4" \
+        > "$LOG/zed_find.log" 2>&1
+      XY=$(env -u PYTHONPATH python3 "$HERE/board_calib.py" --board-from-zed "$D/zed_find" --zed-pose "$ZED_POSE" \
+        2>>"$LOG/zed_find.log") && PLAN="xy:$XY,${AUTO_PER_CAM:-8}" \
+        || echo "--- ZED could not locate the board (log $LOG/zed_find.log): auto search from home"
+      echo "--- board from the ZED ($ZED_POSE): $PLAN"
+    fi
+    PLAN_ARGS=(--plan "$PLAN" --handeye "$HANDEYE_CFG" --serials "$D/gemini_serials.txt")
     [ -n "$PLAN_MASKS" ] && PLAN_ARGS+=(--masks "$PLAN_MASKS")
     SOLVE_ARGS=(--fixed-handeye "$HANDEYE_CFG")
   elif [ -n "$BOARD_XY" ]; then  # BOARD_XY=x,y[,yaw_deg[,per_cam]] or zed[:per_cam]; PLAN_HANDEYE=<rough hand-eye>
@@ -288,6 +307,13 @@ if [ "$PRESET" = boardcal ] || [ "$PRESET" = zedcal ] || [ "$PRESET" = boardguid
   if [ "$PRESET" = zedcal ]; then  # saved hand-eye + joint offsets (kin_calib.py); earlier zedcal runs with the same
     # ZED: ZEDCAL_WITH="<dir> <dir> ..." -> one fit over all placements, each held out once
     echo "--- solve: kin_calib.py --calib (hand-eye + joint offsets) ${ZEDCAL_WITH} $D"
+    if [ "${ZEDCAL_REFIT:-0}" = 1 ]; then  # also re-fit wrist hand-eye + joint offsets on all placements (>= 3 advised);
+      # saved into $HANDEYE_CFG only if every held-out camera_1-vs-camera_2 rms <= 1.5 mm (git diff shows the change)
+      echo "--- refit: kin_calib.py --init-handeye --save-calib (hand-eye + joint offsets) ${ZEDCAL_WITH} $D"
+      PYTHONPATH=~/.local/ros_numpy1:$PYTHONPATH python3 -u "$HERE/kin_calib.py" $ZEDCAL_WITH "$D" \
+        --init-handeye "$HANDEYE_CFG" --save-calib "$HANDEYE_CFG" --out "$D/kin_refit.json" 2>&1 \
+        | grep -vE "^ZED:|board in" | tee "$LOG/kin_refit.out"
+    fi
     PYTHONPATH=~/.local/ros_numpy1:$PYTHONPATH python3 -u "$HERE/kin_calib.py" $ZEDCAL_WITH "$D" --calib "$HANDEYE_CFG" \
       --out "$D/zed_static_camera.yaml" 2>&1 | grep -v "^ZED:" | tee "$LOG/kin_calib.out"
     exit

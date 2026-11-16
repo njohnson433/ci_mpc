@@ -19,6 +19,7 @@ import sys
 
 import cv2
 import numpy as np
+import yaml
 from scipy.optimize import least_squares
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -89,11 +90,16 @@ def fit(model, x0, sel=None, **fx):
     return s.x, float(np.sqrt((r ** 2).sum(1).mean()))
 
 
-def init_x(runs, cams, offsets):
-    """start: board_calib's own per-run solutions (first run's hand-eye, every run's board)"""
-    first = next(r for r in runs if os.path.isfile(os.path.join(os.path.dirname(r["dir"]), "board_calib.json")))
-    res0 = json.load(open(os.path.join(os.path.dirname(first["dir"]), "board_calib.json")))
-    T_ec = {c: np.array(res0["cams"][c]["T_ee_cam"]) for c in cams}
+def init_x(runs, cams, offsets, init_handeye=""):
+    """start: a saved hand-eye (--init-handeye, e.g. zedcal runs) or board_calib's own per-run solutions (first run's
+    hand-eye), every run's board from it"""
+    if init_handeye:
+        y = yaml.safe_load(open(init_handeye))
+        T_ec = {c["topic_name"]: np.array(c["T_ee_cam"]) for c in y["cameras"]}
+    else:
+        first = next(r for r in runs if os.path.isfile(os.path.join(os.path.dirname(r["dir"]), "board_calib.json")))
+        res0 = json.load(open(os.path.join(os.path.dirname(first["dir"]), "board_calib.json")))
+        T_ec = {c: np.array(res0["cams"][c]["T_ee_cam"]) for c in cams}
     x = [bc.T2vec(T_ec[c]) for c in cams]
     x += [bc.T2vec(bc.board_init(r, cams, T_ec)) for r in runs]  # every board from that hand-eye
     x = np.concatenate(x)
@@ -182,6 +188,11 @@ def main():
     ap.add_argument("--out", default="")
     ap.add_argument("--calib", default="", help="ZED-only mode: saved wrist_gemini_handeye.yaml (hand-eye + joint "
                     "offsets, fixed); runs = placements seen by the SAME (unmoved) ZED")
+    ap.add_argument("--init-handeye", default="", help="full mode: start from this wrist_gemini_handeye.yaml (needed for "
+                    "zedcal runs, which have no board_calib.json)")
+    ap.add_argument("--save-calib", default="", help="full mode: write the hand-eye + joint-offset fit into this yaml "
+                    "(serials / format from --init-handeye) if every held-out camera_1-vs-camera_2 rms <= --gate-mm")
+    ap.add_argument("--gate-mm", type=float, default=1.5)
     a = ap.parse_args()
     runs = [load(r) for r in a.runs]
     if a.calib:
@@ -192,7 +203,7 @@ def main():
     for offsets in (False, True):
         name = "hand-eye + joint offsets j2-j6" if offsets else "hand-eye only"
         m = Model(runs, cams, arm, offsets)
-        x_all, rms_all = fit(m, init_x(runs, cams, offsets))
+        x_all, rms_all = fit(m, init_x(runs, cams, offsets, a.init_handeye))
         Tec, Tbb, delta = m.unpack(x_all)
         out = {"fit_all_rms_px": rms_all, "joint_offsets_mrad": (delta * 1000).round(2).tolist(),
                "T_ee_cam": {c: Tec[i].tolist() for i, c in enumerate(cams)}, "heldout": []}
@@ -243,6 +254,40 @@ def main():
     o = a.out or os.path.join(a.runs[-1], "kin_calib.json")
     json.dump(report, open(o, "w"), indent=1)
     print(f"-> {o}")
+    if a.save_calib:
+        save_calib(a, report["models"]["hand-eye + joint offsets j2-j6"])
+
+
+def save_calib(a, m):
+    """write the offsets model into a wrist_gemini_handeye.yaml (same layout as --init-handeye), gated on held-out
+    camera_1-vs-camera_2 agreement"""
+    cvc = [h["cam_vs_cam"]["rms_mm"] for h in m["heldout"] if "cam_vs_cam" in h]
+    if len(cvc) < 2 or max(cvc) > a.gate_mm:
+        print(f"NOT saved: held-out cam-vs-cam rms {np.round(cvc, 2).tolist()} mm (need >= 2 placements, all <= "
+              f"{a.gate_mm})")
+        return
+    if not a.init_handeye:
+        sys.exit("--save-calib needs --init-handeye (serials and file layout)")
+    import re
+    s = open(a.init_handeye).read()
+    off = [0.0] + [v / 1000 for v in m["joint_offsets_mrad"]] + [0.0]
+    s = re.sub(r"joint_offsets_rad: \[[^\]]*\]", "joint_offsets_rad: [" + ", ".join(f"{v:.5f}" for v in off) + "]", s)
+    lines, cur = s.split("\n"), None
+    for i, ln in enumerate(lines):
+        mm = re.search(r"topic_name: (camera_\d)", ln)
+        if mm:
+            cur = mm.group(1)
+        if ln.strip().startswith("T_ee_cam:") and cur in m["T_ee_cam"]:
+            rows = ", ".join("[" + ", ".join(f"{x: .6f}" for x in r) + "]" for r in m["T_ee_cam"][cur])
+            lines[i] = ln[:ln.index("T_ee_cam:")] + "T_ee_cam: [" + rows + "]"
+    s = "\n".join(lines)
+    val = {f"heldout_{h['heldout']}": {k: (round(v, 3) if isinstance(v, float) else v) for k, v in h.items()
+                                        if isinstance(v, (int, float))} for h in m["heldout"]}
+    s = re.sub(r"^validation: .*$", "validation: " + json.dumps(val), s, flags=re.M)
+    s = re.sub(r"^ee_frame:", f"# refit (kin_calib.py --save-calib) on {[os.path.basename(r) for r in a.runs]}: held-out "
+               f"cam-vs-cam {np.round(cvc, 2).tolist()} mm\nee_frame:", s, count=1, flags=re.M)
+    open(a.save_calib, "w").write(s)
+    print(f"saved hand-eye + joint offsets -> {a.save_calib}")
 
 
 if __name__ == "__main__":
