@@ -54,6 +54,13 @@ p.add_argument("--blind-contact", type=float, default=0.0, help="after the pushe
                "hide the box from the fake ZED for this long [s] (forces a stale track -> retreat that starts IN CONTACT, as "
                "on the real robot where the hand next to the cube spoils the ZED fits: c3push_1219 / 1221); 0 = off")
 p.add_argument("--blind-max", type=int, default=2, help="at most this many --blind-contact episodes")
+p.add_argument("--occlude-hand", action="store_true", help="draw the hand into the ZED depth as two cylinders along the "
+               "hand axis: the pusher finger (r 9 mm, tip to 10 cm) and the hand body (r 5 cm, 10-25 cm above the tip). "
+               "Occludes the box from the camera side, adds hand pixels next to it (real c3push_1315: the descending "
+               "hand on the box's ZED side hid it, stale -> retreat loop)")
+p.add_argument("--blind-side", type=float, default=0.0, help="hide the box from the ZED whenever the pusher is within this "
+               "horizontal distance [m] of the box footprint on the camera's side, below 15 cm over the table (rule "
+               "version of --occlude-hand); 0 = off")
 a = p.parse_args()
 
 full = pin.buildModelFromUrdf(a.urdf)
@@ -97,7 +104,20 @@ def box_gap(pc):
     return float(np.linalg.norm(e)) - R_PUSH
 
 
-def render(hide_box=False):
+def ray_cyl(p0, ax, r, s0, s1):
+    """ray parameter (= depth) of each ZED pixel ray hitting the cylinder p0 + s ax, s in [s0, s1], radius r (inf: miss)"""
+    w = O_w - p0
+    dp = D_w - np.outer(D_w @ ax, ax)
+    wp = w - (w @ ax) * ax
+    A, B, C = np.einsum("ij,ij->i", dp, dp), 2 * dp @ wp, wp @ wp - r * r
+    disc = B * B - 4 * A * C
+    with np.errstate(invalid="ignore", divide="ignore"):
+        t = (-B - np.sqrt(disc)) / (2 * A)
+        s_ = w @ ax + t * (D_w @ ax)
+    return np.where((disc >= 0) & (t > 0) & (s_ >= s0) & (s_ <= s1), t, np.inf)
+
+
+def render(hide_box=False, hand=None):
     with np.errstate(divide="ignore", invalid="ignore"):
         t_tab = (a.table_z - O_w[2]) / D_w[:, 2]
         t_tab[t_tab <= 0] = np.inf
@@ -112,6 +132,8 @@ def render(hide_box=False):
         tmax = np.nanmin(np.maximum(t1, t2), 1)
         t_box = np.where((tmax >= tmin) & (tmax > 0), np.maximum(tmin, 0), np.inf)
     t = t_tab if hide_box else np.minimum(t_tab, t_box)
+    if hand is not None:                         # (fingertip centre, unit axis up the hand)
+        t = np.minimum(t, np.minimum(ray_cyl(hand[0], hand[1], R_PUSH, 0.0, 0.10), ray_cyl(hand[0], hand[1], 0.05, 0.10, 0.25)))
     z = np.where(np.isfinite(t), t + rng.normal(0, a.noise, t.shape), 0.0)   # D_cam z = 1: ray parameter = depth
     return np.clip(z * 1000, 0, 65535).astype(np.uint16).reshape(ZH, ZW)
 
@@ -172,6 +194,7 @@ print(f"fake_push_robot: box {box.round(3).tolist()} size {L}x{W}x{H}, table z {
       f"{np.round(q_off * 1e3, 1).tolist()} mrad", flush=True)
 t_next, t_zed, t_tr, n = time.monotonic(), 0.0, 0.0, 0
 t_contact, blind_until, n_blind = None, 0.0, 0
+side_prev = False
 while rclpy.ok():
     for _ in range(20):
         rclpy.spin_once(node, timeout_sec=0.0)
@@ -213,7 +236,15 @@ while rclpy.ok():
         img = Image()
         img.header.stamp, img.header.frame_id = stamp, "zed_left_optical"
         img.height, img.width, img.encoding, img.step = ZH, ZW, "16UC1", 2 * ZW
-        img.data = render(hide_box=time.monotonic() < blind_until).tobytes()
+        side = False
+        if a.blind_side > 0 and pc[2] < a.table_z + 0.15:
+            to_cam = O_w[:2] - box[:2]
+            side = (box_gap(np.r_[pc[:2], a.table_z + H / 2]) < a.blind_side and (pc[:2] - box[:2]) @ to_cam > 0)
+            if side and not side_prev:
+                print(f"fake_push_robot: BLIND-SIDE: pusher {np.round(pc, 3).tolist()} on the ZED side of the box", flush=True)
+        side_prev = side
+        img.data = render(hide_box=time.monotonic() < blind_until or side,
+                          hand=(pc, -Mt.rotation[:, 2]) if a.occlude_hand else None).tobytes()
         ci.header = img.header
         pub_i.publish(ci)
         pub_d.publish(img)
