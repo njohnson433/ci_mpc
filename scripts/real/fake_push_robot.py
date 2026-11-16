@@ -50,6 +50,10 @@ p.add_argument("--urdf", default=os.path.expanduser("~/ci_mpc_assets/fr3_spacer3
 p.add_argument("--truth", default="")
 p.add_argument("--noise", type=float, default=0.0005, help="depth noise std [m]")
 p.add_argument("--zed-rate", type=float, default=12.0)
+p.add_argument("--blind-contact", type=float, default=0.0, help="after the pusher has been within 3 mm of the box for 1 s, "
+               "hide the box from the fake ZED for this long [s] (forces a stale track -> retreat that starts IN CONTACT, as "
+               "on the real robot where the hand next to the cube spoils the ZED fits: c3push_1219 / 1221); 0 = off")
+p.add_argument("--blind-max", type=int, default=2, help="at most this many --blind-contact episodes")
 a = p.parse_args()
 
 full = pin.buildModelFromUrdf(a.urdf)
@@ -84,7 +88,16 @@ def fk(qq):
     return data.oMf[fid].copy()
 
 
-def render():
+def box_gap(pc):
+    """distance from the pusher sphere surface to the box (3D, box as a cuboid on the table) [m]"""
+    c, s_ = np.cos(box[2]), np.sin(box[2])
+    d = np.array([[c, s_], [-s_, c]]) @ (pc[:2] - box[:2])
+    dz = pc[2] - (a.table_z + H / 2)
+    e = np.maximum(np.abs(np.r_[d, dz]) - np.r_[hb, H / 2], 0.0)
+    return float(np.linalg.norm(e)) - R_PUSH
+
+
+def render(hide_box=False):
     with np.errstate(divide="ignore", invalid="ignore"):
         t_tab = (a.table_z - O_w[2]) / D_w[:, 2]
         t_tab[t_tab <= 0] = np.inf
@@ -98,7 +111,7 @@ def render():
         tmin = np.nanmax(np.minimum(t1, t2), 1)
         tmax = np.nanmin(np.maximum(t1, t2), 1)
         t_box = np.where((tmax >= tmin) & (tmax > 0), np.maximum(tmin, 0), np.inf)
-    t = np.minimum(t_tab, t_box)
+    t = t_tab if hide_box else np.minimum(t_tab, t_box)
     z = np.where(np.isfinite(t), t + rng.normal(0, a.noise, t.shape), 0.0)   # D_cam z = 1: ray parameter = depth
     return np.clip(z * 1000, 0, 65535).astype(np.uint16).reshape(ZH, ZW)
 
@@ -158,6 +171,7 @@ truth = open(a.truth, "w") if a.truth else None
 print(f"fake_push_robot: box {box.round(3).tolist()} size {L}x{W}x{H}, table z {a.table_z}, joint offsets "
       f"{np.round(q_off * 1e3, 1).tolist()} mrad", flush=True)
 t_next, t_zed, t_tr, n = time.monotonic(), 0.0, 0.0, 0
+t_contact, blind_until, n_blind = None, 0.0, 0
 while rclpy.ok():
     for _ in range(20):
         rclpy.spin_once(node, timeout_sec=0.0)
@@ -174,7 +188,17 @@ while rclpy.ok():
             dq_ = Jp @ err + (np.eye(7) - Jp @ J) @ (0.05 * (Q0 - q))
             q = q + dq_ * min(1.0, 0.003 / max(np.abs(dq_).max(), 1e-9))   # <= 1.5 rad/s, direction kept
     Mt = fk(q + q_off)                              # the true arm
-    push_box(Mt.translation + Mt.rotation[:, 2] * PUSH_OFF)
+    pc = Mt.translation + Mt.rotation[:, 2] * PUSH_OFF
+    push_box(pc)
+    if a.blind_contact > 0 and n_blind < a.blind_max and time.monotonic() >= blind_until:
+        if box_gap(pc) < 0.003:
+            t_contact = t_contact or time.monotonic()
+            if time.monotonic() - t_contact > 1.0:
+                blind_until, t_contact, n_blind = time.monotonic() + a.blind_contact, None, n_blind + 1
+                print(f"fake_push_robot: BLIND {n_blind}/{a.blind_max}: box hidden from the ZED for {a.blind_contact} s "
+                      f"(pusher {np.round(pc, 3).tolist()})", flush=True)
+        else:
+            t_contact = None
     stamp = node.get_clock().now().to_msg()
     js = JointState()
     js.header.stamp, js.name, js.position = stamp, list(ARM), q.tolist()
@@ -189,7 +213,7 @@ while rclpy.ok():
         img = Image()
         img.header.stamp, img.header.frame_id = stamp, "zed_left_optical"
         img.height, img.width, img.encoding, img.step = ZH, ZW, "16UC1", 2 * ZW
-        img.data = render().tobytes()
+        img.data = render(hide_box=time.monotonic() < blind_until).tobytes()
         ci.header = img.header
         pub_i.publish(ci)
         pub_d.publish(img)
