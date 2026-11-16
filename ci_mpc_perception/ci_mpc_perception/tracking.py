@@ -184,6 +184,56 @@ def anchored_center(fit, yaw, ext, size, edges=None, short_tol=0.006):
     return c, n, nu
 
 
+def arrow_yaw(face_pts, top_z, T_wc, K, rgb, dark_frac=0.55, min_px=15, min_elong=1.3):
+    """Full (360 deg) yaw of a dark arrow drawn on the box top face (src-eb, 2026-11-16; real cube: black marker on red).
+    face_pts: the fit's top-face world points; top_z: face height; T_wc: camera pose; K: (fx, fy, cx, cy); rgb: HxWx3 uint8
+    image pixel-aligned with the depth (RGB order). The face's image outline = convex hull of its projected points; arrow
+    pixels = clearly darker than the face (and not red-dominant if the face is red); their positions come from the camera
+    ray through the face PLANE (the real ZED depth puts the black marker 7-11 mm above the face). Axis = principal direction,
+    sign = the end with the wider spread (the arrowhead). Returns (yaw, n_px, elongation) or None."""
+    fx, fy, cx, cy = K
+    pc = (np.asarray(face_pts, float) - T_wc[:3, 3]) @ T_wc[:3, :3]
+    pc = pc[pc[:, 2] > 0.05]
+    if len(pc) < 20:
+        return None
+    uv = np.stack([fx * pc[:, 0] / pc[:, 2] + cx, fy * pc[:, 1] / pc[:, 2] + cy], 1)
+    h, w = rgb.shape[:2]
+    hull = cv2.convexHull(np.round(uv).astype(np.int32))
+    poly = np.zeros((h, w), np.uint8)
+    cv2.fillConvexPoly(poly, hull, 1)
+    poly = cv2.erode(poly, np.ones((3, 3), np.uint8)).astype(bool)
+    if poly.sum() < 30:
+        return None
+    img = rgb.astype(np.float32)
+    val = img.max(-1)
+    red = img[..., 0] - np.maximum(img[..., 1], img[..., 2])
+    fv = float(np.median(val[poly]))
+    dark = poly & (val < dark_frac * fv)
+    fr = float(np.median(red[poly]))
+    if fr > 30:                                   # red face: the marker is not red-dominant
+        dark &= red < 0.5 * fr
+    vd, ud = np.where(dark)
+    if len(ud) < min_px:
+        return None
+    rays = np.stack([(ud - cx) / fx, (vd - cy) / fy, np.ones(len(ud))], 1) @ T_wc[:3, :3].T
+    ok = np.abs(rays[:, 2]) > 1e-6
+    lam = (top_z - T_wc[2, 3]) / rays[ok, 2]
+    P = (T_wc[:3, 3] + lam[:, None] * rays[ok])[:, :2]
+    c = P.mean(0)
+    X = P - c
+    ev, evec = np.linalg.eigh(X.T @ X / len(X))
+    elong = math.sqrt(ev[1] / max(ev[0], 1e-12))
+    if elong < min_elong:
+        return None
+    ax = evec[:, 1]
+    sax = X @ ax
+    perp = X @ np.array([-ax[1], ax[0]])
+    hi = sax > np.median(sax)
+    if np.ptp(perp[hi]) < np.ptp(perp[~hi]):
+        ax = -ax
+    return math.atan2(ax[1], ax[0]), int(len(ud)), elong
+
+
 class Track:
     """Constant-velocity Kalman filter on (x, y, yaw, vx, vy, wz) with a replay window for late measurements."""
 
@@ -258,6 +308,29 @@ class Track:
         x = x + K @ y
         x[2] = wrap(x[2])
         return x, (np.eye(6) - K @ H) @ P
+
+    def arrow(self, t, yaw_arrow, tol=math.radians(20), n_need=3):
+        """The arrow picks the yaw branch (the face fits only give yaw mod 90 deg): if it says the track yaw is k x 90 deg off
+        (residual < tol) n_need times in a row, rotate the track by k x 90 deg. Never moves the position."""
+        _, x, _ = self.estimate(t)
+        diff = wrap(yaw_arrow - x[2])
+        k = int(round(diff / (np.pi / 2)))
+        if abs(diff - k * np.pi / 2) > tol:
+            self.arrow_k = []
+            return "far"
+        if k % 4 == 0:
+            self.arrow_k = []
+            self.arrow_ok = getattr(self, "arrow_ok", 0) + 1
+            return "ok"
+        self.arrow_k = (getattr(self, "arrow_k", []) + [k])[-n_need:]
+        if len(self.arrow_k) == n_need and len(set(self.arrow_k)) == 1:
+            dy = k * np.pi / 2
+            self.x[2] = wrap(self.x[2] + dy)
+            self.pending = [(m[0], m[1], (np.array([m[2][0][0], m[2][0][1], wrap(m[2][0][2] + dy)]), m[2][1]))
+                            if m[1] == "pose" else m for m in self.pending]
+            self.arrow_k = []
+            return "flip"
+        return "pending"
 
     def size(self, cam):
         return self.size_cam.get(cam)
@@ -596,6 +669,9 @@ class Tracker:
             if n_unres:
                 R[:2, :2] *= 100.0                 # cut face, no evidence which side: position nearly ignored
             tr.add(t, xy, yaw, R, ext, full_view=full and n_anch == 0, cam=cam)
+            if f.get("arrow") is not None:
+                r_ = tr.arrow(t, f["arrow"])
+                self.stats[f"arrow_{r_}"] = self.stats.get(f"arrow_{r_}", 0) + 1
             used.add(best)
             self.stats["meas"] += 1
         for tid in [k for k, tr in self.tracks.items() if t - tr.last_seen > self.lost_after]:

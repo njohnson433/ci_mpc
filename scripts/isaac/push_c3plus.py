@@ -393,6 +393,8 @@ def start_perception(cfg_path, out, seed, table_z, table_xy):
                                   # PERC_ROI=0.008: fit tracked boxes inside their predicted footprint + margin first
                                   + (["-p", f"roi_fit:={float(os.environ['PERC_ROI'])}"]
                                      if os.environ.get("PERC_ROI") else [])
+                                  # PERC_ARROW=1: 360 deg yaw from the arrow on the top face (ZED colour)
+                                  + (["-p", "arrow:=true"] if os.environ.get("PERC_ARROW") == "1" else [])
                                   # PERC_WRIST_GATE=0.015: wrist fits only update a track they agree with
                                   + (["-p", f"wrist_gate:={float(os.environ['PERC_WRIST_GATE'])}"]
                                      if os.environ.get("PERC_WRIST_GATE") else []),
@@ -772,6 +774,8 @@ def main():
         p0 = spec.parts[0]
         sym = (np.pi / 2 if abs(p0.size[0] - p0.size[1]) < 1e-6 else np.pi) if len(spec.parts) == 1 and p0.kind == "box" \
             else 2 * np.pi
+        if os.environ.get("PERC_ARROW") == "1":    # arrow on the top face: the yaw is observable over 360 deg
+            sym = 2 * np.pi
         obs = PerceptionSource(node, obj0_xy, a.table_z + p0.size[2], obj0_yaw, sym, clock=now)
         if not obs.wait(node, rclpy):
             print("push_c3plus: FAIL: no perception track within 90 s (see perception.log)", flush=True)

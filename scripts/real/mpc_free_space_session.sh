@@ -58,6 +58,7 @@
 #      10 if the camera is on USB 2: 1280x800 colour only at 10 fps there).
 #      GEMINI_DEPTH=1 (c3push): both wrist Geminis, depth registered to colour (848x530 @ 30), for the tracker's wrist fusion
 #      (push_c3plus_real.py --wrist-fusion); names by serial from wrist_gemini_handeye.yaml. GEMINI_CAMS=camera_1 = only those.
+#      ZED_RGB=1 (c3push): the ZED publisher also sends its colour image (for push_c3plus_real.py --arrow).
 # Results: ~/ci_mpc_runs/real/mpc_free/<preset>_<HHMM>/ (mpc_free_space.json, raw.npz, mpc_node.log), session logs next
 # to them.
 PRESET=$1; shift
@@ -258,7 +259,7 @@ if [ "$PRESET" = c3push ]; then
   echo "--- ZED depth publisher (HD720 NEURAL, 640x360) -> /zed/depth/image_raw, log $LOG/zed.log"
   sg zed -c "bash -c 'unset PYTHONPATH; source /opt/ros/humble/setup.bash && source $HOME/franka_ros2_ws/install/setup.bash \
     && export ROS_DOMAIN_ID=$ROS_DOMAIN_ID RMW_IMPLEMENTATION=$RMW_IMPLEMENTATION \
-    && exec python3 -u $HERE/zed_publisher.py --pidfile $ZED_PIDFILE'" > "$LOG/zed.log" 2>&1 &
+    && exec python3 -u $HERE/zed_publisher.py --pidfile $ZED_PIDFILE $([ "${ZED_RGB:-0}" = 1 ] && echo --rgb)'" > "$LOG/zed.log" 2>&1 &
   for _ in $(seq 30); do grep -q "frames" "$LOG/zed.log" 2>/dev/null && break; sleep 0.5; done
   grep -q "zed_publisher: ZED" "$LOG/zed.log" || { echo "ZED publisher did not start:"; tail -5 "$LOG/zed.log"; exit 1; }
   echo "--- 4. push_c3plus_real.py $* -> $D"

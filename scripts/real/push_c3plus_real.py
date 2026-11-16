@@ -124,6 +124,9 @@ def parse_args():
                     "wrist fit may only update a track it agrees with (--wrist-gate + 2 sigma, yaw gate), never start one, "
                     "and is vetoed by a disagreeing ZED fit < 0.5 s old (src-eb tracker fusion, 2026-11-16)")
     ap.add_argument("--wrist-gate", type=float, default=0.015, help="[m] wrist fit vs track prediction")
+    ap.add_argument("--arrow", action="store_true", help="the box has a dark arrow drawn on its top face (real: black marker "
+                    "on the red cube): the tracker reads it from the ZED colour image (session ZED_RGB=1) and the yaw is "
+                    "tracked / planned over 360 deg instead of mod 90 (goal yaws then mean where the arrow points)")
     ap.add_argument("--wrist-cams", default="camera_1,camera_2", help="wrist cameras the tracker uses with --wrist-fusion "
                     "(match the session's GEMINI_CAMS)")
     ap.add_argument("--wrist-depth-only", action="store_true", help="Geminis run depth-only (session GEMINI_DEPTH=only): "
@@ -199,6 +202,8 @@ def main():
     assert len(spec.parts) == 1 and p0.kind == "box", "real runner: single boxes only (box:LxWxH)"
     H = 2 * p0.size[2]
     sym = np.pi / 2 if abs(p0.size[0] - p0.size[1]) < 1e-6 else np.pi
+    if a.arrow:                                  # arrow on the top face: yaw observable over 360 deg (planner + tracker)
+        sym = 2 * np.pi
     pc.OBJ_PARTS = [((0.0, 0.0), tuple(p0.size[:2]))]
 
     # ---- planner settings: Isaac defaults, real-robot adjustments, then --set
@@ -385,6 +390,7 @@ def main():
                                 "-p", f"anchor_cams:=[{a.zed}]",
                                 *(["-p", f"handeye:={a.joint_offsets}", "-p", f"depth_only:={'true' if a.wrist_depth_only else 'false'}",
                                    "-p", f"wrist_gate:={a.wrist_gate}", "-p", "stride_wrist:=4", "-p", "wrist_every:=3"] if a.wrist_fusion else []),
+                                *(["-p", "arrow:=true"] if a.arrow else []),
                                 *(["-p", "contact_push:=true", "-p", f"contact_r:={a.ee_radius}",
                                    "-p", f"pusher_z:={TCP_Z + a.pusher_offset}"] if a.contact_push else []),
                                 # c3push_1146: half the ZED fits were the robot's own fingertips / hand leaking through the

@@ -123,6 +123,9 @@ class ObjectTracker(Node):
         # ZED's cube cluster merged with robot / flying edge pixels (38 x 203 mm, top 72) and the object gate dropped it ->
         # track lost at the start pose (c3push_1307; also 1244, 1202). 0 = off.
         dp("roi_fit", 0.0)
+        # arrow: read a dark arrow drawn on the box top face from the STATIC cameras' colour image (pixel-aligned with their
+        # depth) and use it to pick the yaw branch (360 deg instead of mod 90; tracking.arrow_yaw / Track.arrow)
+        dp("arrow", False)
         gp = lambda n: self.get_parameter(n).value  # noqa: E731
         cfg = yaml.safe_load(open(gp("config")))
         self.table_z, self.lo, self.hi, self.stride = gp("table_z"), gp("table_lo"), gp("table_hi"), gp("stride")
@@ -162,6 +165,8 @@ class ObjectTracker(Node):
         self.wrist_every = max(1, int(gp("wrist_every")))
         self.n_in = collections.Counter()
         self.roi_fit = float(gp("roi_fit"))
+        self.arrow_on = bool(gp("arrow"))
+        self.n_arrow = collections.Counter()
         self.hand = self.model.getFrameId(cfg["mount"]["parent_frame"])
         self.flange = self.model.getFrameId("fr3_link8")
         self.link_frames = [self.model.getFrameId(n) for n in ("fr3_link4", "fr3_link5", "fr3_link6", "fr3_link7")]
@@ -187,6 +192,9 @@ class ObjectTracker(Node):
             self.create_subscription(CameraInfo, f"/{name}/{info_topic}/camera_info",
                                      lambda m, c=c: c.__setitem__("info", m), 10)
             self.create_subscription(Image, f"/{name}/depth/image_raw", lambda m, n=name: self.on_depth(n, m), 2)
+            if self.arrow_on and not c["wrist"]:
+                c["rgb"] = None
+                self.create_subscription(Image, f"/{name}/color/image_raw", lambda m, c=c: c.__setitem__("rgb", m), 2)
         self.counts = collections.Counter()
         self.drops = collections.Counter()
         self.proc_ms = collections.deque(maxlen=200)
@@ -366,6 +374,18 @@ class ObjectTracker(Node):
         fits = kept
         for f in fits:
             f["edges"] = T.edge_support(f, table)
+        if self.arrow_on and not c["wrist"] and fits:
+            m_ = c.get("rgb")
+            if m_ is not None and abs(self.stamp(m_) - t) < 0.05 and m_.encoding in ("rgb8", "bgr8"):
+                img = np.frombuffer(m_.data, np.uint8).reshape(m_.height, m_.width, 3)
+                if m_.encoding == "bgr8":
+                    img = img[..., ::-1]
+                for f in fits:
+                    ra = T.arrow_yaw(f["face"], f["top"], T_wc, (k[0], k[4], k[2], k[5]), img)
+                    f["arrow"] = None if ra is None else ra[0]
+                    self.n_arrow["seen" if ra is not None else "none"] += 1
+            else:
+                self.n_arrow["no_rgb"] += 1
         with self.js_lock:
             self.tracker.step(t, fits, c["R"], cam=name, full_only=c["wrist"] and self.wrist_full_only,
                               pusher_xy=getattr(self, "pusher_xy", None) if self.contact_push else None)
@@ -373,7 +393,7 @@ class ObjectTracker(Node):
         if self.log:
             self.log.write(json.dumps(dict(t=t, cam=name, fits=[dict(xy=f["xy"].tolist(), yaw=f["yaw"], ext=f["ext"].tolist(),
                                                                      top=f["top"], n=f["n"], gate=f.get("gate", ""),
-                                                                     roi=f.get("roi", -1),
+                                                                     roi=f.get("roi", -1), arrow=f.get("arrow"),
                                                                      edges=[bool(e[2]) for e in f.get("edges", ())])
                                                                 for f in fits + rejected])) + "\n")
         self.publish(msg.header)
@@ -421,6 +441,7 @@ class ObjectTracker(Node):
         pm = np.median(self.proc_ms) if self.proc_ms else float("nan")
         self.get_logger().info(f"frames {dict(self.counts)}, tracks {len(self.tracker.tracks)} {self.tracker.stats}, "
                                f"contact {self.n_contact} rej {dict(self.contact_rej)} static {self.n_static} freeze {self.n_freeze}, "
+                               f"arrow {dict(self.n_arrow)}, "
                                f"proc {pm:.1f} ms med, dropped {dict(self.drops)}")
         if self.log:
             self.log.flush()

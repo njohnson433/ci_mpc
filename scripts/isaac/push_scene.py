@@ -109,6 +109,23 @@ def _compound_slider(stage, obj_kind, xy, top, yaw_deg, surface, path=None, colo
     return xf.GetPrim(), spec
 
 
+def _top_arrow(stage, body_path, half_h, length=0.036, shaft_w=0.008, head_w=0.022, head_l=0.014):
+    """PUSH_ARROW=1 (src-eb, 2026-11-16): a black arrow drawn on the top face, like the marker arrow on the real red cube
+    (~36 mm long, head ~22 mm wide), pointing along the body's local +x (its true yaw = the body yaw: ground truth for the
+    tracker's 360 deg yaw from the ZED colour image). Visual only: a flat mesh 0.4 mm above the face, no collider / mass."""
+    x0, xh, x1 = -length / 2, length / 2 - head_l, length / 2
+    z = half_h + 0.0004
+    pts = [(x0, -shaft_w / 2, z), (xh, -shaft_w / 2, z), (xh, shaft_w / 2, z), (x0, shaft_w / 2, z),   # shaft
+           (xh, -head_w / 2, z), (x1, 0.0, z), (xh, head_w / 2, z)]                                    # head
+    mesh = UsdGeom.Mesh.Define(stage, f"{body_path}/arrow")
+    mesh.CreatePointsAttr([Gf.Vec3f(*p) for p in pts])
+    mesh.CreateFaceVertexCountsAttr([4, 3])
+    mesh.CreateFaceVertexIndicesAttr([0, 1, 2, 3, 4, 5, 6])
+    mesh.CreateNormalsAttr([Gf.Vec3f(0, 0, 1)] * 7)
+    mesh.CreateDoubleSidedAttr(True)
+    mesh.CreateDisplayColorAttr([Gf.Vec3f(0.02, 0.02, 0.02)])
+
+
 def add_objects(stage, size=(0.08, 0.08, 0.05), yaw_deg=90.0, xy=(0.55, -0.15), pusher_kind="rod", mass=None,
                 mu_table=None, mu_pusher=None, table_xy=None, obj_kind=None, clutter=None):
     """obj_kind (C3+ only, e.g. rect / T / L): build the slider from the planner's ObjectSpec instead of a size box;
@@ -127,8 +144,12 @@ def add_objects(stage, size=(0.08, 0.08, 0.05), yaw_deg=90.0, xy=(0.55, -0.15), 
     table = _box(stage, "/Push/Table", TABLE_CENTER, TABLE_SIZE, (0.55, 0.45, 0.35))
     top = TABLE_CENTER[2] + TABLE_SIZE[2] / 2
     if obj_kind:
-        slider, spec = _compound_slider(stage, obj_kind, xy, top, yaw_deg, surface)
+        arrow = os.environ.get("PUSH_ARROW") == "1"
+        slider, spec = _compound_slider(stage, obj_kind, xy, top, yaw_deg, surface,
+                                        **({"color": (0.85, 0.12, 0.08)} if arrow else {}))
         size = [0.0, 0.0, 2 * spec.half_height]
+        if arrow:
+            _top_arrow(stage, SLIDER_PATH, spec.half_height)
     else:
         slider = _box(stage, SLIDER_PATH, (xy[0], xy[1], top + size[2] / 2), size, (0.1, 0.35, 0.85), yaw_deg)
     UsdPhysics.RigidBodyAPI.Apply(slider)
