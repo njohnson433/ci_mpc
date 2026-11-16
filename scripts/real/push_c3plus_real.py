@@ -344,7 +344,9 @@ def main():
     dets = {}
     node.create_subscription(Detection3DArray, "/perception/detections",
                              lambda m: dets.update({d.id: (d.bbox.size.x, d.bbox.size.y) for d in m.detections}), 10)
-    probe = PerceptionSource(node, [0.0, 0.0], table_z + H, 0.0, sym)
+    # z = the box CENTRE (planner state: object position = centre, as Isaac: table_z + half height); the first version
+    # passed table_z + H (the top): the planner saw the cube 25 mm too high (found 2026-11-16 before any real push)
+    probe = PerceptionSource(node, [0.0, 0.0], table_z + H / 2, 0.0, sym)
 
     pool = None
     out = dict(args=vars(a), planner_sets=sets, table_z=table_z, table=table, results=[], aborted=None)

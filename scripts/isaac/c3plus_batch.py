@@ -138,6 +138,28 @@ CONFIGS["D+camZrSH"], CONFIG_ENV["D+camZrSH"] = CONFIGS["D+camZrS"], dict(CONFIG
 CONFIGS["D+camZrSHQ"], CONFIG_ENV["D+camZrSHQ"] = CONFIGS["D+camZrSH"], dict(CONFIG_ENV["D+camZrSH"], PERC_QACC="0.1,1.0")
 CONFIGS["D+camZrSHY"], CONFIG_ENV["D+camZrSHY"] = CONFIGS["D+camZrSH"], dict(CONFIG_ENV["D+camZrSH"], PERC_YAW_RATE="1.5")
 
+# 5 cm PLA cube for the real FR3 (2026-11-16). R = the real runner's settings (push_c3plus_real.py): repos_speed 0.10,
+# z_push = H/2, workspace = its region +- 5 cm, 90 s timeout (also scored at 60 s), yaw goal up to 90 deg, and the robot's
+# push damping (half D: the 37 Hz buzz fix). A = 10 cm box reference (known 30/30 with the sim settings), B = cube true
+# pose, C = cube ZED-fed (today's zedcal_1032 pose, hand-over), D = C on near goals (6-12 cm, the first real pushes).
+REAL = SYM + ["--set", "cp.repos_speed=0.1", "--set", "cp.ws_lo=(0.25,-0.35)", "--set", "cp.ws_hi=(0.75,0.35)",
+              "--timeout", "90"]
+P20H = dict(CONTROLLER_CONFIG=os.path.join(CC, "isaac_sim_controllers_spacer3_posture20_Dhalf.yaml"))
+CUBE = ["--object", "box:0.05x0.05x0.05", "--set", "cp.z_push=0.025"]
+CAMS_Z16 = os.path.join(ROOT, "ci_mpc_perception/config/push_cams_sim_zed1032.yaml")
+CAM16 = ["--obs-source", "perception", "--perception-config", CAMS_Z16]
+CAM16_ENV = dict(CAMERA_CONFIG=CAMS_Z16, CAMERA_NO_RENDER="", PERC_CAMERAS="zed", PERC_ANCHOR="zed", TRACK_HANDOVER="1")
+CONFIGS["R+boxS"], CONFIG_ENV["R+boxS"] = DEFAULT + REAL + ["--set", "cp.z_push=0.03"], P20H
+CONFIGS["R+cube5S"], CONFIG_ENV["R+cube5S"] = DEFAULT + REAL + CUBE, dict(P20H, PUSH_SIZE="0.05,0.05,0.05")
+CONFIGS["R+cube5camS"] = DEFAULT + REAL + CUBE + CAM16
+CONFIG_ENV["R+cube5camS"] = dict(P20H, PUSH_SIZE="0.05,0.05,0.05", **CAM16_ENV)
+CONFIGS["R+cube5camSN"] = CONFIGS["R+cube5camS"] + ["--goals-from", "configs_near_cube"]
+CONFIG_ENV["R+cube5camSN"] = CONFIG_ENV["R+cube5camS"]
+# video of D (run with --seeds 0 only): off-screen scene camera
+CONFIGS["R+cube5camSNv"] = CONFIGS["R+cube5camSN"]
+CONFIG_ENV["R+cube5camSNv"] = dict(CONFIG_ENV["R+cube5camSN"],
+                                   VIDEO=os.path.expanduser("~/ci_mpc_runs/isaac_c3plus/cube5/video_D_s0.mp4"))
+
 
 def seed_extra(c, s):
     """(extra args, extra env) for config c, seed s: per-seed goal sets / clutter layouts."""

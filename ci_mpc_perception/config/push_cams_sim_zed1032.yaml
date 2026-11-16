@@ -1,0 +1,73 @@
+# VARIANT (2026-11-16) of push_cams_sim_zedreal.yaml: the ZED at today's calibrated pose (src-9b zedcal_1032 refit,
+# HD720, hold-out 0.3-1.4 mm) shifted z + 0.196 (real table +0.004 measured by the ZED, sim table 0.200). Used by the
+# 5 cm cube batch (c3plus_batch R+cube5cam*). Same pose as ci_mpc_perception/config/push_cams_real.yaml.
+# VARIANT of push_cams_sim.yaml (2026-11-13): static ZED at the real calibrated pose instead of the assumed one.
+# Perception stage 3b camera setup for C3+ pushing (2026-11-13): the wrist bracket with TWO Gemini 305 (as
+# wrist_mount_2x_gemini_sim.yaml) + a STATIC ZED that sees the table and the robot (user, 2026-11-13).
+# Read by scripts/isaac/wrist_camera.py (Isaac side, --camera-config) and by ci_mpc_perception object_tracker /
+# depth_noise (ROS side).
+# ZED: ZED 2i S/N 36829049, 4 mm lens, read from the camera's factory calibration (2026-11-13, SDK 5.3): HD720 fx 959.8 px
+# (HFOV 67.4 deg), baseline 120.1 mm. Rendered at 960 x 540 (same FOV). Mount pose still ASSUMED (not mounted yet):
+# 1.2 m from the box, opposite the robot and to its left; whole 0.6 x 0.8 m table in view, box ~62 px wide.
+# Replace by the calibrated pose once mounted.
+mount:
+  parent_frame: fr3_hand
+  mesh: /home/njohnson/franka_ros2_ws/src/ci_mpc/ci_mpc_perception/meshes/wrist_mount_2x_gemini.stl
+  clock_deg: 0.0
+  hand_spacer: 0.003              # 3 mm bracket plate (user via src-5d, 2026-11-13; was 8 mm, STEP misread)
+  mass: 0.075
+cameras:
+  - name: camera_1
+    position: [-0.0859, 0.0669, 0.0201]   # calibrated colour optical centre (src-5d hand-eye, 2026-11-13)
+    z_axis: [0.4260, -0.3930, 0.8149]
+    x_axis: [0.6974, 0.7165, -0.0190]
+    body_centre: [-0.0791, 0.0791, 0.0167]
+  - name: camera_2
+    position: [0.0820, -0.0695, 0.0194]   # calibrated colour optical centre (src-5d hand-eye, 2026-11-13)
+    z_axis: [-0.4222, 0.3962, 0.8154]
+    x_axis: [-0.6995, -0.7145, -0.0150]
+    body_centre: [0.0791, -0.0791, 0.0167]
+camera:                           # Gemini 305 (wrist pair)
+  body_size: [0.042, 0.042, 0.023]
+  body_mass: 0.068
+  collider_margin: 0.004
+  width: 640
+  height: 400
+  hfov_deg: 94.0
+  near: 0.04
+  far: 2.0
+  rate: 30.0
+depth_noise:
+  baseline: 0.018
+  disparity_std_px: 0.08
+  edge_holes_px: 2
+  edge_jump: 0.01
+  dropout: 0.01
+  min_range: 0.04
+  max_range: 1.0
+  latency: 0.06
+# Static cameras in the world (= robot base) frame. eye / target [m]; image x is horizontal (up = world +z).
+static_cameras:
+  - name: zed
+    # REAL ZED pose (src-5d boardcal_1721, HD2K fit after the bump, preliminary), z + 0.19: real table top ~ base z +0.01,
+    # sim table top 0.20. ~0.48 m above the table, optical axis 17 deg below horizontal, looking at the robot.
+    T_base_optical:
+      - [-0.503976,  0.375796, -0.777680, 1.102647]
+      - [ 0.862415,  0.169522, -0.476972, 0.450468]
+      - [-0.047411, -0.911065, -0.409527, 0.677621]
+      - [ 0.0, 0.0, 0.0, 1.0]
+    width: 960
+    height: 540
+    hfov_deg: 67.4
+    near: 0.3
+    far: 3.0
+    rate: 30.0
+    depth_noise:                  # ZED 2i: 120.1 mm baseline (calibration); disparity std 0.15 px at 1280 px ASSUMED
+      baseline: 0.1201
+      disparity_std_px: 0.15
+      edge_holes_px: 2
+      edge_jump: 0.02
+      dropout: 0.01
+      min_range: 0.3
+      max_range: 3.0
+      latency: 0.06
