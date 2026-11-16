@@ -169,6 +169,29 @@ CONFIG_ENV["R+cube5camSNv"] = dict(CONFIG_ENV["R+cube5camSN"],
                                    VIDEO=os.path.expanduser("~/ci_mpc_runs/isaac_c3plus/cube5/video_D_s0.mp4"))
 
 
+# --- overnight 2026-11-16 (src-eb): real tracker fusion mirror + planner speed-up + contact coast + wrist cameras ---
+# T = the real tracker settings of today's successful pushes (c3push_1319 / 1408 / 1410 / 1411): pusher contact as a
+# one-sided face measurement + static hold / freeze + no spawn next to the low pusher (PERC_CONTACT), predicted-footprint
+# fit (PERC_ROI). P = src-59's planner speed-up (eval_workers 4) with the cycle-count / predict-clamp fixes; Pc = the same
+# clamp on the serial planner (control). C3 / C4 = contact coast 3 / 4 s (real: 2 s; 1411 retreated 7x on it). W1 / W2 =
+# + wrist camera_1 / both with the 15 mm prediction gate (sim cameras are perfect: upper bound of their value).
+# Runner details NOT mirrored in Isaac: plan cross-fade, height-first, box guard, leash, retreat back-off.
+T_ENV = dict(PERC_CONTACT="1", PERC_ROI="0.008")
+P_ARGS = ["--set", "cp.eval_workers=4", "--set", "cp.predict_clamp_dt=0.1", "--set", "cp.progress_loops=45"]
+for _g, _sfx in (("configs_near_cube", "N"), ("configs_near_cube_ho", "H")):
+    _base = DEFAULT + REAL + CUBE + CAM16 + ["--goals-from", _g]
+    _env = dict(P20H, PUSH_SIZE="0.05,0.05,0.05", **CAM16_ENV)
+    for _name, _args, _envx in (("", [], {}), ("+T", [], T_ENV),
+                                ("+T+P", P_ARGS, T_ENV),
+                                ("+T+Pc", ["--set", "cp.predict_clamp_dt=0.1"], T_ENV),
+                                ("+T+C3", [], dict(T_ENV, PERC_COAST="3.0")),
+                                ("+T+C4", [], dict(T_ENV, PERC_COAST="4.0")),
+                                ("+T+W1", [], dict(T_ENV, PERC_CAMERAS="zed,camera_1", PERC_WRIST_GATE="0.015")),
+                                ("+T+W2", [], dict(T_ENV, PERC_CAMERAS="zed,camera_1,camera_2", PERC_WRIST_GATE="0.015"))):
+        CONFIGS[f"O{_sfx}{_name}"] = _base + _args
+        CONFIG_ENV[f"O{_sfx}{_name}"] = dict(_env, **_envx)
+
+
 def seed_extra(c, s):
     """(extra args, extra env) for config c, seed s: per-seed goal sets / clutter layouts."""
     if c in ("D+far", "D+clutter", "D+clutterR", "D+clutterRA", "D+clutterM1", "D+clutterRxy"):

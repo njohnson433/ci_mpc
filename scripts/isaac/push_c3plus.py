@@ -382,7 +382,20 @@ def start_perception(cfg_path, out, seed, table_z, table_xy):
                                      if os.environ.get("PERC_OBJ_EXT") else [])
                                   # PERC_QACC=0.1,1.0: tracker process noise (smoother / laggier)
                                   + (["-p", f"q_acc:=[{os.environ['PERC_QACC']}]"]
-                                     if os.environ.get("PERC_QACC") else []),
+                                     if os.environ.get("PERC_QACC") else [])
+                                  # --- real-runner tracker fusion mirror (src-eb, 2026-11-16; default off) ---
+                                  # PERC_CONTACT=1: pusher fingertip as a one-sided face measurement + static hold /
+                                  # freeze + no spawn next to the low pusher (push_c3plus_real.py --contact-push)
+                                  + (["-p", "contact_push:=true", "-p", f"contact_r:={PAD_HALF}",
+                                      "-p", f"pusher_z:={TIP_Z - PAD_HALF}",
+                                      "-p", f"contact_coast:={float(os.environ.get('PERC_COAST', '2.0'))}"]
+                                     if os.environ.get("PERC_CONTACT") == "1" else [])
+                                  # PERC_ROI=0.008: fit tracked boxes inside their predicted footprint + margin first
+                                  + (["-p", f"roi_fit:={float(os.environ['PERC_ROI'])}"]
+                                     if os.environ.get("PERC_ROI") else [])
+                                  # PERC_WRIST_GATE=0.015: wrist fits only update a track they agree with
+                                  + (["-p", f"wrist_gate:={float(os.environ['PERC_WRIST_GATE'])}"]
+                                     if os.environ.get("PERC_WRIST_GATE") else []),
                                   stdout=log, stderr=subprocess.STDOUT, env=env))
     print(f"push_c3plus: perception started (cameras {names}) -> {log.name}", flush=True)
     return procs

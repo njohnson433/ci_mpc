@@ -110,6 +110,7 @@ class ObjectTracker(Node):
         dp("contact_r", 0.0088)
         dp("pusher_z", 0.1041)
         dp("contact_rate", 50.0)
+        dp("contact_coast", 2.0)        # [s] contact-only tracking allowed this long after the last camera / static moment
         # stride for the wrist cameras (0 = stride): 848x530 depth at stride 2 is ~110k points per frame; with two Geminis at
         # 30 Hz + the ZED the single callback thread fell behind and 50 % of wrist frames found no joint state at their
         # stamp (c3push_1244). Joint states now have their own thread as well.
@@ -170,6 +171,7 @@ class ObjectTracker(Node):
                                  wrist_cams=tuple(n for n, c in self.cams.items() if c["wrist"]))
         self.contact_push, self.contact_r, self.pusher_z = bool(gp("contact_push")), gp("contact_r"), gp("pusher_z")
         self.contact_dt, self.contact_t = 1.0 / max(gp("contact_rate"), 1e-3), -1e9
+        self.contact_coast = float(gp("contact_coast"))
         # box top for the contact test: the object gate's lower top bound + its 15 mm tolerance (= table + H), else 5 cm
         self.box_top = (self.obj_top[0] + 0.015) if self.obj_top[1] > self.obj_top[0] else self.table_z + 0.05
         self.n_contact = 0
@@ -235,7 +237,7 @@ class ObjectTracker(Node):
 
     def _contact_tracks(self, t, p, v):
         for tr in list(self.tracker.tracks.values()):
-            why = tr.contact(t, p[:2], self.contact_r, next(iter(tr.size_cam.values()), None), v_p=v)
+            why = tr.contact(t, p[:2], self.contact_r, next(iter(tr.size_cam.values()), None), v_p=v, coast=self.contact_coast)
             if why == "":
                 self.n_contact += 1
             elif why not in ("gap",):
