@@ -5,6 +5,12 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-16 12:12 fake check on the current stack: 2/2
+- Runner 689b7f2 (src-eb: plan cross-fade 0.12 s, track age by measurement stamp, retreat, leash, 0.6 rad/s) + tracker
+  406733a; 5 cm cube at (0.47, -0.10): +10 cm y 36.7 s (truth 3.7 mm / 2.8 deg), then (0.06, 0, +30) 52.1 s (truth 1.9 mm /
+  2.6 deg). Lag med 0.3 / max 8 mm (21 before leash + blend), pusher min z 24.9 mm, track age max 0.18 s, no safety trips.
+  Not exercised: occlusion / retreat, merged contact fits (the fake renders no arm).
+
 ### 2026-11-16 ~12:15 c3push_1207: fingers landed on the cube (16 N force abort) - corrupted track kept as "fresh"
 - Force abort worked (16.2 N > 15 N for 0.05 s, before Franka's ~20 N reflex), during a repositioning descent at
   (0.464, -0.139), z 0.062: fingertips came down on the cube's edge (fz -15.8 N).
