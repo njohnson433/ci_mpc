@@ -5,6 +5,18 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-16 ~11:35 Isaac 5 cm cube batch PAUSED for a first real push (user); fake check with the cube-height fix
+- Batch `~/ci_mpc_runs/isaac_c3plus/cube5` (R+boxS / R+cube5S / R+cube5camS / R+cube5camSN, seeds 0-2, parallel 3) +
+  video (`cube5_video`, R+cube5camSNv) launched 11:34, killed by PID at 11:37 before any run finished (user: contact
+  stability with the half-damped arm can only be tested on the robot; do one real push first). Restart with the same
+  commands (domain bases 80 / 95); runs without summary.json rerun. Isaac start-up of 4 instances drove load avg to 55.
+- Isaac mirrors the real push baseline (b7a2cdd): PUSH_FIXED_GAINS = push_gains_Dhalf.yaml sent per command, real integral
+  settings, damping scales 0.5 / 0.325 / 0.25; joint friction compensation stays velocity (cancels the sim's friction).
+- **Real-runner bug fixed before any push (39882a8):** the planner got the box TOP (table + H) as the object z instead of
+  the centre (table + H / 2, as Isaac): 25 mm off for the cube.
+- Fake push, 5 cm cube, with the fix + fixed gains: **2/2**, 23.3 / 63.0 s; truth 3.3 mm / 2.2 deg and 4.6 mm / 3.1 deg (the
+  second 0.2 deg outside 0.05 rad in truth; the camera said 2.8 deg); lag max 21 mm; pusher at 25 mm.
+
 ### 2026-11-16 real FR3 low-level controller BASELINE (no oscillation holding or moving)
 - **Controller** (cartesian_impedance_control fa0f8ed, `config/real_robot_controllers.yaml`, copy in
   `scripts/real/ring_variants/v10_best.yaml`): matteo f8d5fe2 torque law (J^T F + coriolis; no friction comp, no nullspace
