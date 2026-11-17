@@ -5,6 +5,23 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-18 ~00:10 Isaac single-pin final + first Isaac DECLUTTER scoreboard (progress_loops reverses)
+Single pin (pin_levers, 5 seeds x 8 goals): prog32 28/40 (6 8 8 3 3), clr06 25/40 (4 7 6 1 7), clr06+prog32 23/40,
+base (48) 19/40 (5 3 3 3 5); seeds 0-1 only: Q20 6/16, prog96 5/16, samp8 5/16, buf05 1/16. Fake held-out: prog32 21/24
+vs V6 17/24, prog24 19/24 (optimum 32 there).
+Declutter (pin_declutter, 1 run per scene, 7 scenes = 6 src-eb held-out + zed_snap_1055, 5-7 pins, true poses):
+| config | all graspable | pushes med | pushes reaching own goal | sim s med | graspable at end | off table |
+|---|---|---|---|---|---|---|
+| PD (48 loops) | **6/7** | 3 | 5/28 | 270 | 40/41 | 0 |
+| PD32 | 5/7 | 5 | 10/35 | 397 | 35/41 | 0 |
+| PD32c (centroid) | 5/7 | 6 | 16/43 | 452 | 34/41 | 0 |
+- Declutter success comes mostly from COLLATERAL contact, not planned pushes (PD: 5 of 28 pushes reached their goal):
+  push precision and declutter success are nearly unrelated; longer contact (48) plausibly shoves clusters apart more.
+- One run per scene; Isaac run-to-run spread is large (single pin, same config 2-5/8) and per scene the configs swap.
+  Running: 2 repeats of PD / PD32 on the 7 scenes (pin_declutter_r2 / r3).
+- Bug fixed during the run (12b11ef): per-push "clutter moved" in declutter mode compared re-ordered lists (smoke runs
+  PD32 s0 / s6 affected; summary moved_mm is correct). max_parallel file from the smoke run kept the batch at 2 (-> 3).
+
 ### 2026-11-17 ~21:30 declutter selection rules, LCS closed loop at 8 mm: hybrid + separation best (src-e2)
 6 clusters (`~/ci_mpc_runs/pin_lcs/heldout`, now USED for choosing), blind + keepout, <= 12 pushes, margin 8 mm:
 
