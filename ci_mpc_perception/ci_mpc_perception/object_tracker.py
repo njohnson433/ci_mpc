@@ -228,7 +228,7 @@ class ObjectTracker(Node):
                 # a short buffer, matched to the depth stamp: in Isaac the depth comes ~60 ms after its colour image (the
                 # depth_noise node's latency), so "latest colour" was always a newer frame (381 of 384 unmatched, ovn_b1)
                 c["rgb"] = collections.deque(maxlen=12)
-                self.create_subscription(Image, f"/{name}/color/image_raw", lambda m, c=c: c["rgb"].append(m), 5)
+                self.create_subscription(Image, f"/{name}/color/image_raw", lambda m, n=name: self.on_rgb(n, m), 5)
         self.counts = collections.Counter()
         self.drops = collections.Counter()
         self.proc_ms = collections.deque(maxlen=200)
@@ -444,13 +444,22 @@ class ObjectTracker(Node):
                     self.n_arrow["seen" if ra is not None else "none"] += 1
             else:
                 self.n_arrow["no_rgb"] += 1
-        color_fits = self._color_fits(c, t, T_wc, k, fits) if (self.color_mode != "off" and not c["wrist"]) else []
         with self.js_lock:
             self.tracker.step(t, fits, c["R"], cam=name, full_only=c["wrist"] and self.wrist_full_only,
                               pusher_xy=getattr(self, "pusher_xy", None) if self.contact_push else None)
-            if color_fits:
-                self.tracker.step(t, color_fits, self.R_color, cam=name, full_only=False,
-                                  pusher_xy=getattr(self, "pusher_xy", None) if self.contact_push else None)
+        color_fits = []
+        if self.color_mode != "off" and not c["wrist"]:
+            # after the depth step ("fallback" = for tracks it did not update at t). zed_publisher sends the colour image
+            # AFTER the depth image with the same stamp (c3push_1013 bag): if it is not here yet, the colour step runs
+            # from on_rgb when it arrives (single-threaded executor: no race)
+            if self._rgb_at(c, t) is None:
+                c["pending_color"] = (t, T_wc, k, list(fits), msg.header)
+            else:
+                color_fits = self._color_fits(c, t, T_wc, k, fits)
+                if color_fits:
+                    with self.js_lock:
+                        self.tracker.step(t, color_fits, self.R_color, cam=name, full_only=False,
+                                          pusher_xy=getattr(self, "pusher_xy", None) if self.contact_push else None)
         fits = fits + color_fits
         self.counts[name] += 1
         if self.viz is not None:
@@ -466,12 +475,36 @@ class ObjectTracker(Node):
         self.publish(msg.header)
         self.proc_ms.append(1e3 * (time.perf_counter() - t0))
 
+    def _rgb_at(self, c, t):
+        buf = list(c.get("rgb") or [])
+        m_ = min(buf, key=lambda m: abs(self.stamp(m) - t)) if buf else None
+        return m_ if (m_ is not None and abs(self.stamp(m_) - t) <= 0.02) else None
+
+    def on_rgb(self, name, m):
+        c = self.cams[name]
+        c["rgb"].append(m)
+        p = c.get("pending_color")
+        if p is None or abs(self.stamp(m) - p[0]) > 0.02:
+            return
+        c["pending_color"] = None
+        t, T_wc, k, depth_fits, header = p
+        color_fits = self._color_fits(c, t, T_wc, k, depth_fits)
+        if not color_fits:
+            return
+        with self.js_lock:
+            self.tracker.step(t, color_fits, self.R_color, cam=name, full_only=False,
+                              pusher_xy=getattr(self, "pusher_xy", None) if self.contact_push else None)
+        if self.log:
+            self.log.write(json.dumps(dict(t=t, cam=name, fits=[dict(xy=f["xy"].tolist(), yaw=f["yaw"], ext=f["ext"].tolist(),
+                                                                     top=f["top"], n=f["n"], gate="", src="color",
+                                                                     cost=f.get("cost")) for f in color_fits])) + "\n")
+        self.publish(header)
+
     def _color_fits(self, c, t, T_wc, k, depth_fits):
         """colour-image box fits (color_fit.py) for the tracked boxes this frame's depth fits missed ("fallback") / all."""
         from ci_mpc_perception import color_fit as CF
-        buf = list(c.get("rgb") or [])
-        m_ = min(buf, key=lambda m: abs(self.stamp(m) - t)) if buf else None
-        if m_ is None or abs(self.stamp(m_) - t) > 0.02 or m_.encoding not in ("rgb8", "bgr8"):
+        m_ = self._rgb_at(c, t)
+        if m_ is None or m_.encoding not in ("rgb8", "bgr8"):
             self.n_color["no_rgb"] += 1
             return []
         with self.js_lock:
@@ -487,9 +520,7 @@ class ObjectTracker(Node):
             else:
                 continue
             if self.color_mode == "fallback":
-                with self.js_lock:
-                    seen = any(self.tracker._inside(tr, t, f) >= self.tracker.inside_frac for f in depth_fits)
-                if seen:
+                if getattr(tr, "last_cam", -1e9) >= t - 1e-6:     # the depth step updated this track at t
                     self.n_color["depth_ok"] += 1
                     continue
             if mask is None:
