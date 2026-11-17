@@ -2146,7 +2146,9 @@ Read this before starting work (and before re-investigating something "new").
   | ON+T (ovn_b2 reference) | - | 2 | 3 | 5/20 | 2 |
   | ON+T+S (ovn_b2, for scale) | known size | 6 | 6 | 12/20 | - |
 
-  All levers >= the reference on seed sums; E3 (higher repos) is the largest single gain of the night (3x), E2 matches S.
+  All levers >= the reference on seed sums; E3 (LOWER repos: 0.075 vs default 0.1064) is the largest single gain of the
+  night (3x), E2 matches S. Mechanism E3: repos episodes 6.1 -> 3.9 s median (less lift + descent), 237 vs 201 tries in
+  the same time, repos share of solves 83 -> 73 %; E2 leaves repos length unchanged (6.1 s) but triggers fewer (157).
   Single seeds swing +-3, so E4/E5/E1 are not separable from each other. b4 (04:53): ON+T+S+E3 and ON+T+S+E2, s0 s1.
 - **Next:** add back one group at a time onto v4: v5_m_fric (hybrid friction), v6_m_integ (3000 integral set),
   v7_m_nsdamp (2.0), v8_m_offset (joint offset), v9_m_rotdamp (0.65 / 0.5).
