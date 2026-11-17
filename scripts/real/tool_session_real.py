@@ -15,6 +15,8 @@ Steps (one or several, in order: e.g. `tool grip tipcal zedtip pinscan`):
   pinscan  ZED pin detection on the newest ZED frame (pin_detect_zed, region --pin-region) -> hand over the pin
            cluster, tip --scan-h above the table, 2 hand yaws, wrist depth (tool masked) -> pin_fit -> ZED vs wrist per
            pin -> <run>/pinscan/pinscan.json
+  tipcheck hover the tip --check-h (20 mm) above the table at --check-xy using the SHORTEST length estimate; you read
+           the tip-table gap with a ruler and type it -> measured length (ground truth for SAM / depth / ZED)
   zedcheck the first zedtip site again at the END (slip check: zedsolve compares its tip length with zedtip's)
   gatecheck (offline) re-run the tipcal quality gates on <out>/tipcal
   zedsolve (offline, after the ZED capture stopped) pair + solve the zedtip captures (+ the zedcheck pair separately)
@@ -50,7 +52,7 @@ MTS = "move_to_start_example_controller"
 FINGER_END = 0.1129 + 0.003                                  # closed fingertips, flange z [m]
 
 p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-p.add_argument("steps", nargs="+", choices=["grip", "tipcal", "zedtip", "pinscan", "zedcheck", "zedsolve",
+p.add_argument("steps", nargs="+", choices=["grip", "tipcal", "zedtip", "pinscan", "zedcheck", "tipcheck", "zedsolve",
                                                 "gatecheck"])
 p.add_argument("--out", required=True, help="run dir (the session's <run>; ZED frames in <out>/zed)")
 p.add_argument("--dry-run", action="store_true")
@@ -68,6 +70,9 @@ p.add_argument("--sites", default="0.45,-0.05;0.50,0.05;0.42,0.10", help="zedtip
 p.add_argument("--yaws", default="0,60", help="hand yaw offsets from home [deg]")
 p.add_argument("--sam-python", default=os.path.expanduser("~/venvs/sam/bin/python"),
                help="python with SAM 2 for tool_tip_sam.py (missing: colour edge fallback tool_tip_color.py)")
+p.add_argument("--check-xy", default="0.50,0.0", help="tipcheck: hover spot x,y [m] (put the ruler there)")
+p.add_argument("--check-h", type=float, default=0.020, help="tipcheck: tip height above the table by the SHORTEST "
+               "length estimate [m]")
 p.add_argument("--zed-dwell", type=float, default=1.5, help="[s] still at each zedtip pose (ZED frames every 0.5 s)")
 p.add_argument("--pin-region", default="0.35,0.65,-0.35,0.35", help="pinscan: x0,x1,y0,y1 base [m]")
 p.add_argument("--scan-h", type=float, default=0.05, help="pinscan: tip height above the table [m]")
@@ -115,7 +120,8 @@ def safe_tip():
     if not a.dry_run and not t.get("gates_passed"):
         abort(f"{TOOL} did not pass the tipcal gates: refusing to place the tool with it")
     tip_f = np.array(t["tip_flange"], float)
-    zs = [tip_f[2]] + [float(t[k]) for k in ("depth_end_flange_z", "sam_tip_z", "ruler_tip_z") if t.get(k)]
+    zs = [tip_f[2]] + [float(t[k]) for k in ("depth_end_flange_z", "sam_tip_z", "ruler_tip_z", "tipcheck_tip_z")
+                       if t.get(k)]
     out = tip_f.copy()
     out[2] = max(zs) + a.len_margin
     return out
@@ -140,7 +146,16 @@ def tip_height(q):
     return (T[:3, :3] @ tip + T[:3, 3])[2] - a.table_z
 
 
-def plan_check(targets, q0, relaxed=False):
+def length_estimates():
+    """Independent tool-length estimates [m] (flange z of the tip) in the gated tool_tip.yaml."""
+    t = yaml.safe_load(open(TOOL))
+    e = {"SAM two-ray": t.get("sam_tip_z"), "wrist depth end": t.get("depth_end_flange_z"),
+         "ZED side view": t["tip_flange"][2] if t.get("zed_axial") else None, "ruler (--tip-len)": t.get("ruler_tip_z"),
+         "earlier tipcheck": t.get("tipcheck_tip_z")}
+    return {k: float(v) for k, v in e.items() if v}
+
+
+def plan_check(targets, q0, relaxed=False, tip_override=None, need_override=None):
     """pik.check (joint limits, TCP / fingertips / cameras >= 15 cm) + the tool tip along every joint-linear move.
     relaxed (retreats from a low pose): hand / cameras >= 5 cm and the tip never below min(--tool-clear, where it is
     now - 3 mm). tool_1357: the absolute 15 cm rule failed for the return HOME from the low scan pose -> abort left the
@@ -149,6 +164,8 @@ def plan_check(targets, q0, relaxed=False):
                         "table_z": a.table_z}, arm=arm, q0=q0, verbose=a.dry_run, clear=0.05 if relaxed else 0.15)
     need_tip = min(a.tool_clear, tip_height(q0) - 0.003) if relaxed else a.tool_clear
     tip_f = safe_tip()
+    if tip_override is not None:
+        tip_f, need_tip = tip_override, need_override
     print(f"  tool length for placement / clearance {tip_f[2] * 1000:.0f} mm (longest gated estimate + "
           f"{a.len_margin * 1000:.0f} margin{'; DRY RUN --plan-len' if not os.path.exists(TOOL) else ''})", flush=True)
     worst, q_prev = 9.0, q0
@@ -215,6 +232,19 @@ if a.dry_run:
                       f"{'OK' if okr else 'FAIL'}")
                 ok = ok and okr
             print(f"pinscan over ({cx:.2f}, {cy:.2f}): {'OK' if ok else 'FAIL'}")
+    if "tipcheck" in a.steps and os.path.exists(TOOL):
+        est = length_estimates()
+        L_min, L_max = min(est.values()), max(est.values())
+        t = yaml.safe_load(open(TOOL))
+        tp = np.array(t["tip_flange"], float); tp[2] = L_min
+        tw = tp.copy(); tw[2] = L_max
+        xy = [float(v) for v in a.check_xy.split(",")]
+        ph = np.array([xy[0], xy[1], a.table_z + a.check_h]) - R_HOME @ tp
+        print("tipcheck estimates " + ", ".join(f"{k} {v * 1000:.1f}" for k, v in est.items())
+              + f" mm -> span {(L_max - L_min) * 1000:.1f} mm, worst-case gap {(a.check_h - (L_max - L_min)) * 1000:.1f} mm")
+        ok, _ = plan_check([("above", ph + np.array([0, 0, 0.08]), R_HOME), ("hover", ph, R_HOME)], pik.Q_HOME,
+                           tip_override=tw, need_override=0.008)
+        print(f"tipcheck plan: {'OK' if ok else 'FAIL'}")
     sys.exit(0)
 
 if a.steps in (["zedsolve"], ["gatecheck"]):
@@ -360,10 +390,10 @@ def wait_still(name, timeout=6.0):
     return False
 
 
-def go(targets, relaxed=False):
+def go(targets, relaxed=False, tip_override=None, need_override=None):
     """Check the whole chain from the measured q, then move through it; yields (name, q_measured) at each pose."""
     q0 = st["q"].copy()
-    ok, qs = plan_check(targets, q0, relaxed)
+    ok, qs = plan_check(targets, q0, relaxed, tip_override, need_override)
     if not ok:
         abort(f"plan check failed for {[n for n, _, _ in targets]}")
     for (n, _, _), q in zip(targets, qs):
@@ -498,6 +528,52 @@ def step_zedtip():
     print(f"zedtip: {len(log['zedtip'])} poses logged; pairs + solve after the ZED stops (zedsolve)", flush=True)
 
 
+def step_tipcheck():
+    """Ground truth for the tool length (user idea after tool_1412: ZED 282.3 vs SAM / depth 288.2 mm). Placed with the
+    SHORTEST estimate L_min at --check-h -> the real tip is at check_h + L_min - L_true. Clearance assumes the LONGEST
+    estimate: tip >= 8 mm above the table along the whole move (approach from 8 cm straight above)."""
+    est = length_estimates()
+    if len(est) < 2:
+        abort(f"tipcheck needs >= 2 length estimates, have {est} (run zedtip + zedsolve, or give --tip-len)")
+    L_min, L_max = min(est.values()), max(est.values())
+    print("tipcheck: length estimates " + ", ".join(f"{k} {v * 1000:.1f} mm" for k, v in est.items()), flush=True)
+    if L_max - L_min > 0.012 or a.check_h - (L_max - L_min) < 0.008:
+        abort(f"tipcheck: estimates span {(L_max - L_min) * 1000:.1f} mm: with --check-h {a.check_h * 1000:.0f} mm the "
+              f"tip could be < 8 mm above the table (raise --check-h or fix the calibration)")
+    t = yaml.safe_load(open(TOOL))
+    tip_place = np.array(t["tip_flange"], float)
+    tip_place[2] = L_min
+    tip_worst = tip_place.copy()
+    tip_worst[2] = L_max
+    xy = [float(v) for v in a.check_xy.split(",")]
+    p_tip = np.array([xy[0], xy[1], a.table_z + a.check_h])
+    p_hover = p_tip - R_HOME @ tip_place
+    targets = [("tipcheck_above", p_hover + np.array([0, 0, 0.08]), R_HOME), ("tipcheck_hover", p_hover, R_HOME)]
+    for n, q in go(targets, tip_override=tip_worst, need_override=0.008):
+        pass
+    print(f"\n>>> The tip hovers at x {xy[0]:.2f}, y {xy[1]:.2f}. Planned gap {a.check_h * 1000:.0f} mm with the SHORTEST "
+          f"estimate ({L_min * 1000:.1f} mm),\n>>> {(a.check_h - (L_max - L_min)) * 1000:.0f} mm if the longest "
+          f"({L_max * 1000:.1f} mm) is right.\n>>> Measure the gap between the tool tip and the table (ruler / calipers, "
+          f"tip's lowest point), type it in mm and press Enter (empty = skip).", flush=True)
+    ans = input().strip().replace(",", ".")
+    if ans:
+        try:
+            gap = float(ans) / 1000.0
+        except ValueError:
+            gap = None
+            print(f"tipcheck: '{ans}' is not a number: skipped", flush=True)
+        if gap is not None:
+            L_true = L_min + a.check_h - gap
+            print(f"tipcheck: measured tool length {L_true * 1000:.1f} mm (gap {gap * 1000:.1f} mm). Error of each "
+                  f"estimate: " + ", ".join(f"{k} {(v - L_true) * 1000:+.1f} mm" for k, v in est.items()), flush=True)
+            t["tipcheck_tip_z"] = round(L_true, 6)
+            t["tipcheck_gap_mm"] = round(gap * 1000, 2)
+            t["tipcheck_estimates"] = {k: round(v, 6) for k, v in est.items()}
+            yaml.safe_dump(t, open(TOOL, "w"), sort_keys=False)
+            log["tipcheck"] = {"gap": gap, "L_true": L_true, "estimates": est}
+    retreat_home()
+
+
 def step_zedcheck():
     """Slip check: the first zedtip site again (same pose), logged as check_*; zedsolve compares the tip lengths."""
     if not os.path.exists(TOOL):
@@ -515,13 +591,23 @@ def step_zedcheck():
 
 def step_zedsolve():
     import cv2
+    if a.steps != ["zedsolve"]:
+        save_log()
     logs = [json.load(open(os.path.join(a.out, f))) for f in sorted(os.listdir(a.out))
             if f.startswith("tool_session_") and f.endswith(".json")]
     logs = [g for g in logs if g.get("zedtip")]
     if not logs:
         sys.exit("zedsolve: no tool_session_*.json with zedtip poses in --out")
     lg = {"zedtip": [e for g in logs for e in g["zedtip"]]}
-    fr = json.load(open(os.path.join(a.out, "zed", "frames.json")))
+    fj = os.path.join(a.out, "zed", "frames.json")
+    if os.path.exists(fj):
+        fr = json.load(open(fj))
+    else:                                                     # mid-session (capture still running): file times
+        zd = os.path.join(a.out, "zed")
+        fr = {"calib": json.load(open(os.path.join(zd, "zed_calib.json"))),
+              "frames": [{"img": f, "wall": os.path.getmtime(os.path.join(zd, f))}
+                         for f in sorted(os.listdir(zd)) if f.startswith("zed_") and f.endswith(".png")]}
+        print(f"zedsolve: mid-session, {len(fr['frames'])} ZED frames timed by their file times", flush=True)
     frames = fr["frames"]
     pairs, d = [], os.path.join(a.out, "zedtip")
     os.makedirs(d, exist_ok=True)
@@ -714,7 +800,7 @@ if a.steps not in (["zedsolve"], ["gatecheck"]):
 for s_ in a.steps:
     print(f"=== {s_}", flush=True)
     {"grip": step_grip, "tipcal": step_tipcal, "zedtip": step_zedtip, "pinscan": step_pinscan,
-     "zedcheck": step_zedcheck, "zedsolve": step_zedsolve,
+     "zedcheck": step_zedcheck, "tipcheck": step_tipcheck, "zedsolve": step_zedsolve,
      "gatecheck": lambda: (log.setdefault("tipcal", {}), gate_tipcal(os.path.join(a.out, "tipcal"),
                                                                       os.path.join(a.out, "tipcal", "tool_frames.npz")))}[s_]()
     save_log()

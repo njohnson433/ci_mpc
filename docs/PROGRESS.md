@@ -5,6 +5,17 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-17 ~14:40 tipcheck step (ruler ground truth for the tool length) + mid-session zedsolve
+- `tool ... tipcheck` (user-approved): needs >= 2 gated length estimates (SAM, depth end, ZED, ruler); refuses if they
+  span > 12 mm or the worst case would leave < 8 mm. Placed with the SHORTEST estimate at --check-h 20 mm above the
+  table at --check-xy (0.50, 0.0), approach from 8 cm straight above; clearance assumes the LONGEST (tip >= 8 mm on the
+  whole move). The user types the measured gap -> L_true = L_min + check_h - gap, stored as tipcheck_tip_z (also an
+  estimate in safe_tip), error of every method printed. Then lift + home.
+- zedsolve runs MID-SESSION (frames.json is only written when the ZED capture stops: frames timed by their PNG file
+  times): tool_1412 copy without frames.json -> identical (6 pairs -5.92 mm, spread 0.83; slip -0.32 mm).
+- Dry run with tool_1412's calibration: estimates 288.2 / 288.2 / 282.3 mm, worst-case gap 14.1 mm, tip >= 1.4 cm on
+  the approach -> OK. Next run: `tool grip tipcal zedtip zedsolve tipcheck pinscan zedcheck`.
+
 ### 2026-11-17 ~14:25 tool_1412: FIRST COMPLETE session-1 run (grip tipcal zedtip pinscan zedcheck)
 - Grip 70 N (21.4 mm), hands-off Enter used. tipcal gates PASSED: SAM two-ray tip 288.2 mm (ray gap 0.10 mm, radius
   3.13 mm, axis 1.7 deg), wrist depth end 288.2 mm. All moves placed with 298 mm; tip >= 4.8 cm above the table on
