@@ -132,7 +132,9 @@ def add_objects(stage, size=(0.08, 0.08, 0.05), yaw_deg=90.0, xy=(0.55, -0.15), 
     None keeps the original single-cube slider (box results stay comparable).
     clutter: "kind:x,y,yaw_deg[:mass];..." extra free bodies (objects.make_object kinds, e.g. mug / tool / rect), table
     material, default CLUTTER_MASS; reported in object.json "clutter" and put back on every reset_box.json."""
-    global PUSHER, SLIDER_MASS, MU_TABLE, MU_PUSHER, OBJECT_SIZE, TABLE_SIZE
+    global PUSHER, SLIDER_MASS, MU_TABLE, MU_PUSHER, OBJECT_SIZE, TABLE_SIZE, ROD_RADIUS, ROD_Z0, ROD_Z1
+    if os.environ.get("PUSH_ROD"):   # "r,z0,z1" in the fr3_hand frame (pin sorting 2026-11-17: the calibrated screwdriver,
+        ROD_RADIUS, ROD_Z0, ROD_Z1 = (float(v) for v in os.environ["PUSH_ROD"].split(","))   # r 3.1 mm, tip 276.9 mm)
     if table_xy is not None:     # table top extent x, y [m] (centre stays at x 0.5); C3+ goals need 0.6 x 0.8
         TABLE_SIZE = (table_xy[0], table_xy[1], TABLE_SIZE[2])
     PUSHER = pusher_kind

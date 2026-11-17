@@ -230,6 +230,21 @@ def seed_extra(c, s):
     return [], {}
 
 
+# --- pin sorting (2026-11-17): C3+ pin push with the calibrated screwdriver (rod r 3.1 mm, tip 276.9 mm below fr3_hand =
+# 279.9 below the flange, ruler-checked). Planner = the fake-robot V6 settings (scripts/real/pin_sweep.py): z_push 8 mm
+# (tip ~5 mm), Q x100, progress 48, sample buffer 1.5 / clearance 1.2 cm, yaw tol 0.2; real runner limits (z 5 cm/s, hand
+# yaw 0.6 rad/s; NOT the real 10 cm/s xy cap: the Isaac node has none) and the measured pin_tracker noise / rate / delay.
+PIN = DEFAULT + ["--object", "pin", "--ee-radius", "0.0031", "--pusher-offset", "0.1704", "--start", "0.38", "0", "0.03",
+                 "--goals-from", "configs_pin", "--timeout", "90", "--set", "cp.z_push=0.008", "--set", "cp.w_Q=8000.0",
+                 "--set", "cp.w_Q_pos=5000.0", "--set", "cp.repos_height=0.04", "--set", "cp.progress_loops=48",
+                 "--set", "cp.buffer_distance=0.015", "--set", "cp.sample_clearance=0.012", "--set", "cp.ang_tol=0.2",
+                 "--set", "cp.repos_speed=0.1", "--max-speed-z", "0.05", "--max-rot-speed", "0.6",
+                 "--obs-pos-std", "0.0007", "--obs-yaw-std", "0.0175", "--obs-latency", "0.05", "--obs-rate", "9"]
+PIN_ENV = dict(P20H, PUSH_PUSHER="rod", PUSH_OBJECT="pin", PUSH_MASS="0.0226", PUSH_MU="0.46,0.2",
+               PUSH_ROD="0.0031,0.12,0.2769", PUSH_XY="0.5,0", PUSH_YAW="0")
+CONFIGS["P+pin"], CONFIG_ENV["P+pin"] = PIN, PIN_ENV
+CONFIGS["P+pinHO"], CONFIG_ENV["P+pinHO"] = PIN + ["--goals-from", "configs_pin_ho"], PIN_ENV
+
 COMMON = ["--goals-from", "configs_combo", "--reset-per-goal", "--timeout", "60",
           "--set", "cp.pos_tol=0.005", "--set", "cp.ang_tol=0.05"]
 ENV = dict(PUSH="1", PUSH_PUSHER="fingers", PUSH_SIZE="0.10,0.10,0.06", PUSH_MASS="0.05", PUSH_MU="0.46,0.42",
