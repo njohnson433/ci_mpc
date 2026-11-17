@@ -234,7 +234,9 @@ def seed_extra(c, s):
 # 279.9 below the flange, ruler-checked). Planner = the fake-robot V6 settings (scripts/real/pin_sweep.py): z_push 8 mm
 # (tip ~5 mm), Q x100, progress 48, sample buffer 1.5 / clearance 1.2 cm, yaw tol 0.2; real runner limits (z 5 cm/s, hand
 # yaw 0.6 rad/s; NOT the real 10 cm/s xy cap: the Isaac node has none) and the measured pin_tracker noise / rate / delay.
-PIN = DEFAULT + ["--object", "pin", "--ee-radius", "0.0031", "--pusher-offset", "0.1704", "--start", "0.38", "0", "0.03",
+# planner model = the real runner's (pinpush preset): --mass 0.0226 --mu-ee 0.2 (first smoke run without them: planner
+# mass 0.05 / mu_ee 0.42 vs the sim's 0.0226 / 0.2 -> C3 kept the pusher 2-16 mm off the pin, 1/8 goals)
+PIN = DEFAULT + ["--object", "pin", "--mass", "0.0226", "--mu-ee", "0.2", "--ee-radius", "0.0031", "--pusher-offset", "0.1704", "--start", "0.38", "0", "0.03",
                  "--goals-from", "configs_pin", "--timeout", "90", "--set", "cp.z_push=0.008", "--set", "cp.w_Q=8000.0",
                  "--set", "cp.w_Q_pos=5000.0", "--set", "cp.repos_height=0.04", "--set", "cp.progress_loops=48",
                  "--set", "cp.buffer_distance=0.015", "--set", "cp.sample_clearance=0.012", "--set", "cp.ang_tol=0.2",
