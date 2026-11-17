@@ -43,6 +43,13 @@ def main():
     ap.add_argument("--max-jump", type=float, default=0.015, help="[m] reject a camera fit this far from the estimate")
     ap.add_argument("--fuse-age", type=float, default=0.2, help="[s] fuse camera fits at most this much older than "
                     "the newest")
+    ap.add_argument("--others", default="", help="x,y,yaw_deg;... the OTHER pins (ZED): masked out (footprint + "
+                    "--others-dilate px, minus the target's) until the first lock and while relocating. pinpush_1646: in a "
+                    "5-pin cluster the target never fitted, relocation locked a neighbour 4.2 cm away and C3+ pushed it")
+    ap.add_argument("--others-dilate", type=int, default=8, help="[px] dilation of the other pins' mask (ZED pose error)")
+    ap.add_argument("--lock-radius", type=float, default=0.012, help="[m] first lock: only a fit this close to --hint")
+    ap.add_argument("--relocate-radius", type=float, default=0.03, help="[m] relocation: only detections this close to "
+                    "the last estimate (and closer to it than to any other pin)")
     ap.add_argument("--log", default="")
     a = ap.parse_args()
     import rclpy
@@ -58,7 +65,21 @@ def main():
     tip_f, ax_f, rad = np.array(tool["tip_flange"], float), np.array(tool["axis_flange"], float), float(tool.get("radius", 0.003))
     h = [float(v) for v in a.hint.split(",")]
     est = {"pose": np.array([h[0], h[1], math.radians(h[2]) if len(h) > 2 else 0.0]), "t": None, "t_ok": time.time(),
-           "yaw_known": len(h) > 2, "v": np.zeros(2), "w": 0.0}
+           "yaw_known": len(h) > 2, "v": np.zeros(2), "w": 0.0, "locked": False}
+    others = [np.array([float(v) for v in o.split(",")]) for o in a.others.split(";") if o.strip()]
+    for o in others:
+        o[2] = math.radians(o[2])
+    import cv2
+    kern = np.ones((2 * a.others_dilate + 1, 2 * a.others_dilate + 1), np.uint8)
+
+    def others_mask(cam, shape):
+        """The other pins' footprints (dilated) minus the target's predicted footprint (lightly dilated)."""
+        if not others:
+            return np.zeros(shape, bool)
+        hm, sm = PD.render(cam, others, a.table_z, shape, np.zeros(2))
+        m = cv2.dilate((hm | sm).astype(np.uint8), kern).astype(bool)
+        th, ts = PD.render(cam, [est["pose"]], a.table_z, shape, np.zeros(2))
+        return m & ~cv2.dilate((th | ts).astype(np.uint8), np.ones((7, 7), np.uint8)).astype(bool)
     lock = threading.Lock()
 
     rclpy.init()
@@ -125,8 +146,11 @@ def main():
             if cam is None:
                 continue
             ign = PD.robot_ignore_mask(cam, img.shape[:2], T_bf, tip_f, ax_f, rad)
+            lost = time.time() - est["t_ok"] > a.relocate
+            if not est["locked"] or lost:
+                ign = ign | others_mask(cam, img.shape[:2])
             stats["fits"] += 1
-            if time.time() - est["t_ok"] > a.relocate:          # lost: full detection around the last estimate
+            if lost:                                           # lost: full detection around the last estimate
                 stats["relocate"] += 1
                 p_ = est["pose"]
                 roi = PD.roi_from_region(cam, (p_[0] - 0.05, p_[0] + 0.05, p_[1] - 0.05, p_[1] + 0.05), a.table_z,
@@ -135,16 +159,18 @@ def main():
                     det, _, _ = PD.detect(img, cam, a.table_z, roi, ignore=ign, verbose=False)
                 except Exception:                              # noqa: BLE001
                     det = []
+                r_ok = a.relocate_radius if est["locked"] else a.lock_radius
+                det = [d for d in det if np.linalg.norm(d[:2] - p_[:2]) < r_ok and
+                       all(np.linalg.norm(d[:2] - p_[:2]) < np.linalg.norm(d[:2] - o[:2]) for o in others)]
                 if det:
-                    best = min(det, key=lambda d: np.linalg.norm(d[:2] - p_[:2]))
-                    if np.linalg.norm(best[:2] - p_[:2]) < 0.05:
-                        fits.append((k, best, stamp))
+                    fits.append((k, min(det, key=lambda d: np.linalg.norm(d[:2] - p_[:2])), stamp))
                 continue
             pose, info = PD.refine(img, cam, est["pose"], a.table_z, ignore=ign)
             if not info["ok"]:
                 continue
             dyaw = abs((pose[2] - est["pose"][2] + math.pi) % (2 * math.pi) - math.pi)
-            if np.linalg.norm(pose[:2] - est["pose"][:2]) > a.max_jump or (est["yaw_known"] and dyaw > math.radians(45)):
+            jump = a.max_jump if est["locked"] else a.lock_radius
+            if np.linalg.norm(pose[:2] - est["pose"][:2]) > jump or (est["yaw_known"] and dyaw > math.radians(45)):
                 continue
             fits.append((k, pose, stamp))
         if fits:
@@ -167,6 +193,9 @@ def main():
                     est["v"] = 0.6 * est["v"] + 0.4 * v_new        # light smoothing of the finite difference
                     est["w"] = 0.6 * est["w"] + 0.4 * w_new
                 est["pose"], est["t"], est["t_ok"], est["yaw_known"] = np.array([xy[0], xy[1], yaw]), stamp, time.time(), True
+                if not est["locked"]:
+                    print(f"pin_tracker: LOCKED at {np.round(xy, 4).tolist()} yaw {math.degrees(yaw):.0f} deg", flush=True)
+                est["locked"] = True
             m = Odometry()
             m.header.stamp.sec, m.header.stamp.nanosec = int(stamp), int((stamp % 1) * 1e9)
             m.header.frame_id = "base"

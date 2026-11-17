@@ -322,6 +322,44 @@ if [ "$PRESET" = c3push ] || [ "$PRESET" = pinpush ]; then
                   --set cp.buffer_distance=0.015 --set cp.sample_clearance=0.012 --set cp.ang_tol=0.2
                   --zed-stills "$D/zed")
   fi
+  if [ "$PRESET" = pinpush ] && echo " $* " | grep -q -- " --pin-hint auto " && ! echo " $* " | grep -qE -- " --goal(-rel)? "; then
+    # declutter loop (2026-11-17, pinpush_1646: one push per run left the cluster unfinished): ZED detect -> declutter
+    # plan -> look / track / C3+ push -> clear pose (home, out of the ZED view) -> again, until every pin is graspable
+    # ("nothing to push"), an abort, or PIN_LOOP pushes. From the 2nd push on the ZED searches only around the pins.
+    ROI_ARGS=(); FAILS=0
+    for i in $(seq 1 "${PIN_LOOP:-8}"); do
+      echo "=== declutter push $i (${PIN_LOOP:-8} max) -> $D/push_$i"
+      python3 -u "$HERE/push_c3plus_real.py" --out "$D/push_$i" "${PIN_DEFAULTS[@]}" --zed-fresh 15 \
+        --clear-pose 0.31,0.0,0.30 "${ROI_ARGS[@]}" "$@" 2>&1 | tee -i -a "$LOG/c3push.out"
+      RES=$(python3 - "$D/push_$i/summary.json" <<'PYEOF'
+import json, sys
+try:
+    s = json.load(open(sys.argv[1]))
+except Exception:
+    print("error none"); sys.exit()
+if s.get("nothing_to_do"):
+    print("done none"); sys.exit()
+P = s.get("zed_pins") or []
+roi = "none"
+if P:
+    xs, ys = [p[0] for p in P], [p[1] for p in P]
+    roi = f"{max(0.30, min(xs) - 0.08):.3f},{min(0.70, max(xs) + 0.08):.3f},{max(-0.30, min(ys) - 0.08):.3f},{min(0.30, max(ys) + 0.08):.3f}"
+r = s.get("results") or []
+print(("aborted" if s.get("aborted") else "reached" if r and r[0].get("success") else "missed") + " " + roi)
+PYEOF
+)
+      STATE=${RES%% *}; R=${RES#* }
+      echo "=== push $i: $STATE"
+      [ "$R" != none ] && ROI_ARGS=(--zed-roi "$R")
+      case "$STATE" in
+        done) echo "=== DECLUTTER DONE: every pin graspable after $((i - 1)) pushes"; break ;;
+        aborted|error) echo "=== stopped: push $i $STATE (see $D/push_$i)"; break ;;
+        missed) FAILS=$((FAILS + 1)); [ $FAILS -ge 2 ] && { echo "=== stopped: 2 pushes missed their goal"; break; } ;;
+        reached) FAILS=0 ;;
+      esac
+    done
+    exit
+  fi
   python3 -u "$HERE/push_c3plus_real.py" --out "$D" "${PIN_DEFAULTS[@]}" "$@" 2>&1 | tee -i "$LOG/c3push.out"
   exit
 fi

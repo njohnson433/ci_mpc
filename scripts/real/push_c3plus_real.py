@@ -164,6 +164,14 @@ def parse_args():
                     "(HD720 grey + zed_calib.json; the pinpush preset passes it): pin detection for --pin-hint")
     ap.add_argument("--zed-margin", type=float, default=0.0, help="--object pin: ZED pin detection over the region + this "
                     "[m]; pins in the margin are obstacles only (0: a wider area made detection hang, 2026-11-17)")
+    ap.add_argument("--zed-roi", default="", help="--object pin: x0,x1,y0,y1 ZED detection area instead of the region "
+                    "(+ --zed-margin); detection over the whole region takes ~75 s, around the cluster a few s")
+    ap.add_argument("--zed-fresh", type=float, default=0.0, help="--object pin: wait (<= this many s) for a ZED still "
+                    "newer than the runner start (push loop: the arm is out of the ZED view by then)")
+    ap.add_argument("--clear-pose", default="", help="--object pin: x,y,z pusher centre [m] to go to after the push "
+                    "(out of the ZED view for the next detection; the pinpush loop passes the home position)")
+    ap.add_argument("--max-pin-offset", type=float, default=0.015, help="--object pin: abort before contact when the wrist "
+                    "track is farther than this from the chosen (ZED) pin [m] (pinpush_1646: wrong pin, 42 mm)")
     ap.add_argument("--look-z", type=float, default=0.06, help="--object pin: before tracking, the pusher goes this high "
                     "[m] above the table over the pin so both wrist cameras see it (tool session look / pinscan: 5-6 cm "
                     "worked); 0 = track from the current pose")
@@ -473,7 +481,15 @@ def main():
         # ZED pin poses (pin_detect_zed on the newest HD720 still: the tool session's pinscan path, ZED regression 5/5)
         import cv2
         import pin_detect_zed as PD
-        imgs = sorted(f for f in os.listdir(a.zed_stills) if f.startswith("zed_") and f.endswith(".png"))
+        t_run = time.time()
+
+        def stills():
+            return sorted(f for f in os.listdir(a.zed_stills) if f.startswith("zed_") and f.endswith(".png"))
+        imgs = stills()
+        while a.zed_fresh > 0 and time.time() - t_run < a.zed_fresh and \
+                not (imgs and os.path.getmtime(os.path.join(a.zed_stills, imgs[-1])) > t_run + 0.5):
+            time.sleep(0.2)
+            imgs = stills()
         if not imgs:
             sys.exit(f"REFUSED: no ZED still in {a.zed_stills}")
         zimg = cv2.imread(os.path.join(a.zed_stills, imgs[-1]))
@@ -482,6 +498,8 @@ def main():
         # at y 0.311 next to the cluster), only pins inside the region may be pushed
         # (+ 6 cm hung pin_detect_zed: > 2 min on zed_snap_1055, region only ~seconds) -> --zed-margin, default 0
         mreg = (region[0] - a.zed_margin, region[1] + a.zed_margin, region[2] - a.zed_margin, region[3] + a.zed_margin)
+        if a.zed_roi:
+            mreg = tuple(float(v) for v in a.zed_roi.split(","))
         zroi = PD.roi_from_region(zcam, mreg, table_z, zimg.shape[:2])
         zp, _, _ = PD.detect(zimg, zcam, table_z, zroi, verbose=False)
         zp = [np.asarray(p_, float) for p_ in zp if mreg[0] <= p_[0] <= mreg[1] and mreg[2] <= p_[1] <= mreg[3]]
@@ -517,12 +535,14 @@ def main():
                       f"{np.linalg.norm(plan.target[:2] - pick[:2]) * 100:.1f} cm; {plan.n_left} pins left ungraspable",
                       flush=True)
             a.pin_hint = f"{pick[0]:.4f},{pick[1]:.4f},{np.degrees(pick[2]):.1f}"
+            zinfo["others"] = [p_.tolist() for p_ in zp if p_ is not pick]
         elif a.pin_hint and zp:
             h_ = np.array([float(v) for v in a.pin_hint.split(",")[:2]])
             j_ = min(inreg or range(len(zp)), key=lambda i_: np.linalg.norm(zp[i_][:2] - h_))
             d_ = float(np.linalg.norm(zp[j_][:2] - h_))
             if d_ <= 0.04:
                 a.pin_hint = f"{zp[j_][0]:.4f},{zp[j_][1]:.4f},{np.degrees(zp[j_][2]):.1f}"
+                zinfo["others"] = [p_.tolist() for i_, p_ in enumerate(zp) if i_ != j_]
                 print(f"push_c3plus_real: hint snapped {d_ * 1e3:.0f} mm to the ZED pin", flush=True)
             else:
                 print(f"push_c3plus_real: WARNING no ZED pin within 4 cm of the hint (nearest {d_ * 1e3:.0f} mm): "
@@ -532,7 +552,9 @@ def main():
     if a.tracker == "pin":
         assert a.tool and a.pin_hint and a.pin_hint != "auto", \
             "--tracker pin needs --tool and --pin-hint x,y[,yaw_deg] (or auto with --zed-stills)"
+        oth = ";".join(f"{o[0]:.4f},{o[1]:.4f},{np.degrees(o[2]):.1f}" for o in zinfo.get("others", []))
         tracker = subprocess.Popen([sys.executable, "-u", os.path.join(HERE, "pin_tracker.py"), "--hint", a.pin_hint,
+                                    *(["--others", oth] if oth else []),
                                     "--table-z", str(table_z), "--tool", a.tool,
                                     "--log", os.path.join(a.out, "pin_tracks.jsonl")],
                                    stdout=plog, stderr=subprocess.STDOUT, env=env)
@@ -905,6 +927,12 @@ def main():
             if rc_ is not None:
                 raise Abort(f"no pin track at the look pose after {time.monotonic() - t_acq:.0f} s" if rc_ == 3 else
                             f"acquire ended with code {rc_}")
+            off_ = float(np.linalg.norm(box_xy - hxy))
+            out["pin_offset_mm"] = 1e3 * off_
+            if off_ > a.max_pin_offset:
+                raise Abort(f"the wrist track is {off_ * 1e3:.0f} mm from the chosen pin (> {a.max_pin_offset * 1e3:.0f} mm): "
+                            f"locked on a different pin? no contact made")
+            print(f"push_c3plus_real: wrist track {off_ * 1e3:.1f} mm from the ZED pin: ok", flush=True)
         u_ = box_xy / max(np.linalg.norm(box_xy), 1e-6)
         back = a.start_back
         if a.start_side == "push" and goals and np.linalg.norm(goals[0][0] - box_xy) > 0.01:
@@ -1109,6 +1137,14 @@ def main():
                         viz.state(x[IPO], x[IQ], x[IPE], s["sp"], g, gyaw, gi, len(goals), tj["pos_err"][-1],
                                   tj["ang_err"][-1], min(age, 99.0), st["f_ext"], held, t - t_start, cmd["mode"])
         lift_and_hold("end")
+        if a.clear_pose:                     # out of the ZED view for the next detection (pinpush loop)
+            s["aborting"] = False
+            pc_ = np.array([float(v) for v in a.clear_pose.split(",")])
+            p_, _, R_, *_ = ee()
+            s["sp"] = p_.copy()
+            move_to(np.r_[p_[:2], max(p_[2], pc_[2])], R_)
+            move_to(pc_, R_)
+            print(f"push_c3plus_real: at the clear pose {np.round(ee()[0], 3).tolist()}", flush=True)
         code = 0
     except (Abort, KeyboardInterrupt) as e:
         msg = str(e) if isinstance(e, Abort) else "Ctrl-C"
