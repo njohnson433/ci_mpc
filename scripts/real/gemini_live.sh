@@ -3,7 +3,8 @@
 # Starts both Gemini drivers like `mpc_free_space_session.sh tool` (848x530 colour @ 30 + depth registered to colour,
 # names by serial from wrist_gemini_handeye.yaml) unless the camera topics are already up (e.g. during a session: then
 # it only opens the viewer). Ctrl-C / q stops the viewer and the drivers it started. No robot needed.
-#   scripts/real/gemini_live.sh [--tool path/to/tool_tip.yaml]
+#   scripts/real/gemini_live.sh [--zed] [--tool path/to/tool_tip.yaml]
+#   --zed: also start the static ZED (zed_publisher.py --rgb, 5 Hz) when no session runs (it publishes the ZED itself)
 HERE=$(cd "$(dirname "$0")" && pwd)
 export ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-61}
 export RMW_IMPLEMENTATION=rmw_fastrtps_cpp
@@ -12,6 +13,8 @@ source ~/franka_ros2_ws/install/setup.bash
 source ~/orbbec_ws/install/local_setup.bash
 [ -d ~/.local/ros_numpy1 ] && export PYTHONPATH=~/.local/ros_numpy1:$PYTHONPATH
 LOG=~/ci_mpc_runs/real/gemini_live_$(date +%H%M%S); mkdir -p "$LOG"
+WANT_ZED=0
+if [ "$1" = "--zed" ]; then WANT_ZED=1; shift; fi
 PIDS=""
 cleanup() {
   for p in $PIDS; do kill -INT -- "-$p" 2>/dev/null; done
@@ -40,5 +43,16 @@ PYEOF
     PIDS="$PIDS $!"
     sleep 2
   done < "$LOG/serials.txt"
+fi
+if [ "$WANT_ZED" = 1 ]; then
+  if timeout 3 ros2 topic list 2>/dev/null | grep -q "^/zed/color/image_raw"; then
+    echo "gemini_live: ZED already published (session running?)"
+  else
+    echo "gemini_live: starting the ZED publisher (RGB + depth, 5 Hz), log $LOG/zed.log"
+    setsid sg zed -c "bash -c 'unset PYTHONPATH; source /opt/ros/humble/setup.bash && source $HOME/franka_ros2_ws/install/setup.bash \
+      && export ROS_DOMAIN_ID=$ROS_DOMAIN_ID RMW_IMPLEMENTATION=$RMW_IMPLEMENTATION \
+      && exec python3 -u $HERE/zed_publisher.py --rgb --rate 5'" > "$LOG/zed.log" 2>&1 &
+    PIDS="$PIDS $!"
+  fi
 fi
 python3 -u "$HERE/gemini_view.py" "$@"

@@ -13,6 +13,9 @@ The SDK is readable by group zed only, and rclpy works with the SDK's numpy 2 as
     sg zed -c 'bash -c "source /opt/ros/humble/setup.bash && source ~/franka_ros2_ws/install/setup.bash && \
         python3 scripts/real/zed_publisher.py"'
 --rgb also publishes /<name>/color/image_raw (bgr8, for looking only; the tracker does not use it).
+--save-dir DIR also writes what zed_capture.py writes (full-resolution LEFT rectified grey PNGs every --save-period s,
+zed_calib.json at start, frames.json with SDK + wall stamps at stop), so the pin-sorting tool session can publish the
+ZED for the live viewer AND keep its ZED tool-length / pin-detection inputs (2026-11-17).
 """
 import argparse
 import os
@@ -43,6 +46,8 @@ p.add_argument("--decimate", type=int, default=2, help="publish every n-th pixel
 p.add_argument("--best-effort", action="store_true", help="best-effort QoS (the tracker subscribes RELIABLE: then it gets "
                "nothing; only for looking with a best-effort viewer)")
 p.add_argument("--pidfile", default="")
+p.add_argument("--save-dir", default="", help="also save zed_capture.py-style grey PNGs + zed_calib.json + frames.json")
+p.add_argument("--save-period", type=float, default=0.5, help="[s] between saved PNGs")
 a = p.parse_args()
 if a.pidfile:
     open(a.pidfile, "w").write(str(os.getpid()))
@@ -88,6 +93,18 @@ ci.p = [float(fx), 0.0, float(cx), 0.0, 0.0, float(fy), float(cy), 0.0, 0.0, 0.0
 print(f"zed_publisher: ZED {info.serial_number} {W}x{H} (decimate {D}) fx {fx:.1f} depth {a.depth_mode} x {a.depth_scale} -> /{a.name}/depth/image_raw "
       f"at {a.rate:.0f} Hz", flush=True)
 
+save = None
+if a.save_dir:
+    import json
+    import cv2
+    os.makedirs(a.save_dir, exist_ok=True)
+    calib = {"serial": int(info.serial_number), "model": str(info.camera_model), "resolution": a.resolution,
+             "width": W0, "height": H0, "fx": float(L.fx), "fy": float(L.fy), "cx": float(L.cx), "cy": float(L.cy),
+             "baseline_m": float(cfg.calibration_parameters.get_camera_baseline()),
+             "image": "left rectified (sl.VIEW.LEFT_GRAY), no distortion", "sdk": sl.Camera.get_sdk_version(),
+             "writer": "zed_publisher.py --save-dir"}
+    json.dump(calib, open(os.path.join(a.save_dir, "zed_calib.json"), "w"), indent=1)
+    save = {"frames": [], "t_next": 0.0, "mat": sl.Mat()}
 stop = {"flag": False}
 signal.signal(signal.SIGINT, lambda *_: stop.__setitem__("flag", True))
 signal.signal(signal.SIGTERM, lambda *_: stop.__setitem__("flag", True))
@@ -99,6 +116,15 @@ while not stop["flag"]:
         time.sleep(0.005)
         continue
     now = time.monotonic()
+    if save is not None and now >= save["t_next"]:          # zed_capture.py-compatible stills (full resolution)
+        save["t_next"] = now + a.save_period
+        zed.retrieve_image(save["mat"], sl.VIEW.LEFT_GRAY)
+        g = save["mat"].get_data()
+        g = g[:, :, 0] if g.ndim == 3 else g
+        fn = f"zed_{len(save['frames']):04d}.png"
+        cv2.imwrite(os.path.join(a.save_dir, fn), g)
+        save["frames"].append({"img": fn, "stamp": zed.get_timestamp(sl.TIME_REFERENCE.IMAGE).get_nanoseconds() * 1e-9,
+                               "wall": time.time()})
     if now < t_next:
         continue
     t_next = now + 1.0 / a.rate
@@ -130,6 +156,8 @@ while not stop["flag"]:
         print(f"zed_publisher: {n} frames, valid depth {np.mean(valid):.2f}, image age at publish {lag * 1e3:.0f} ms",
               flush=True)
         valid, t_rep = [], now + 10.0
+if save is not None:
+    json.dump({"calib": calib, "frames": save["frames"]}, open(os.path.join(a.save_dir, "frames.json"), "w"), indent=1)
 zed.close()
 node.destroy_node()
 rclpy.shutdown()

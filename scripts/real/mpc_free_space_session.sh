@@ -300,10 +300,14 @@ if [ "$PRESET" = c3push ]; then
 fi
 if [ "$PRESET" = tool ]; then  # pin sorting session 1 (tool_session_real.py): grip / tipcal / zedtip / pinscan, no pushing
   mkdir -p "$D"; ZED_PIDFILE=$D/zed.pid
-  echo "--- ZED capture (HD720 = its calibration resolution, every 0.5 s) -> $D/zed, log $LOG/zed.log"
-  sg zed -c "env -u PYTHONPATH python3 -u $HERE/zed_capture.py --out $D/zed --resolution HD720 --pidfile $ZED_PIDFILE" > "$LOG/zed.log" 2>&1 &
-  for _ in $(seq 20); do [ -f "$D/zed/zed_0000.png" ] && break; sleep 0.5; done
-  [ -f "$D/zed/zed_0000.png" ] || { echo "no ZED frame after 10 s:"; tail -5 "$LOG/zed.log"; exit 1; }
+  # ZED: zed_publisher.py (RGB + NEURAL depth on ROS at 5 Hz for gemini_live.sh's viewer) that ALSO saves the same HD720
+  # grey stills / zed_calib.json / frames.json as zed_capture.py did (zedtip / pinscan / look inputs unchanged)
+  echo "--- ZED publisher (RGB + depth 5 Hz) + HD720 stills every 0.5 s -> $D/zed, log $LOG/zed.log"
+  sg zed -c "bash -c 'unset PYTHONPATH; source /opt/ros/humble/setup.bash && source $HOME/franka_ros2_ws/install/setup.bash \
+    && export ROS_DOMAIN_ID=$ROS_DOMAIN_ID RMW_IMPLEMENTATION=$RMW_IMPLEMENTATION \
+    && exec python3 -u $HERE/zed_publisher.py --rgb --rate 5 --save-dir $D/zed --pidfile $ZED_PIDFILE'" > "$LOG/zed.log" 2>&1 &
+  for _ in $(seq 80); do [ -f "$D/zed/zed_0000.png" ] && break; sleep 0.5; done     # NEURAL depth init takes a while
+  [ -f "$D/zed/zed_0000.png" ] || { echo "no ZED frame after 40 s:"; tail -5 "$LOG/zed.log"; exit 1; }
   cp "$HERE/../../ci_mpc_perception/config/push_cams_real.yaml" "$D/push_cams_real_at_capture.yaml"
   echo "--- 4. tool_session_real.py $* -> $D"
   python3 -u "$HERE/tool_session_real.py" "$@" --out "$D" 2>&1 | tee -i "$LOG/tool.out"
