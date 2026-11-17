@@ -79,8 +79,8 @@ def sub(topic, c):
         if c["info"] is None:
             c["info"] = {"width": m.width, "height": m.height, "K": list(m.k), "D": list(m.d),
                          "distortion_model": m.distortion_model, "frame_id": m.header.frame_id}
-    node.create_subscription(Image, topic + "/image_raw", on_img, qos_profile_sensor_data)
-    node.create_subscription(CameraInfo, topic + "/camera_info", on_info, qos_profile_sensor_data)
+    c["subs"] = [node.create_subscription(Image, topic + "/image_raw", on_img, qos_profile_sensor_data),
+                 node.create_subscription(CameraInfo, topic + "/camera_info", on_info, qos_profile_sensor_data)]
 
 
 for t_, c_ in zip(TOPICS, cams.values()):
@@ -216,13 +216,30 @@ def snap(name, sp):
               f" 0.5 s): captured anyway", flush=True)
     log.setdefault("still_mrad", {})[name] = ptp * 1000
     t_req = time.monotonic()
-    t_end = t_req + 4.0
-    while time.monotonic() < t_end:
-        if all(c["t"] is not None and c["t"] > t_req + 0.1 for c in cams.values()) and st["t"] and st["t"] > t_req:
-            break
-        time.sleep(0.02)
-    else:
-        abort(f"{name}: no fresh frame from {[n for n, c in cams.items() if not c['t'] or c['t'] <= t_req + 0.1]}")
+
+    def stale():
+        return [n for n, c in cams.items() if not c["t"] or c["t"] <= t_req + 0.1]
+
+    def wait_fresh(t_end):
+        while time.monotonic() < t_end:
+            if not stale() and st["t"] and st["t"] > t_req:
+                return True
+            time.sleep(0.02)
+        return False
+
+    if not wait_fresh(t_req + 4.0):
+        # 2026-11-17: the "silent stalls" were frames lost between driver and this subscriber (the Orbbec SDK kept
+        # streaming at 15 fps): re-create the stale cameras' subscriptions once and wait again before aborting
+        bad = stale()
+        print(f"{name}: no frame from {bad} for 4 s: re-subscribing", flush=True)
+        for t_, (n, c) in zip(TOPICS, cams.items()):
+            if n in bad:
+                for s_ in c.get("subs", []):
+                    node.destroy_subscription(s_)
+                sub(t_, c)
+        if not wait_fresh(time.monotonic() + 8.0):
+            abort(f"{name}: no fresh frame from {stale()} (also after re-subscribing)")
+        print(f"{name}: frames back after re-subscribing ({time.monotonic() - t_req:.1f} s)", flush=True)
     q = st["q"].copy()
     pe, Re = arm.fk(q)
     T_be = bc.Tmat(Re, pe)
