@@ -5,6 +5,16 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-17 ~09:30 ZED re-calibrated after it was moved (src-59, zedcal x3)
+- Result: ZED pose from zedcal_0918 / 0923 / 0927 (HD720, 3 board placements), reprojection 0.39 px, hold-out in-plane
+  bias 0.8 / 0.8 / 3.2 mm. The 3.2 mm is the placement at y +0.21, at the edge of the planned views (only 6 candidate
+  views there; AUTO_PER_CAM=6). The ZED had moved +8.8 cm in x and ~3 deg in tilt vs zedcal_1032. Installed in
+  push_cams_real.yaml (bc992af). Not yet checked live (table z / box track: next c3push --mode perceive, board removed).
+- camera_2 stalled a 4th time (zedcal_0918, pose 11, silent). Fix 79a3493: GEMINI_CAMS=camera_1 also for zedcal / boardcal
+  (driver, cam topics, planned views; the clearance check keeps both mounted cameras). 0923 / 0927 ran camera_1 only:
+  8/10 and 6/8 board views, no stall.
+- Next time: `GEMINI_CAMS=camera_1 mpc_free_space_session.sh zedcal`, board |y| <= 0.15 m, ZEDCAL_WITH for runs 2-3.
+
 ### 2026-11-17 ~08:00 overnight Isaac result (src-eb) -> robot session
 - Scoreboard (5 cm cube, ZED-fed, 10 goals per seed, 90 s; within-batch comparisons only, BLAS 1 thread):
 
