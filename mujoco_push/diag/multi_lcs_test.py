@@ -8,6 +8,7 @@ Success = the box at the goal (5 mm / 0.05 rad); also reports how far each item 
     ~/venvs/mjc3/bin/python3 mujoco_push/diag/multi_lcs_test.py --mode multi --items rect:0.63,0,90
 """
 import argparse
+import ast
 import os
 import sys
 import time
@@ -56,6 +57,7 @@ def main():
     ap.add_argument("--z-push", type=float, default=0.031, help="pusher centre height for pushes [m] (31 mm = the box "
                     "setup; a 10 mm pin needs ~5 mm or the pusher passes over it)")
     ap.add_argument("--repos-height", type=float, default=0.1064)
+    ap.add_argument("--set", action="append", default=[], metavar="cp.KEY=VAL", help="override a ControllerParams field")
     a = ap.parse_args()
     if not a.items:
         a.items = ""
@@ -71,7 +73,9 @@ def main():
     ctrl = SamplingC3(geom, pp, C3Options(N=a.N, admm_iter=3, rho_scale=1.73),
                       ControllerParams(n_samples_c3=4, seed=a.seed, g_scale=0.1, radius_lim=(0.28, 0.78),
                                        pos_tol=a.pos_tol, ang_tol=a.ang_tol, z_push=a.z_push,
-                                       repos_height=a.repos_height))
+                                       repos_height=a.repos_height,
+                                       **{kv.split("=", 1)[0].split(".", 1)[1]: ast.literal_eval(kv.split("=", 1)[1])
+                                          for kv in a.set}))
     if a.mode == "multi":
         ctrl.set_extras(plant.extras)
     ctrl.reset_goal(np.array(a.goal[:2]), a.goal[2])

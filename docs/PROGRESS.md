@@ -5,6 +5,33 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-17 ~13:30 offline: wrist pin fit, runner --tool, C3+ on a steel pin (LCS plant) -> object cost must scale up
+- Offline only (ZED / robot used by another session; tests 1 BLAS thread, niced, <= 4 processes).
+- `ci_mpc_perception/pin_fit.py` (4643184, 8fcfc11): fine pin poses from wrist depth: points 2.5-13 mm above the
+  table, EM assignment to the nearest pin surface, per pin (x, y, yaw) robust fit to the CAD SDF (head box U shank
+  cylinder); `mask_tool` drops the held tool (calibrated axis + radius). `scripts/real/pin_fit_selftest.py` (ray-cast
+  both wrist cams, 5 zed_snap_1055 pins, tip 4 cm above the table, priors +-2 mm / 5 deg): **0.08 mm / 0.15 deg
+  median (p95 0.26 mm / 0.42 deg), 25/25 refined, ~550 pts/pin**. IDEAL depth: real Gemini noise on black oxide /
+  shiny shanks and the hand-eye (0.5-1 mm) are not in it.
+- Real runner (5af150a): `--tool tool_tip.yaml` = calibrated 3D pusher centre (flange -> TCP frame via the URDF;
+  checked against FK at a random pose) + radius; `--z-push`; exits if z_push <= --z-floor. Defaults unchanged. NOT run.
+- C3+ closed loop on the LCS plant (`mujoco_push/diag/multi_lcs_test.py`, new `--obj/--ee-radius/--z-push/--set`):
+  the 3 planned 30 mm pushes of zed_snap_1055, steel pin 22.6 g, mu_ee 0.2, pusher r 3 mm, 40 s:
+
+  | config | pin0 (axial) | pin1 (lateral) | pin3 (diag) |
+  |---|---|---|---|
+  | defaults (z_push 31 mm) | no contact | no contact | - |
+  | z_push 5 mm | 29.0 mm left | 20.5 | 26.7 |
+  | + sampler lengths x0.3 | 28.8 | 28.5 | 29.7 |
+  | + Q x10 | 9.9 | **REACHED 38.2 s** | |
+  | + Q x10, progress_loops 48 | 7.6 | **REACHED 28.8 s** | |
+  | **+ Q x30** | 4.4 mm (yaw 0.30 > 0.2 tol) | **REACHED 15.6 s** | |
+
+  Mechanisms: (1) z_push 31 mm is the box value: the pusher passed over the 10 mm pin (the real runner's rule gives
+  9 mm = the head's top edge -> use --z-push ~5 mm). (2) Cost scale: C3 costs are quadratic in the error; a 30 mm goal
+  error costs ~45x less than the ~0.2 m box errors the weights were tuned for, so R dominated: timid plans (pusher
+  creeps ~4 mm/s in c3), the 16-loop progress check fires, repos thrash. Scaling Q (not the sampler lengths) fixes it.
+
 ### 2026-11-17 ~12:45 declutter criterion + greedy push planner (ci_mpc_planner/declutter.py)
 - Gripper = standard Franka hand (user). Graspable = top-down grasp across the head (closing perpendicular to the pin
   axis) at a PRE-GRASP opening of head width + 2 x 6 mm = 22 mm (not fully open; user asked), finger footprints 17.6 mm
