@@ -57,7 +57,10 @@ p.add_argument("--dry-run", action="store_true")
 p.add_argument("--tool", default="", help="tool_tip.yaml (default: <out>/tipcal/tool_tip.yaml)")
 p.add_argument("--table-z", type=float, default=0.01, help="table top, base z [m] for the clearance checks")
 p.add_argument("--tool-clear", type=float, default=0.04, help="tool tip >= this above the table on every move [m]")
-p.add_argument("--tip-len", type=float, default=0.29, help="planning only, before tipcal: tip below the flange [m] (tool_1336: ZED 0.287)")
+p.add_argument("--tip-len", type=float, default=0.0, help="OPTIONAL ruler length of the tool, tip below the flange [m]: "
+               "one more independent estimate (no default: the tool changes). The safe length is the max of all "
+               "independent estimates that passed the tipcal gates")
+p.add_argument("--plan-len", type=float, default=0.35, help="--dry-run only: tool length assumed for planning [m]")
 p.add_argument("--len-margin", type=float, default=0.01, help="added to the tool length for placement / clearance [m]")
 p.add_argument("--tip-h", type=float, default=0.06, help="zedtip: tip height above the table [m]")
 p.add_argument("--raise", dest="raise_h", type=float, default=0.08, help="zedtip: raise for the background image [m]")
@@ -95,18 +98,27 @@ def tool_tip():
     if os.path.exists(TOOL):
         t = yaml.safe_load(open(TOOL))
         return np.array(t["tip_flange"], float), np.array(t["axis_flange"], float), float(t["radius"])
-    return np.array([0.0, 0.0, a.tip_len]), np.array([0.0, 0.0, 1.0]), 0.003
+    return np.array([0.0, 0.0, a.plan_len]), np.array([0.0, 0.0, 1.0]), 0.003
 
 
 def safe_tip():
-    """The tip used for EVERY pose placement and clearance check: the calibrated tip, but never shorter than --tip-len
-    (the tool's known physical length), + --len-margin. tool_1357: a SAM calibration 57 mm short (hand in the images)
-    put the real tip ~3 mm above the table in zedtip and into it in pinscan. A too-short estimate can now only lift
-    the tool, never lower it."""
-    tip_f, ax_f, rad = tool_tip()
-    t = tip_f.copy()
-    t[2] = max(tip_f[2], a.tip_len) + a.len_margin
-    return t
+    """The tip used for EVERY pose placement and clearance check: the LONGEST of the independent length estimates that
+    passed the tipcal gates (SAM two-ray tip, the wrist depth points' end, the ZED, --tip-len if given) + --len-margin.
+    tool_1357: a SAM calibration 57 mm short (hand in the images) put the real tip ~3 mm above the table in zedtip and
+    into it in pinscan. A too-short estimate can only lift the tool now; no hard-coded tool length (tools change).
+    No gated calibration yet -> only --dry-run may plan (with --plan-len); real moves that place the tool abort."""
+    if not os.path.exists(TOOL):
+        if a.dry_run:
+            return np.array([0.0, 0.0, a.plan_len + a.len_margin])
+        abort("no gated tool calibration yet: run tipcal first (nothing that places the tool may move before it)")
+    t = yaml.safe_load(open(TOOL))
+    if not a.dry_run and not t.get("gates_passed"):
+        abort(f"{TOOL} did not pass the tipcal gates: refusing to place the tool with it")
+    tip_f = np.array(t["tip_flange"], float)
+    zs = [tip_f[2]] + [float(t[k]) for k in ("depth_end_flange_z", "sam_tip_z", "ruler_tip_z") if t.get(k)]
+    out = tip_f.copy()
+    out[2] = max(zs) + a.len_margin
+    return out
 
 
 def Rz(deg):
@@ -137,8 +149,8 @@ def plan_check(targets, q0, relaxed=False):
                         "table_z": a.table_z}, arm=arm, q0=q0, verbose=a.dry_run, clear=0.05 if relaxed else 0.15)
     need_tip = min(a.tool_clear, tip_height(q0) - 0.003) if relaxed else a.tool_clear
     tip_f = safe_tip()
-    print(f"  tool length for placement / clearance {tip_f[2] * 1000:.0f} mm (calibrated {tool_tip()[0][2] * 1000:.0f}, "
-          f"--tip-len {a.tip_len * 1000:.0f}, + {a.len_margin * 1000:.0f} margin)", flush=True)
+    print(f"  tool length for placement / clearance {tip_f[2] * 1000:.0f} mm (longest gated estimate + "
+          f"{a.len_margin * 1000:.0f} margin{'; DRY RUN --plan-len' if not os.path.exists(TOOL) else ''})", flush=True)
     worst, q_prev = 9.0, q0
     for (n, _, _), q in zip(targets, qs):
         for s in np.linspace(0, 1, 41):
@@ -176,7 +188,7 @@ def zed_pixel(P):
 
 # ------------------------------------------------------------------------------------------------------------ dry run
 if a.dry_run:
-    print(f"tool: {'calibrated ' + TOOL if os.path.exists(TOOL) else f'nominal straight, tip {a.tip_len * 100:.0f} cm below the flange'}")
+    print(f"tool: {'calibrated ' + TOOL if os.path.exists(TOOL) else f'nominal straight, --plan-len {a.plan_len * 100:.0f} cm below the flange (dry run only)'}")
     if "zedtip" in a.steps:
         tg = zedtip_targets()
         print(f"zedtip: {len(tg)} set-points")
@@ -453,11 +465,17 @@ def gate_tipcal(d, npz):
         why.append(f"mask radius {r_mask} m > 8 mm (handle / hand in the mask)")
     z_d = depth_dense_end(npz)
     z_t = t["tip_flange"][2]
+    # INDEPENDENT estimates must agree (no hard-coded tool length: the tool changes)
     if not (z_d == z_d) or abs(z_t - z_d) > 0.015:
-        why.append(f"tip z {z_t * 1000:.0f} mm vs depth end {z_d * 1000:.0f} mm (> 15 mm apart)")
-    if z_t < a.tip_len - 0.03:
-        why.append(f"tip z {z_t * 1000:.0f} mm is > 30 mm shorter than --tip-len {a.tip_len * 1000:.0f} mm")
+        why.append(f"SAM tip z {z_t * 1000:.0f} mm vs wrist depth end {z_d * 1000:.0f} mm (> 15 mm apart)")
+    if a.tip_len > 0 and abs(z_t - a.tip_len) > 0.03:
+        why.append(f"SAM tip z {z_t * 1000:.0f} mm vs your --tip-len {a.tip_len * 1000:.0f} mm (> 30 mm apart)")
     log["tipcal"]["gates"] = why
+    t["gates_passed"] = not why
+    t["sam_tip_z"] = round(z_t, 6)
+    t["depth_end_flange_z"] = round(z_d, 6) if z_d == z_d else None
+    t["ruler_tip_z"] = a.tip_len if a.tip_len > 0 else None
+    yaml.safe_dump(t, open(os.path.join(d, "tool_tip.yaml"), "w"), sort_keys=False)
     if why:
         abort("tool calibration REJECTED (no moves follow):\n  - " + "\n  - ".join(why)
               + "\n  overlays: tipcal/sam_camera_1.png, sam_camera_2.png")
@@ -527,7 +545,7 @@ def step_zedsolve():
     print(f"zedsolve: {len(main)} pairs (+ {len(check)} slip-check) -> {d}", flush=True)
     before = yaml.safe_load(open(TOOL))
     r = subprocess.run([sys.executable, "-u", os.path.join(HERE, "tool_tip_zed.py"), "--pairs", d, "--tool", TOOL,
-                        "--ref-len", str(a.tip_len)], capture_output=True, text=True, timeout=300)
+                        "--ref-len", str(safe_tip()[2] - a.len_margin)], capture_output=True, text=True, timeout=300)
     print(r.stdout[-3000:] + r.stderr[-1000:], flush=True)
     if check:                                                 # same solve on a COPY of the yaml: compare tip lengths
         dc = os.path.join(a.out, "zedcheck")
@@ -536,7 +554,7 @@ def step_zedsolve():
         json.dump(fr["calib"], open(os.path.join(dc, "zed_calib.json"), "w"), indent=1)
         yaml.safe_dump(before, open(os.path.join(dc, "tool_tip.yaml"), "w"), sort_keys=False)
         rc = subprocess.run([sys.executable, "-u", os.path.join(HERE, "tool_tip_zed.py"), "--pairs", dc, "--tool",
-                             os.path.join(dc, "tool_tip.yaml"), "--ref-len", str(a.tip_len)],
+                             os.path.join(dc, "tool_tip.yaml"), "--ref-len", str(safe_tip()[2] - a.len_margin)],
                             capture_output=True, text=True, timeout=300)
         print(rc.stdout[-800:], flush=True)
         try:

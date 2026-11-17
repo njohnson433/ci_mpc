@@ -24,6 +24,14 @@ Read this before starting work (and before re-investigating something "new").
 - Re-solve of the real ZED pairs: tool_1336 0.286955 m (identical, spread 1.5 mm); tool_1357 (bad 6 deg axis) yaw-0
   pairs 0.2860 m, yaw-60 fail (strip off the shaft) -> **the tool measured 286-287 mm in two separate grasps.**
 - The tool: red handle ~22 mm, extends well below the fingertips; shaft below it (tool_1357 overlays).
+- **No hard-coded tool length** (user: "why max of 290? it could be a longer or shorter tool"): 290 protected only this
+  screwdriver (a longer tool under-estimated by SAM would still go low; a shorter one would fail every gate / ZED
+  window). Now: safe length = max of the INDEPENDENT estimates that passed the gates (SAM two-ray tip, wrist depth
+  points' end, optional ruler --tip-len) + 10 mm; gates = SAM vs depth end within 15 mm (+ ruler within 30 mm if
+  given); no gated tool_tip.yaml -> nothing that places the tool moves (dry run plans with --plan-len 0.35). ZED window
+  centred on the safe length. tool_1357 copy: rejected on 4 counts without any tool length (5 with --tip-len 0.287).
+  Residual risk: SAM and depth fooled the SAME way (both short); the hands-off Enter + an optional ruler length for a
+  new tool cover it.
 - Also found: zedcheck never ran: pinscan ABORTED at the end ("plan check failed for ['home']": the absolute 15 cm
   hand rule fails for ANY move that starts below it) and the abort left the arm parked at the low scan pose = the
   near-contact the user saw "at the end". Fix: every return home = retreat_home() (lift 8 cm straight up, then home)
