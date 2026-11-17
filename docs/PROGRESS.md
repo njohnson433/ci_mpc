@@ -5,6 +5,22 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-17 ~21:30 declutter selection rules, LCS closed loop at 8 mm: hybrid + separation best (src-e2)
+6 clusters (`~/ci_mpc_runs/pin_lcs/heldout`, now USED for choosing), blind + keepout, <= 12 pushes, margin 8 mm:
+
+| rule | clusters sorted | pins | pushes | sim time | max other-pin shove per cluster [mm] |
+|---|---|---|---|---|---|
+| greedy (score) | 6/6 | 36/36 | 41 | 705 s | 21 / 64 / 50 / 39 / 45 / 52 |
+| centroid-first | 3/6 | 33/36 | 48 | 1151 s | 41 / 25 / 65 / 58 / 17 / 60 |
+| centroid + separation (user) | 5/6 | 34/36 | 41 | 924 s | 43 / 25 / 62 / 0.9 / 7.9 / 46 |
+| **hybrid + separation** | **6/6** | **36/36** | **30** | **664 s** | 43 / 21 / 46 / 12 / 12 / 30 |
+
+Planner-only (60 clusters, exact pushes, 4 mm - started before the default change): greedy+sep 58/60, 2.84 pushes;
+hybrid+sep 58/60, 2.86; centroid+sep 55/60, 3.56. Mechanisms: the capped separation reward (user) is the big win (fewer
+pushes, less shoving: targets move away from all neighbours instead of the shortest valid push); fixing the outermost
+pin first (centroid) gets stuck in dense 7-pin clusters. Validation on NEW clusters (seeds 500-505,
+`~/ci_mpc_runs/pin_lcs/heldout2`): greedy vs hybrid+sep running; default stays greedy until then.
+
 ### 2026-11-17 ~21:00 declutter: 8 mm grasp margin DEFAULT, selection rules, sim fit, robust tuning harness (src-e2)
 - **Grasp margin 4 -> 8 mm default** (user): free space required around the finger footprints (per side of the head:
   gap 6 + finger 15.2 + margin). LCS closed loop, 6 held-out clusters (`~/ci_mpc_runs/pin_lcs/sel_margin/`): 8 mm

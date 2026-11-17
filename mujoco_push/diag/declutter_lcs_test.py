@@ -52,6 +52,7 @@ def main():
     ap.add_argument("--margin", type=float, default=0.008, help="grasp margin around the finger footprints [m]")
     ap.add_argument("--select", choices=["score", "centroid", "hybrid"], default="score")
     ap.add_argument("--keep-free", action="store_true")
+    ap.add_argument("--w-sep", type=float, default=0.0, help="capped separation reward (declutter.plan_push w_sep)")
     a = ap.parse_args()
     G = DC.Gripper(margin=a.margin)
     P0 = [np.array(p, float) for p in json.load(open(a.pins))["poses"]]
@@ -80,7 +81,7 @@ def main():
         if all(ok):
             break
         why = {}
-        pu = DC.plan_push(poses, G, why=why, avoid=failed, tool_r=0.003, select=a.select, keep_free=a.keep_free)
+        pu = DC.plan_push(poses, G, why=why, avoid=failed, tool_r=0.003, select=a.select, keep_free=a.keep_free, w_sep=a.w_sep)
         if pu is None:
             print(f"  no valid push found; candidate rejections {why}", flush=True)
             break
