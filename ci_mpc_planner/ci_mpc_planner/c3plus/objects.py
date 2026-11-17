@@ -69,6 +69,9 @@ def make_object(kind: str, mass: float = 0.4) -> ObjectSpec:
         # head 10 x 10 x 20 mm, shank dia 8 x 19 mm (1 mm end chamfer, 30 deg taper to a dia 6.1 neck) coaxial with the
         # head -> the shank hangs 1 mm above the table (no ground support). Shank = an 8 x 8 box (contact width right,
         # volume 1216 vs 876 mm^3 -> COM 1.4 mm towards the shank vs the CAD). Origin ~ the CAD COM (4 mm into the head).
+        # STEEL (user): 2.88 cm^3 x 7.85 = 22.6 g -> real runner --object pin --mass 0.0226. Pusher = a steel screwdriver
+        # shaft: steel-on-steel dry mu ~0.15-0.25 (textbook, not measured) vs 0.42 for the rubber fingertip pads.
         return ObjectSpec("pin", [Part("box", (0.010, 0.005, 0.005), (0.006, 0.0, 0.0)),
-                                  Part("box", (0.0095, 0.004, 0.004), (-0.0135, 0.0, 0.0), support=False)], mass=mass)
+                                  Part("box", (0.0095, 0.004, 0.004), (-0.0135, 0.0, 0.0), support=False)],
+                          mass=mass, mu_ee=0.2, rgba=(0.6, 0.6, 0.62, 1.0))
     raise ValueError(f"unknown object kind {kind}")
