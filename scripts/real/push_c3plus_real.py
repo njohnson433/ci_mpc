@@ -156,7 +156,17 @@ def parse_args():
     ap.add_argument("--tracker-stride", type=int, default=1, help="object_tracker stride (1 at zed_publisher decimate 2)")
     ap.add_argument("--box-hint", default="", help="x,y: pick the track nearest this if several are on the table")
     ap.add_argument("--pin-hint", default="", help="--tracker pin: x,y[,yaw_deg] of the pin to track (e.g. from tool look / "
-                    "push); also used as --box-hint")
+                    "push); also used as --box-hint. 'auto' (needs --zed-stills): the ZED finds the pins and, without "
+                    "--goal / --goal-rel, the declutter planner (ci_mpc_planner.declutter.plan_push) picks the pin AND its "
+                    "goal; with a goal given, the most isolated pin. x,y with --zed-stills: snapped to the nearest ZED pin "
+                    "(<= 4 cm), so a rough hint is enough")
+    ap.add_argument("--zed-stills", default="", help="--object pin: directory of zed_publisher.py --save-dir stills "
+                    "(HD720 grey + zed_calib.json; the pinpush preset passes it): pin detection for --pin-hint")
+    ap.add_argument("--zed-margin", type=float, default=0.0, help="--object pin: ZED pin detection over the region + this "
+                    "[m]; pins in the margin are obstacles only (0: a wider area made detection hang, 2026-11-17)")
+    ap.add_argument("--look-z", type=float, default=0.06, help="--object pin: before tracking, the pusher goes this high "
+                    "[m] above the table over the pin so both wrist cameras see it (tool session look / pinscan: 5-6 cm "
+                    "worked); 0 = track from the current pose")
     ap.add_argument("--perceive-time", type=float, default=20.0)
     ap.add_argument("--perc-hold", type=float, default=1.0, help="box track older than this -> hold the pusher [s]")
     ap.add_argument("--cam-stale", type=float, default=0.0, help="also hold / retreat when the box had no CAMERA fit for "
@@ -458,8 +468,70 @@ def main():
                  "-p", f"size:=[{2 * p0.size[0]}, {2 * p0.size[1]}, {H}]", "-p", f"color:={a.color_name}",
                  "-p", f"pusher_r:={a.ee_radius}", "-p", f"pusher_z:={TCP_Z + OFF[2]}",
                  "-p", f"debug_log:={os.path.join(a.out, 'perception_meas.jsonl')}"]
+    zinfo = {}                       # ZED pin detection / declutter choice -> summary.json
+    if a.object == "pin" and a.zed_stills:
+        # ZED pin poses (pin_detect_zed on the newest HD720 still: the tool session's pinscan path, ZED regression 5/5)
+        import cv2
+        import pin_detect_zed as PD
+        imgs = sorted(f for f in os.listdir(a.zed_stills) if f.startswith("zed_") and f.endswith(".png"))
+        if not imgs:
+            sys.exit(f"REFUSED: no ZED still in {a.zed_stills}")
+        zimg = cv2.imread(os.path.join(a.zed_stills, imgs[-1]))
+        zcam = PD.Cam(os.path.join(a.zed_stills, "zed_calib.json"), a.camera_config)
+        # detect over the region + 6 cm: pins just outside are obstacles for the declutter plan (zed_snap_1055: a 5th pin
+        # at y 0.311 next to the cluster), only pins inside the region may be pushed
+        # (+ 6 cm hung pin_detect_zed: > 2 min on zed_snap_1055, region only ~seconds) -> --zed-margin, default 0
+        mreg = (region[0] - a.zed_margin, region[1] + a.zed_margin, region[2] - a.zed_margin, region[3] + a.zed_margin)
+        zroi = PD.roi_from_region(zcam, mreg, table_z, zimg.shape[:2])
+        zp, _, _ = PD.detect(zimg, zcam, table_z, zroi, verbose=False)
+        zp = [np.asarray(p_, float) for p_ in zp if mreg[0] <= p_[0] <= mreg[1] and mreg[2] <= p_[1] <= mreg[3]]
+        inreg = [i_ for i_, p_ in enumerate(zp) if region[0] <= p_[0] <= region[1] and region[2] <= p_[1] <= region[3]]
+        zinfo["zed_pins"] = [p_.tolist() for p_ in zp]
+        print(f"push_c3plus_real: ZED {imgs[-1]}: {len(zp)} pins " +
+              "; ".join(f"({p_[0]:.3f}, {p_[1]:.3f}, {np.degrees(p_[2]):.0f} deg)" for p_ in zp), flush=True)
+        if a.pin_hint == "auto":
+            if not inreg:
+                sys.exit("REFUSED: --pin-hint auto: the ZED found no pin in the region")
+            if a.goal or a.goal_rel:
+                gap = {i_: min([np.linalg.norm(zp[i_][:2] - q_[:2]) for j_, q_ in enumerate(zp) if j_ != i_] or [1.0])
+                       for i_ in inreg}
+                pick = zp[max(gap, key=gap.get)]
+                print(f"push_c3plus_real: auto: the most isolated pin ({max(gap.values()) * 1e3:.0f} mm to the next)",
+                      flush=True)
+            else:
+                from ci_mpc_planner import declutter as DC
+                why = {}
+                plan = DC.plan_push(zp, reach=((region[0], region[1]), (region[2], region[3])), why=why, movable=inreg)
+                if plan is None:
+                    n_ok = sum(DC.graspable(zp))
+                    print(f"push_c3plus_real: auto: nothing to push ({n_ok}/{len(zp)} pins graspable; rejections {why})",
+                          flush=True)
+                    json.dump(dict(args=vars(a), **zinfo, results=[], aborted=None, nothing_to_do=True),
+                              open(os.path.join(a.out, "summary.json"), "w"), indent=1, default=float)
+                    return 0
+                pick = zp[plan.pin]
+                a.goal.append(f"{plan.target[0]:.4f},{plan.target[1]:.4f},{np.degrees(plan.target[2]):.1f}")
+                zinfo["declutter"] = dict(pin=plan.pin, target=plan.target.tolist(), n_left=plan.n_left, score=plan.score)
+                print(f"push_c3plus_real: auto: declutter push pin {plan.pin} -> ({plan.target[0]:.3f}, "
+                      f"{plan.target[1]:.3f}, {np.degrees(plan.target[2]):.0f} deg), "
+                      f"{np.linalg.norm(plan.target[:2] - pick[:2]) * 100:.1f} cm; {plan.n_left} pins left ungraspable",
+                      flush=True)
+            a.pin_hint = f"{pick[0]:.4f},{pick[1]:.4f},{np.degrees(pick[2]):.1f}"
+        elif a.pin_hint and zp:
+            h_ = np.array([float(v) for v in a.pin_hint.split(",")[:2]])
+            j_ = min(inreg or range(len(zp)), key=lambda i_: np.linalg.norm(zp[i_][:2] - h_))
+            d_ = float(np.linalg.norm(zp[j_][:2] - h_))
+            if d_ <= 0.04:
+                a.pin_hint = f"{zp[j_][0]:.4f},{zp[j_][1]:.4f},{np.degrees(zp[j_][2]):.1f}"
+                print(f"push_c3plus_real: hint snapped {d_ * 1e3:.0f} mm to the ZED pin", flush=True)
+            else:
+                print(f"push_c3plus_real: WARNING no ZED pin within 4 cm of the hint (nearest {d_ * 1e3:.0f} mm): "
+                      f"hint used as given", flush=True)
+        if a.pin_hint:
+            print(f"push_c3plus_real: pin to push: {a.pin_hint}", flush=True)
     if a.tracker == "pin":
-        assert a.tool and a.pin_hint, "--tracker pin needs --tool and --pin-hint x,y[,yaw_deg]"
+        assert a.tool and a.pin_hint and a.pin_hint != "auto", \
+            "--tracker pin needs --tool and --pin-hint x,y[,yaw_deg] (or auto with --zed-stills)"
         tracker = subprocess.Popen([sys.executable, "-u", os.path.join(HERE, "pin_tracker.py"), "--hint", a.pin_hint,
                                     "--table-z", str(table_z), "--tool", a.tool,
                                     "--log", os.path.join(a.out, "pin_tracks.jsonl")],
@@ -504,7 +576,7 @@ def main():
     probe = PerceptionSource(node, [0.0, 0.0], table_z + H / 2, 0.0, sym)
 
     pool = None
-    out = dict(args=vars(a), planner_sets=sets, table_z=table_z, table=table, results=[], aborted=None)
+    out = dict(args=vars(a), planner_sets=sets, table_z=table_z, table=table, results=[], aborted=None, **zinfo)
 
     def finish(code):
         if pool is not None:
@@ -520,66 +592,81 @@ def main():
         rclpy.try_shutdown()
         return code
 
-    # wait for box tracks in the region (needs a few ZED frames)
-    t0w, tr = time.monotonic(), {}
-    while time.monotonic() - t0w < 30.0:
-        spin(0.05)
-        tr = {kk: v for kk, v in probe.fresh().items()
-              if region[0] <= v[1][0] <= region[1] and region[2] <= v[1][1] <= region[3]}
-        if tr and time.monotonic() - t0w > 3.0:
-            break
-    if not tr:
-        print(f"push_c3plus_real: FAIL no box track in the region {region} within 30 s (see {plog.name})", flush=True)
-        return finish(3)
-    if len(tr) > 1 and not (a.box_hint or a.pin_hint):
-        print("push_c3plus_real: FAIL several tracks on the table, pass --box-hint x,y: " +
-              ", ".join(f"{kk} {np.round(v[1], 3).tolist()}" for kk, v in tr.items()), flush=True)
-        return finish(3)
-    hint_ = a.box_hint or ",".join(a.pin_hint.split(",")[:2])
-    ref = np.array([float(v) for v in hint_.split(",")]) if hint_ else None
-    sel = min(tr, key=lambda kk: 0 if ref is None else np.linalg.norm(tr[kk][1] - ref))
-    box_xy, box_yaw = tr[sel][1].copy(), float(tr[sel][2])
-    size = dets.get(sel)
-    print(f"push_c3plus_real: box track {sel} at {np.round(box_xy, 4).tolist()}, yaw {np.degrees(box_yaw):.1f} deg "
-          f"(mod {np.degrees(sym):.0f}); tracker size {None if size is None else np.round(size, 3).tolist()} vs "
-          f"--object {np.round(2 * np.array(p0.size), 3).tolist()}", flush=True)
-    if size is not None and max(size) > 0 and abs(sorted(size)[1] - 2 * max(p0.size[:2])) > 0.02:
-        print("push_c3plus_real: WARNING the tracked box size differs > 2 cm from --object", flush=True)
-    out["box_start"] = dict(xy=box_xy.tolist(), yaw=box_yaw, track=sel, size=size)
+    box_xy, box_yaw, sel, goals = None, 0.0, None, []
+    look = a.object == "pin" and a.look_z > 0 and bool(a.pin_hint)
 
-    if a.mode == "perceive":
-        t0w, hist = time.monotonic(), []
-        while time.monotonic() - t0w < a.perceive_time:
-            spin(0.1)
-            f = probe.fresh()
-            if sel in f:
-                hist.append([time.monotonic() - t0w, *f[sel][1], f[sel][2]])
-        h_ = np.array(hist)
-        if len(h_):
-            out["perceive"] = dict(n=len(h_), xy_std_mm=(1e3 * h_[:, 1:3].std(0)).tolist(),
-                                   yaw_std_deg=float(np.degrees(np.std(h_[:, 3]))), mean=h_[:, 1:].mean(0).tolist())
-            print(f"push_c3plus_real: perceive {len(h_)} readings over {a.perceive_time:.0f} s: xy std "
-                  f"{np.round(1e3 * h_[:, 1:3].std(0), 2).tolist()} mm, yaw std {np.degrees(np.std(h_[:, 3])):.2f} deg",
-                  flush=True)
-        return finish(0)
+    spin_box = {"fn": spin}       # acquire() spins through this (pin look pose: spin + keep streaming the pose)
 
-    # ---- goals
-    goals = []
-    for g in a.goal:
-        x_, y_, yd = (float(v) for v in g.split(","))
-        goals.append((np.array([x_, y_]), np.radians(yd)))
-    for g in a.goal_rel:
-        dx, dy, dyd = (float(v) for v in g.split(","))
-        goals.append((box_xy + [dx, dy], box_yaw + np.radians(dyd)))
-    if a.mode == "push" and not goals:
-        print("push_c3plus_real: FAIL no --goal / --goal-rel", flush=True)
-        return finish(1)
-    for g, gy in goals:
-        if not (region[0] <= g[0] <= region[1] and region[2] <= g[1] <= region[3]):
-            print(f"push_c3plus_real: FAIL goal {np.round(g, 3).tolist()} outside the region {region}", flush=True)
-            return finish(1)
-    print("push_c3plus_real: goals " + "; ".join(f"({g[0]:.3f}, {g[1]:.3f}, {np.degrees(gy):.0f} deg)" for g, gy in goals),
-          flush=True)
+    def acquire():
+        """Wait for the object track, then goals. Returns None, or an exit code (the caller finishes)."""
+        nonlocal box_xy, box_yaw, sel, goals
+        # wait for box tracks in the region (needs a few ZED frames)
+        t0w, tr = time.monotonic(), {}
+        while time.monotonic() - t0w < 30.0:
+            spin_box["fn"](0.05)
+            tr = {kk: v for kk, v in probe.fresh().items()
+                  if region[0] <= v[1][0] <= region[1] and region[2] <= v[1][1] <= region[3]}
+            if tr and time.monotonic() - t0w > 3.0:
+                break
+        if not tr:
+            print(f"push_c3plus_real: FAIL no box track in the region {region} within 30 s (see {plog.name})", flush=True)
+            return (3)
+        if len(tr) > 1 and not (a.box_hint or a.pin_hint):
+            print("push_c3plus_real: FAIL several tracks on the table, pass --box-hint x,y: " +
+                  ", ".join(f"{kk} {np.round(v[1], 3).tolist()}" for kk, v in tr.items()), flush=True)
+            return (3)
+        hint_ = a.box_hint or ",".join(a.pin_hint.split(",")[:2])
+        ref = np.array([float(v) for v in hint_.split(",")]) if hint_ else None
+        sel = min(tr, key=lambda kk: 0 if ref is None else np.linalg.norm(tr[kk][1] - ref))
+        box_xy, box_yaw = tr[sel][1].copy(), float(tr[sel][2])
+        size = dets.get(sel)
+        print(f"push_c3plus_real: box track {sel} at {np.round(box_xy, 4).tolist()}, yaw {np.degrees(box_yaw):.1f} deg "
+              f"(mod {np.degrees(sym):.0f}); tracker size {None if size is None else np.round(size, 3).tolist()} vs "
+              f"--object {np.round(2 * np.array(p0.size), 3).tolist()}", flush=True)
+        if size is not None and max(size) > 0 and abs(sorted(size)[1] - 2 * max(p0.size[:2])) > 0.02:
+            print("push_c3plus_real: WARNING the tracked box size differs > 2 cm from --object", flush=True)
+        out["box_start"] = dict(xy=box_xy.tolist(), yaw=box_yaw, track=sel, size=size)
+
+        if a.mode == "perceive":
+            t0w, hist = time.monotonic(), []
+            while time.monotonic() - t0w < a.perceive_time:
+                spin_box["fn"](0.1)
+                f = probe.fresh()
+                if sel in f:
+                    hist.append([time.monotonic() - t0w, *f[sel][1], f[sel][2]])
+            h_ = np.array(hist)
+            if len(h_):
+                out["perceive"] = dict(n=len(h_), xy_std_mm=(1e3 * h_[:, 1:3].std(0)).tolist(),
+                                       yaw_std_deg=float(np.degrees(np.std(h_[:, 3]))), mean=h_[:, 1:].mean(0).tolist())
+                print(f"push_c3plus_real: perceive {len(h_)} readings over {a.perceive_time:.0f} s: xy std "
+                      f"{np.round(1e3 * h_[:, 1:3].std(0), 2).tolist()} mm, yaw std {np.degrees(np.std(h_[:, 3])):.2f} deg",
+                      flush=True)
+            return (0)
+
+        # ---- goals
+        goals = []
+        for g in a.goal:
+            x_, y_, yd = (float(v) for v in g.split(","))
+            goals.append((np.array([x_, y_]), np.radians(yd)))
+        for g in a.goal_rel:
+            dx, dy, dyd = (float(v) for v in g.split(","))
+            goals.append((box_xy + [dx, dy], box_yaw + np.radians(dyd)))
+        if a.mode == "push" and not goals:
+            print("push_c3plus_real: FAIL no --goal / --goal-rel", flush=True)
+            return (1)
+        for g, gy in goals:
+            if not (region[0] <= g[0] <= region[1] and region[2] <= g[1] <= region[3]):
+                print(f"push_c3plus_real: FAIL goal {np.round(g, 3).tolist()} outside the region {region}", flush=True)
+                return (1)
+        print("push_c3plus_real: goals " + "; ".join(f"({g[0]:.3f}, {g[1]:.3f}, {np.degrees(gy):.0f} deg)" for g, gy in goals),
+              flush=True)
+
+        return None
+
+    if not look:
+        rc_ = acquire()
+        if rc_ is not None:
+            return finish(rc_)
 
     # ---- set-point stream with clipping, rate limit, model-frame mapping; watchdog
     s = {"sp": p_now.copy(), "t_pub": time.monotonic(), "lag_t": None, "watch": False, "aborting": False}
@@ -786,6 +873,38 @@ def main():
         s["watch"] = True
 
         psi0 = float(np.arctan2(R0[1, 0], R0[0, 0]))
+        if look:
+            # pin (2026-11-17, any position): over the pin (ZED / hint) so both wrist cameras see it, then the tracker
+            hxy = np.array([float(v) for v in a.pin_hint.split(",")[:2]])
+            p_look = np.r_[hxy, table_z + a.look_z]
+            s["box"] = (hxy, 0.0)
+            p_, *_ = ee()
+            move_to(np.r_[p_[:2], max(p_[2], p_look[2])], R_yaw(psi0))
+            move_to(p_look, R_yaw(psi0))
+            print(f"push_c3plus_real: look pose over the pin {np.round(p_look, 3).tolist()}", flush=True)
+            # keep streaming the look pose while acquire() waits for the track (the watchdog needs fresh set-points)
+            t_acq = time.monotonic()
+            _orig_spin = spin
+
+            def spin_hold(sec=0.0):
+                t_end = time.monotonic() + sec
+                while True:
+                    _orig_spin(0.0)
+                    check()
+                    publish(p_look, np.zeros(3), R_yaw(psi0), True)
+                    if time.monotonic() >= t_end:
+                        break
+                    time.sleep(0.004)
+            spin_box["fn"] = spin_hold
+            rc_ = acquire()
+            spin_box["fn"] = _orig_spin
+            if rc_ == 0:                       # --mode perceive: done
+                lift_and_hold("end")
+                log_fh.close()
+                return finish(0)
+            if rc_ is not None:
+                raise Abort(f"no pin track at the look pose after {time.monotonic() - t_acq:.0f} s" if rc_ == 3 else
+                            f"acquire ended with code {rc_}")
         u_ = box_xy / max(np.linalg.norm(box_xy), 1e-6)
         back = a.start_back
         if a.start_side == "push" and goals and np.linalg.norm(goals[0][0] - box_xy) > 0.01:

@@ -61,6 +61,9 @@
 #   pinpush C3+ push of ONE pin with the held screwdriver (gripper NOT commanded): pin_tracker (wrist colour) +
 #           push_c3plus_real.py --object pin with the fake-tested defaults (10 cm/s, z_push 8 mm = tip ~5 mm, Q x100).
 #           e.g. pinpush --tool <run>/tipcal/tool_tip.yaml --pin-hint 0.443,-0.022,171 --goal-rel 0.0,0.03,0
+#           Any pin position: --pin-hint auto = the ZED finds the pins, the declutter planner picks pin + goal (or, with
+#           --goal-rel, the most isolated pin); the arm goes 6 cm over it for the wrist tracker, then C3+ pushes.
+#           A rough --pin-hint x,y is snapped to the nearest ZED pin (<= 4 cm).
 #   e.g. mpc_free_space_session.sh all --step 0.08 --path-speed 0.08
 #        mpc_free_space_session.sh armid --axes x,z --freqs 0.5,2
 #        mpc_free_space_session.sh armid --chirp-axes z   (+ a 2-6 Hz z chirp, 10 s; arm_model_fit.py scores it)
@@ -300,9 +303,15 @@ if [ "$PRESET" = c3push ] || [ "$PRESET" = pinpush ]; then
   echo "--- ZED depth publisher (HD720 NEURAL, 640x360) -> /zed/depth/image_raw, log $LOG/zed.log"
   sg zed -c "bash -c 'unset PYTHONPATH; source /opt/ros/humble/setup.bash && source $HOME/franka_ros2_ws/install/setup.bash \
     && export ROS_DOMAIN_ID=$ROS_DOMAIN_ID RMW_IMPLEMENTATION=$RMW_IMPLEMENTATION \
-    && exec python3 -u $HERE/zed_publisher.py --pidfile $ZED_PIDFILE $([ "${ZED_RGB:-0}" = 1 ] && echo --rgb)'" > "$LOG/zed.log" 2>&1 &
+    && exec python3 -u $HERE/zed_publisher.py --pidfile $ZED_PIDFILE $([ "${ZED_RGB:-0}" = 1 ] && echo --rgb) \
+       $([ "$PRESET" = pinpush ] && echo --save-dir $D/zed --save-period 1.0)'" > "$LOG/zed.log" 2>&1 &
   for _ in $(seq 30); do grep -q "frames" "$LOG/zed.log" 2>/dev/null && break; sleep 0.5; done
   grep -q "zed_publisher: ZED" "$LOG/zed.log" || { echo "ZED publisher did not start:"; tail -5 "$LOG/zed.log"; exit 1; }
+  if [ "$PRESET" = pinpush ]; then   # HD720 stills for the runner's pin detection (--pin-hint auto / hint snapping)
+    for _ in $(seq 80); do [ -f "$D/zed/zed_0001.png" ] && break; sleep 0.5; done
+    [ -f "$D/zed/zed_0001.png" ] || { echo "no ZED still after 40 s:"; tail -5 "$LOG/zed.log"; exit 1; }
+    cp "$HERE/../../ci_mpc_perception/config/push_cams_real.yaml" "$D/push_cams_real_at_capture.yaml"
+  fi
   echo "--- 4. push_c3plus_real.py $* -> $D"
   PIN_DEFAULTS=()
   if [ "$PRESET" = pinpush ]; then
@@ -310,7 +319,8 @@ if [ "$PRESET" = c3push ] || [ "$PRESET" = pinpush ]; then
     PIN_DEFAULTS=(--object pin --mass 0.0226 --tracker pin --gripper-max-width -1 --z-push 0.008 --z-floor 0.006
                   --table-guard 0.004 --mu-ee 0.2 --max-speed 0.10 --timeout 120 --max-force 8.0
                   --set cp.w_Q=8000.0 --set cp.w_Q_pos=5000.0 --set cp.repos_height=0.04 --set cp.progress_loops=48
-                  --set cp.buffer_distance=0.015 --set cp.sample_clearance=0.012 --set cp.ang_tol=0.2)
+                  --set cp.buffer_distance=0.015 --set cp.sample_clearance=0.012 --set cp.ang_tol=0.2
+                  --zed-stills "$D/zed")
   fi
   python3 -u "$HERE/push_c3plus_real.py" --out "$D" "${PIN_DEFAULTS[@]}" "$@" 2>&1 | tee -i "$LOG/c3push.out"
   exit

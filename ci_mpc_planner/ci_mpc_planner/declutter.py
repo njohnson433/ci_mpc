@@ -190,11 +190,14 @@ def access_ok(p, target, poses, i, access=0.025, tool_r=0.004):
 
 
 def plan_push(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35)), radii=(0.03, 0.05, 0.07, 0.10),
-              n_dir=24, yaw_opts=(0.0, math.radians(30), -math.radians(30)), w_yaw=10.0, why=None, avoid=()):
+              n_dir=24, yaw_opts=(0.0, math.radians(30), -math.radians(30)), w_yaw=10.0, why=None, avoid=(),
+              movable=None):
     """Best single push (greedy). Returns None when every pin is already graspable (done) or no valid push exists.
     why: a dict -> filled with rejection counts per reason (diagnose dead ends).
     avoid: [(pin, target_xy)] pushes that already failed (timed out without progress): targets within 15 mm of one
-    are skipped for that pin, so the loop tries the next best push instead of repeating it (blind run: 3 x the same)."""
+    are skipped for that pin, so the loop tries the next best push instead of repeating it (blind run: 3 x the same).
+    movable: indices that may be pushed (None = all); the others are obstacles only (e.g. pins outside the robot's push
+    region, 2026-11-17)."""
     why = {} if why is None else why
     poses = [np.asarray(p, float) for p in poses]
     ok = graspable(poses, g)
@@ -203,6 +206,8 @@ def plan_push(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35))
     n_bad0 = ok.count(False)
     best = None
     for i, p in enumerate(poses):
+        if movable is not None and i not in movable:
+            continue
         # candidates: ungraspable pins, and pins whose removal would free another pin (blockers)
         if ok[i]:
             rest = poses[:i] + poses[i + 1:]
