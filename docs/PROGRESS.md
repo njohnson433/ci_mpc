@@ -2134,6 +2134,20 @@ Read this before starting work (and before re-investigating something "new").
   are the next lever. Two held-out runs (OH+T+S s1, OH s2) crashed at start: my 346668d added a 7th field to the track
   record while the chain was running (be6c6e7 fixed the unpack 20 s later); OH+T+S s1 rerun in ovn_ho_r. Lesson: no
   edits to code a running chain imports.
+- **END-GAME LEVERS (ovn_b3, src-59's 24a1332, BLAS 1, seeds 0 1; one lever on top of ON+T, no S):**
+
+  | config | lever | s0 | s1 | goals | within 60 s |
+  |---|---|---|---|---|---|
+  | **ON+T+E3** | cp.repos_height 0.075 | 7 | 8 | **15/20** | 9 |
+  | ON+T+E2 | cp.progress_drop 0.25 | 5 | 7 | 12/20 | 8 |
+  | ON+T+E4 | cp.face_margin 0.01 | 6 | 4 | 10/20 | 7 |
+  | ON+T+E5 | --start 6 cm back | 4 | 5 | 9/20 | 8 |
+  | ON+T+E1 | cp.progress_loops 32 | 5 | 2 | 7/20 | 3 |
+  | ON+T (ovn_b2 reference) | - | 2 | 3 | 5/20 | 2 |
+  | ON+T+S (ovn_b2, for scale) | known size | 6 | 6 | 12/20 | - |
+
+  All levers >= the reference on seed sums; E3 (higher repos) is the largest single gain of the night (3x), E2 matches S.
+  Single seeds swing +-3, so E4/E5/E1 are not separable from each other. b4 (04:53): ON+T+S+E3 and ON+T+S+E2, s0 s1.
 - **Next:** add back one group at a time onto v4: v5_m_fric (hybrid friction), v6_m_integ (3000 integral set),
   v7_m_nsdamp (2.0), v8_m_offset (joint offset), v9_m_rotdamp (0.65 / 0.5).
 
