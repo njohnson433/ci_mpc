@@ -152,10 +152,13 @@ def min_pin_dist(i, poses):
 def path_clear(i, p, t, poses, clear=0.002, step=0.005):
     """The pushed pin's footprint swept along the straight path p -> t (yaw interpolated) keeps `clear` from every other
     pin: an end-pose-only check sent pin 3 through pin 4 on zed_snap_1055 (the push would shove / jam it)."""
+    # pins that already touch must still be separable: the path may not come closer than min(clear, the start gap)
+    # (minus 0.5 mm). A fixed 2 mm from the start blocked every push of two touching pins (blind declutter dead end).
+    need = min(clear, min_pin_dist(i, poses)) - 0.0005
     n = max(2, int(np.linalg.norm(np.asarray(t[:2]) - np.asarray(p[:2])) / step) + 1)
     for a in np.linspace(0, 1, n)[1:]:
         q = (1 - a) * np.asarray(p) + a * np.asarray(t)
-        if min_pin_dist(i, poses[:i] + [q] + poses[i + 1:]) < clear:
+        if min_pin_dist(i, poses[:i] + [q] + poses[i + 1:]) < need:
             return False
     return True
 
@@ -187,8 +190,10 @@ def access_ok(p, target, poses, i, access=0.025, tool_r=0.004):
 
 
 def plan_push(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35)), radii=(0.03, 0.05, 0.07, 0.10),
-              n_dir=24, yaw_opts=(0.0, math.radians(30), -math.radians(30)), w_yaw=10.0):
-    """Best single push (greedy). Returns None when every pin is already graspable (done) or no valid push exists."""
+              n_dir=24, yaw_opts=(0.0, math.radians(30), -math.radians(30)), w_yaw=10.0, why=None):
+    """Best single push (greedy). Returns None when every pin is already graspable (done) or no valid push exists.
+    why: a dict -> filled with rejection counts per reason (diagnose dead ends)."""
+    why = {} if why is None else why
     poses = [np.asarray(p, float) for p in poses]
     ok = graspable(poses, g)
     if all(ok):
@@ -208,15 +213,25 @@ def plan_push(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35))
                 for dy in yaw_opts:
                     t = np.array([p[0] + r * math.cos(th), p[1] + r * math.sin(th), p[2] + dy])
                     if not (reach[0][0] <= t[0] <= reach[0][1] and reach[1][0] <= t[1] <= reach[1][1]):
+                        why["reach"] = why.get("reach", 0) + 1
                         continue
                     new = poses[:i] + [t] + poses[i + 1:]
-                    if min_pin_dist(i, new) < g.margin or not is_graspable(i, new, g) or not access_ok(p, t, poses, i) \
-                            or not path_clear(i, p, t, poses):
+                    for name, bad in (("overlap", lambda: min_pin_dist(i, new) < g.margin),
+                                      ("not graspable at target", lambda: not is_graspable(i, new, g)),
+                                      ("no tool access", lambda: not access_ok(p, t, poses, i)),
+                                      ("path blocked", lambda: not path_clear(i, p, t, poses))):
+                        if bad():
+                            why[name] = why.get(name, 0) + 1
+                            break
+                    else:
+                        name = None
+                    if name is not None:
                         continue
                     ok_new = graspable(new, g, only=[j for j in near(new, [p[:2], t[:2]]) if j != i], prev=ok)
                     ok_new[i] = True
                     n_left = ok_new.count(False)
                     score = 100.0 * n_left + 1e3 * r + w_yaw * abs(dy)
+                    why["valid"] = why.get("valid", 0) + 1
                     if n_left < n_bad0 or not ok[i]:
                         if best is None or score < best.score:
                             best = Push(i, t, score, n_left)
