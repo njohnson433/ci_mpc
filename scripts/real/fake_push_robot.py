@@ -49,6 +49,9 @@ p.add_argument("--tool", default="", help="tool_tip.yaml: pusher = the calibrate
 p.add_argument("--track", action="store_true", help="publish the object pose (COM) on /perception/tracks (id pin0) at 10 Hz "
                "with --track-noise (runner --tracker external); the ZED depth is still published")
 p.add_argument("--track-noise", default="0.0005,1.0", help="position [m], yaw [deg] noise std of --track")
+p.add_argument("--track-rate", type=float, default=10.0, help="--track publish rate [Hz] (real pin_tracker ~9 Hz)")
+p.add_argument("--track-latency", type=float, default=0.0, help="--track: publish the pose from this long ago with its "
+               "capture stamp [s] (camera -> fit delay; real ~0.05)")
 p.add_argument("--size", default="0.10,0.10,0.06", help="full extents L,W,H [m]")
 p.add_argument("--table-z", type=float, default=0.01)
 p.add_argument("--camera-config", default=os.path.join(ROOT, "ci_mpc_perception", "config", "push_cams_real.yaml"))
@@ -234,6 +237,7 @@ if a.track:
     pub_tr = node.create_publisher(Odometry, "/perception/tracks", 10)
     tn_pos, tn_yaw = (float(v) for v in a.track_noise.split(","))
 t_track = 0.0
+hist_tr = []
 push_box.prev = None
 print(f"fake_push_robot: box {box.round(3).tolist()} size {L}x{W}x{H}, table z {a.table_z}, joint offsets "
       f"{np.round(q_off * 1e3, 1).tolist()} mrad", flush=True)
@@ -294,12 +298,19 @@ while rclpy.ok():
         ci.header = img.header
         pub_i.publish(ci)
         pub_d.publish(img)
+    if pub_tr is not None:
+        hist_tr.append((time.time(), box.copy()))           # (wall time, footprint pose) for --track-latency
+        while hist_tr and hist_tr[0][0] < time.time() - a.track_latency - 0.5:
+            hist_tr.pop(0)
     if pub_tr is not None and tn >= t_track:
-        t_track = tn + 0.1
-        com = box[:2] + COM_OFF * np.array([np.cos(box[2]), np.sin(box[2])]) + rng.normal(0, tn_pos, 2)
-        yw = box[2] + np.radians(rng.normal(0, tn_yaw))
+        t_track = tn + 1.0 / a.track_rate
+        t_cap = time.time() - a.track_latency
+        b_cap = min(hist_tr, key=lambda h_: abs(h_[0] - t_cap))[1] if hist_tr else box
+        com = b_cap[:2] + COM_OFF * np.array([np.cos(b_cap[2]), np.sin(b_cap[2])]) + rng.normal(0, tn_pos, 2)
+        yw = b_cap[2] + np.radians(rng.normal(0, tn_yaw))
         od = Odometry()
-        od.header.stamp, od.header.frame_id, od.child_frame_id = stamp, "base", "pin0"
+        od.header.frame_id, od.child_frame_id = "base", "pin0"
+        od.header.stamp.sec, od.header.stamp.nanosec = int(t_cap), int((t_cap % 1) * 1e9)
         od.pose.pose.position.x, od.pose.pose.position.y, od.pose.pose.position.z = float(com[0]), float(com[1]), a.table_z + H / 2
         od.pose.pose.orientation.z, od.pose.pose.orientation.w = float(np.sin(yw / 2)), float(np.cos(yw / 2))
         pub_tr.publish(od)
