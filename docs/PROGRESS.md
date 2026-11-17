@@ -197,6 +197,23 @@ Read this before starting work (and before re-investigating something "new").
 - **Force**: |f_xy| 1.6-2.4 N median in free air vs 2.2-3.4 N while pushing; a 50 g cube needs ~0.25 N -> the force estimate cannot detect contact. The script's force-based contact metrics are low-trust.
 - Next: (1) remove pusher/arm points before the box fit (pusher pose known) so contact fits are not size-rejected; (2) find why the plan's cube outruns the pusher; (3) wrist hand-eye vs the new ZED pose, camera_2 out of fusion until its scatter is explained.
 
+### 2026-11-17 ~12:40 ZED re-calibrated again (moved ~4 deg) + Gemini check; "silent stalls" were frame delivery (src-59)
+- **ZED:** zedcal_1225 / 1232 / 1238 (camera_1 only), reprojection 0.49 px, hold-out in-plane bias 2.9 / 1.7 / 1.5 mm.
+  ZED rotated ~4.1 deg, translated < 5 mm vs the 09:30 pose: with the old pose, table points were 4-6 cm off.
+  Installed in push_cams_real.yaml (d8b2f2a). Not yet checked live (next: c3push --mode perceive, board removed).
+- **Stalls fixed at the script (3da4c98):** camera_2 (zedcal_1220, view 2) and then camera_1 (zedcal_1222 view 6,
+  zedcal_1230 view 5) "stalled" silently. The Orbbec SDK log shows camera_1 streaming at 15 fps up to the shutdown, and no
+  kernel USB error: frames were lost between driver and the joint_calib subscriber (1280x800 rgb ~3 MB/frame,
+  best-effort DDS), not a camera / cable fault. joint_calib_real.py now re-creates a stale camera's subscriptions and
+  waits 8 s more before aborting; verified live (zedcal_1236 look_7: frames back after 5.1 s). The runner's own camera
+  subscribers (push_c3plus_real.py) may see the same dropouts (cam_stale / track-age retreats): not yet checked.
+- **Gemini check (camera_1):** board-in-base scatter 1.53 / 1.56 / 1.10 mm vs 0.38-0.53 mm this morning. A hand-eye +
+  joint-offset refit (offline, 3 placements, NOT saved) lowers held-out scatter on 2/3 placements (0.75 / 2.25 / 0.58 mm)
+  but makes the ZED hold-out worse (3.0 / 2.3 / 2.2 vs 2.9 / 1.7 / 1.5 mm): no clean evidence that camera_1 moved on
+  its mount; saved hand-eye kept. camera_2 not checked (1 usable image before its dropout, before the fix).
+- Placement tip: the board must be fully in the ZED view; at x ~0.8 (near the ZED) it is cut by the image edge and out
+  of wrist reach (zedcal_1236 aborted "no wrist camera sees the whole board").
+
 ### 2026-11-17 ~09:45 first real run with repos_height 0.075 (src-eb, offline analysis of c3push_0942)
 - Run: c3push_0942 (session_20261117_094215), goal_rel (0, +10 cm, 0), `--set cp.repos_height=0.075`, Dhalf gains, camera_1 only, new ZED pose (bc992af). **0/1: TIMEOUT 90 s, final err 8.5 mm / 8.5 deg** (min 8.3 mm at the end, still converging).
 - Same goal yesterday at the default height 0.1064: c3push_1319/1408/1410/1411 **4/4** in 60/44/10/75 s.
