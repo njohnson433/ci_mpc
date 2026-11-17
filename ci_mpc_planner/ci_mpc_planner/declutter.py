@@ -33,7 +33,7 @@ class Gripper:
     finger_t: float = 0.0152                  # finger thickness in the closing direction
     max_open: float = 0.080
     gap: float = 0.006                        # pre-grasp clearance between pad and pin face, per side
-    margin: float = 0.004                     # required free space around the finger footprints (perception error)
+    margin: float = 0.008                     # required free space around the finger footprints (perception error); 4 -> 8 mm (user, 2026-11-17: LCS held-out 6/6 vs 5/6)
     slide: float = 0.004                      # grasp centre may move +-slide along the head
 
 
@@ -192,7 +192,8 @@ def access_ok(p, target, poses, i, access=0.025, tool_r=0.004):
 
 def plan_push(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35)), radii=(0.03, 0.05, 0.07, 0.10),
               n_dir=24, yaw_opts=(0.0, math.radians(30), -math.radians(30)), w_yaw=10.0, why=None, avoid=(),
-              movable=None, tool_r=0.004, select="score", keep_free=False):
+              movable=None, tool_r=0.004, select="score", keep_free=False, w_out=0.5, w_dir=20.0, w_sep=0.0,
+              r_cap=0.03):
     """Best single push (greedy). Returns None when every pin is already graspable (done) or no valid push exists.
     why: a dict -> filled with rejection counts per reason (diagnose dead ends).
     avoid: [(pin, target_xy)] pushes that already failed (timed out without progress): targets within 15 mm of one
@@ -202,7 +203,12 @@ def plan_push(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35))
     tool_r: pusher tip radius [m] (from the tool calibration; the tool is swappable).
     select: "score" = every candidate pin, best score; "centroid" (user design 2026-11-17) = only the not-yet-graspable
     pin furthest from the cluster centroid (next furthest if it has no valid push).
-    keep_free: reject targets that make an already graspable pin ungraspable (hard rule instead of the score)."""
+    keep_free: reject targets that make an already graspable pin ungraspable (hard rule instead of the score).
+    select "hybrid" (greedy + centroid, 2026-11-17): the greedy score plus two centroid terms that break near-ties without
+    overriding "pins left" (100 per pin): w_out * (how much closer to the centroid than the outermost candidate) [per mm]
+    = peel from the outside; w_dir * (1 - cos(push direction, outward radial)) = push away from the pile, not into it.
+    w_sep (user's separation term, any select): subtract w_sep * sum_j min(gap(target, pin j), r_cap) [per mm] - reward
+    for moving the pushed pin away from ALL others, capped at r_cap (spread until graspable, not infinitely)."""
     if select == "centroid":
         P = [np.asarray(p, float) for p in poses]
         ok0 = graspable(P, g)
@@ -212,12 +218,15 @@ def plan_push(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35))
         order = sorted((i for i in range(len(P)) if not ok0[i] and (movable is None or i in movable)),
                        key=lambda i: -np.linalg.norm(P[i][:2] - cen))
         for i in order:
-            pu = plan_push(P, g, reach, radii, n_dir, yaw_opts, w_yaw, why, avoid, [i], tool_r, "score", keep_free)
+            pu = plan_push(P, g, reach, radii, n_dir, yaw_opts, w_yaw, why, avoid, [i], tool_r, "score", keep_free,
+                           w_out, w_dir, w_sep, r_cap)
             if pu is not None:
                 return pu
         return None
     why = {} if why is None else why
     poses = [np.asarray(p, float) for p in poses]
+    cen = np.mean([p[:2] for p in poses], 0)
+    r_max = max(float(np.linalg.norm(p[:2] - cen)) for p in poses)
     ok = graspable(poses, g)
     if all(ok):
         return None
@@ -262,6 +271,15 @@ def plan_push(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35))
                         continue
                     n_left = ok_new.count(False)
                     score = 100.0 * n_left + 1e3 * r + w_yaw * abs(dy)
+                    if select == "hybrid":
+                        rad = p[:2] - cen
+                        rn = float(np.linalg.norm(rad))
+                        out_cos = float(np.cos(th) * rad[0] + np.sin(th) * rad[1]) / rn if rn > 1e-6 else 1.0
+                        score += w_out * 1e3 * (r_max - rn) + w_dir * (1.0 - out_cos)
+                    if w_sep > 0:
+                        A_ = pin_polys(t)
+                        score -= w_sep * 1e3 * sum(min(r_cap, min(poly_dist(a_, b_) for a_ in A_ for b_ in pin_polys(q_)))
+                                                   for j_, q_ in enumerate(poses) if j_ != i)
                     why["valid"] = why.get("valid", 0) + 1
                     if n_left < n_bad0 or not ok[i]:
                         if best is None or score < best.score:

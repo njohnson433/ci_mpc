@@ -5,6 +5,27 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-17 ~21:00 declutter: 8 mm grasp margin DEFAULT, selection rules, sim fit, robust tuning harness (src-e2)
+- **Grasp margin 4 -> 8 mm default** (user): free space required around the finger footprints (per side of the head:
+  gap 6 + finger 15.2 + margin). LCS closed loop, 6 held-out clusters (`~/ci_mpc_runs/pin_lcs/sel_margin/`): 8 mm
+  **6/6 clusters, 36/36 pins** (4-10 pushes, max other-pin shove 21-64 mm) vs 4 mm 5/6, 34/36. Planner-only, 20 sparse
+  piles: 19/20 sorted at every margin 4-12 mm; pushes 0.8 -> 1.4 (8 mm).
+- declutter.plan_push options (d774421 + this): tool_r (from tool_tip.yaml via the runner), select score | centroid
+  (user: ungraspable pin furthest from the cluster centroid) | hybrid (greedy + small outside/outward terms), w_sep
+  (user's capped separation reward sum_j min(gap, r_cap 30 mm)), keep_free. Runner: --grasp-margin, --declutter-select,
+  --keep-free. Defaults: select score, w_sep 0.
+- Centroid-first (no separation term) on LCS: worse, scene 1 5/6, scene 3 4/5, shoves 36-63 mm: fixing the pin first
+  gives up the push that frees most pins. Planner-only benchmark of all rules: `scripts/sim/declutter_bench.py`.
+- **Sim fit to real pin pushes NOT identifiable** (`scripts/real/pin_qs_plant.py`, 1620/1643/1646): best quasi-static
+  fit 2.92 mm per 1 s window vs pin-does-not-move 3.21 mm; even in windows where the pin moved > 4 mm the model is
+  barely better than no-move. While the pin moves, the logged pusher is a median 1.5-3 mm OUTSIDE the logged pin
+  footprint (p20 1.4 mm inside): pusher-vs-pin geometry error ~ +-3 mm (tool calib + tracker offset + latency) swamps
+  the contact parameters. Fitting needs a dedicated slow calibration push with a faster pin track.
+- `scripts/sim/pin_tune.py`: CMA-ES over 9 C3+/runner settings on a randomised quasi-static single-pin sim (plant
+  friction / rotation wide, tracker noise / rate / latency 30-150 ms, hidden tool offset +-3 mm, arm stiffness),
+  score = CVaR 20 % (worst episodes), common random numbers, held-out seeds at the end. Smoke: V6 2/4. ~2 min wall per
+  timed-out episode on the loaded box (~400 episodes/h at 12 workers).
+
 ### 2026-11-17 ~20:30 OVERNIGHT (user: report in the morning): Isaac single-pin seeds 2-4, then Isaac pin DECLUTTER
 - Isaac single pin (pin_levers, 8 goals per run): prog32 22/24 (seeds 0-2: 6, 8, 8), clr06 17/24, base 11/24 (2/8 smoke
   not counted), clr06+prog32 8/16, Q20 6/16, prog96 5/16, samp8 5/16, buf05 1/16. Running: seeds 2-4 of base / clr06 /

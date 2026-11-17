@@ -155,9 +155,9 @@ def parse_args():
                     "so contact keeps the track fresh instead of stale (c3push_1221: every touch triggered a retreat)")
     ap.add_argument("--tracker-stride", type=int, default=1, help="object_tracker stride (1 at zed_publisher decimate 2)")
     ap.add_argument("--box-hint", default="", help="x,y: pick the track nearest this if several are on the table")
-    ap.add_argument("--grasp-margin", type=float, default=0.004, help="declutter: free space required around the "
+    ap.add_argument("--grasp-margin", type=float, default=0.008, help="declutter: free space required around the "
                     "finger footprints for a pin to count as graspable [m] (perception error margin)")
-    ap.add_argument("--declutter-select", choices=["score", "centroid"], default="score", help="declutter: next pin = "
+    ap.add_argument("--declutter-select", choices=["score", "centroid", "hybrid"], default="score", help="declutter: next pin = "
                     "best-scoring push over all pins, or the ungraspable pin furthest from the cluster centroid")
     ap.add_argument("--keep-free", action="store_true", help="declutter: never pick a push that makes a graspable pin "
                     "ungraspable")

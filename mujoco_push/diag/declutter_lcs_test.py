@@ -49,8 +49,8 @@ def main():
                     "obstacle contacts in the LCS: a fixed wall in the model let plans shove pins into neighbours)")
     ap.add_argument("--obstacles", action="store_true", help="blind + the other pins as static obstacle discs (sampler "
                     "keep-out + LCS obstacle contacts), refreshed from their current poses every replan")
-    ap.add_argument("--margin", type=float, default=0.004, help="grasp margin around the finger footprints [m]")
-    ap.add_argument("--select", choices=["score", "centroid"], default="score")
+    ap.add_argument("--margin", type=float, default=0.008, help="grasp margin around the finger footprints [m]")
+    ap.add_argument("--select", choices=["score", "centroid", "hybrid"], default="score")
     ap.add_argument("--keep-free", action="store_true")
     a = ap.parse_args()
     G = DC.Gripper(margin=a.margin)
