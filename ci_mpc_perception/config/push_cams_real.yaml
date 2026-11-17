@@ -45,12 +45,15 @@ depth_noise:
 # Static cameras in the world (= robot base) frame. eye / target [m]; image x is horizontal (up = world +z).
 static_cameras:
   - name: zed
-    # REAL ZED pose in the robot base frame (zedcal_1032, HD720); real table top ~ base z +0.01, i.e. the ZED ~0.48 m
-    # above the table, optical axis ~24 deg below horizontal, looking at the robot.
+    # REAL ZED pose in the robot base frame (zedcal_0918/0923/0927, 2026-11-17, HD720, 3 board placements, camera_1 wrist
+    # board (camera_2 for 0918); reprojection 0.39 px; hold-out in-plane bias 0.8 / 0.8 / 3.2 mm, the 3.2 mm at the
+    # board placement at y +0.21). The ZED had been moved: +8.8 cm in x and ~3 deg in tilt vs zedcal_1032 (old pose:
+    # [-0.503976 0.375796 -0.777680 1.102647; 0.862415 0.169522 -0.476972 0.450468; -0.047411 -0.911065 -0.409527
+    # 0.481621]). Real table top ~ base z +0.01, the ZED ~0.47 m above it, optical axis ~21 deg below horizontal.
     T_base_optical:
-      - [-0.503976,  0.375796, -0.777680, 1.102647]
-      - [ 0.862415,  0.169522, -0.476972, 0.450468]
-      - [-0.047411, -0.911065, -0.409527, 0.481621]
+      - [-0.559179,  0.317207, -0.765963, 1.191131]
+      - [ 0.827972,  0.166623, -0.535444, 0.432580]
+      - [-0.042219, -0.933604, -0.355810, 0.483520]
       - [ 0.0, 0.0, 0.0, 1.0]
     width: 640               # what zed_publisher.py --decimate 2 publishes (the tracker uses camera_info)
     height: 360
