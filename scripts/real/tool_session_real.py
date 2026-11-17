@@ -20,6 +20,9 @@ Steps (one or several, in order: e.g. `tool grip tipcal zedtip pinscan`):
   look     hover over the pin cluster (ZED detection or --look-xy) with the tip --look-h above the table, record
            wrist depth (30 frames) + colour (5) per camera to <run>/look/, hold until Enter (watch gemini_live.sh),
            then lift + home. With the tool already in the gripper: `tool look --tool <earlier run>/tipcal/tool_tip.yaml`
+  push     scripted straight push of ONE isolated pin (stage A, no C3+): wrist-colour pin pose at the look pose ->
+           tip 5 mm above the measured table, contact on the SQUARE HEAD only (user: never the threaded shank),
+           --push-dist (2 cm) at --push-speed, low z stiffness; force / tracking / table guards; then re-measure
   zedcheck the first zedtip site again at the END (slip check: zedsolve compares its tip length with zedtip's)
   gatecheck (offline) re-run the tipcal quality gates on <out>/tipcal
   zedsolve (offline, after the ZED capture stopped) pair + solve the zedtip captures (+ the zedcheck pair separately)
@@ -55,7 +58,7 @@ MTS = "move_to_start_example_controller"
 FINGER_END = 0.1129 + 0.003                                  # closed fingertips, flange z [m]
 
 p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-p.add_argument("steps", nargs="+", choices=["grip", "tipcal", "zedtip", "pinscan", "zedcheck", "tipcheck", "look", "zedsolve",
+p.add_argument("steps", nargs="+", choices=["grip", "tipcal", "zedtip", "pinscan", "zedcheck", "tipcheck", "look", "push", "zedsolve",
                                                 "gatecheck"])
 p.add_argument("--out", required=True, help="run dir (the session's <run>; ZED frames in <out>/zed)")
 p.add_argument("--dry-run", action="store_true")
@@ -81,6 +84,17 @@ p.add_argument("--look-h", type=float, default=0.06, help="look: tip height abov
 p.add_argument("--look-yaw", type=float, default=0.0, help="look: hand yaw from home [deg]")
 p.add_argument("--look-shift", type=float, default=0.0, help="look: move the hand this far [m] towards -x of the hand "
                "yaw so the tool is not over the cluster (the cameras still see it)")
+p.add_argument("--push-dir", default="lateral", choices=["lateral", "lateral-", "axial"],
+               help="push: lateral = across the pin onto a flat HEAD side face (+y of the pin), lateral- = the other side, "
+                    "axial = onto the head's END face, towards the shank. Never the threaded shank (user)")
+p.add_argument("--contact-x", type=float, default=0.006, help="push lateral: contact point along the pin axis, pin frame "
+               "[m] (head spans -4..+16 mm; +6 = head centre; clipped to -1..+13 mm so the 3 mm tool stays on the head)")
+p.add_argument("--push-dist", type=float, default=0.02, help="push: pin displacement wanted [m]")
+p.add_argument("--push-speed", type=float, default=0.01, help="push: tip speed [m/s]")
+p.add_argument("--push-h", type=float, default=0.005, help="push: tip height above the measured table [m] (pin 10 mm)")
+p.add_argument("--push-kz", type=float, default=1200.0, help="push: z stiffness during descent / push [N/m]")
+p.add_argument("--max-force", type=float, default=8.0, help="push: abort above this external force for 0.1 s [N]")
+p.add_argument("--max-track", type=float, default=0.012, help="push: abort if the tip is this far from its set-point [m]")
 p.add_argument("--zed-dwell", type=float, default=1.5, help="[s] still at each zedtip pose (ZED frames every 0.5 s)")
 p.add_argument("--pin-region", default="0.35,0.65,-0.35,0.35", help="pinscan: x0,x1,y0,y1 base [m]")
 p.add_argument("--scan-h", type=float, default=0.05, help="pinscan: tip height above the table [m]")
@@ -249,6 +263,28 @@ if a.dry_run:
         ok, qs = plan_check([("look", pf, Rf)], pik.Q_HOME)
         okr, _ = plan_check([("lift", pf + np.array([0, 0, 0.08]), Rf), ("home", P_HOME, R_HOME)], qs[0], relaxed=True)
         print(f"look plan over ({c[0]:.2f}, {c[1]:.2f}), shift {a.look_shift:.2f}: {'OK' if ok and okr else 'FAIL'}")
+    if "push" in a.steps:
+        c = np.array([float(v) for v in (a.look_xy or "0.45,0.0").split(",")])
+        for yaw_pin in (0.0, 0.7, -1.2):
+            pin0 = np.array([c[0], c[1], yaw_pin])
+            cy, sy = math.cos(yaw_pin), math.sin(yaw_pin)
+            ex, ey = np.array([cy, sy]), np.array([-sy, cy])
+            if a.push_dir == "axial":
+                dirv, contact = -ex, pin0[:2] + ex * 0.016
+            else:
+                sgn = -1.0 if a.push_dir == "lateral" else 1.0
+                cx_ = float(np.clip(a.contact_x, -0.001, 0.013))
+                dirv = sgn * ey
+                contact = pin0[:2] + ex * cx_ - dirv * 0.005
+            start = contact - dirv * (0.003 + 0.008)
+            loc = np.array([[cy, sy], [-sy, cy]]) @ (contact - pin0[:2])          # contact in the pin frame
+            on_head = -0.004 + 0.003 <= loc[0] <= 0.016 and abs(loc[1]) <= 0.0051 or (a.push_dir == "axial")
+            pf, Rf = flange_for_tip(c, a.look_h, a.look_yaw)
+            pa, Ra = flange_for_tip(start, 0.04, a.look_yaw)
+            ok, qs = plan_check([("push_look", pf, Rf), ("push_above", pa, Ra)], pik.Q_HOME)
+            print(f"push dry run, pin yaw {math.degrees(yaw_pin):+.0f} deg: contact in the pin frame "
+                  f"({loc[0] * 1000:+.1f}, {loc[1] * 1000:+.1f}) mm -> {'HEAD' if on_head else 'NOT THE HEAD!'}; "
+                  f"joint moves {'OK' if ok else 'FAIL'}")
     if "tipcheck" in a.steps and os.path.exists(TOOL):
         est = length_estimates()
         L_min, L_max = min(est.values()), max(est.values())
@@ -292,6 +328,21 @@ else:
 
     node.create_subscription(JointState, "/joint_states", on_js, 50)
     node.create_subscription(JointState, "/franka_gripper/joint_states", on_grip, 10)
+    try:                                                      # push step: active Desk TCP, external force, robot mode
+        from franka_msgs.msg import FrankaRobotState
+
+        def on_rs(m):
+            st["mode"] = m.robot_mode
+            pe, oe = m.f_t_ee.pose.position, m.f_t_ee.pose.orientation
+            st["f_t_ee"] = (np.array([pe.x, pe.y, pe.z]), np.array([oe.x, oe.y, oe.z, oe.w]))
+            w = m.o_f_ext_hat_k.wrench.force
+            st["f_ext"] = np.array([w.x, w.y, w.z])
+        node.create_subscription(FrankaRobotState, "/franka_robot_state_broadcaster/robot_state", on_rs, 10)
+    except ImportError:
+        pass
+    from ci_mpc_msgs.msg import MpcCommand
+    from rclpy.qos import qos_profile_sensor_data as _qs
+    PUB_CMD = node.create_publisher(MpcCommand, "/cartesian_impedance_controller/mpc_command", _qs)
     for k, c in wrist.items():
         node.create_subscription(Image, f"/{k}/depth/image_raw", lambda m, c=c: c.update(msg=m, t=time.monotonic()),
                                  qos_profile_sensor_data)
@@ -799,6 +850,254 @@ def zed_cluster():
     return (np.mean([p[:2] for p in poses], 0) if poses else None), poses
 
 
+# ------------------------------------------------------------------------------------------------- scripted push
+GAINS_K = [2500.0, 2500.0, 2500.0, 130.0, 130.0, 45.0]           # controller_configs/push_gains_Dhalf.yaml (real-tested)
+GAINS_D = [168.5, 107.0, 115.5, 3.2, 5.6, 3.4]
+
+
+def quat_to_R(qv):
+    x, y, z, w = qv
+    return np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+                     [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+                     [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
+
+
+def R_to_quat(R):
+    tr = np.trace(R)
+    if tr > 0:
+        S = math.sqrt(tr + 1.0) * 2
+        return np.array([(R[2, 1] - R[1, 2]) / S, (R[0, 2] - R[2, 0]) / S, (R[1, 0] - R[0, 1]) / S, 0.25 * S])
+    i = int(np.argmax(np.diag(R)))
+    j, k = (i + 1) % 3, (i + 2) % 3
+    S = math.sqrt(1.0 + R[i, i] - R[j, j] - R[k, k]) * 2
+    q = np.zeros(4)
+    q[i] = 0.25 * S
+    q[j] = (R[j, i] + R[i, j]) / S
+    q[k] = (R[k, i] + R[i, k]) / S
+    q[3] = (R[k, j] - R[j, k]) / S
+    return q
+
+
+def best_tip():
+    """Tip for PUSHING (not the conservative safe_tip): ruler tipcheck > ZED; abort without one of them."""
+    t = yaml.safe_load(open(TOOL))
+    tip = np.array(t["tip_flange"], float)
+    ax = np.array(t["axis_flange"], float)
+    if t.get("tipcheck_tip_z"):
+        return tip + ax * ((float(t["tipcheck_tip_z"]) - tip[2]) / ax[2]), "ruler"
+    if t.get("zed_axial"):
+        return tip, "ZED"
+    abort("push needs a ruler (tipcheck) or ZED tool length (SAM / depth read 6-8 mm long: the tip would miss the pin)")
+
+
+class PushAbort(Exception):
+    pass
+
+
+def stream(path, T, kz, integral, tip_f, table_z, log_rows, label):
+    """Stream EE set-points at 200 Hz so the TRUE tool tip follows path(u in 0..1) (base frame) over T s; the hand keeps
+    the orientation it had when the stream started. Guards: robot mode, force, tracking, tip above the table."""
+    if "f_t_ee" not in st:
+        raise PushAbort("no franka robot_state (F_T_EE): cannot stream")
+    T_fe = np.eye(4)
+    T_fe[:3, :3], T_fe[:3, 3] = quat_to_R(st["f_t_ee"][1]), st["f_t_ee"][0]
+    R_hand = T_flange(st["q"])[:3, :3]
+    K = list(GAINS_K)
+    D = list(GAINS_D)
+    K[2] = kz
+    D[2] = GAINS_D[2] * math.sqrt(kz / GAINS_K[2])
+    t0, f_hi = time.monotonic(), None
+    while True:
+        if flags["sigint"]:
+            raise PushAbort("Ctrl-C")
+        tn = time.monotonic() - t0
+        u = min(1.0, tn / T)
+        h = 10 * u ** 3 - 15 * u ** 4 + 6 * u ** 5                 # min-jerk
+        p_tip = path(h)
+        q = st["q"].copy()
+        Tt, Tn = T_flange(q) @ T_fe, T_flange(q, offsets=False) @ T_fe   # true / controller-model EE at q
+        # desired TRUE EE pose: flange such that R_hand @ tip_f + p_flange = p_tip, then the Desk TCP
+        T_fd = np.eye(4)
+        T_fd[:3, :3], T_fd[:3, 3] = R_hand, p_tip - R_hand @ tip_f
+        T_ed = T_fd @ T_fe
+        dp, dR = Tn[:3, 3] - Tt[:3, 3], Tn[:3, :3] @ Tt[:3, :3].T
+        p_cmd, R_cmd = T_ed[:3, 3] + dp, dR @ T_ed[:3, :3]
+        m = MpcCommand()
+        m.header.stamp = node.get_clock().now().to_msg()
+        m.pose.position.x, m.pose.position.y, m.pose.position.z = (float(c) for c in p_cmd)
+        qx, qy, qz, qw = R_to_quat(R_cmd)
+        m.pose.orientation.x, m.pose.orientation.y, m.pose.orientation.z, m.pose.orientation.w = qx, qy, qz, qw
+        m.stiffness, m.damping, m.integral_enabled = K, D, bool(integral)
+        PUB_CMD.publish(m)
+        # guards on the MEASURED true tip
+        Tf = T_flange(q)
+        tip_meas = Tf[:3, :3] @ tip_f + Tf[:3, 3]
+        f = float(np.linalg.norm(st.get("f_ext", np.zeros(3))))
+        err = float(np.linalg.norm(tip_meas - p_tip))
+        log_rows.append([tn, *p_tip, *tip_meas, *st.get("f_ext", np.zeros(3)), st.get("mode", -1)])
+        if st.get("mode") not in (None, 2):                    # 2 = Move (franka_msgs RobotMode)
+            raise PushAbort(f"{label}: robot left Move mode (mode {st.get('mode')}: reflex?)")
+        if f > a.max_force:
+            f_hi = tn if f_hi is None else f_hi
+            if tn - f_hi > 0.1:
+                raise PushAbort(f"{label}: external force {f:.1f} N > {a.max_force} N for 0.1 s")
+        else:
+            f_hi = None
+        if err > a.max_track and tn > 0.3:
+            raise PushAbort(f"{label}: tip {err * 1000:.1f} mm from its set-point (> {a.max_track * 1000:.0f})")
+        if tip_meas[2] < table_z + 0.001:
+            raise PushAbort(f"{label}: tip {1000 * (tip_meas[2] - table_z):.1f} mm above the table (< 1 mm)")
+        if u >= 1.0 and tn > T + 0.4:
+            return tip_meas
+        time.sleep(0.005)
+
+
+def detect_pin_wrist(prior_xy, d, tag):
+    """Wrist-colour pin poses at the current pose (both cameras, tool + fingers masked), table z from wrist depth.
+    Returns (pin nearest to prior_xy (x, y, yaw) or None, all poses, table z)."""
+    import cv2
+    import pin_detect_zed as PD
+    from tool_tip_calib import load_cams
+    from ci_mpc_perception import pin_fit as PF
+    he = load_cams(HANDEYE)
+    tip_f, ax_f, rad = tool_tip()
+    P, T_bf = wrist_cloud(n_frames=20)
+    tz = table_height(PF.mask_tool(P, T_bf, tip_f, ax_f, rad), a.table_z)
+    per = []
+    for k in ("camera_1", "camera_2"):
+        im, ci = wrist_color(k), wrist[k]["info"]
+        if im is None or ci is None:
+            continue
+        wc = PD.Cam.from_KT((ci.k[0], ci.k[4], ci.k[2], ci.k[5]), T_bf @ he[k])
+        ign = PD.robot_ignore_mask(wc, im.shape[:2], T_bf, tip_f, ax_f, rad)
+        roi = PD.roi_from_region(wc, (prior_xy[0] - 0.08, prior_xy[0] + 0.08, prior_xy[1] - 0.08, prior_xy[1] + 0.08), tz,
+                                 im.shape[:2])
+        try:
+            det, _, _ = PD.detect(im, wc, tz, roi, ignore=ign, verbose=False)
+        except Exception as e:                                # noqa: BLE001
+            print(f"  {tag} {k}: detection failed ({e})", flush=True)
+            continue
+        PD.overlay(im, wc, det, tz, roi, os.path.join(d, f"{tag}_{k}.png"))
+        per += [(k, np.array(p_)) for p_ in det]
+    if not per:
+        return None, [], tz
+    near = [(k, p_) for k, p_ in per if np.linalg.norm(p_[:2] - prior_xy) < 0.03]
+    if not near:
+        return None, per, tz
+    ref = min(near, key=lambda kp: np.linalg.norm(kp[1][:2] - prior_xy))[1]
+    same = [p_ for _, p_ in near if np.linalg.norm(p_[:2] - ref[:2]) < 0.008]
+    xy = np.mean([p_[:2] for p_ in same], 0)
+    yaws = [p_[2] for p_ in same]
+    yaw = math.atan2(np.mean(np.sin(yaws)), np.mean(np.cos(yaws)))
+    return np.array([xy[0], xy[1], yaw]), per, tz
+
+
+def step_push():
+    tip_best, src = best_tip()
+    d = os.path.join(a.out, "push")
+    os.makedirs(d, exist_ok=True)
+    if a.look_xy:
+        c = np.array([float(v) for v in a.look_xy.split(",")])
+    else:
+        c, poses = zed_cluster()
+        if c is None:
+            abort("push: the ZED found no pin: give --look-xy x,y")
+    # 1. measure the pin from the look pose
+    pf, Rf = flange_for_tip(c, a.look_h, a.look_yaw)
+    for n, q in go([("push_look", pf, Rf)]):
+        pin0, allp, tz = detect_pin_wrist(c, d, "before")
+    if pin0 is None:
+        retreat_home()
+        abort(f"push: no pin found by the wrist cameras within 3 cm of ({c[0]:.3f}, {c[1]:.3f})")
+    # the contact point depends on WHICH end is the head: both cameras must see the pin and agree on its head direction
+    # (a head/shank swap would put the tool on the threaded shank, which the user ruled out)
+    mine = [(k, p_) for k, p_ in allp if np.linalg.norm(p_[:2] - pin0[:2]) < 0.008]
+    cams_seen = {k for k, _ in mine}
+    dyaw = [abs((p_[2] - pin0[2] + math.pi) % (2 * math.pi) - math.pi) for _, p_ in mine]
+    if len(cams_seen) < 2 or max(dyaw) > math.radians(30):
+        retreat_home()
+        abort(f"push: pin seen by {sorted(cams_seen)}, head-direction spread {math.degrees(max(dyaw)):.0f} deg: need both "
+              f"cameras agreeing within 30 deg (else the tool could hit the shank)")
+    others = [p_ for _, p_ in allp if np.linalg.norm(p_[:2] - pin0[:2]) > 0.012]
+    if any(np.linalg.norm(p_[:2] - pin0[:2]) < 0.04 for p_ in others):
+        retreat_home()
+        abort("push: another pin within 4 cm: the scripted push is for ONE isolated pin")
+    print(f"push: pin at ({pin0[0]:.4f}, {pin0[1]:.4f}), yaw {math.degrees(pin0[2]):.1f} deg; table z {tz * 1000:.1f} mm; "
+          f"tool length {tip_best[2] * 1000:.1f} mm ({src})", flush=True)
+    # 2. geometry: contact on the SQUARE HEAD only
+    cy, sy = math.cos(pin0[2]), math.sin(pin0[2])
+    ex, ey = np.array([cy, sy]), np.array([-sy, cy])           # pin body x (towards the head), body y
+    r_tool = tool_tip()[2]
+    if a.push_dir == "axial":
+        dirv = -ex                                             # onto the head END face (x = +16 mm), towards the shank
+        contact = pin0[:2] + ex * 0.016
+    else:
+        sgn = -1.0 if a.push_dir == "lateral" else 1.0         # lateral: tool on the +y side pushing towards -y
+        cx_ = float(np.clip(a.contact_x, -0.001, 0.013))
+        dirv = sgn * ey
+        contact = pin0[:2] + ex * cx_ - dirv * 0.005           # the flat head side face (head half width 5 mm)
+    start = contact - dirv * (r_tool + 0.008)                  # 8 mm free run-up before touching
+    end = contact - dirv * r_tool + dirv * a.push_dist
+    h = tz + a.push_h
+    print(f"push: {a.push_dir} {a.push_dist * 1000:.0f} mm; start ({start[0]:.4f}, {start[1]:.4f}), contact "
+          f"({contact[0]:.4f}, {contact[1]:.4f}), end ({end[0]:.4f}, {end[1]:.4f}), tip {a.push_h * 1000:.0f} mm above "
+          f"the table", flush=True)
+    # 3. approach (joint move, conservative length) above the start, then stream down, push, lift
+    pa, Ra = flange_for_tip(start, 0.04, a.look_yaw)
+    rows = []
+    try:
+        for n, q in go([("push_above", pa, Ra)]):
+            pass
+        p0 = (lambda T_: T_[:3, :3] @ tip_best + T_[:3, 3])(T_flange(st["q"]))
+        top = np.array([start[0], start[1], h + 0.03])
+        stream(lambda u: p0 + (top - p0) * u, max(1.5, np.linalg.norm(top - p0) / 0.02), 2500.0, True, tip_best, tz,
+               rows, "align")
+        low = np.array([start[0], start[1], h])
+        stream(lambda u: top + (low - top) * u, 0.03 / 0.005, a.push_kz, False, tip_best, tz, rows, "descent")
+        endp = np.array([end[0], end[1], h])
+        L = float(np.linalg.norm(endp - low))
+        stream(lambda u: low + (endp - low) * u, L / a.push_speed, a.push_kz, False, tip_best, tz, rows, "push")
+        up = endp + np.array([0, 0, 0.04])
+        stream(lambda u: endp + (up - endp) * u, 0.04 / 0.02, a.push_kz, False, tip_best, tz, rows, "lift")
+        outcome = "done"
+    except PushAbort as e:
+        outcome = f"ABORT {e}"
+        print(f"push: {outcome} -> lifting", flush=True)
+        flags["sigint"] = False
+        try:
+            here = (lambda T_: T_[:3, :3] @ tip_best + T_[:3, 3])(T_flange(st["q"]))
+            if st.get("mode") in (None, 2):
+                stream(lambda u: here + np.array([0, 0, 0.04]) * u, 2.0, 2500.0, False, tip_best, tz - 0.05, rows, "abort_lift")
+        except PushAbort as e2:
+            print(f"push: abort lift stopped ({e2})", flush=True)
+    R_ = np.array(rows)
+    np.savez_compressed(os.path.join(d, "push_stream.npz"), rows=R_, pin0=pin0, start=start, end=end, contact=contact,
+                        table_z=tz, tip=tip_best, cols="t, tip_cmd xyz, tip_meas xyz, f_ext xyz, mode")
+    if len(R_):
+        print(f"push: max |f_ext| {np.abs(np.linalg.norm(R_[:, 7:10], axis=1)).max():.1f} N, min tip height "
+              f"{(R_[:, 6].min() - tz) * 1000:.1f} mm, max tracking error "
+              f"{np.linalg.norm(R_[:, 4:7] - R_[:, 1:4], axis=1).max() * 1000:.1f} mm", flush=True)
+    # 4. re-measure (only if the arm can still move)
+    if outcome == "done" or st.get("mode") in (None, 2):
+        exp = pin0[:2] + dirv * a.push_dist
+        pf2, Rf2 = flange_for_tip(exp, a.look_h, a.look_yaw)
+        for n, q in go([("push_look_after", pf2, Rf2)], relaxed=True):
+            pin1, _, _ = detect_pin_wrist(exp, d, "after")
+        if pin1 is not None:
+            mv = pin1[:2] - pin0[:2]
+            print(f"push RESULT ({outcome}): pin moved {np.linalg.norm(mv) * 1000:.1f} mm (along the push "
+                  f"{mv @ dirv * 1000:+.1f}, across {(mv @ np.array([-dirv[1], dirv[0]])) * 1000:+.1f}), turned "
+                  f"{math.degrees((pin1[2] - pin0[2] + math.pi) % (2 * math.pi) - math.pi):+.1f} deg; wanted "
+                  f"{a.push_dist * 1000:.0f} mm along", flush=True)
+        else:
+            print(f"push RESULT ({outcome}): pin not found after the push near ({exp[0]:.3f}, {exp[1]:.3f})", flush=True)
+        log["push"] = dict(outcome=outcome, pin0=pin0.tolist(), pin1=None if pin1 is None else pin1.tolist())
+        retreat_home()
+    else:
+        log["push"] = dict(outcome=outcome, pin0=pin0.tolist())
+        abort(f"push: {outcome}; the robot is not in Move mode: recover it (error recovery) before anything else")
+
+
 def step_look():
     """Hover over the pins and record what the wrist cameras see (user: can the depth map show the pin contours)."""
     from tool_tip_calib import load_cams
@@ -926,7 +1225,8 @@ if a.steps not in (["zedsolve"], ["gatecheck"]):
 for s_ in a.steps:
     print(f"=== {s_}", flush=True)
     {"grip": step_grip, "tipcal": step_tipcal, "zedtip": step_zedtip, "pinscan": step_pinscan,
-     "zedcheck": step_zedcheck, "tipcheck": step_tipcheck, "look": step_look, "zedsolve": step_zedsolve,
+     "zedcheck": step_zedcheck, "tipcheck": step_tipcheck, "look": step_look, "push": step_push,
+     "zedsolve": step_zedsolve,
      "gatecheck": lambda: (log.setdefault("tipcal", {}), gate_tipcal(os.path.join(a.out, "tipcal"),
                                                                       os.path.join(a.out, "tipcal", "tool_frames.npz")))}[s_]()
     save_log()

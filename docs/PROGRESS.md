@@ -5,6 +5,24 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-17 ~15:40 depth A/B, camera robustness, ZED in the viewer, scripted push step (stage A) - push NOT run yet
+- Depth A/B at the tool_1451 look pose (`gemini_depth_ab.py`, cameras only): Default noise 9.7 / 5.5 mm, pin invisible;
+  presets High Accuracy / Close Range cut it 2-3x (best 1.9 mm: close range + temporal/spatial filters, camera_2) and the
+  pin starts to show, but keep only 15-25 % of the pixels; horizontal stripes remain in every setting (white glossy
+  table: surface suspected). Opt-in GEMINI_PRESET / GEMINI_FILTERS in the session + gemini_live.
+- My A/B / test shell left camera drivers running (setsid group kill missed the container) -> the next session's drivers
+  hung (0 frames, viewer empty, look hovered blind). Fixed: A/B stops every descendant; the session requires frames from
+  both wrist cameras before any robot step; look aborts on 0 frames. Ctrl-C at prompts = lift + home (was ignored).
+- Viewer: ZED column (colour + depth); the tool session runs zed_publisher.py --rgb --save-dir (same stills as
+  zed_capture); RELIABLE subscription needed (best effort: 1 colour frame in 8 s).
+- `tool push` (scripted, stage A baseline before C3+): wrist-colour pin pose at the look pose (both cameras must agree on
+  the head direction within 30 deg), contact ONLY on the square head (user: never the threaded shank): lateral = head
+  side face at x +6 mm (head centre), axial = head end face; tip 5 mm above the measured table with the BEST tool length
+  (ruler / ZED, not the conservative one), 8 mm run-up, 2 cm at 1 cm/s, Kz 1200 (push_gains_Dhalf otherwise); streaming
+  MpcCommand at ~200 Hz with the nominal-vs-calibrated correction; guards: robot mode, |F_ext| > 8 N for 0.1 s, tracking
+  > 12 mm, tip < 1 mm above the table -> lift; then re-measure (displacement along / across, rotation). Dry run: contact
+  on the head for 3 pin yaws x 3 directions, joint moves OK.
+
 ### 2026-11-17 ~14:50 tool_1423: tipcheck ruler ground truth -> ZED is right; placement was in the NOMINAL frame (fixed)
 - Session `grip tipcal zedtip zedsolve tipcheck pinscan zedcheck` ran through; slip +0.01 mm; gates passed (SAM 285.5,
   depth end 285.8); ZED 279.0 mm (6 pairs, spread 0.52 mm, mid-session zedsolve worked).
