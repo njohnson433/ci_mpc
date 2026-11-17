@@ -5,6 +5,22 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-17 ~12:45 declutter criterion + greedy push planner (ci_mpc_planner/declutter.py)
+- Gripper = standard Franka hand (user). Graspable = top-down grasp across the head (closing perpendicular to the pin
+  axis) at a PRE-GRASP opening of head width + 2 x 6 mm = 22 mm (not fully open; user asked), finger footprints 17.6 mm
+  (pad, along the axis) x 15.2 mm (thickness) keep >= 4 mm from every other pin; grasp centre may slide +-4 mm along the
+  head; grasp across the shank as fallback.
+- Planner: greedy one push at a time; candidates = ungraspable pins + blockers; targets on rings 3/5/7/10 cm x 24
+  directions x yaw 0/+-30 deg inside the reach box; valid when the moved pin is graspable there, >= 4 mm from others,
+  the screwdriver has a free 25 mm strip behind it, and the SWEPT path stays 2 mm clear (added after the first plan
+  pushed pin 3 70 mm straight through pin 4). Score = 100 x pins left + push mm + yaw.
+- zed_snap_1055 (5 detected pins): now 1/5 graspable (clearances 0/0/0/0/20.7 mm) -> **3 pushes of 30 mm (pins 0, 1, 3)
+  -> 5/5**; 20 s plan (early-exit boolean checks: 110 -> 11 s before the path check). View:
+  `scripts/real/declutter_view.py pins.json` -> `~/ci_mpc_runs/real/pins/zed_snap_1055/declutter_plan.png`.
+- Not modelled yet: pins shoved by the pushed pin / the tool (C3+ multi-object LCS decides contact), push feasibility
+  of pure axial pushes vs C3+, reach of the screwdriver tip near the table edge.
+- ZED is in use by another session (user, 12:40): this session touches no camera / robot until told.
+
 ### 2026-11-17 ~12:15 ZED coarse pin detector (pin_detect_zed.py), first real frame
 - Camera plan (user): **ZED = coarse global pin poses, wrist Geminis = fine pose when the tool is close** (they aim at
   the tool tip, ~0.2 m below the flange, so nearby pins are in their image centre at 0.5-0.7 mm/px).
