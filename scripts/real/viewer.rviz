@@ -127,6 +127,28 @@ Visualization Manager:
         Reliability Policy: Best Effort
         Value: /zed/color/image_raw
       Value: true
+    - Class: rviz_default_plugins/Image
+      Name: camera_1 depth
+      Enabled: true
+      Normalize Range: true
+      Topic:
+        Depth: 1
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+        Value: /camera_1/depth/image_raw
+      Value: true
+    - Class: rviz_default_plugins/Image
+      Name: camera_2 depth
+      Enabled: true
+      Normalize Range: true
+      Topic:
+        Depth: 1
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+        Value: /camera_2/depth/image_raw
+      Value: true
   Enabled: true
   Global Options:
     Background Color: 38; 40; 46
