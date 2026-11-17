@@ -25,7 +25,25 @@ Read this before starting work (and before re-investigating something "new").
   (3) Rigid obstacle discs in the LCS: the model treats a neighbour as a wall, plans shove into it, the real pin
   slides. (4) Path check needed min(2 mm, start gap): touching pins were unseparable. (5) Failed pushes (< 20 %
   progress) are now skipped on replanning (blind loop repeated one push 3x).
-- Single scene, 2 seeds: next = held-out random clusters before adopting.
+- **Held-out** (6 random clusters, 5-7 pins in ~9 cm, 0-2 graspable at start; `~/ci_mpc_runs/pin_lcs/heldout/`,
+  blind + keepout, seed 0, <= 12 pushes): **5/6 scenes fully graspable, 34/36 pins.**
+
+  | scene | pins (graspable at start) | result | pushes | sim time | max disturbance |
+  |---|---|---|---|---|---|
+  | 0 | 5 (1) | 5/5 | 2 | 48 s | 3.0 mm |
+  | 1 | 6 (1) | 6/6 | 3 | 54 s | 4.3 mm |
+  | 2 | 7 (0) | **5/7** (push limit) | 12 | 365 s | 60.4 mm |
+  | 3 | 5 (2) | 5/5 | 5 | 134 s | 15.2 mm |
+  | 4 | 6 (1) | 6/6 | 5 | 102 s | 20.5 mm |
+  | 5 | 7 (0) | 7/7 | 10 | 270 s | 44.7 mm |
+
+  Failure modes (scene 2, NOT tuned on): (a) the pushed pin shoves neighbours (51 / 60 mm in one push): keep-out only
+  protects the pusher's start; blind C3+ does not know pin-pin contact and the actual path leaves the planner's
+  straight line; (b) a "timeout" at 1.1 mm (yaw > 0.2 rad) counted as a failure; (c) pin 1 near x 0.61 failed 3x,
+  moving away from its targets (cause open). 40 s timeouts dominate the time (7 of 12 pushes in scene 2).
+- Next (on NEW tuning scenes, then re-run these 6): multi with the k nearest pins as FREE extras (model knows pin-pin
+  contact) + primary sampling + keep-out; done = position within tol (yaw only for graspability, re-checked by the
+  planner); shorter timeout on no progress.
 
 ### 2026-11-17 ~13:30 offline: wrist pin fit, runner --tool, C3+ on a steel pin (LCS plant) -> object cost must scale up
 - Offline only (ZED / robot used by another session; tests 1 BLAS thread, niced, <= 4 processes).
