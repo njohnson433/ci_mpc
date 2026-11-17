@@ -44,11 +44,25 @@ def main():
     ap.add_argument("--N", type=int, default=7)
     ap.add_argument("--item-mass", type=float, default=0.1)
     ap.add_argument("--verbose", type=int, default=0)
+    # pin sorting (2026-11-17): pushed object / pusher / tolerances as options (defaults = the 11-09 box test)
+    ap.add_argument("--obj", default="box", help="pushed object kind (objects.make_object), e.g. pin")
+    ap.add_argument("--obj-mass", type=float, default=0.05)
+    ap.add_argument("--start-yaw", type=float, default=0.0, help="pushed object start yaw [rad], like --goal's yaw")
+    ap.add_argument("--mu-ee", type=float, default=0.42)
+    ap.add_argument("--mu-ground", type=float, default=0.46)
+    ap.add_argument("--ee-radius", type=float, default=0.0088, help="pusher sphere radius (screwdriver shaft ~0.003)")
+    ap.add_argument("--pos-tol", type=float, default=0.005)
+    ap.add_argument("--ang-tol", type=float, default=0.05)
+    ap.add_argument("--z-push", type=float, default=0.031, help="pusher centre height for pushes [m] (31 mm = the box "
+                    "setup; a 10 mm pin needs ~5 mm or the pusher passes over it)")
+    ap.add_argument("--repos-height", type=float, default=0.1064)
     a = ap.parse_args()
-    pp = PlannerParams(m_obj=0.05, inertia=None, mu_ee=0.42, mu_ground=0.46, ee_radius=0.0088)
-    geom = ObjectGeometry(make_object("box", 0.05), 3)
+    if not a.items:
+        a.items = ""
+    pp = PlannerParams(m_obj=a.obj_mass, inertia=None, mu_ee=a.mu_ee, mu_ground=a.mu_ground, ee_radius=a.ee_radius)
+    geom = ObjectGeometry(make_object(a.obj, a.obj_mass), 3)
     items = []
-    for it in a.items.split(";"):
+    for it in (a.items.split(";") if a.items else []):
         k, v = it.split(":")
         ox, oy, oyaw = (float(z) for z in v.split(","))
         items.append((ObjectGeometry(make_object(k, a.item_mass), 3), ox, oy, np.radians(oyaw)))
@@ -56,13 +70,14 @@ def main():
     plant.extras = [g for g, *_ in items]
     ctrl = SamplingC3(geom, pp, C3Options(N=a.N, admm_iter=3, rho_scale=1.73),
                       ControllerParams(n_samples_c3=4, seed=a.seed, g_scale=0.1, radius_lim=(0.28, 0.78),
-                                       pos_tol=0.005, ang_tol=0.05))
+                                       pos_tol=a.pos_tol, ang_tol=a.ang_tol, z_push=a.z_push,
+                                       repos_height=a.repos_height))
     if a.mode == "multi":
         ctrl.set_extras(plant.extras)
     ctrl.reset_goal(np.array(a.goal[:2]), a.goal[2])
     x = np.zeros(NX + 13 * len(items))
     x[IPE] = [a.start[0] - 0.12, a.start[1], 0.10]
-    x[IQ] = quat_yaw(0.0)
+    x[IQ] = quat_yaw(a.start_yaw)
     x[IPO] = [a.start[0], a.start[1], geom.h]
     for b, (g, ox, oy, oyaw) in enumerate(items, start=1):
         sq, sp_, _, _ = body_slices(b)

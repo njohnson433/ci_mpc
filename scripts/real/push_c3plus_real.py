@@ -170,6 +170,11 @@ def parse_args():
                     help="yaml with joint_offsets_rad (src-5d kin_calib), or none")
     ap.add_argument("--ee-radius", type=float, default=PAD_HALF)
     ap.add_argument("--pusher-offset", type=float, default=TIP_Z - PAD_HALF - TCP_Z)
+    ap.add_argument("--tool", default="", help="tool_tip.yaml (tool_tip_calib.py / tool_tip_zed.py): pusher = the held "
+                    "tool (pin sorting: a screwdriver). Overrides --pusher-offset / --ee-radius with the calibrated 3D "
+                    "pusher centre (flange frame -> TCP frame) and shaft radius. Lower --z-floor / --table-guard with it.")
+    ap.add_argument("--z-push", type=float, default=-1.0, help="pusher centre height above the table for pushes [m]; "
+                    "< 0: clip(H / 2, ee_radius + 6 mm, 31 mm) (box rule)")
     # safety
     ap.add_argument("--max-speed", type=float, default=0.20, help="set-point speed limit [m/s]")
     ap.add_argument("--max-lag", type=float, default=0.04, help="abort if the pusher is this far from the set-point [m]")
@@ -219,7 +224,12 @@ def main():
     pc.OBJ_PARTS = [((0.0, 0.0), tuple(p0.size[:2]))]
 
     # ---- planner settings: Isaac defaults, real-robot adjustments, then --set
-    z_push = float(np.clip(H / 2, a.ee_radius + 0.006, 0.031))
+    if a.tool:                                   # shaft radius now (z_push rule, guards); centre later (needs the URDF)
+        a.ee_radius = float(yaml.safe_load(open(a.tool))["radius"])
+    z_push = float(np.clip(H / 2, a.ee_radius + 0.006, 0.031)) if a.z_push < 0 else a.z_push
+    if z_push < a.z_floor + 1e-9:
+        sys.exit(f"z_push {z_push * 1e3:.1f} mm <= --z-floor {a.z_floor * 1e3:.1f} mm: the floor clamp would hold the "
+                 f"pusher above its push height (lower --z-floor / --table-guard for the tool)")
     sets = PLANNER_DEFAULTS + [f"cp.yaw_symmetry={sym}", f"cp.z_push={z_push}", f"cp.repos_speed={a.repos_speed}",
                                f"cp.ws_lo=({region[0] - 0.05},{region[2] - 0.05})",
                                f"cp.ws_hi=({region[1] + 0.05},{region[3] + 0.05})"] + a.set
@@ -266,6 +276,20 @@ def main():
     if np.linalg.norm(d_ee.translation) > 1e-3 or np.linalg.norm(pin.log3(d_ee.rotation)) > 1e-2:
         sys.exit(f"EE profile {os.path.basename(a.ee_profile)} != {os.path.basename(a.urdf)} fr3_hand_tcp "
                  f"({np.round(d_ee.translation * 1e3, 1).tolist()} mm): every command would be off")
+
+    # pusher centre in the TCP (fr3_hand_tcp) frame: default on the TCP z axis (closed fingertips); --tool: the calibrated
+    # tool (flange-frame pusher centre -> TCP frame through the URDF's flange -> fr3_hand_tcp transform)
+    OFF = np.array([0.0, 0.0, a.pusher_offset])
+    if a.tool:
+        tl = yaml.safe_load(open(a.tool))
+        T_f_tcp = data.oMf[flange].actInv(data.oMf[fid])                 # tcp in flange (neutral q; fixed joints)
+        OFF = T_f_tcp.actInv(np.array(tl["pusher_centre_flange"], float))
+        a.ee_radius = float(tl["radius"])
+        print(f"push_c3plus_real: tool {a.tool}: pusher centre (TCP frame) {np.round(OFF * 1e3, 2).tolist()} mm, radius "
+              f"{a.ee_radius * 1e3:.2f} mm{'; ' + '; '.join(tl['warnings']) if tl.get('warnings') else ''}", flush=True)
+        if "LOWER BOUND" in str(tl.get("axial", "")):
+            print("push_c3plus_real: WARNING tool axial length is the wrist LOWER BOUND (run tool_tip_zed.py): the tip may "
+                  "be up to ~5 mm lower than modelled", flush=True)
 
     def fk(q, dq=None):
         if dq is None:
@@ -321,9 +345,9 @@ def main():
         Mt, Jv = fk(q + q_off, dq)
         Mn, _ = fk(q)
         R = Mt.rotation
-        p = Mt.translation + R[:, 2] * a.pusher_offset
+        p = Mt.translation + R @ OFF
         w = Jv[3:]
-        v = Jv[:3] + np.cross(w, R[:, 2] * a.pusher_offset)
+        v = Jv[:3] + np.cross(w, R @ OFF)
         return p, v, R, Mn.translation - Mt.translation, Mn.rotation @ R.T
 
     # the ACTIVE Desk end-effector profile, as the robot reports it (F_T_EE, EE mass), must be --ee-profile: the controller
@@ -409,7 +433,7 @@ def main():
                                 *(["-p", "viz:=true", "-p", f"viz_log:={os.path.join(a.out, 'perception_dash.jsonl')}"]
                                   if a.viz else []),
                                 *(["-p", "contact_push:=true", "-p", f"contact_r:={a.ee_radius}",
-                                   "-p", f"pusher_z:={TCP_Z + a.pusher_offset}"] if a.contact_push else []),
+                                   "-p", f"pusher_z:={TCP_Z + OFF[2]}"] if a.contact_push else []),
                                 # c3push_1146: half the ZED fits were the robot's own fingertips / hand leaking through the
                                 # mask (tracker FK without joint offsets, ~7 mm at the hand); the stale cube track got
                                 # re-selected onto the fingers and the planner chased them. Gate fits by top height and side
@@ -616,7 +640,7 @@ def main():
             s["sp"] = np.clip(s["sp"], lo, hi)
             vv_[leashed] = 0.0
         _, _, _, dp, dR = ee()
-        tcp_true = s["sp"] - R_des[:, 2] * a.pusher_offset
+        tcp_true = s["sp"] - R_des @ OFF
         tcp_cmd, R_cmd = tcp_true + dp, dR @ R_des
         m_ = MpcCommand()
         m_.header.stamp = node.get_clock().now().to_msg()
