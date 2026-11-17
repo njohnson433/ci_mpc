@@ -61,7 +61,8 @@ p.add_argument("--yaws", default="0,60", help="hand yaw offsets from home [deg]"
 p.add_argument("--zed-dwell", type=float, default=1.5, help="[s] still at each zedtip pose (ZED frames every 0.5 s)")
 p.add_argument("--pin-region", default="0.35,0.65,-0.35,0.35", help="pinscan: x0,x1,y0,y1 base [m]")
 p.add_argument("--scan-h", type=float, default=0.05, help="pinscan: tip height above the table [m]")
-p.add_argument("--grip-force", type=float, default=50.0)
+p.add_argument("--grip-force", type=float, default=70.0, help="[N] Franka Hand: 70 N continuous rating (user, tool_1336: "
+               "50 N may let the screwdriver move); > 70 warns, > 100 refused")
 p.add_argument("--settle", type=float, default=1.0)
 p.add_argument("--still", type=float, default=0.0005)
 p.add_argument("--hold", default="cartesian_impedance_controller")
@@ -304,6 +305,10 @@ def go(targets):
 
 # ------------------------------------------------------------------------------------------------------------- steps
 def step_grip():
+    if a.grip_force > 100:
+        abort(f"--grip-force {a.grip_force:.0f} N > 100 N: beyond what this script allows (hand: 70 N continuous)")
+    if a.grip_force > 70:
+        print(f"grip: WARNING {a.grip_force:.0f} N is above the hand's 70 N continuous rating", flush=True)
     rc, out = sh(["ros2", "action", "send_goal", "/franka_gripper/move", "franka_msgs/action/Move",
                   "{width: 0.08, speed: 0.05}"], 30)
     if rc != 0 or "SUCCEEDED" not in out:

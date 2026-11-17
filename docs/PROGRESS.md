@@ -5,6 +5,28 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-17 ~13:40 FIRST REAL tool session (tool_1336, run by the user): ZED length OK, wrist DEPTH too noisy
+- Grip: 50 N, finger opening 21.6 mm (handle dia). User: close harder so the tool cannot move -> default --grip-force 70
+  (Franka Hand continuous rating; > 70 warns, > 100 refused).
+- tipcal (wrist depth, 30 frames at home): **FAILED quality gates**: camera_1 vs camera_2 tip 46 mm apart, radius
+  11.75 mm (camera_1 15.4, camera_2 26.2), per-frame std up to 48 mm. Raw clouds: tool points run continuously from the
+  fingers to flange z ~0.28-0.29 m in both cameras (the tool is ~29 cm long, not the planned 23), but the shaft is smeared
+  SIDEWAYS: across-shaft std 6-11 mm even near the tip (a 6 mm shaft would give ~2 mm) = stereo foreground fattening on a
+  thin object; camera_2 also ~8 mm off camera_1 in x (camera_2 was already suspect in the box work).
+- zedtip (6 pairs, HD720 ~0.9-1.0 px/mm): **tip 0.287 m below the flange, pairs -8.35/-7.13/-7.06/-6.86/-7.07/-7.03 mm vs
+  the wrist end (0.294, a sparse noise run)**: flat after the first pair in capture order -> no tool creep during the
+  6 min of zedtip moves; consistent with the dense end of the wrist points (0.28-0.29). Slip between grasp and tipcal
+  cannot be checked (wrist value unreliable). NOTE the stored tip_flange = wrist LATERAL (unreliable) + ZED axial.
+- pinscan: ZED HD720 detection weak (head IoU 0.09; pin heads ~10 x 20 px at ~1 m; a touching pair fused, one pin
+  missed: 4 of ~5); wrist fit inconsistent (yaw 0 vs 90 view 1.9-10 mm; ZED vs wrist 2.6-12.7 mm). Wrist height map
+  (`tool_1336/pinscan/wrist_heightmap.png`): the bare table reads -2..+8 mm (cameras ~0.3 m away), so the 2.5-13 mm band
+  holds ~22k points mostly table noise; 10 mm pins barely separate. The synthetic selftest (0.08 mm) assumed far cleaner
+  depth than the Gemini delivers here.
+- Conclusion: wrist DEPTH cannot do either job at this range. Next: wrist COLOUR (dark heads / dark shaft on a white
+  table = strong contrast; 0.5-0.7 mm/px): tool axis from the two shaft silhouettes (plane per camera -> intersect),
+  pins by the CAD silhouette fit (pin_detect_zed machinery with a wrist camera) on the table plane (plane from many
+  averaged depth frames). Captures need the colour stream saved (not done in tool_1336).
+
 ### 2026-11-17 ~16:30 pin sorting session-1 scripts ready (robot not run): `mpc_free_space_session.sh tool ...`
 - New preset `tool` (additive: 1 case line + 1 block; CAMERA=3 = both Geminis with depth registered, GRIPPER=1, ZED
   capture HD720 every 0.5 s into <run>/zed + a copy of push_cams_real.yaml at capture time). Driver
