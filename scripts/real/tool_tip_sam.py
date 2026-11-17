@@ -69,8 +69,16 @@ def segment(pred, img, K, T_fc, pos_z, z_max, neg_px):
         val = sc + cover - 2 * negs - 0.5 * (m.mean() > 0.2)
         if best is None or val > best[0]:
             best = (val, m, float(sc), float(cover), float(negs))
-    return best[1], dict(score=best[2], cover=best[3], neg_hit=best[4], prompts=pts, labels=lab, box=box,
-                         img_dir=dirv)
+    # keep only the connected parts that contain a positive prompt (tool_1408: SAM's mask also held a pin on the table
+    # next to the tip, and its lowest pixel became camera_2's "tip" -> 33 mm ray gap)
+    import cv2
+    m = best[1].astype(np.uint8)
+    n_cc, lab_cc = cv2.connectedComponents(m, connectivity=8)
+    keep = {int(lab_cc[int(round(p[1])), int(round(p[0]))]) for p in pos
+            if 0 <= p[1] < m.shape[0] and 0 <= p[0] < m.shape[1]} - {0}
+    mask = np.isin(lab_cc, list(keep)) if keep else best[1]
+    return mask, dict(score=best[2], cover=best[3], neg_hit=best[4], prompts=pts, labels=lab, box=box, img_dir=dirv,
+                      n_components=int(n_cc - 1))
 
 
 def mask_axis(mask, K, T_fc, img_dir, z_from, step_px=1.0):
@@ -106,7 +114,13 @@ def mask_axis(mask, K, T_fc, img_dir, z_from, step_px=1.0):
     dv = Vt[0] if Vt[0] @ img_dir > 0 else -Vt[0]
     resid = float(np.sqrt(np.mean(((X - m) @ np.array([-dv[1], dv[0]])) ** 2)))
     i_end = int(np.argmax(s))
-    return dict(m=m, dir=dv, resid_px=resid, width_px=float(np.median(wid[shaft])), lowest_px=P[i_end], n_rows=int(shaft.sum()))
+    # shaft WIDTH from the narrow rows below the handle (tool_1408: a long handle filled the middle of the mask and the
+    # "radius" came out 15.6 mm = the handle): rows narrower than 0.6 x the top 30 % (handle) median width
+    top = srow <= srow.min() + 0.3 * np.ptp(srow)
+    narrow = wid < 0.6 * np.median(wid[top])
+    w_shaft = float(np.median(wid[narrow])) if narrow.sum() >= 8 else float(np.median(wid[shaft]))
+    return dict(m=m, dir=dv, resid_px=resid, width_px=w_shaft, lowest_px=P[i_end], n_rows=int(shaft.sum()),
+                n_shaft_rows=int(narrow.sum()))
 
 
 def main():

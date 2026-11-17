@@ -5,6 +5,18 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-17 ~14:15 tool_1408: gates REJECTED tipcal (no moves) - two SAM post-processing bugs, fixed offline
+- Run (hands-off Enter used, no hand in the images): SAM masks good (cover 1.00, centre lines 0.64 px), but rejected on
+  ray gap 33 mm + radius 15.6 mm. Causes: (1) camera_2's mask held a separate blob = a PIN on the table next to the tip;
+  its lowest pixel became the "tip" -> keep only the connected parts that contain a positive prompt; (2) this
+  screwdriver's long handle fills the middle of the mask -> "radius" = handle -> width from the narrow rows below the
+  handle (< 0.6 x the top-30 % median).
+- Re-solved offline on the saved frames: **ray gap 1.22 mm, radius 3.06 mm, axis 0.55 deg, tip 280.6 mm; depth end
+  283.5 mm -> gates pass**; safe length 293.5 mm (ZED earlier grasps 286-287: SAM ~6 mm short = blunt tip partly hidden,
+  or a different grasp; zedtip will tell).
+- Bug: abort -> tip_height -> safe_tip -> abort ... looped 22x with an ungated yaml (no motion). Fixed: the retreat
+  flag is set first and a retreat is only considered with a gated calibration.
+
 ### 2026-11-17 ~14:05 NEAR TABLE CONTACT in tool_1357 (my fault) -> safety length + calibration gates + hands-off Enter
 - User: "the tool tip almost touched the table at the end". Cause: tipcal ran right after the grasp with the USER'S HAND
   still on the tool (in both wrist images); SAM segmented hand + red handle, the lowest mask point was the hand ->

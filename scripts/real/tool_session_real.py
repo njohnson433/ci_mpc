@@ -274,9 +274,10 @@ def abort(msg):
     save_log()
     # never leave the arm parked low (tool_1357): one relaxed lift + home, unless this abort came from that retreat
     if not RETREATING["on"] and a.steps not in (["zedsolve"], ["gatecheck"]) and not a.dry_run:
-        try:
-            if st.get("q") is not None and tip_height(st["q"]) < 0.10:
-                RETREATING["on"] = True
+        RETREATING["on"] = True                               # set FIRST: tool_1408 looped (tip_height -> safe_tip ->
+        try:                                                  # abort -> tip_height ...) with an ungated calibration
+            if st.get("q") is not None and os.path.exists(TOOL) and yaml.safe_load(open(TOOL)).get("gates_passed") \
+                    and tip_height(st["q"]) < 0.10:
                 print("ABORT: tool tip below 10 cm: lifting 8 cm and going home first", flush=True)
                 retreat_home()
         except SystemExit:
