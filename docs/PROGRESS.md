@@ -5,6 +5,17 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-17 16:45 FIRST REAL C3+ PIN PUSH: reached (pinpush_1643, --pin-hint auto --goal-rel 0.03,0,0)
+- New (0568d68): `--pin-hint auto` (ZED stills -> pin_detect_zed -> declutter.plan_push picks pin + goal; with a goal given
+  the most isolated pin), rough hints snapped to the ZED pin (<= 4 cm), look move (pusher 6 cm over the pin) before the
+  wrist tracker. Fake end-to-end on zed_snap_1055: reached 19.5 s, true err 2.3 mm.
+- Real: 1 pin in the region (pinpush_1640/1642: auto = "nothing to push", 1/1 graspable: correct). pinpush_1643: look pose,
+  wrist track at once, C3+ reached 3 cm +x in 53.8 s, err 3.8 mm / 11.4 deg (camera). ZED before/after (independent):
+  (0.4243, 0.0409, 10 deg) -> (0.4537, 0.0407, -5 deg) = 29.4 mm moved, ~4.6 mm from the goal. f_ext max 10.4 N (p99 6.4),
+  pusher centre >= 6.1 mm above the table, track age median 40 ms (max 0.18 s), xy speed p95 7.4 / max 11.3 cm/s.
+- ZED pin detection over the whole region takes ~75 s (region + 6 cm > 2 min: --zed-margin default 0). Fake sweep / Isaac
+  pin batch stopped for the robot window (resumable: pin_sweep.py tune phase, V6 21/24 so far; pin_night_queue.sh).
+
 ### 2026-11-17 ~16:30 OVERNIGHT (user: sim overnight, report in the morning): fake sweep + Isaac pin batch
 - Fake baseline batch (V6, 5 directions, seed 0): +y 95.5 s, -y 38.9 s, +x 2.9 s, -x 18.7 s reached; diagonal (2.1, 2.1 cm)
   TIMEOUT 10.7 mm / 27.8 deg (seed 1 pending at the time of writing).
