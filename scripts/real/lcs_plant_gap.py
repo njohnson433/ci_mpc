@@ -74,17 +74,21 @@ def main():
     ap.add_argument("--plant-mu", type=float, default=-1.0)
     ap.add_argument("--plant-mass", type=float, default=-1.0)
     ap.add_argument("--plant-K", type=float, default=300.0)
+    ap.add_argument("--plant-pad", type=float, default=0.0, help="plant pusher = Franka fingertip pad, half width [m] "
+                    "(0.0152 from the CAD); the pad axis is fixed at the start of each push (the hand yaw does not follow the box)")
+    ap.add_argument("--plan-pad", type=float, default=0.0, help="planner pusher_half_width [m] (0 = sphere)")
     a = ap.parse_args()
     if not a.items:
         a.items = ""
-    pp = PlannerParams(m_obj=a.obj_mass, inertia=None, mu_ee=a.mu_ee, mu_ground=a.mu_ground, ee_radius=a.ee_radius)
+    pp = PlannerParams(m_obj=a.obj_mass, inertia=None, mu_ee=a.mu_ee, mu_ground=a.mu_ground, ee_radius=a.ee_radius,
+                       pusher_half_width=a.plan_pad)
     geom = ObjectGeometry(make_object(a.obj, a.obj_mass), 3)
     items = []
     for it in (a.items.split(";") if a.items else []):
         k, v = it.split(":")
         ox, oy, oyaw = (float(z) for z in v.split(","))
         items.append((ObjectGeometry(make_object(k, a.item_mass), 3), ox, oy, np.radians(oyaw)))
-    ppl = {**pp.__dict__, "dt": 0.01}
+    ppl = {**pp.__dict__, "dt": 0.01, "pusher_half_width": a.plant_pad}
     if a.plant_mu > 0:
         ppl["mu_ground"] = a.plant_mu
     if a.plant_mass > 0:
@@ -144,7 +148,14 @@ def main():
                 xs[IPO][:2] += rng.normal(0, a.noise, 2)
                 yq = yaw_of(xs[IQ]) + rng.normal(0, a.noise * 10)
                 xs[IQ] = quat_yaw(yq)
+            prev_mode = cmd.mode if cmd is not None else None
             cmd = ctrl.step(xs, t)
+            if a.plant_pad > 0 and cmd.mode == "c3" and prev_mode != "c3":
+                # the hand yaw is set once for the push (runner face_yaw): pad axis along the face nearest to the pusher now
+                from ci_mpc_planner.c3plus.lcs import quat_to_mat
+                _, _, n_ = geom_pl.nearest_to_sphere(x[IPE], quat_to_mat(x[IQ] / np.linalg.norm(x[IQ])), x[IPO])
+                nh = np.array([n_[0], n_[1]]); nh /= max(np.linalg.norm(nh), 1e-9)
+                plant.pad_axis = (-nh[1], nh[0])
             solve_ms.append((time.perf_counter() - ts) * 1e3)
             next_plan = t + 0.07
         pd, ff = interp(cmd, t)

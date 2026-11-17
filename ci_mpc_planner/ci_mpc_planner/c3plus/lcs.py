@@ -64,6 +64,15 @@ class PlannerParams:
     ground_support: str = "best"   # ObjectGeometry support points: best n_ground subset | corners | all (see there)
     n_obstacle: int = 2      # object-obstacle pairs (nearest obstacle discs) when LCSFactory.obstacles is set
     mu_obstacle: float = 0.46
+    # pusher as a PAD (src-eb, 2026-11-17): the real pusher is the closed Franka fingertips. franka_description collision
+    # boxes ("rubber tip with which to grasp"): 17.5 (hand x) x 15.2 (hand y) x 18.5 (z) mm per finger, centred 7.58 mm off
+    # the finger axis -> closed: ONE flat block 17.5 x 30.4 x 18.5 mm. The runner turns the hand so hand x is the pushed
+    # face's normal (push_c3plus.face_yaw): the cube is pushed by the flat 30.4 mm wide face, 8.75 mm in front of the
+    # pusher centre (= ee_radius). > 0: two contact spheres (radius ee_radius) at +- this half width along the pad axis;
+    # 0.0152 puts them at the edges of that flat face (flat-on-flat contact resists rotation with the real 15.2 mm arm;
+    # the rounded ends reach 8.8 mm further sideways than the real block). Pad axis: LCSFactory.pad_axis if set (fixed
+    # hand yaw), else along the nearest face (the runner's hand-yaw rule). 0 = one sphere (point contact, the original).
+    pusher_half_width: float = 0.0
 
 
 def obstacle_discs(spec: ObjectSpec, x: float, y: float, yaw: float, r_min: float = 0.012):
@@ -362,6 +371,7 @@ class LCSFactory:
         self.geom, self.pp = geom, pp
         self.obstacles = []          # [(centre_xy, r)] static obstacle discs (clutter-aware planning)
         self.extras = []             # [ObjectGeometry] more free objects (multi-object state, Push Anything)
+        self.pad_axis = None         # fixed horizontal pad axis (unit xy) for pusher_half_width > 0; None = along the face
 
     def geoms(self):
         return [self.geom] + list(self.extras)
@@ -383,7 +393,22 @@ class LCSFactory:
             dist, pt, n = g.nearest_to_sphere(x[IPE], Rs[b], ps[b])
             if best is None or dist < best[0]:
                 best = (dist, pt, n, b)
-        out.append((best[0] - pp.ee_radius, best[1], best[2], pp.mu_ee, "ee", "ee", best[3]))
+        if pp.pusher_half_width > 0:
+            # two spheres along the pad axis (a capsule); both always in the list (fixed LCS size: 2 pusher pairs)
+            b = best[3]
+            if self.pad_axis is not None:
+                ax = np.array([self.pad_axis[0], self.pad_axis[1], 0.0])
+            else:
+                nh = np.array([best[2][0], best[2][1], 0.0])
+                nn = np.linalg.norm(nh)
+                nh = nh / nn if nn > 1e-9 else np.array([1.0, 0.0, 0.0])
+                ax = np.array([-nh[1], nh[0], 0.0])           # along the face the pusher is nearest to
+            for sgn in (-1.0, 1.0):
+                c_ = x[IPE] + sgn * pp.pusher_half_width * ax
+                d_, pt_, n_ = gs[b].nearest_to_sphere(c_, Rs[b], ps[b])
+                out.append((d_ - pp.ee_radius, pt_, n_, pp.mu_ee, "ee", "ee", b))
+        else:
+            out.append((best[0] - pp.ee_radius, best[1], best[2], pp.mu_ee, "ee", "ee", best[3]))
         for b, g in enumerate(gs):
             for sp in g.ground_pts:
                 pw = ps[b] + Rs[b] @ sp

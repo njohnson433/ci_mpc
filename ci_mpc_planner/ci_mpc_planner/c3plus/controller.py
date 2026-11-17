@@ -158,6 +158,8 @@ class SamplingC3:
         self.geom, self.pp = geom, pp
         self.cp = cp or ControllerParams()
         self.c3o = c3o or C3Options()
+        if pp.pusher_half_width > 0 and tuple(self.c3o.final_idx) == (0, 1, 2, 3):
+            self.c3o.final_idx = tuple(range(8))         # two pusher pairs (pad), 4 cone edges each
         self.c3 = C3Plus(self.c3o)
         self.fac = LCSFactory(geom, pp)
         fpp = PlannerParams(**{**pp.__dict__, "dt": pp.dt / self.cp.roll_resolution})
