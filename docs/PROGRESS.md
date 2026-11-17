@@ -12,8 +12,9 @@ Read this before starting work (and before re-investigating something "new").
   L = L_min + 20 - 17 = 282 mm is WRONG: the hover was placed with the NOMINAL FK (flange 309.0 mm) while the calibrated
   FK (measured q + joint offsets, the frame of every tool estimate) gives 298.8 mm, and --table-z 10 mm is ~7 mm too
   high (wrist depth 2.0 / ZED check 3.8 mm). Consistent frame: **tool length 279.9 / 278.1 mm (table 2.0 / 3.8) ->
-  ZED 279.0 within +-1 mm; SAM +5.6..+7.4, wrist depth +5.9..+7.7 mm too long.** Stored in tool_1423/tipcal/
-  tool_tip.yaml as tipcheck_tip_z 0.279 (backup .bak_before_tipcheck).
+  ZED 279.0 within +-1 mm; SAM +5.6..+7.4, wrist depth +5.9..+7.7 mm too long.** Stored as tipcheck_tip_z
+  **0.2799** (table from this session's wrist depth; first stored 0.279 = the mean of both tables, which the viewer showed
+  as "ruler" and which looked like the ZED number: corrected, user caught it). The morning ZED table (3.8) is stale.
 - **Safety-relevant: every pose of the tool session was placed with the nominal model: ~10 mm lower than planned at low
   poses**, masked by the too-high --table-z (+7 mm). Fixed: planning in the calibrated frame (model joints = measured +
   joint offsets, command = model - offsets; clearance / retreat in the calibrated frame); tipcheck measures the table

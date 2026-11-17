@@ -35,10 +35,18 @@ def tool_geometry(path):
     t = yaml.safe_load(open(path))
     tip = np.array(t["tip_flange"], float)
     ax = np.array(t["axis_flange"], float)
-    label = "ZED" if t.get("zed_axial") else "SAM"
+    # label shows WHERE the drawn length comes from, and the other estimates next to it (user: an averaged value was
+    # shown as "ruler" and looked like the ZED number)
+    parts = []
+    if t.get("zed_axial"):
+        parts.append(f"ZED {tip[2] * 1000:.1f}")
+    if t.get("sam_tip_z"):
+        parts.append(f"SAM {float(t['sam_tip_z']) * 1000:.1f}")
+    label = "drawn: " + ("ZED" if t.get("zed_axial") else "SAM")
     if t.get("tipcheck_tip_z"):
         tip = tip + ax * ((float(t["tipcheck_tip_z"]) - tip[2]) / ax[2])
-        label = "ruler"
+        label = f"drawn: ruler {float(t['tipcheck_tip_z']) * 1000:.1f}"
+    label += " | " + ", ".join(parts)
     grip = np.array(t.get("axis_point_flange", [0.0, 0.0, 0.1009]), float)
     return grip, tip, float(t.get("radius", 0.003)), label
 
@@ -58,7 +66,7 @@ def main():
     he = {c["topic_name"]: np.array(c["T_ee_cam"], float) for c in yaml.safe_load(open(HANDEYE))["cameras"]}
     tool_path = a.tool or newest_tool()
     tool = tool_geometry(tool_path) if tool_path else None
-    print(f"gemini_view: tool overlay from {tool_path or '(none)'}" + (f" (tip length: {tool[3]}, {tool[1][2] * 1000:.1f} mm)" if tool else ""), flush=True)
+    print(f"gemini_view: tool overlay from {tool_path or '(none)'}" + (f" ({tool[3]} mm)" if tool else ""), flush=True)
 
     rclpy.init()
     node = Node("gemini_view")
@@ -99,7 +107,7 @@ def main():
                 r_px = max(2, int(r * st[k]["K"][0] / z[1]))
                 cv2.circle(c, tuple(int(v) for v in uv[1]), r_px, (0, 255, 255), 1)       # pusher radius at the tip
                 cv2.drawMarker(c, tuple(int(v) for v in uv[1]), (0, 0, 255), cv2.MARKER_CROSS, 14, 1)
-                cv2.putText(c, f"tool tip ({lab} {tip[2] * 1000:.1f} mm)", tuple(int(v) + 8 for v in uv[1]), 0, 0.45, (0, 0, 255), 1)
+                cv2.putText(c, f"tool tip [mm] {lab}", tuple(int(v) + 8 for v in uv[1]), 0, 0.42, (0, 0, 255), 1)
             dt = time.time() - st[k]["t0"]
             if dt > 2.0:
                 st[k]["fps"] = st[k]["n"] / dt
