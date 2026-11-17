@@ -58,18 +58,43 @@ def start_drivers(cfg, logdir):
     return pids
 
 
+def descendants(pid):
+    out, todo = [], [pid]
+    while todo:
+        q = todo.pop()
+        kids = subprocess.run(["ps", "-o", "pid=", "--ppid", str(q)], capture_output=True, text=True).stdout.split()
+        out += [int(k) for k in kids]
+        todo += [int(k) for k in kids]
+    return out
+
+
 def stop_drivers(pids):
+    """Stop the launch AND every process below it (the camera component_container). 2026-11-17: a leftover container
+    kept a camera open and the next session's drivers hung at start-up (0 frames, 'look' hovered blind)."""
+    allp = []
     for p in pids:
+        allp += [p.pid] + descendants(p.pid)
+    for q in allp:
         try:
-            os.killpg(p.pid, signal.SIGINT)
+            os.kill(q, signal.SIGINT)
         except ProcessLookupError:
             pass
-    t_end = time.time() + 8
-    for p in pids:
-        try:
-            p.wait(max(0.1, t_end - time.time()))
-        except subprocess.TimeoutExpired:
-            os.killpg(p.pid, signal.SIGKILL)
+    t_end = time.time() + 10
+    while time.time() < t_end and any(os.path.exists(f"/proc/{q}") for q in allp):
+        time.sleep(0.2)
+        for p in pids:
+            p.poll()
+    for q in allp:
+        if os.path.exists(f"/proc/{q}"):
+            try:
+                os.kill(q, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+    time.sleep(1.0)
+    left = subprocess.run(["bash", "-c", "ps -eo pid,cmd | grep -E '[c]omponent_container .*__ns:=/camera_|[o]rbbec_camera'"],
+                          capture_output=True, text=True).stdout.strip()
+    if left:
+        raise SystemExit(f"camera driver processes survived the stop:\n{left}")
 
 
 def record(node, n, timeout=25.0):

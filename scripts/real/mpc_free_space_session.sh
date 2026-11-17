@@ -226,6 +226,14 @@ PYEOF
     sleep 2
   done < "$LOG/gemini_serials.txt"
   CAM_PID=$(echo $CAM_PIDS | awk '{print $1}'); CAM2_PID=$(echo $CAM_PIDS | awk '{print $2}')
+  # 2026-11-17 (tool_1458): a leftover camera driver held the devices, the new drivers hung at start-up (no frames) and
+  # the look step hovered blind -> require frames from every started camera before any robot step
+  for NAME in $(cut -d' ' -f1 "$LOG/gemini_serials.txt"); do
+    timeout 20 ros2 topic echo --once "/$NAME/depth/camera_info" > /dev/null 2>&1 \
+      || { echo "wrist camera $NAME: no frames after 20 s (driver hung? another camera driver still running?"
+           echo "  check: ps -eo pid,cmd | grep component_container) - stopping before any robot step"; exit 1; }
+  done
+  echo "--- wrist Geminis streaming"
 elif [ -n "$CAMERA" ]; then
   source ~/orbbec_ws/install/local_setup.bash
   echo "--- camera: orbbec_camera gemini_301_series (Gemini 305), log $LOG/camera.log"

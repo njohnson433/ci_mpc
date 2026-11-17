@@ -776,6 +776,9 @@ def raw_wrist(n_depth=30, n_col=5):
         out[k] = dict(depth=np.array(deps, np.uint16), color=np.array(cols, np.uint8),
                       K=np.array([ci.k[0], ci.k[4], ci.k[2], ci.k[5]]) if ci is not None else np.zeros(4))
         print(f"look: {k}: {len(deps)} depth + {len(cols)} colour frames", flush=True)
+    if all(len(v["depth"]) == 0 for v in out.values()):
+        abort("no wrist camera frames: the Gemini drivers are not streaming (another camera driver still running? "
+              "check `ps -eo pid,cmd | grep component_container`) - lifting and going home")
     return out
 
 
