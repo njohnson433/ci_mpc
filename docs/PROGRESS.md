@@ -5,6 +5,16 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-17 ~10:05 real push error sources: default height 3/3, perception in contact + planner model (src-eb)
+- Runs (new ZED pose bc992af, goal_rel (0, +10 cm, 0), Dhalf): default height, both Geminis (`--wrist-cams camera_1,camera_2`): c3push_0953 OK 37.4 s / 3.9 mm, 0955 OK 48.8 s / 4.1 mm, 0956 OK 23.0 s / 4.6 mm. **3/3** vs 0942 (repos_height 0.075, camera_1) 0/1. **Don't adopt repos_height 0.075 on the real robot**: repos 2.1 s, but the gain per push dropped to 0.2 mm (default runs: 1.5-4.8 mm). No camera_2 stall in 3 runs (only a 0.5 s device-lock wait at start-up, harmless).
+- New `scripts/real/analyze_c3push.py RUN...` (offline; needs `PYTHONPATH=~/.local/ros_numpy1` for matplotlib): per run analysis/{timeline,topview,perception,model,contact}.png + metrics.json; older runs without dash.jsonl are aligned by matching ZED fits to the track.
+- **Solver: not the cause.** 0 QP failures in 6 runs; solve median 103-113 ms in the failed run as well.
+- **Perception in contact: main error source.** ZED alone is good (static spread <= 1.3 mm, box 44-54 mm). While pushing, only 12-35 % of ZED fits near the pusher pass the gates (pusher/arm points merge in: long side 60-140 mm -> `size` / `top+size` rejects). The estimate changes in only 33-46 % of samples while pushing (0942: frozen 27 of 35 s), track age 1-4 s, then jumps. Pusher-box gap in contact swings +30 mm .. -15 mm.
+- **Planner model: the cube outruns the pusher.** Median over 0.225 s (3 knots) in c3 plans: planned cube 13 / 16 / 31 mm vs planned pusher 6.6 / 7.4 / 11.4 mm (0942 / 0953 / 0956); the real pusher moved 4.9-5.9 mm. Observed cube motion along the plan (accepted ZED fits) = 1-22 % of the planned motion. Quasi-static pushing cannot move the cube farther than the pusher -> check the LCS friction / complementarity in the plan rollouts. Systematic, also in the successful runs.
+- **Wrist cameras**: cube at rest, camera_1 is +5..6 mm (x) off the ZED in every run (old and new ZED pose) -> wrist hand-eye offset; the fused track sat 4.7 mm off the raw ZED fit before the first push (0942). camera_2: scatter 23-32 mm, 11 mm off.
+- **Force**: |f_xy| 1.6-2.4 N median in free air vs 2.2-3.4 N while pushing; a 50 g cube needs ~0.25 N -> the force estimate cannot detect contact. The script's force-based contact metrics are low-trust.
+- Next: (1) remove pusher/arm points before the box fit (pusher pose known) so contact fits are not size-rejected; (2) find why the plan's cube outruns the pusher; (3) wrist hand-eye vs the new ZED pose, camera_2 out of fusion until its scatter is explained.
+
 ### 2026-11-17 ~09:45 first real run with repos_height 0.075 (src-eb, offline analysis of c3push_0942)
 - Run: c3push_0942 (session_20261117_094215), goal_rel (0, +10 cm, 0), `--set cp.repos_height=0.075`, Dhalf gains, camera_1 only, new ZED pose (bc992af). **0/1: TIMEOUT 90 s, final err 8.5 mm / 8.5 deg** (min 8.3 mm at the end, still converging).
 - Same goal yesterday at the default height 0.1064: c3push_1319/1408/1410/1411 **4/4** in 60/44/10/75 s.
