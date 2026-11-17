@@ -1031,7 +1031,8 @@ def main():
                     cmd = dict(mode="hold", t=np.array([now()]), p=xs[IPE][None].copy(), f=np.zeros((1, 3)))
                 pool.submit(w_reset_goal, *goals[gi]).result()
                 t_goal0, last_solve = now(), None
-                clutter0 = clutter_poses() if a.reset_per_goal else clutter0
+                # declutter: the clutter list is re-ordered when the target pin changes -> new reference per push
+                clutter0 = clutter_poses() if (a.reset_per_goal or a.declutter) else clutter0
                 next_solve = now()
             elif held:
                 pass                             # retreating: keep the retreat plan, drop this solve
