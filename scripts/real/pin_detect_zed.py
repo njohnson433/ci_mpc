@@ -51,6 +51,17 @@ class Cam:
         return self.T[:3, 3] + s[:, None] * d
 
 
+def roi_from_region(cam, region, table_z, shape, margin_px=40):
+    """Pixel box (u0, v0, u1, v1) around the projection of the table region x0, x1, y0, y1 [m] (pins up to 15 mm tall)."""
+    x0, x1, y0, y1 = region
+    P = np.array([[x, y, z] for x in (x0, x1) for y in (y0, y1) for z in (table_z, table_z + 0.015)])
+    uv = cam.project(P)
+    h, w = shape
+    u0, v0 = np.floor(uv.min(0) - margin_px).astype(int)
+    u1, v1 = np.ceil(uv.max(0) + margin_px).astype(int)
+    return [int(max(0, u0)), int(max(0, v0)), int(min(w, u1)), int(min(h, v1))]
+
+
 def box_corners(pose, part, table_z):
     (cx, cy), (hx, hy, hz) = part
     x, y, yaw = pose
@@ -108,6 +119,10 @@ def detect(img, cam, table_z, roi, dark_v=75, table_dv=28, verbose=True):
         hm2, _ = render(cam, [(mu[0], mu[1], math.pi / 2)], table_z, D.shape, off)
         a_head = 0.5 * (hm.sum() + hm2.sum())
         k = max(1, int(round(len(uu) / a_head)))
+        if k > 8:                                       # far bigger than a pin cluster blob: tool / arm / cable, skip
+            if verbose:
+                print(f"dark comp {i}: {len(uu)} px = {k} heads: not pins, skipped")
+            continue
         if k == 1:
             cents = [mu]
         else:
@@ -168,9 +183,11 @@ def main():
     ap.add_argument("--table-z", type=float, default=0.0032, help="table top, base z [m] (tracker table_z)")
     ap.add_argument("--roi", default="1550,1000,2100,1242", help="u0,v0,u1,v1 pixels (later: from the reach area)")
     ap.add_argument("--out", default="")
+    ap.add_argument("--cams", default=CAMS_YAML, help="camera yaml with the ZED pose VALID AT CAPTURE TIME (the ZED gets "
+                    "moved + recalibrated: an old frame with today's pose puts every pin cm off)")
     a = ap.parse_args()
     img = cv2.imread(a.img)
-    cam = Cam(a.calib)
+    cam = Cam(a.calib, a.cams)
     roi = [int(v) for v in a.roi.split(",")]
     poses, st, _ = detect(img, cam, a.table_z, roi)
     for i, p in enumerate(poses):

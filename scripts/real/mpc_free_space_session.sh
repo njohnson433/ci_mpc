@@ -51,6 +51,13 @@
 #                   c3push --mode hold                (start-up guard, pusher to the start pose above the box, lift)
 #           then:   c3push --object box:0.10x0.10x0.06 --mass 0.05 --goal-rel 0.08,0.05,30   (base-frame dx,dy,dyaw deg)
 #           results ~/ci_mpc_runs/real/mpc_free/c3push_<HHMM>/ (summary.json, traj.npz, rec.npy, perception.log)
+#   tool    pin sorting session 1, no pushing (tool_session_real.py; both wrist Geminis with depth, ZED capture HD720,
+#           gripper): steps in order, e.g.  tool grip tipcal zedtip pinscan
+#             grip     gripper opens, you insert the screwdriver (shaft straight down), Enter, grasp 50 N
+#             tipcal   wrist-camera tool calibration at home (axis, lateral offset, radius; length = lower bound)
+#             zedtip   3 spots x 2 hand yaws in front of the ZED, tip 6 cm up, then raised 8 cm; solved after the session
+#             pinscan  ZED pin detection, hand over the cluster (tip 5 cm up), wrist depth fit, ZED vs wrist per pin
+#           Check the plan first, no robot:  python3 scripts/real/tool_session_real.py zedtip pinscan --out /tmp/x --dry-run
 #   e.g. mpc_free_space_session.sh all --step 0.08 --path-speed 0.08
 #        mpc_free_space_session.sh armid --axes x,z --freqs 0.5,2
 #        mpc_free_space_session.sh armid --chirp-axes z   (+ a 2-6 Hz z chirp, 10 s; arm_model_fit.py scores it)
@@ -74,6 +81,7 @@ case "$PRESET" in
   push) DRIVER=push; CAMERA=1; GRIPPER=1 ;;
   c3push) DRIVER=c3push; GRIPPER=1; ZEDPUB=1; case "${GEMINI_DEPTH:-0}" in 1|only) CAMERA=3 ;; esac
           PARAMS=${PARAMS:-$(cd "$(dirname "$0")" && pwd)/controller_configs/real_robot_controllers_push.yaml} ;;
+  tool) DRIVER=tool; CAMERA=3; GRIPPER=1 ;;
   *) sed -n 2,20p "$0"; exit 1 ;;
 esac
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -274,6 +282,24 @@ if [ "$PRESET" = c3push ]; then
   grep -q "zed_publisher: ZED" "$LOG/zed.log" || { echo "ZED publisher did not start:"; tail -5 "$LOG/zed.log"; exit 1; }
   echo "--- 4. push_c3plus_real.py $* -> $D"
   python3 -u "$HERE/push_c3plus_real.py" --out "$D" "$@" 2>&1 | tee -i "$LOG/c3push.out"
+  exit
+fi
+if [ "$PRESET" = tool ]; then  # pin sorting session 1 (tool_session_real.py): grip / tipcal / zedtip / pinscan, no pushing
+  mkdir -p "$D"; ZED_PIDFILE=$D/zed.pid
+  echo "--- ZED capture (HD720 = its calibration resolution, every 0.5 s) -> $D/zed, log $LOG/zed.log"
+  sg zed -c "env -u PYTHONPATH python3 -u $HERE/zed_capture.py --out $D/zed --resolution HD720 --pidfile $ZED_PIDFILE" > "$LOG/zed.log" 2>&1 &
+  for _ in $(seq 20); do [ -f "$D/zed/zed_0000.png" ] && break; sleep 0.5; done
+  [ -f "$D/zed/zed_0000.png" ] || { echo "no ZED frame after 10 s:"; tail -5 "$LOG/zed.log"; exit 1; }
+  cp "$HERE/../../ci_mpc_perception/config/push_cams_real.yaml" "$D/push_cams_real_at_capture.yaml"
+  echo "--- 4. tool_session_real.py $* -> $D"
+  python3 -u "$HERE/tool_session_real.py" "$@" --out "$D" 2>&1 | tee -i "$LOG/tool.out"
+  kill -INT "$(cat "$ZED_PIDFILE")" 2>/dev/null
+  for _ in $(seq 20); do [ -f "$D/zed/frames.json" ] && break; sleep 0.5; done
+  ZED_PIDFILE=
+  if echo " $* " | grep -q " zedtip "; then
+    cleanup   # robot off before the offline solve
+    python3 -u "$HERE/tool_session_real.py" zedsolve --out "$D" 2>&1 | tee -i "$LOG/tool_zedsolve.out"
+  fi
   exit
 fi
 if [ "$PRESET" = ringtest ]; then

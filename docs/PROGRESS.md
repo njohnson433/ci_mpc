@@ -5,6 +5,29 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-17 ~16:30 pin sorting session-1 scripts ready (robot not run): `mpc_free_space_session.sh tool ...`
+- New preset `tool` (additive: 1 case line + 1 block; CAMERA=3 = both Geminis with depth registered, GRIPPER=1, ZED
+  capture HD720 every 0.5 s into <run>/zed + a copy of push_cams_real.yaml at capture time). Driver
+  `scripts/real/tool_session_real.py`, steps in order: `tool grip tipcal zedtip pinscan`
+  - grip: open, you insert the screwdriver (shaft straight down), Enter, grasp 50 N, width check;
+  - tipcal: tool_tip_calib.py --live at home (tip ~0.37 m above the table);
+  - zedtip: 3 sites x 2 hand yaws, tip 6 cm above the table, then raised 8 cm (pose + wall time logged); after the
+    session (robot off) `zedsolve` pairs ZED frames by wall time -> tool_tip_zed.py -> tool_tip.yaml updated;
+  - pinscan: pin_detect_zed on the newest ZED frame (ROI from --pin-region via new `roi_from_region`; dark blobs > 8
+    heads skipped = tool / arm) -> hand over the cluster, tip 5 cm up, yaw 0 and 90, wrist depth -> mask_tool ->
+    table z from the wrist cloud -> pin_fit -> ZED vs wrist per pin (+ wrist yaw-0 vs yaw-90 consistency).
+  Joint-space moves only (joint_calib_real.py's move_to_start + move_monitor machinery, copied), every chain checked
+  before moving: pik.check (joint margin >= 0.25 rad, TCP / fingertips / cameras >= 15 cm) + tool tip >= 4 cm along
+  the joint-linear moves.
+- Checked offline: `--dry-run` OK for all zedtip poses (margin 0.44 rad, hand 16 cm, tip 6.0 cm; tips at ZED pixel
+  (714-865, 477-522), 0.87-0.97 m, ~1.0 px/mm at HD720) and pinscan over 5 cluster spots (hand exactly 15 cm = at the
+  limit: a shorter real tool makes the check abort before moving). zedsolve end-to-end on a fake run (synthetic HD720
+  frames at the real ZED pose): +3.21 mm vs true +4.0 mm beyond the wrist end (2 pairs, no calibration error).
+- **ZED moved + recalibrated again by another session (d8b2f2a)**: zed_snap_1055 must use the pose at capture time
+  (saved as `push_cams_real_at_capture.yaml` next to it; `pin_detect_zed.py --cams`); with today's pose the same image
+  gave 7 pins 6 cm off. With its own pose: unchanged 5/5.
+- Robot NOT run (ZED / robot in use by another session). Before the session: robot free, no heavy local jobs.
+
 ### 2026-11-17 ~15:00 closed-loop declutter on the LCS plant: 5/5 with neighbours as sampler keep-out
 - `mujoco_push/diag/declutter_lcs_test.py`: all zed_snap_1055 pins are free 22.6 g bodies; loop = declutter.plan_push
   on the current poses -> C3+ (Q x100, z_push 5 mm, r 3 mm, mu_ee 0.2) pushes the chosen pin -> replan.
