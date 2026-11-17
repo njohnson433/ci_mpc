@@ -19,7 +19,18 @@ Planner-only (60 clusters, exact pushes, 4 mm - started before the default chang
 hybrid+sep 58/60, 2.86; centroid+sep 55/60, 3.56. Mechanisms: the capped separation reward (user) is the big win (fewer
 pushes, less shoving: targets move away from all neighbours instead of the shortest valid push); fixing the outermost
 pin first (centroid) gets stuck in dense 7-pin clusters. Validation on NEW clusters (seeds 500-505,
-`~/ci_mpc_runs/pin_lcs/heldout2`): greedy vs hybrid+sep running; default stays greedy until then.
+`~/ci_mpc_runs/pin_lcs/heldout2`) - **hybrid+sep does NOT hold up, default stays greedy**:
+
+| rule (new clusters) | sorted | pins | pushes | sim time | max shove per cluster [mm] |
+|---|---|---|---|---|---|
+| greedy | **6/6** | **38/38** | 37 | **811 s** | 68 / 10 / 0 / 84 / 102 / 53 |
+| hybrid + separation | 5/6 | 36/38 | 42 | 1125 s | 68 / 7 / 68 / 3 / 57 / 14 |
+
+Mechanism (scene 4 failure): the separation reward picks LONGER pushes (to 7-10 cm targets) that C3+ does not finish:
+5 of the last 7 pushes timed out 36-59 mm short, pins stalled. Less shoving in 4 of 6 clusters, but coverage + time
+lost. Both 12 clusters together: greedy 12/12, hybrid+sep 11/12. Next idea: separation reward with a push-length cap
+(or smaller w_sep / r_cap) - only after the C3+ tuning, since the failure is C3+ execution of long pushes.
+C3+ robust tuning launched 21:58 (`~/ci_mpc_runs/pin_tune`, 16 workers, lam 10 x 16 episodes, 30 gens, 96 held-out).
 
 ### 2026-11-17 ~21:00 declutter: 8 mm grasp margin DEFAULT, selection rules, sim fit, robust tuning harness (src-e2)
 - **Grasp margin 4 -> 8 mm default** (user): free space required around the finger footprints (per side of the head:
