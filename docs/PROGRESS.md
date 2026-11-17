@@ -5,6 +5,14 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-17 ~09:45 first real run with repos_height 0.075 (src-eb, offline analysis of c3push_0942)
+- Run: c3push_0942 (session_20261117_094215), goal_rel (0, +10 cm, 0), `--set cp.repos_height=0.075`, Dhalf gains, camera_1 only, new ZED pose (bc992af). **0/1: TIMEOUT 90 s, final err 8.5 mm / 8.5 deg** (min 8.3 mm at the end, still converging).
+- Same goal yesterday at the default height 0.1064: c3push_1319/1408/1410/1411 **4/4** in 60/44/10/75 s.
+- The lever did what it should mechanically: per-repos peak z 0.075 (setpoint 0.075; the few 0.10-0.11 peaks are camera-view retreats); repos 2.1 s vs 3.9-4.1 s yesterday; 20 repos in 90 s vs 7-11. Repos did not disturb the cube (median err change per repos -0.8 mm).
+- What failed: pushes made less progress. Median err change per c3 push -0.3 mm vs -5.1 (1408) / -1.2 (1411); err sat at 25-45 mm from 35 to 95 s. Contact was not missing (|f_xy|>2 N in 68% of c3 samples vs 59-62%).
+- Confounds: n=1, and the ZED pose changed this morning (+8.8 cm x, ~3 deg). Table check OK (z 3.8 mm, tilt 0.56 deg, rms 0.8 mm); tracker size [47, 54] mm. Three 1 s track-age retreats.
+- Next: 1-2 runs at the default height under the new calibration to separate calibration from height, then alternate default / 0.075 on the same goal. Do not adopt 0.075 on the real robot yet.
+
 ### 2026-11-17 ~09:30 ZED re-calibrated after it was moved (src-59, zedcal x3)
 - Result: ZED pose from zedcal_0918 / 0923 / 0927 (HD720, 3 board placements), reprojection 0.39 px, hold-out in-plane
   bias 0.8 / 0.8 / 3.2 mm. The 3.2 mm is the placement at y +0.21, at the edge of the planned views (only 6 candidate
