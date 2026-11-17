@@ -17,6 +17,9 @@ Steps (one or several, in order: e.g. `tool grip tipcal zedtip pinscan`):
            pin -> <run>/pinscan/pinscan.json
   tipcheck hover the tip --check-h (20 mm) above the table at --check-xy using the SHORTEST length estimate; you read
            the tip-table gap with a ruler and type it -> measured length (ground truth for SAM / depth / ZED)
+  look     hover over the pin cluster (ZED detection or --look-xy) with the tip --look-h above the table, record
+           wrist depth (30 frames) + colour (5) per camera to <run>/look/, hold until Enter (watch gemini_live.sh),
+           then lift + home. With the tool already in the gripper: `tool look --tool <earlier run>/tipcal/tool_tip.yaml`
   zedcheck the first zedtip site again at the END (slip check: zedsolve compares its tip length with zedtip's)
   gatecheck (offline) re-run the tipcal quality gates on <out>/tipcal
   zedsolve (offline, after the ZED capture stopped) pair + solve the zedtip captures (+ the zedcheck pair separately)
@@ -52,7 +55,7 @@ MTS = "move_to_start_example_controller"
 FINGER_END = 0.1129 + 0.003                                  # closed fingertips, flange z [m]
 
 p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-p.add_argument("steps", nargs="+", choices=["grip", "tipcal", "zedtip", "pinscan", "zedcheck", "tipcheck", "zedsolve",
+p.add_argument("steps", nargs="+", choices=["grip", "tipcal", "zedtip", "pinscan", "zedcheck", "tipcheck", "look", "zedsolve",
                                                 "gatecheck"])
 p.add_argument("--out", required=True, help="run dir (the session's <run>; ZED frames in <out>/zed)")
 p.add_argument("--dry-run", action="store_true")
@@ -73,6 +76,11 @@ p.add_argument("--sam-python", default=os.path.expanduser("~/venvs/sam/bin/pytho
 p.add_argument("--check-xy", default="0.50,0.0", help="tipcheck: hover spot x,y [m] (put the ruler there)")
 p.add_argument("--check-h", type=float, default=0.020, help="tipcheck: tip height above the table by the SHORTEST "
                "length estimate [m]")
+p.add_argument("--look-xy", default="", help="look: x,y of the spot to look at [m] (default: the ZED pin cluster centre)")
+p.add_argument("--look-h", type=float, default=0.06, help="look: tip height above the table [m]")
+p.add_argument("--look-yaw", type=float, default=0.0, help="look: hand yaw from home [deg]")
+p.add_argument("--look-shift", type=float, default=0.0, help="look: move the hand this far [m] towards -x of the hand "
+               "yaw so the tool is not over the cluster (the cameras still see it)")
 p.add_argument("--zed-dwell", type=float, default=1.5, help="[s] still at each zedtip pose (ZED frames every 0.5 s)")
 p.add_argument("--pin-region", default="0.35,0.65,-0.35,0.35", help="pinscan: x0,x1,y0,y1 base [m]")
 p.add_argument("--scan-h", type=float, default=0.05, help="pinscan: tip height above the table [m]")
@@ -233,6 +241,14 @@ if a.dry_run:
                       f"{'OK' if okr else 'FAIL'}")
                 ok = ok and okr
             print(f"pinscan over ({cx:.2f}, {cy:.2f}): {'OK' if ok else 'FAIL'}")
+    if "look" in a.steps:
+        c = np.array([float(v) for v in (a.look_xy or "0.50,0.25").split(",")])
+        yaw = math.radians(a.look_yaw)
+        xy = c - a.look_shift * np.array([math.cos(yaw), math.sin(yaw)])
+        pf, Rf = flange_for_tip(xy, a.look_h, a.look_yaw)
+        ok, qs = plan_check([("look", pf, Rf)], pik.Q_HOME)
+        okr, _ = plan_check([("lift", pf + np.array([0, 0, 0.08]), Rf), ("home", P_HOME, R_HOME)], qs[0], relaxed=True)
+        print(f"look plan over ({c[0]:.2f}, {c[1]:.2f}), shift {a.look_shift:.2f}: {'OK' if ok and okr else 'FAIL'}")
     if "tipcheck" in a.steps and os.path.exists(TOOL):
         est = length_estimates()
         L_min, L_max = min(est.values()), max(est.values())
@@ -718,6 +734,79 @@ def wrist_color(k, n=5):
     return np.median(np.stack(got), 0).astype(np.uint8) if got else None
 
 
+def raw_wrist(n_depth=30, n_col=5):
+    """Fresh raw frames per wrist camera: depth (uint16 mm) and colour (BGR) + K, for offline analysis."""
+    out = {}
+    for k, c in wrist.items():
+        deps, cols, t_req = [], [], time.monotonic()
+        last_d = last_c = None
+        t_end = time.monotonic() + 8.0
+        while (len(deps) < n_depth or len(cols) < n_col) and time.monotonic() < t_end:
+            m = c["msg"]
+            if m is not None and c["t"] > t_req and m is not last_d and len(deps) < n_depth:
+                last_d = m
+                deps.append(np.frombuffer(bytes(m.data), np.uint16).reshape(m.height, m.width).copy())
+            mc = c["col"]
+            if mc is not None and c["tc"] > t_req and mc is not last_c and len(cols) < n_col:
+                last_c = mc
+                im = np.frombuffer(bytes(mc.data), np.uint8).reshape(mc.height, mc.step)[:, :mc.width * 3]
+                im = im.reshape(mc.height, mc.width, 3)
+                cols.append(im[:, :, ::-1].copy() if mc.encoding == "rgb8" else im.copy())
+            time.sleep(0.02)
+        ci = c["info"]
+        out[k] = dict(depth=np.array(deps, np.uint16), color=np.array(cols, np.uint8),
+                      K=np.array([ci.k[0], ci.k[4], ci.k[2], ci.k[5]]) if ci is not None else np.zeros(4))
+        print(f"look: {k}: {len(deps)} depth + {len(cols)} colour frames", flush=True)
+    return out
+
+
+def zed_cluster():
+    """Pin cluster centre from the newest ZED frame (pin_detect_zed), or None."""
+    import cv2
+    import pin_detect_zed as PD
+    zdir = os.path.join(a.out, "zed")
+    imgs = sorted(f for f in os.listdir(zdir) if f.startswith("zed_") and f.endswith(".png")) if os.path.isdir(zdir) else []
+    if not imgs:
+        return None, []
+    img = cv2.imread(os.path.join(zdir, imgs[-1]))
+    cam = PD.Cam(os.path.join(zdir, "zed_calib.json"))
+    x0, x1, y0, y1 = [float(v) for v in a.pin_region.split(",")]
+    roi = PD.roi_from_region(cam, (x0, x1, y0, y1), a.table_z, img.shape[:2])
+    poses, _, _ = PD.detect(img, cam, a.table_z, roi, verbose=False)
+    poses = [p for p in poses if x0 <= p[0] <= x1 and y0 <= p[1] <= y1]
+    return (np.mean([p[:2] for p in poses], 0) if poses else None), poses
+
+
+def step_look():
+    """Hover over the pins and record what the wrist cameras see (user: can the depth map show the pin contours)."""
+    from tool_tip_calib import load_cams
+    if a.look_xy:
+        c = np.array([float(v) for v in a.look_xy.split(",")])
+    else:
+        c, poses = zed_cluster()
+        if c is None:
+            abort("look: the ZED found no pins: give --look-xy x,y")
+        print(f"look: ZED found {len(poses)} pins, cluster centre ({c[0]:.3f}, {c[1]:.3f})", flush=True)
+    yaw = math.radians(a.look_yaw)
+    xy = c - a.look_shift * np.array([math.cos(yaw), math.sin(yaw)])
+    pf, Rf = flange_for_tip(xy, a.look_h, a.look_yaw)
+    d = os.path.join(a.out, "look")
+    os.makedirs(d, exist_ok=True)
+    for n, q in go([("look", pf, Rf)]):
+        T_bf = T_flange(q)
+        frames = raw_wrist()
+        he = load_cams(HANDEYE)
+        np.savez_compressed(os.path.join(d, f"look_{time.strftime('%H%M%S')}.npz"), q=q, T_bf=T_bf, cluster=c,
+                            tip_safe=safe_tip(), **{f"{k}_{f}": v[f] for k, v in frames.items() for f in v},
+                            **{f"{k}_T": T_bf @ he[k] for k in frames})
+        print(f"\n>>> Looking at ({c[0]:.3f}, {c[1]:.3f}), tip ~{a.look_h * 100:.0f} cm above the table (+ up to "
+              f"{(safe_tip()[2] - tool_tip()[0][2]) * 1000:.0f} mm safety margin). Frames saved in {d}.\n"
+              f">>> Watch it live: scripts/real/gemini_live.sh (2nd terminal). Press Enter to lift and go home.",
+              flush=True)
+        input()
+    retreat_home()
+
+
 def step_pinscan():
     import cv2
     import pin_detect_zed as PD
@@ -815,7 +904,7 @@ if a.steps not in (["zedsolve"], ["gatecheck"]):
 for s_ in a.steps:
     print(f"=== {s_}", flush=True)
     {"grip": step_grip, "tipcal": step_tipcal, "zedtip": step_zedtip, "pinscan": step_pinscan,
-     "zedcheck": step_zedcheck, "tipcheck": step_tipcheck, "zedsolve": step_zedsolve,
+     "zedcheck": step_zedcheck, "tipcheck": step_tipcheck, "look": step_look, "zedsolve": step_zedsolve,
      "gatecheck": lambda: (log.setdefault("tipcal", {}), gate_tipcal(os.path.join(a.out, "tipcal"),
                                                                       os.path.join(a.out, "tipcal", "tool_frames.npz")))}[s_]()
     save_log()
