@@ -5,6 +5,16 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-17 ~16:30 OVERNIGHT (user: sim overnight, report in the morning): fake sweep + Isaac pin batch
+- Fake baseline batch (V6, 5 directions, seed 0): +y 95.5 s, -y 38.9 s, +x 2.9 s, -x 18.7 s reached; diagonal (2.1, 2.1 cm)
+  TIMEOUT 10.7 mm / 27.8 deg (seed 1 pending at the time of writing).
+- Running: `~/ci_mpc_runs/pin_sweep/` (pin_sweep.py: 8 configs x 24 tuning scenes, then V6 + top-2 on 24 held-out scenes;
+  realism: pusher-pin mu 0.2, track 0.7 mm / 1 deg, 9 Hz, 50 ms; report: `pin_sweep.py --report`).
+- Isaac: `pin_smoke` (P+pin s0) then `pin_night_queue.sh` -> `~/ci_mpc_runs/isaac_c3plus/pin_night` (P+pin s0-4,
+  P+pinHO s0-2, parallel 3). Isaac has NO xy set-point speed cap (the real runner: 10 cm/s).
+- No robot runs tonight (user). Morning: scoreboards (fake tuning / held-out, Isaac tuning / held-out), then the best
+  held-out setting as the first real pinpush.
+
 ### 2026-11-17 ~17:00 C3+ pin push works in the fake robot; real tool_1528 scripted push; overnight sim planned
 - Real scripted push (tool_1528, user --push-dist 0.1): tip 6.7-8.1 mm above the table, tracking <= 2.8 mm, |F| <= 2 N:
   execution fine, but the open-loop line lost the pin (contact 6 mm off the COM -> it turned away).
