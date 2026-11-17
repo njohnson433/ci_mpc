@@ -5,6 +5,17 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-17 ~12:15 ZED coarse pin detector (pin_detect_zed.py), first real frame
+- Camera plan (user): **ZED = coarse global pin poses, wrist Geminis = fine pose when the tool is close** (they aim at
+  the tool tip, ~0.2 m below the flange, so nearby pins are in their image centre at 0.5-0.7 mm/px).
+- `scripts/real/pin_detect_zed.py`: masks dark (V < 75: heads) + not-table (V < table median - 28: heads + shanks) ->
+  heads per dark component from its area vs a rendered head there -> k-means seeds -> (x, y, yaw) per pin fitted
+  (Nelder-Mead, all pins jointly, overlap penalty) so the projected 3D CAD outline (head box + shank box) matches.
+- zed_snap_1055 (5 pins, 2 touching): **5/5 found, shank side right for all, touching pair split**; head IoU 0.71,
+  pin-vs-non-table IoU 0.84; overlay `~/ci_mpc_runs/real/pins/zed_snap_1055/pins_overlay.png` aligns to ~2-3 px
+  (~1 mm). 1.8 s wall incl. Python start. No ground truth yet (accuracy = visual only). Correction: 5 pins, not 6.
+- Next: declutter goal criterion (finger clearance per head), wrist-Gemini fine pose (depth: 10 mm heads at 0.2-0.3 m).
+
 ### 2026-11-17 ~11:55 ZED axial tip (tool_tip_zed.py) + first look at the real pins
 - `scripts/real/tool_tip_zed.py` (f586a32): per site image A (tool down, tip ~6 cm above the table) and B (raised 8 cm)
   -> |A-B| sampled along the projected tool axis (strip MAX over the shaft width; threshold = background noise level,
