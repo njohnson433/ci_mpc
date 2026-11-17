@@ -134,6 +134,9 @@ class ObjectTracker(Node):
         # 4.2 / p90 7.2 mm -> 1.2 / 2.5 mm offline. Most fine-correction misses had the cube truly within 5 mm while the
         # estimate said 5-10 mm. [] = off. (Real ZED faces read 54-57 mm, i.e. not shorter -> mostly inactive there.)
         dp("object_size", [0.0])
+        # wrist_stale / wrist_gate_stale: tracking.Tracker (wrist fits update a track the anchor camera lost; 0 = off)
+        dp("wrist_stale", 0.0)
+        dp("wrist_gate_stale", 0.04)
         gp = lambda n: self.get_parameter(n).value  # noqa: E731
         cfg = yaml.safe_load(open(gp("config")))
         self.table_z, self.lo, self.hi, self.stride = gp("table_z"), gp("table_lo"), gp("table_hi"), gp("stride")
@@ -183,7 +186,8 @@ class ObjectTracker(Node):
         self.link_frames = [self.model.getFrameId(n) for n in ("fr3_link4", "fr3_link5", "fr3_link6", "fr3_link7")]
         self.js = collections.deque(maxlen=4000)
         self.tracker = T.Tracker(anchor_cams=tuple(c for c in gp("anchor_cams") if c), q_acc=tuple(gp("q_acc")),
-                                 wrist_gate=float(gp("wrist_gate")),
+                                 wrist_gate=float(gp("wrist_gate")), wrist_stale=float(gp("wrist_stale")),
+                                 wrist_gate_stale=float(gp("wrist_gate_stale")),
                                  wrist_cams=tuple(n for n, c in self.cams.items() if c["wrist"]))
         self.contact_push, self.contact_r, self.pusher_z = bool(gp("contact_push")), gp("contact_r"), gp("pusher_z")
         self.contact_dt, self.contact_t = 1.0 / max(gp("contact_rate"), 1e-3), -1e9

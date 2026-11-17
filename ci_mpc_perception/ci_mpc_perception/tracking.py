@@ -518,7 +518,8 @@ class Tracker:
 
     def __init__(self, gate=0.04, lost_after=3.0, q_acc=(0.3, 3.0), window=0.25, oversize=0.008, yaw_gate=0.26,
                  inside_margin=0.015, inside_frac=0.85, anchor_cams=(), anchor_window=0.5, anchor_tol=0.025,
-                 anchor_reseat=0.15, anchor_reseat_n=3, wrist_gate=0.0, wrist_cams=()):
+                 anchor_reseat=0.15, anchor_reseat_n=3, wrist_gate=0.0, wrist_cams=(), wrist_stale=0.0,
+                 wrist_gate_stale=0.04):
         self.gate, self.lost_after, self.q_acc, self.window = gate, lost_after, q_acc, window
         self.oversize, self.yaw_gate = oversize, yaw_gate
         self.inside_margin, self.inside_frac = inside_margin, inside_frac
@@ -532,6 +533,13 @@ class Tracker:
         # wrist prediction gate (src-eb, 2026-11-16): a wrist-camera fit may update a track only if it agrees with the track's
         # prediction (xy within wrist_gate + 2 sigma of the predicted position, yaw within yaw_gate); 0 = off
         self.wrist_gate, self.wrist_cams = wrist_gate, set(wrist_cams)
+        # wrist_stale [s] (src-eb, 2026-11-17, real c3push_0942-0956): in contact the arm hides the cube top from the static
+        # anchor camera (ZED fits 12-35 % accepted, track frozen 1-4 s and 2-4 cm off), while camera_1 still sees it - but its
+        # fits were dropped as partial views (140-171 per run) or by the wrist gate against the frozen, wrong track (37-79 %
+        # within 15 mm). When the anchor camera has not updated the track for > wrist_stale s, wrist fits may update it with a
+        # partial view (anchored / unresolved axes keep their inflated noise) and the gate widens to wrist_gate_stale.
+        # 0 = off (unchanged behaviour).
+        self.wrist_stale, self.wrist_gate_stale = wrist_stale, wrist_gate_stale
         self.tracks = {}
         self.next_id = 0
         self.stats = dict(meas=0, new=0, deleted=0, rejected_oversize=0, yaw_gated=0)
@@ -639,7 +647,11 @@ class Tracker:
                                                   short_tol=0.006 if size is not None else 0.012)
             if size is None and any_size is not None and bool(np.any(ext < any_size - 0.012)):
                 full = False
-            if full_only and (n_anch or n_unres or not full):
+            stale = (self.wrist_stale > 0 and cam in self.wrist_cams and bool(self.anchor_cams)
+                     and t - tr.anchor_t > self.wrist_stale)
+            if stale:
+                self.stats["wrist_stale"] = self.stats.get("wrist_stale", 0) + 1
+            if full_only and (n_anch or n_unres or not full) and not stale:
                 # wrist cameras: the fingers hide part of the box in contact and partial views stay 20-30 mm off even
                 # after anchoring (smoke 3 replay); use them only when they see the whole top face
                 tr.last_seen = max(tr.last_seen, t)
@@ -658,7 +670,7 @@ class Tracker:
             if self.wrist_gate > 0 and cam in self.wrist_cams:
                 _, xp_, Pp_ = tr.estimate(t)
                 sig = math.sqrt(max(Pp_[0, 0], Pp_[1, 1]))
-                if np.linalg.norm(np.asarray(xy) - xp_[:2]) > self.wrist_gate + 2 * sig or \
+                if np.linalg.norm(np.asarray(xy) - xp_[:2]) > (self.wrist_gate_stale if stale else self.wrist_gate) + 2 * sig or \
                         abs(wrap(yaw - xp_[2])) > self.yaw_gate:
                     tr.last_seen = max(tr.last_seen, t)
                     self.stats["wrist_gated"] = self.stats.get("wrist_gated", 0) + 1

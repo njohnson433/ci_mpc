@@ -88,5 +88,31 @@ for arrive, t, cam in events:
         verr.append(abs(s[3] - 0.05))
 ok &= check("tracker", len(tr.tracks) == 1 and np.median(err) < 0.0015 and np.median(verr) < 0.01,
             f"tracks {len(tr.tracks)}, pos err med {np.median(err) * 1e3:.2f} mm, vx err med {np.median(verr) * 1e3:.1f} mm/s")
+
+# wrist_stale: the anchor camera (ZED) lost the box for > 0.5 s; a partial wrist view 25 mm from the frozen track must update
+# it only when wrist_stale is on (real c3push_0942: correct camera_1 fits dropped as partial / wrist-gated)
+def wrist_case(stale_s):
+    tr = Tracker(anchor_cams=("zed",), wrist_gate=0.015, wrist_cams=("cam1",), wrist_stale=stale_s, wrist_gate_stale=0.04)
+    R = np.diag([0.003 ** 2, 0.003 ** 2, 0.05 ** 2])
+    for k in range(10):                                   # ZED sees the box at (0.5, 0) for 1 s
+        tr.step(k * 0.1, [fit_top(box_cloud((0.5, 0.0), 0.0, size=(0.05, 0.05, 0.05)))], R, cam="zed")
+    tid = next(iter(tr.tracks))
+    tr.tracks[tid].size_cam["cam1"] = np.array([0.05, 0.05])
+    P = box_cloud((0.5, 0.025), 0.0, size=(0.05, 0.05, 0.05), cut=None)  # box moved +25 mm in y, ZED blind
+    P = P[P[:, 1] > 0.025 - 0.025 + 0.012]                 # fingers hide the near strip: partial top face
+    f = fit_top(P)
+    g = np.arange(-0.1, 0.1, 0.003)
+    tb = np.stack(np.meshgrid(g + 0.5, g + 0.025), -1).reshape(-1, 2)
+    tb = tb[~(np.all(np.abs(tb - [0.5, 0.025]) < 0.026, axis=1))]
+    tb = tb[~((np.abs(tb[:, 0] - 0.5) < 0.04) & (tb[:, 1] < 0.012) & (tb[:, 1] > -0.03))]   # finger shadow: no table
+    f["edges"] = edge_support(f, np.c_[tb, np.full(len(tb), TZ)])
+    for k in range(10):
+        tr.step(2.0 + k * 0.1, [dict(f)], R, cam="cam1", full_only=True)
+    return tr.tracks[tid].estimate(3.0)[1][1], tr.stats
+y_off, st_off = wrist_case(0.0)
+y_on, st_on = wrist_case(0.5)
+ok &= check("wrist_stale", abs(y_off) < 0.005 and abs(y_on - 0.025) < 0.005,
+            f"track y off {y_off * 1e3:.1f} mm (partial {st_off.get('partial_dropped', 0)}, gated {st_off.get('wrist_gated', 0)}), "
+            f"on {y_on * 1e3:.1f} mm (stale {st_on.get('wrist_stale', 0)})")
 print("ALL OK" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)
