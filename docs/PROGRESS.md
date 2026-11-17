@@ -167,6 +167,20 @@ Read this before starting work (and before re-investigating something "new").
   the same image, so the extrinsic error largely cancels) or an automatic low-stiffness table touch-off. Then a live
   `--live` capture with the real screwdriver (shiny shaft: real stereo depth unknown).
 
+### 2026-11-17 ~13:20 Franka fingertip pad in the planner model: worse on the LCS plant (src-eb)
+- Real pusher from the CAD (franka_description collision boxes): closed fingertips = one flat block 17.5 x 30.4 x 18.5 mm;
+  the runner turns the hand so the 30.4 mm face pushes. Planner model was a sphere (r 8.8 mm, point contact).
+- `PlannerParams.pusher_half_width` (opt-in, default 0 = sphere): two contact spheres at +-15.2 mm along the face = pad;
+  C3 final_idx covers both pusher pairs. `lcs_plant_gap.py --plant-pad / --plan-pad` (plant pad axis fixed per push).
+- LCS plant, today's real push (5 cm cube, +10 cm y), 3 seeds: ball plant + ball planner 32 / 41 / 30 s; **pad plant + ball
+  planner 6.8 / 6.8 / 6.8 s**; pad plant + pad planner **1/3** (11.2 s; two stuck 90 s at 5 / 12.5 mm but 53 / 59 deg yaw
+  error), solve 125 vs 103 ms. The ball planner copes well with the real pad; the pad model makes the planner unable to
+  correct yaw (flat-on-flat contact resists rotation in the model). Not for the robot. Mechanism to check: yaw correction
+  needs an off-centre push the two-point model scores as no rotation.
+- Earlier gap study (first run) used the default 10 cm box: invalid. Corrected 5 cm partial: base 32 / 41 s, delay 0.15 s
+  43 / 44 s, delay 0.3 s 45 s. Rest (noise, frozen, friction, mass, lag) to finish when the machine is free.
+- Real, cube_tracker test 1 done: c3push_1252 13.3 s, 1256 28.8 s, 1301 74.7 s: 3/3, 0 retreats (old tracker 4/4, ~3 retreats/run).
+
 ### 2026-11-17 ~12:00 real push: perception rebuilt around colour (cube_tracker); planner relaxation finding; --start-side (src-eb)
 - **Why the cube estimate failed in contact** (c3push_0942-1106): the ZED depth top-face fit turns into slivers next to the hand
   (robot mask / depth blur) -> size-gate rejects -> estimate frozen 1-4 s; camera_1 views dropped as "partial" (140-171/run) or
