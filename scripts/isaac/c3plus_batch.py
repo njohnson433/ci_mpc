@@ -246,6 +246,13 @@ PIN_ENV = dict(P20H, PUSH_PUSHER="rod", PUSH_OBJECT="pin", PUSH_MASS="0.0226", P
                PUSH_ROD="0.0031,0.12,0.2769", PUSH_XY="0.5,0", PUSH_YAW="0")
 CONFIGS["P+pin"], CONFIG_ENV["P+pin"] = PIN, PIN_ENV
 CONFIGS["P+pinHO"], CONFIG_ENV["P+pinHO"] = PIN + ["--goals-from", "configs_pin_ho"], PIN_ENV
+# repositioning levers (2026-11-17 night): smoke P+pin (mass / mu fixed) reached +x straight from the start but C3 kept
+# the pusher off the pin on most other goals (re-approach needed; real pinpush_1646 re-approached for 80 s). One lever each.
+CONFIGS["P+pin_buf05"], CONFIG_ENV["P+pin_buf05"] = PIN + ["--set", "cp.buffer_distance=0.005"], PIN_ENV
+CONFIGS["P+pin_clr06"], CONFIG_ENV["P+pin_clr06"] = PIN + ["--set", "cp.sample_clearance=0.006"], PIN_ENV
+CONFIGS["P+pin_Q20"], CONFIG_ENV["P+pin_Q20"] = PIN + ["--set", "cp.w_Q=1600.0", "--set", "cp.w_Q_pos=1000.0"], PIN_ENV
+CONFIGS["P+pin_prog96"], CONFIG_ENV["P+pin_prog96"] = PIN + ["--set", "cp.progress_loops=96"], PIN_ENV
+CONFIGS["P+pin_samp8"], CONFIG_ENV["P+pin_samp8"] = PIN + ["--samples", "8"], PIN_ENV
 
 COMMON = ["--goals-from", "configs_combo", "--reset-per-goal", "--timeout", "60",
           "--set", "cp.pos_tol=0.005", "--set", "cp.ang_tol=0.05"]
