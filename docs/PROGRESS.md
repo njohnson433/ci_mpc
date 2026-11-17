@@ -2121,6 +2121,19 @@ Read this before starting work (and before re-investigating something "new").
   default): tracker publishes the CAMERA age in twist.covariance[0]; PerceptionSource.cam_age()/stale(); runners
   `--cam-stale s` also retreat after s without a camera fit (> contact coast 2 s; e.g. 4). Isaac config +T+S+K. Unit
   tested (camera fresh / contact-only 5 s / no measurement); not yet run closed loop (machine busy all night).
+- **HELD-OUT (ovn_ho, configs_near_cube_ho, BLAS 1):**
+
+  | config | s0 | s1 | s2 | goals | misses pos > 5 mm / yaw-only | estimate err med |
+  |---|---|---|---|---|---|---|
+  | OH (baseline tracker) | 0 | 0/9 (wall limit) | (crashed, not rerun) | 0/19 | - | - |
+  | OH+T | 2 | 5 | 3 | 10/30 | 13 / 4 (s0, s1) | 4.8-5.0 mm |
+  | **OH+T+S** | 3 | 4 (rerun) | 6 | **13/30** | 16 / 1 | 1.4-1.5 mm |
+
+  S holds on held-out (+3 goals, estimate 4.9 -> 1.4 mm) but by far less than on the tuning goals (20 vs 9/30): with S
+  the misses are the planner not getting the cube there (cube > 5 mm off), not perception -> the end-game levers (b3/b4)
+  are the next lever. Two held-out runs (OH+T+S s1, OH s2) crashed at start: my 346668d added a 7th field to the track
+  record while the chain was running (be6c6e7 fixed the unpack 20 s later); OH+T+S s1 rerun in ovn_ho_r. Lesson: no
+  edits to code a running chain imports.
 - **Next:** add back one group at a time onto v4: v5_m_fric (hybrid friction), v6_m_integ (3000 integral set),
   v7_m_nsdamp (2.0), v8_m_offset (joint offset), v9_m_rotdamp (0.65 / 0.5).
 
