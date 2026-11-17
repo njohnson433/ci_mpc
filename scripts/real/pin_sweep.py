@@ -27,7 +27,7 @@ V6 = ["--object", "pin", "--mass", "0.0226", "--tracker", "external", "--gripper
       "--z-floor", "0.006", "--table-guard", "0.004", "--mu-ee", "0.2", "--max-speed", "0.10", "--timeout", "120",
       "--max-force", "8.0", "--set", "cp.w_Q=8000.0", "--set", "cp.w_Q_pos=5000.0", "--set", "cp.repos_height=0.04",
       "--set", "cp.progress_loops=48", "--set", "cp.buffer_distance=0.015", "--set", "cp.sample_clearance=0.012",
-      "--set", "cp.ang_tol=0.2"]
+      "--set", "cp.ang_tol=0.2", "--look-z", "0"]   # no look move: the first 24 V6 jobs ran before it existed
 
 
 def cfg(**chg):
