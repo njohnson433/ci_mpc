@@ -1,0 +1,41 @@
+#!/bin/bash
+# Live view of what the two wrist Geminis see (gemini_view.py): colour + depth, calibrated tool drawn in.
+# Starts both Gemini drivers like `mpc_free_space_session.sh tool` (848x530 colour @ 30 + depth registered to colour,
+# names by serial from wrist_gemini_handeye.yaml) unless the camera topics are already up (e.g. during a session: then
+# it only opens the viewer). Ctrl-C / q stops the viewer and the drivers it started. No robot needed.
+#   scripts/real/gemini_live.sh [--tool path/to/tool_tip.yaml]
+HERE=$(cd "$(dirname "$0")" && pwd)
+export ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-61}
+export RMW_IMPLEMENTATION=rmw_fastrtps_cpp
+source /opt/ros/humble/setup.bash
+source ~/franka_ros2_ws/install/setup.bash
+source ~/orbbec_ws/install/local_setup.bash
+[ -d ~/.local/ros_numpy1 ] && export PYTHONPATH=~/.local/ros_numpy1:$PYTHONPATH
+LOG=~/ci_mpc_runs/real/gemini_live_$(date +%H%M%S); mkdir -p "$LOG"
+PIDS=""
+cleanup() {
+  for p in $PIDS; do kill -INT -- "-$p" 2>/dev/null; done
+  sleep 1
+  for p in $PIDS; do kill -KILL -- "-$p" 2>/dev/null; done
+  echo "gemini_live: drivers stopped (logs $LOG)"
+}
+trap cleanup EXIT INT TERM
+if timeout 3 ros2 topic list 2>/dev/null | grep -q "^/camera_1/color/image_raw"; then
+  echo "gemini_live: camera topics already up (session running?): viewer only"
+else
+  python3 - "$HERE/../../ci_mpc_perception/config/wrist_gemini_handeye.yaml" > "$LOG/serials.txt" <<'PYEOF'
+import sys, yaml
+for c in yaml.safe_load(open(sys.argv[1]))["cameras"]:
+    print(c["topic_name"], c["serial"])
+PYEOF
+  while read -r NAME SER; do
+    echo "gemini_live: starting $NAME (serial $SER), log $LOG/$NAME.log"
+    setsid ros2 launch orbbec_camera gemini_301_series.launch.py camera_name:="$NAME" serial_number:="$SER" device_num:=2 \
+      color_width:=848 color_height:=530 color_fps:=30 enable_depth:=true depth_fps:=30 depth_registration:=true \
+      align_mode:=SW align_target_stream:=COLOR time_domain:=system enable_point_cloud:=false \
+      enable_colored_point_cloud:=false > "$LOG/$NAME.log" 2>&1 &
+    PIDS="$PIDS $!"
+    sleep 2
+  done < "$LOG/serials.txt"
+fi
+python3 -u "$HERE/gemini_view.py" "$@"
