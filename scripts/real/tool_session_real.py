@@ -122,10 +122,20 @@ def flange_for_tip(xy, h, yaw_deg):
     return p_tip - R @ tip_f, R
 
 
-def plan_check(targets, q0):
-    """pik.check (joint limits, TCP / fingertips / cameras >= 15 cm) + the tool tip along every joint-linear move."""
+def tip_height(q):
+    T = T_flange(q, offsets=False)
+    tip = safe_tip()
+    return (T[:3, :3] @ tip + T[:3, 3])[2] - a.table_z
+
+
+def plan_check(targets, q0, relaxed=False):
+    """pik.check (joint limits, TCP / fingertips / cameras >= 15 cm) + the tool tip along every joint-linear move.
+    relaxed (retreats from a low pose): hand / cameras >= 5 cm and the tip never below min(--tool-clear, where it is
+    now - 3 mm). tool_1357: the absolute 15 cm rule failed for the return HOME from the low scan pose -> abort left the
+    arm parked with the tip near the table."""
     ok, qs = pik.check({"poses": [{"p": list(pp), "R": RR.tolist(), "for": n} for n, pp, RR in targets],
-                        "table_z": a.table_z}, arm=arm, q0=q0, verbose=a.dry_run)
+                        "table_z": a.table_z}, arm=arm, q0=q0, verbose=a.dry_run, clear=0.05 if relaxed else 0.15)
+    need_tip = min(a.tool_clear, tip_height(q0) - 0.003) if relaxed else a.tool_clear
     tip_f = safe_tip()
     print(f"  tool length for placement / clearance {tip_f[2] * 1000:.0f} mm (calibrated {tool_tip()[0][2] * 1000:.0f}, "
           f"--tip-len {a.tip_len * 1000:.0f}, + {a.len_margin * 1000:.0f} margin)", flush=True)
@@ -136,8 +146,8 @@ def plan_check(targets, q0):
             T = T_flange(qq, offsets=False)
             worst = min(worst, (T[:3, :3] @ tip_f + T[:3, 3])[2] - a.table_z)
         q_prev = q
-    tip_ok = worst >= a.tool_clear - 1e-4
-    print(f"  tool tip lowest {worst * 100:.1f} cm above the table along the moves (need >= {a.tool_clear * 100:.0f}) "
+    tip_ok = worst >= need_tip - 1e-4
+    print(f"  tool tip lowest {worst * 100:.1f} cm above the table along the moves (need >= {need_tip * 100:.1f}) "
           f"-> {'OK' if tip_ok else 'FAIL'}", flush=True)
     return ok and tip_ok, qs
 
@@ -181,7 +191,17 @@ if a.dry_run:
         x0, x1, y0, y1 = [float(v) for v in a.pin_region.split(",")]
         for cx, cy in ((x0 + 0.05, 0.0), (x1 - 0.05, 0.0), (0.5, y0 + 0.08), (0.5, y1 - 0.08), (0.5, 0.25)):
             tg = [(f"scan_{cx:.2f}_{cy:.2f}_yaw{y_:+.0f}",) + flange_for_tip((cx, cy), a.scan_h, y_) for y_ in (0, 90)]
-            ok, _ = plan_check(tg + [("home", P_HOME, R_HOME)], pik.Q_HOME)
+            ok, qs = plan_check(tg, pik.Q_HOME)
+            # retreat (lift 8 cm + home, relaxed) from the last scan pose, and from that pose 6 cm LOWER (tool_1357)
+            for drop in (0.0, 0.06):
+                pf, Rf = tg[-1][1] - np.array([0, 0, drop]), tg[-1][2]
+                okq, ql = pik.check({"poses": [{"p": list(pf), "R": Rf.tolist(), "for": "low"}], "table_z": a.table_z},
+                                    arm=arm, q0=qs[-1], verbose=False, clear=0.0)
+                okr, _ = plan_check([("lift", pf + np.array([0, 0, 0.08]), Rf), ("home", P_HOME, R_HOME)], ql[0],
+                                    relaxed=True)
+                print(f"  retreat from the scan pose{f' {drop * 100:.0f} cm lower' if drop else ''}: "
+                      f"{'OK' if okr else 'FAIL'}")
+                ok = ok and okr
             print(f"pinscan over ({cx:.2f}, {cy:.2f}): {'OK' if ok else 'FAIL'}")
     sys.exit(0)
 
@@ -234,9 +254,23 @@ def save_log():
     json.dump(log, open(LOG_FILE, "w"), indent=1, default=lambda o: np.asarray(o).tolist())
 
 
+RETREATING = {"on": False}
+
+
 def abort(msg):
     print("ABORT: " + msg, flush=True)
     save_log()
+    # never leave the arm parked low (tool_1357): one relaxed lift + home, unless this abort came from that retreat
+    if not RETREATING["on"] and a.steps not in (["zedsolve"], ["gatecheck"]) and not a.dry_run:
+        try:
+            if st.get("q") is not None and tip_height(st["q"]) < 0.10:
+                RETREATING["on"] = True
+                print("ABORT: tool tip below 10 cm: lifting 8 cm and going home first", flush=True)
+                retreat_home()
+        except SystemExit:
+            pass
+        except Exception as e:                                # noqa: BLE001
+            print(f"ABORT: retreat failed ({e}); the arm holds where it is", flush=True)
     try:
         rclpy.try_shutdown()
     except Exception:
@@ -313,10 +347,10 @@ def wait_still(name, timeout=6.0):
     return False
 
 
-def go(targets):
+def go(targets, relaxed=False):
     """Check the whole chain from the measured q, then move through it; yields (name, q_measured) at each pose."""
     q0 = st["q"].copy()
-    ok, qs = plan_check(targets, q0)
+    ok, qs = plan_check(targets, q0, relaxed)
     if not ok:
         abort(f"plan check failed for {[n for n, _, _ in targets]}")
     for (n, _, _), q in zip(targets, qs):
@@ -326,6 +360,13 @@ def go(targets):
 
 
 # ------------------------------------------------------------------------------------------------------------- steps
+def retreat_home():
+    """Lift the tool 8 cm straight up from wherever it is, then home (relaxed checks: never lower than now)."""
+    T = T_flange(st["q"], offsets=False)
+    up = T[:3, 3] + np.array([0.0, 0.0, 0.08])
+    list(go([("lift", up, T[:3, :3]), ("home", P_HOME, R_HOME)], relaxed=True))
+
+
 def step_grip():
     if a.grip_force > 100:
         abort(f"--grip-force {a.grip_force:.0f} N > 100 N: beyond what this script allows (hand: 70 N continuous)")
@@ -427,15 +468,14 @@ def gate_tipcal(d, npz):
 def step_zedtip():
     if not os.path.exists(TOOL):
         abort(f"zedtip needs the wrist calibration first ({TOOL}): run tipcal")
-    tg = zedtip_targets() + [("home", P_HOME, R_HOME)]
+    tg = zedtip_targets()
     for n, q in go(tg):
-        if n == "home":
-            continue
         t0 = time.time()
         time.sleep(a.zed_dwell)
         log["zedtip"].append({"name": n, "q": q.tolist(), "T_base_flange": T_flange(q).tolist(), "t0": t0,
                               "t1": time.time()})
         save_log()
+    retreat_home()
     print(f"zedtip: {len(log['zedtip'])} poses logged; pairs + solve after the ZED stops (zedsolve)", flush=True)
 
 
@@ -443,15 +483,14 @@ def step_zedcheck():
     """Slip check: the first zedtip site again (same pose), logged as check_*; zedsolve compares the tip lengths."""
     if not os.path.exists(TOOL):
         abort(f"zedcheck needs {TOOL}")
-    tg = [(("check_" + n), pp, RR) for n, pp, RR in zedtip_targets()[:2]] + [("home", P_HOME, R_HOME)]
+    tg = [(("check_" + n), pp, RR) for n, pp, RR in zedtip_targets()[:2]]
     for n, q in go(tg):
-        if n == "home":
-            continue
         t0 = time.time()
         time.sleep(a.zed_dwell)
         log["zedtip"].append({"name": n, "q": q.tolist(), "T_base_flange": T_flange(q).tolist(), "t0": t0,
                               "t1": time.time()})
         save_log()
+    retreat_home()
     print("zedcheck: 1 pair logged", flush=True)
 
 
@@ -659,7 +698,7 @@ def step_pinscan():
             view["depth_fit"] = [list(map(float, p)) for p in fine]
             np.savez_compressed(os.path.join(d, f"cloud_yaw{yaw:+.0f}.npz"), P=P.astype(np.float32), T_bf=T_bf, q=q)
             res["views"].append(view)
-    list(go([("home", P_HOME, R_HOME)]))
+    retreat_home()
     for i in range(len(poses)):
         w = [v["pins"][i]["wrist_xy"] for v in res["views"] if "wrist_xy" in v["pins"][i]]
         if len(w) == 2:

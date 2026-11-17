@@ -24,6 +24,12 @@ Read this before starting work (and before re-investigating something "new").
 - Re-solve of the real ZED pairs: tool_1336 0.286955 m (identical, spread 1.5 mm); tool_1357 (bad 6 deg axis) yaw-0
   pairs 0.2860 m, yaw-60 fail (strip off the shaft) -> **the tool measured 286-287 mm in two separate grasps.**
 - The tool: red handle ~22 mm, extends well below the fingertips; shaft below it (tool_1357 overlays).
+- Also found: zedcheck never ran: pinscan ABORTED at the end ("plan check failed for ['home']": the absolute 15 cm
+  hand rule fails for ANY move that starts below it) and the abort left the arm parked at the low scan pose = the
+  near-contact the user saw "at the end". Fix: every return home = retreat_home() (lift 8 cm straight up, then home)
+  with relaxed checks (hand >= 5 cm, tip never below min(4 cm, where it is now - 3 mm)); abort() lifts first if the tip
+  is < 10 cm above the table. Dry-run: retreat OK from all scan poses, also from the pose 6 cm lower (tool_1357 case:
+  the tip only rises from its start).
 
 ### 2026-11-17 ~15:30 colour tool + pin perception (offline), SAM 2 installed; next robot run ready
 - User plan: SAM on the tool once its rough place is known (axis through the TCP), lowest tip per image, cross-check with
