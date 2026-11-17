@@ -130,6 +130,9 @@ def parse_args():
     ap.add_argument("--arrow", action="store_true", help="the box has a dark arrow drawn on its top face (real: black marker "
                     "on the red cube): the tracker reads it from the ZED colour image (session ZED_RGB=1) and the yaw is "
                     "tracked / planned over 360 deg instead of mod 90 (goal yaws then mean where the arrow points)")
+    ap.add_argument("--tracker", choices=("object", "cube"), default="object",
+                    help="cube = cube_tracker (colour fit in every camera, one filter; session ZED_RGB=1 GEMINI_DEPTH=1); "
+                         "object = object_tracker (depth box fits)")
     ap.add_argument("--color-fit", choices=("off", "fallback", "always"), default="off",
                     help="tracker colour fit from the ZED colour image (session ZED_RGB=1; object_tracker color_fit): "
                          "fallback = only when the depth fit misses the tracked box (pusher at the cube)")
@@ -420,7 +423,15 @@ def main():
     lo, hi = [region[0] - 0.05, region[2] - 0.05], [region[1] + 0.05, region[3] + 0.05]
     env = dict(os.environ, OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1", MKL_NUM_THREADS="1", TRACK_HANDOVER="1")
     plog = open(os.path.join(a.out, "perception.log"), "w")
-    tracker = subprocess.Popen([exe, "--ros-args", "-p", f"config:={a.camera_config}", "-p", f"table_z:={table_z}",
+    cube_args = [sys.executable, "-m", "ci_mpc_perception.cube_tracker", "--ros-args",
+                 "-p", f"config:={a.camera_config}", "-p", f"handeye:={a.joint_offsets}", "-p", f"urdf_path:={a.urdf}",
+                 "-p", f"cameras:=[{a.zed}{(',' + a.wrist_cams) if a.wrist_fusion else ''}]", "-p", f"table_z:={table_z}",
+                 "-p", f"region:=[{region[0]}, {region[1]}, {region[2]}, {region[3]}]",
+                 "-p", f"size:=[{2 * p0.size[0]}, {2 * p0.size[1]}, {H}]", "-p", f"color:={a.color_name}",
+                 "-p", f"pusher_r:={a.ee_radius}", "-p", f"pusher_z:={TCP_Z + OFF[2]}",
+                 "-p", f"debug_log:={os.path.join(a.out, 'perception_meas.jsonl')}"]
+    tracker = subprocess.Popen(cube_args, stdout=plog, stderr=subprocess.STDOUT, env=env) if a.tracker == "cube" else \
+        subprocess.Popen([exe, "--ros-args", "-p", f"config:={a.camera_config}", "-p", f"table_z:={table_z}",
                                 "-p", f"table_lo:={lo}", "-p", f"table_hi:={hi}", "-p", "joint_stamp:=header",
                                 "-p", f"cameras:=[{a.zed}{(',' + a.wrist_cams) if a.wrist_fusion else ''}]",
                                 "-p", f"anchor_cams:=[{a.zed}]",

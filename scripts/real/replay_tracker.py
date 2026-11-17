@@ -18,6 +18,9 @@ def main():
     ap.add_argument("-p", dest="params", action="append", default=[], help="extra tracker param, e.g. wrist_stale:=0.5")
     ap.add_argument("--rate", type=float, default=0.5, help="bag play rate (< 1: the tracker keeps up)")
     ap.add_argument("--domain", default="77")
+    ap.add_argument("--tracker", choices=("object", "cube"), default="object",
+                    help="object = object_tracker with the run's parameters; cube = cube_tracker (colour)")
+    ap.add_argument("--cams", default="zed,camera_1", help="cube_tracker cameras (those in the bag)")
     a = ap.parse_args()
     S = json.load(open(os.path.join(a.run, "summary.json")))
     A, table_z = S["args"], S["table_z"]
@@ -32,7 +35,7 @@ def main():
                TRACK_HANDOVER="1")
     from ament_index_python.packages import get_package_prefix
     exe = os.path.join(get_package_prefix("ci_mpc_perception"), "lib", "ci_mpc_perception", "object_tracker")
-    TCP_Z = 0.1064
+    TCP_Z = 0.1034   # push_c3plus.TCP_Z
     P = ["config:=" + A["camera_config"], f"table_z:={table_z}", f"table_lo:={lo}", f"table_hi:={hi}", "joint_stamp:=header",
          f"cameras:=[{A['zed']}{(',' + A['wrist_cams']) if A['wrist_fusion'] else ''}]", f"anchor_cams:=[{A['zed']}]",
          "viz:=true", f"viz_log:={os.path.join(a.out, 'perception_dash.jsonl')}",
@@ -51,7 +54,16 @@ def main():
     for f in ("perception_meas.jsonl", "perception_dash.jsonl"):
         if os.path.exists(os.path.join(a.out, f)):
             os.remove(os.path.join(a.out, f))
-    args = [exe, "--ros-args"] + sum([["-p", p] for p in P], [])
+    if a.tracker == "cube":
+        TCP_Z = 0.1034   # push_c3plus.TCP_Z
+        P = ["config:=" + A["camera_config"], f"handeye:={A['joint_offsets']}", f"urdf_path:={A['urdf']}",
+             f"cameras:=[{a.cams}]", f"table_z:={table_z}", f"region:=[{reg[0]}, {reg[1]}, {reg[2]}, {reg[3]}]",
+             f"size:=[{size[0]}, {size[1]}, {size[2]}]", f"pusher_r:={A['ee_radius']}",
+             f"pusher_z:={TCP_Z + A['pusher_offset']}", f"debug_log:={os.path.join(a.out, 'perception_meas.jsonl')}"]
+        P += a.params
+        args = [sys.executable, "-m", "ci_mpc_perception.cube_tracker", "--ros-args"] + sum([["-p", p] for p in P], [])
+    else:
+        args = [exe, "--ros-args"] + sum([["-p", p] for p in P], [])
     json.dump(dict(params=P, bag=a.bag, run=a.run, rate=a.rate), open(os.path.join(a.out, "replay.json"), "w"), indent=1)
     log = open(os.path.join(a.out, "perception.log"), "w")
     tr = subprocess.Popen(args, stdout=log, stderr=subprocess.STDOUT, env=env, start_new_session=True)
@@ -61,7 +73,7 @@ def main():
     time.sleep(1.0)
     play = subprocess.run(["ros2", "bag", "play", a.bag, "--rate", str(a.rate), "--topics", "/zed/depth/image_raw",
                            "/zed/color/camera_info", "/zed/color/image_raw", "/camera_1/depth/image_raw",
-                           "/camera_1/depth/camera_info", "/camera_1/color/camera_info", "/joint_states"],
+                           "/camera_1/depth/camera_info", "/camera_1/color/camera_info", "/camera_1/color/image_raw", "/joint_states"],
                           env=env, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
     time.sleep(2.0)
     for p in (rec, tr):
