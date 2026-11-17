@@ -209,7 +209,9 @@ class Poller:
         self.tcp = XformPrim(HAND + "/fr3_hand_tcp")
         self.frame = 0
         self.every, self.body = 5, None
-        if PUSHER == "fingers":     # C3+: velocities and sim time, at 30 Hz (60 app updates per sim s)
+        # C3+: velocities and sim time, at 30 Hz (60 app updates per sim s). Also for the pin push with the screwdriver
+        # rod (PUSH_ROD, 2026-11-17: the first P+pin smoke run waited forever for object.json velocities)
+        if PUSHER == "fingers" or os.environ.get("PUSH_ROD"):
             import omni.timeline
             from isaacsim.core.experimental.prims import RigidPrim
             self.every, self.body = 2, RigidPrim(SLIDER_PATH)
