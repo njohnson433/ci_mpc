@@ -5,6 +5,26 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-17 ~14:05 NEAR TABLE CONTACT in tool_1357 (my fault) -> safety length + calibration gates + hands-off Enter
+- User: "the tool tip almost touched the table at the end". Cause: tipcal ran right after the grasp with the USER'S HAND
+  still on the tool (in both wrist images); SAM segmented hand + red handle, the lowest mask point was the hand ->
+  tip z 230 mm vs the real ~287 mm. Every pose is placed by "tip h above the table", so the real tip was ~57 mm lower:
+  zedtip (6 cm) ~3 mm above the table, pinscan (5 cm) INTO it. The yaml carried the warning signs (camera_1 prompt
+  cover 0.33, ray gap 8.1 mm, radius 17.8 mm) and the script used it anyway.
+- Fixes (tool_session_real.py):
+  1. **safe_tip()**: placement AND clearance use max(calibrated, --tip-len 0.29) + --len-margin 0.01 -> a short
+     estimate can only lift the tool. Dry-run with the bad 230 mm yaml: 300 mm used, real tip 13 mm ABOVE plan.
+  2. **Second Enter** after the grasp (user request): "take your hand away, then Enter"; nothing measured / moved
+     before it.
+  3. **gate_tipcal**: SAM prompt cover >= 0.6 per camera, ray gap <= 3 mm, mask radius <= 8 mm, tip within 15 mm of
+     the depth points' dense end, tip not > 30 mm shorter than --tip-len; else ABORT (later steps never run).
+     `tool gatecheck` (offline) on tool_1357: rejected on all 5.
+  4. tool_tip_zed: window centred on max(calibrated, --ref-len = --tip-len). Tried a +-6 cm window first: WORSE
+     (tool_1336 re-solve: yaw-60 pairs +28..+35 mm, the handle / other edges inside the window) -> kept -2.5 / +2 cm.
+- Re-solve of the real ZED pairs: tool_1336 0.286955 m (identical, spread 1.5 mm); tool_1357 (bad 6 deg axis) yaw-0
+  pairs 0.2860 m, yaw-60 fail (strip off the shaft) -> **the tool measured 286-287 mm in two separate grasps.**
+- The tool: red handle ~22 mm, extends well below the fingertips; shaft below it (tool_1357 overlays).
+
 ### 2026-11-17 ~15:30 colour tool + pin perception (offline), SAM 2 installed; next robot run ready
 - User plan: SAM on the tool once its rough place is known (axis through the TCP), lowest tip per image, cross-check with
   the two cameras' rays. Implemented `scripts/real/tool_tip_sam.py` (venv ~/venvs/sam: torch 2.14 cu130, SAM 2.1

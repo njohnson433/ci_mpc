@@ -74,8 +74,11 @@ def axial_end(img_tool, img_bg, K, T_base_cam, T_base_flange, p0_f, axis_f, radi
     D = np.abs(img_tool.astype(float) - img_bg.astype(float))
     # MAX across the strip: the cone narrows below the strip width near the apex (a median cut ~4 mm of tip off)
     prof = np.max(np.stack([bilinear(D, uv + o_ * nrm) for o_ in offs]), axis=0)
-    shaft = np.median(prof[ts < t_wrist - 0.010])
-    pb = prof[ts > t_wrist + 0.010]
+    # reference levels from the outer 1 cm at each end of the window. The window is centred on max(calibrated tip,
+    # --ref-len) (tool_1357: a calibration 57 mm short left the tip outside it). A +-6 cm window was tried and is
+    # WORSE (tool_1336 re-solve: yaw-60 pairs +28..+35 mm, other edges / the handle inside the window): kept -2.5 / +2.
+    shaft = np.median(prof[ts < t_wrist - back + 0.010])
+    pb = prof[ts > t_wrist + fwd - 0.010]
     bg = np.median(pb)
     if shaft - bg < 8:                                         # no contrast between tool and background
         return None, dict(shaft=shaft, bg=bg, why="no tool/background contrast along the axis")
@@ -84,7 +87,7 @@ def axial_end(img_tool, img_bg, K, T_base_cam, T_base_flange, p0_f, axis_f, radi
     mad = 1.4826 * np.median(np.abs(pb - bg))
     thr = bg + max(5 * mad, 0.12 * (shaft - bg))
     on = prof > thr
-    i = int(np.argmax(ts > t_wrist - 0.010))                   # start on the shaft, walk to the first sustained drop
+    i = int(np.argmax(ts > t_wrist - back + 0.010))            # start on the shaft, walk to the first sustained drop
     k = i
     while k < len(on) - 1 and (on[k + 1] or on[k + 1: k + 6].mean() > 0.5):
         k += 1
@@ -193,6 +196,8 @@ def main():
     g.add_argument("--pairs")
     ap.add_argument("--tool", help="tool_tip.yaml from tool_tip_calib.py (updated in place)")
     ap.add_argument("--cams", default=CAMS_YAML)
+    ap.add_argument("--ref-len", type=float, default=0.0, help="centre the +-6 cm search on max(calibrated tip z, this) "
+                    "[m] (tool_1357: a calibration 57 mm short put the real tip at the window's edge)")
     ap.add_argument("--fk-err-mm", type=float, default=0.5, help="selftest: flange position error (sigma)")
     ap.add_argument("--ext-err-mm", type=float, default=1.0, help="selftest: ZED position error (sigma)")
     ap.add_argument("--ext-err-deg", type=float, default=0.1, help="selftest: ZED tilt error (sigma)")
@@ -208,6 +213,8 @@ def main():
     T_bc = zed_pose(a.cams)
     tip_w = np.array(tool.get("wrist_tip_flange", tool["tip_flange"]), float)
     ax = np.array(tool["axis_flange"], float)
+    if a.ref_len > tip_w[2]:                                   # move the reference along the axis to the known length
+        tip_w = tip_w + ax * ((a.ref_len - tip_w[2]) / ax[2])
     est = []
     for i, pr in enumerate(json.load(open(os.path.join(a.pairs, "pairs.json")))):
         A = cv2.imread(os.path.join(a.pairs, pr["img_tool"]), cv2.IMREAD_GRAYSCALE)

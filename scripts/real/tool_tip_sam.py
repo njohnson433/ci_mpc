@@ -201,7 +201,7 @@ def main():
     tl = lambda x: np.round(np.asarray(x, float), 6).tolist()  # noqa: E731
     doc.update(dict(frame="flange (fr3_link8)", method_lateral="wrist colour SAM 2 masks (tool_tip_sam.py)",
                     axis_point_flange=tl(p0), axis_flange=tl(d), radius=round(radius, 6), sam_two_ray_tip_flange=tl(tip2),
-                    sam_ray_gap=round(gap, 6), sam_tip_vs_planes_mm=[round(v, 2) for v in plane_dist], sam={k: {kk: (round(float(vv), 4) if np.isscalar(vv) else None)
+                    radius_mask=round(radius_mask, 6), sam_ray_gap=round(gap, 6), sam_tip_vs_planes_mm=[round(v, 2) for v in plane_dist], sam={k: {kk: (round(float(vv), 4) if np.isscalar(vv) else None)
                                                         for kk, vv in v.items() if kk != "K"} for k, v in res.items()}))
     if "zed_axial" in doc:                                    # keep the ZED length, put the tip on the new axis
         z_tip = doc["tip_flange"][2]

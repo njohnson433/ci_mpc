@@ -16,6 +16,7 @@ Steps (one or several, in order: e.g. `tool grip tipcal zedtip pinscan`):
            cluster, tip --scan-h above the table, 2 hand yaws, wrist depth (tool masked) -> pin_fit -> ZED vs wrist per
            pin -> <run>/pinscan/pinscan.json
   zedcheck the first zedtip site again at the END (slip check: zedsolve compares its tip length with zedtip's)
+  gatecheck (offline) re-run the tipcal quality gates on <out>/tipcal
   zedsolve (offline, after the ZED capture stopped) pair + solve the zedtip captures (+ the zedcheck pair separately)
   --dry-run  no ROS / robot: IK + safety of every planned pose (joint limits, hand / cameras >= 15 cm, tool tip >=
            --tool-clear above the table along the joint-linear moves), ZED pixel of each zedtip site
@@ -49,13 +50,15 @@ MTS = "move_to_start_example_controller"
 FINGER_END = 0.1129 + 0.003                                  # closed fingertips, flange z [m]
 
 p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-p.add_argument("steps", nargs="+", choices=["grip", "tipcal", "zedtip", "pinscan", "zedcheck", "zedsolve"])
+p.add_argument("steps", nargs="+", choices=["grip", "tipcal", "zedtip", "pinscan", "zedcheck", "zedsolve",
+                                                "gatecheck"])
 p.add_argument("--out", required=True, help="run dir (the session's <run>; ZED frames in <out>/zed)")
 p.add_argument("--dry-run", action="store_true")
 p.add_argument("--tool", default="", help="tool_tip.yaml (default: <out>/tipcal/tool_tip.yaml)")
 p.add_argument("--table-z", type=float, default=0.01, help="table top, base z [m] for the clearance checks")
 p.add_argument("--tool-clear", type=float, default=0.04, help="tool tip >= this above the table on every move [m]")
 p.add_argument("--tip-len", type=float, default=0.29, help="planning only, before tipcal: tip below the flange [m] (tool_1336: ZED 0.287)")
+p.add_argument("--len-margin", type=float, default=0.01, help="added to the tool length for placement / clearance [m]")
 p.add_argument("--tip-h", type=float, default=0.06, help="zedtip: tip height above the table [m]")
 p.add_argument("--raise", dest="raise_h", type=float, default=0.08, help="zedtip: raise for the background image [m]")
 p.add_argument("--sites", default="0.45,-0.05;0.50,0.05;0.42,0.10", help="zedtip tip xy sites [m]")
@@ -95,6 +98,17 @@ def tool_tip():
     return np.array([0.0, 0.0, a.tip_len]), np.array([0.0, 0.0, 1.0]), 0.003
 
 
+def safe_tip():
+    """The tip used for EVERY pose placement and clearance check: the calibrated tip, but never shorter than --tip-len
+    (the tool's known physical length), + --len-margin. tool_1357: a SAM calibration 57 mm short (hand in the images)
+    put the real tip ~3 mm above the table in zedtip and into it in pinscan. A too-short estimate can now only lift
+    the tool, never lower it."""
+    tip_f, ax_f, rad = tool_tip()
+    t = tip_f.copy()
+    t[2] = max(tip_f[2], a.tip_len) + a.len_margin
+    return t
+
+
 def Rz(deg):
     c, s = math.cos(math.radians(deg)), math.sin(math.radians(deg))
     return np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]])
@@ -103,7 +117,7 @@ def Rz(deg):
 def flange_for_tip(xy, h, yaw_deg):
     """Flange set-point (p, R) putting the tool tip at (x, y, table + h), hand = home orientation turned by yaw."""
     R = Rz(yaw_deg) @ R_HOME
-    tip_f, _, _ = tool_tip()
+    tip_f = safe_tip()
     p_tip = np.array([xy[0], xy[1], a.table_z + h])
     return p_tip - R @ tip_f, R
 
@@ -112,7 +126,9 @@ def plan_check(targets, q0):
     """pik.check (joint limits, TCP / fingertips / cameras >= 15 cm) + the tool tip along every joint-linear move."""
     ok, qs = pik.check({"poses": [{"p": list(pp), "R": RR.tolist(), "for": n} for n, pp, RR in targets],
                         "table_z": a.table_z}, arm=arm, q0=q0, verbose=a.dry_run)
-    tip_f, _, _ = tool_tip()
+    tip_f = safe_tip()
+    print(f"  tool length for placement / clearance {tip_f[2] * 1000:.0f} mm (calibrated {tool_tip()[0][2] * 1000:.0f}, "
+          f"--tip-len {a.tip_len * 1000:.0f}, + {a.len_margin * 1000:.0f} margin)", flush=True)
     worst, q_prev = 9.0, q0
     for (n, _, _), q in zip(targets, qs):
         for s in np.linspace(0, 1, 41):
@@ -169,7 +185,7 @@ if a.dry_run:
             print(f"pinscan over ({cx:.2f}, {cy:.2f}): {'OK' if ok else 'FAIL'}")
     sys.exit(0)
 
-if "zedsolve" in a.steps and len(a.steps) == 1:
+if a.steps in (["zedsolve"], ["gatecheck"]):
     pass                                                       # offline: no ROS below
 else:
     import rclpy
@@ -330,6 +346,11 @@ def step_grip():
     if rc != 0 or "SUCCEEDED" not in out or w is None or w < 0.003:
         abort(f"grasp failed (width {w}): {out[-200:]}")
     print(f"grip: holding the tool, finger opening {w * 1000:.1f} mm", flush=True)
+    print("\n>>> The gripper holds the tool. TAKE YOUR HAND AWAY from the tool and out of the cameras' view,\n"
+          ">>> then press Enter (nothing is measured or moved before that; tool_1357: a hand in the images ruined the\n"
+          ">>> calibration).", flush=True)
+    input()
+    time.sleep(1.0)                                            # let the arm / tool settle after the hand left
 
 
 def step_tipcal():
@@ -354,6 +375,53 @@ def step_tipcal():
     log["tipcal"]["colour"] = {"cmd": cmd[1:3], "rc": r2.returncode, "out": r2.stdout[-2500:]}
     if r2.returncode != 0 or not os.path.exists(os.path.join(d, "tool_tip.yaml")):
         abort("colour tool fit failed (see the overlays in tipcal/)")
+    gate_tipcal(d, npz)
+
+
+def depth_dense_end(npz):
+    """Flange z where the tool's depth points end (contiguous run near the flange z axis; robust to stray points)."""
+    from tool_tip_calib import backproject, load_cams, run_end
+    Z = np.load(npz)
+    cams = load_cams(HANDEYE)
+    zs = []
+    for k in ("camera_1", "camera_2"):
+        if f"{k}_depth" not in Z:
+            continue
+        for dimg in Z[f"{k}_depth"][:10]:
+            P = backproject(dimg.astype(float) / 1000.0, Z[f"{k}_K"], cams[k], 2)
+            m = (np.hypot(P[:, 0], P[:, 1]) < 0.02) & (P[:, 2] > FINGER_END) & (P[:, 2] < 0.45)
+            zs.append(P[m, 2])
+    z = np.concatenate(zs) if zs else np.zeros(0)
+    return run_end(z, win=0.002, gap=0.004) if len(z) > 200 else float("nan")
+
+
+def gate_tipcal(d, npz):
+    """Hard quality gates on the colour tool fit; any failure aborts (no later step moves the arm)."""
+    t = yaml.safe_load(open(os.path.join(d, "tool_tip.yaml")))
+    why = []
+    sam = t.get("sam", {})
+    for k in ("camera_1", "camera_2"):
+        cov = (sam.get(k) or {}).get("cover")
+        if cov is None or cov < 0.6:
+            why.append(f"{k}: SAM mask covers {cov} of the axis prompts (< 0.6: hand / wrong object?)")
+    gap = t.get("sam_ray_gap")
+    if gap is None or gap > 0.003:
+        why.append(f"two-ray gap {gap} m > 3 mm (the cameras do not see the same tip)")
+    r_mask = t.get("radius_mask", t.get("radius"))
+    if r_mask is None or r_mask > 0.008:
+        why.append(f"mask radius {r_mask} m > 8 mm (handle / hand in the mask)")
+    z_d = depth_dense_end(npz)
+    z_t = t["tip_flange"][2]
+    if not (z_d == z_d) or abs(z_t - z_d) > 0.015:
+        why.append(f"tip z {z_t * 1000:.0f} mm vs depth end {z_d * 1000:.0f} mm (> 15 mm apart)")
+    if z_t < a.tip_len - 0.03:
+        why.append(f"tip z {z_t * 1000:.0f} mm is > 30 mm shorter than --tip-len {a.tip_len * 1000:.0f} mm")
+    log["tipcal"]["gates"] = why
+    if why:
+        abort("tool calibration REJECTED (no moves follow):\n  - " + "\n  - ".join(why)
+              + "\n  overlays: tipcal/sam_camera_1.png, sam_camera_2.png")
+    print(f"tipcal: gates passed (tip z {z_t * 1000:.1f} mm, depth end {z_d * 1000:.1f} mm, ray gap {gap * 1000:.2f} mm)",
+          flush=True)
 
 
 def step_zedtip():
@@ -419,8 +487,8 @@ def step_zedsolve():
     json.dump(fr["calib"], open(os.path.join(d, "zed_calib.json"), "w"), indent=1)
     print(f"zedsolve: {len(main)} pairs (+ {len(check)} slip-check) -> {d}", flush=True)
     before = yaml.safe_load(open(TOOL))
-    r = subprocess.run([sys.executable, "-u", os.path.join(HERE, "tool_tip_zed.py"), "--pairs", d, "--tool", TOOL],
-                       capture_output=True, text=True, timeout=300)
+    r = subprocess.run([sys.executable, "-u", os.path.join(HERE, "tool_tip_zed.py"), "--pairs", d, "--tool", TOOL,
+                        "--ref-len", str(a.tip_len)], capture_output=True, text=True, timeout=300)
     print(r.stdout[-3000:] + r.stderr[-1000:], flush=True)
     if check:                                                 # same solve on a COPY of the yaml: compare tip lengths
         dc = os.path.join(a.out, "zedcheck")
@@ -429,7 +497,8 @@ def step_zedsolve():
         json.dump(fr["calib"], open(os.path.join(dc, "zed_calib.json"), "w"), indent=1)
         yaml.safe_dump(before, open(os.path.join(dc, "tool_tip.yaml"), "w"), sort_keys=False)
         rc = subprocess.run([sys.executable, "-u", os.path.join(HERE, "tool_tip_zed.py"), "--pairs", dc, "--tool",
-                             os.path.join(dc, "tool_tip.yaml")], capture_output=True, text=True, timeout=300)
+                             os.path.join(dc, "tool_tip.yaml"), "--ref-len", str(a.tip_len)],
+                            capture_output=True, text=True, timeout=300)
         print(rc.stdout[-800:], flush=True)
         try:
             t_main = np.array(yaml.safe_load(open(TOOL))["tip_flange"])
@@ -601,7 +670,7 @@ def step_pinscan():
 
 
 # -------------------------------------------------------------------------------------------------------------- main
-if a.steps != ["zedsolve"]:
+if a.steps not in (["zedsolve"], ["gatecheck"]):
     t_end = time.monotonic() + 20
     while st["q"] is None and time.monotonic() < t_end:
         time.sleep(0.1)
@@ -612,8 +681,10 @@ if a.steps != ["zedsolve"]:
 for s_ in a.steps:
     print(f"=== {s_}", flush=True)
     {"grip": step_grip, "tipcal": step_tipcal, "zedtip": step_zedtip, "pinscan": step_pinscan,
-     "zedcheck": step_zedcheck, "zedsolve": step_zedsolve}[s_]()
+     "zedcheck": step_zedcheck, "zedsolve": step_zedsolve,
+     "gatecheck": lambda: (log.setdefault("tipcal", {}), gate_tipcal(os.path.join(a.out, "tipcal"),
+                                                                      os.path.join(a.out, "tipcal", "tool_frames.npz")))}[s_]()
     save_log()
 print("RESULT DONE", flush=True)
-if a.steps != ["zedsolve"]:
+if a.steps not in (["zedsolve"], ["gatecheck"]):
     rclpy.try_shutdown()
