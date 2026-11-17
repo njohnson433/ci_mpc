@@ -43,6 +43,21 @@ def wrap(a):
     return (a + math.pi) % (2 * math.pi) - math.pi
 
 
+def pusher_contact(box_xy, yaw, size_xy, pusher_xy, r):
+    """(gap, shift): gap = how far the pusher surface is outside the box footprint along the axis it is closest to
+    (< 0: overlapping); shift = the box displacement that removes an overlap (along the axis of least penetration,
+    away from the pusher), zero if none."""
+    c, s = math.cos(yaw), math.sin(yaw)
+    d = np.asarray(pusher_xy, float) - np.asarray(box_xy, float)
+    loc = np.array([c * d[0] + s * d[1], -s * d[0] + c * d[1]])
+    pen = np.asarray(size_xy, float) / 2 + r - np.abs(loc)
+    if np.all(pen > 0):
+        i = int(np.argmin(pen))
+        e = np.array([c, s]) if i == 0 else np.array([-s, c])
+        return -float(pen[i]), (-1.0 if loc[i] > 0 else 1.0) * pen[i] * e
+    return float(np.max(-pen)) if np.any(pen <= 0) else 0.0, np.zeros(2)
+
+
 class BoxFilter:
     """Constant-velocity KF on (x, y, yaw, vx, vy, wz); measurements (x, y, yaw)."""
 
@@ -187,22 +202,16 @@ class CubeTracker(Node):
         _, p = self.fk(q)
         x, _ = self.kf.predict(t, commit=False)
         L, W, H = self.size
-        c, s = math.cos(x[2]), math.sin(x[2])
-        d = p[:2] - x[:2]
-        loc = np.array([c * d[0] + s * d[1], -s * d[0] + c * d[1]])
-        pen = np.array([L / 2, W / 2]) + self.pusher_r - np.abs(loc)          # > 0 on both axes: pusher inside the box
+        gap, shift = pusher_contact(x[:2], x[2], (L, W), p[:2], self.pusher_r)
         below_top = p[2] - self.pusher_r < self.tz + H
-        if below_top and np.all(pen > 0):
-            # contact: move the box out along the axis of least penetration (the pusher pushes it)
-            i = int(np.argmin(pen))
-            e = np.array([c, s]) if i == 0 else np.array([-s, c])
-            sgn = -1.0 if loc[i] > 0 else 1.0
+        if below_top and gap < 0:
+            # contact: the pusher overlaps the estimate -> the box is where the pusher pushed it
             self.kf.predict(t)
-            self.kf.x[:2] += sgn * pen[i] * e
+            self.kf.x[:2] += shift
             self.n["contact"] += 1
             if t - self.last_cam < self.hold_max:
                 self.publish(t)
-        elif not below_top or np.min(-pen) > 0.015:
+        elif not below_top or gap > 0.015:
             # not touching (above the box or > 15 mm away): the box is at rest
             if t - self.last_cam < self.hold_max and t - self.kf.t > 0.1:
                 self.kf.predict(t)
