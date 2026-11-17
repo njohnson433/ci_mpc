@@ -31,6 +31,20 @@ Read this before starting work (and before re-investigating something "new").
   9 mm = the head's top edge -> use --z-push ~5 mm). (2) Cost scale: C3 costs are quadratic in the error; a 30 mm goal
   error costs ~45x less than the ~0.2 m box errors the weights were tuned for, so R dominated: timid plans (pusher
   creeps ~4 mm/s in c3), the 16-loop progress check fires, repos thrash. Scaling Q (not the sampler lengths) fixes it.
+- Q sweep (w_Q / w_Q_pos x k, z_push 5 mm, repos_height 0.04, pos_tol 5 mm, ang_tol 0.2 rad; seeds 0/1), reached /
+  final err / time:
+
+  | k | pin0 axial | pin1 lateral | pin3 diag | total |
+  |---|---|---|---|---|
+  | 30 | s0 no (4.4 mm, yaw 0.30); s1 27.9 s | 15.6 s; s1 16.5 s | 12.0 s | 4/5 |
+  | **100** | **21.5 s 3.3 mm; s1 22.0 s 3.8 mm** | **28.4 s 1.3 mm; s1 16.2 s 5.0 mm** | **14.8 s 2.6 mm; s1 13.4 s 2.2 mm** | **6/6** |
+  | 300 | 15.8 s 4.6 mm | no: 0.3 mm but yaw 0.56 rad | no: 1.0 mm, yaw 0.97 rad | 1/3 |
+  | 30 position_only | 12.8 s, yaw 1.57 rad (!) | 13.2 s, yaw 0.13 | 14.8 s, yaw 0.61 | 3/3 pos |
+
+  **Adopt for pins: Q x100 (w_Q 8000, w_Q_pos 5000)** (non-monotone: at x300 position swamps the yaw term and the pin
+  turns 30-55 deg). position_only reaches fast but turns pins up to 90 deg (would block neighbours / their fingers):
+  not used. LCS plant = the planner's own model, so this only shows the controller's tuning is sane, not real-world
+  pushing; Isaac / real decide. Logs ~/ci_mpc_runs/pin_lcs/.
 
 ### 2026-11-17 ~12:45 declutter criterion + greedy push planner (ci_mpc_planner/declutter.py)
 - Gripper = standard Franka hand (user). Graspable = top-down grasp across the head (closing perpendicular to the pin
