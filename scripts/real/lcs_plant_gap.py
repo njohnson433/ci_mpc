@@ -114,6 +114,7 @@ def main():
     hist = []                      # (t, box pos, box quat) for --delay
     rng = np.random.default_rng(1000 + a.seed)
     frozen = None                  # (t0, pos, quat) while --freeze holds the estimate
+    n_frozen = [0]
     from ci_mpc_planner.c3plus.lcs import IVO, IW
     w0, solve_ms = time.time(), []
     while t < a.T:
@@ -132,6 +133,7 @@ def main():
                 # refreshed every --freeze-max s (the old tracker caught a ZED frame every 1-4 s in contact)
                 near = (np.linalg.norm(x[IPE][:2] - x[IPO][:2]) - 0.025 - pp.ee_radius < a.freeze) and x[IPE][2] < 0.06
                 if near:
+                    n_frozen[0] += 1
                     if frozen is None or t - frozen[0] > a.freeze_max:
                         frozen = (t, xs[IPO].copy(), xs[IQ].copy())
                     xs[IPO], xs[IQ] = frozen[1], frozen[2]
@@ -165,6 +167,8 @@ def main():
     ea = abs((yaw_of(x[IQ]) - a.goal[2] + np.pi) % (2 * np.pi) - np.pi)
     moved = [float(np.linalg.norm(x[body_slices(b)[1]][:2] - x0_items[13 * (b - 1) + 4:13 * (b - 1) + 6]))
              for b in range(1, 1 + len(items))]
+    if a.freeze > 0:
+        print(f"plans with a frozen estimate: {n_frozen[0]}")
     print(f"mode {a.mode} items {a.items} seed {a.seed}: {'REACHED' if ctrl.at_goal(x) else 'not reached'} "
           f"t {t:.1f} s, err {e * 1e3:.1f} mm / {ea:.3f} rad, box {np.round(x[IPO][:2], 3).tolist()}, items moved "
           f"{[round(m_ * 1e3) for m_ in moved]} mm, solve med {np.median(solve_ms):.0f} ms, wall {time.time() - w0:.0f} s",
