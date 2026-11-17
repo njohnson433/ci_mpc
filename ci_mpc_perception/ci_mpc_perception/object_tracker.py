@@ -137,6 +137,15 @@ class ObjectTracker(Node):
         # wrist_stale / wrist_gate_stale: tracking.Tracker (wrist fits update a track the anchor camera lost; 0 = off)
         dp("wrist_stale", 0.0)
         dp("wrist_gate_stale", 0.04)
+        # color_fit (color_fit.py): box pose from the STATIC cameras' colour image (needs zed_publisher --rgb) for each tracked
+        # box. "fallback": only when no depth fit of this frame lies in the track's footprint (pusher at the cube: depth
+        # fits rejected as slivers, c3push_0942-1013); "always": every frame, alongside the depth fit; "off".
+        # color_size [L, W, H] (m): box size for the outline (0 = the track's measured footprint + object_top centre).
+        dp("color_fit", "off")
+        dp("color_name", "red")
+        dp("color_size", [0.0])
+        dp("color_max_cost", 0.4)                  # mask/outline mismatch above this: fit not used
+        dp("color_std", [0.004, 0.15])             # [m, rad] measurement noise (yaw: 8-12 deg apart from the depth fit)
         gp = lambda n: self.get_parameter(n).value  # noqa: E731
         cfg = yaml.safe_load(open(gp("config")))
         self.table_z, self.lo, self.hi, self.stride = gp("table_z"), gp("table_lo"), gp("table_hi"), gp("stride")
@@ -181,6 +190,14 @@ class ObjectTracker(Node):
         self.obj_size = np.array(osz[:2]) if len(osz) >= 2 and min(osz[:2]) > 0 else None
         self.n_size_anchor = 0
         self.n_arrow = collections.Counter()
+        self.color_mode = str(gp("color_fit"))
+        assert self.color_mode in ("off", "fallback", "always"), f"color_fit: off | fallback | always, not {self.color_mode}"
+        self.color_name, self.color_max_cost = str(gp("color_name")), float(gp("color_max_cost"))
+        csz = [float(v) for v in gp("color_size")]
+        self.color_size = np.array(csz[:3]) if len(csz) >= 3 and min(csz[:3]) > 0 else None
+        cs = gp("color_std")
+        self.R_color = np.diag([cs[0] ** 2, cs[0] ** 2, cs[1] ** 2])
+        self.n_color = collections.Counter()
         self.hand = self.model.getFrameId(cfg["mount"]["parent_frame"])
         self.flange = self.model.getFrameId("fr3_link8")
         self.link_frames = [self.model.getFrameId(n) for n in ("fr3_link4", "fr3_link5", "fr3_link6", "fr3_link7")]
@@ -207,7 +224,7 @@ class ObjectTracker(Node):
             self.create_subscription(CameraInfo, f"/{name}/{info_topic}/camera_info",
                                      lambda m, c=c: c.__setitem__("info", m), 10)
             self.create_subscription(Image, f"/{name}/depth/image_raw", lambda m, n=name: self.on_depth(n, m), 2)
-            if self.arrow_on and not c["wrist"]:
+            if (self.arrow_on or self.color_mode != "off") and not c["wrist"]:
                 # a short buffer, matched to the depth stamp: in Isaac the depth comes ~60 ms after its colour image (the
                 # depth_noise node's latency), so "latest colour" was always a newer frame (381 of 384 unmatched, ovn_b1)
                 c["rgb"] = collections.deque(maxlen=12)
@@ -427,9 +444,14 @@ class ObjectTracker(Node):
                     self.n_arrow["seen" if ra is not None else "none"] += 1
             else:
                 self.n_arrow["no_rgb"] += 1
+        color_fits = self._color_fits(c, t, T_wc, k, fits) if (self.color_mode != "off" and not c["wrist"]) else []
         with self.js_lock:
             self.tracker.step(t, fits, c["R"], cam=name, full_only=c["wrist"] and self.wrist_full_only,
                               pusher_xy=getattr(self, "pusher_xy", None) if self.contact_push else None)
+            if color_fits:
+                self.tracker.step(t, color_fits, self.R_color, cam=name, full_only=False,
+                                  pusher_xy=getattr(self, "pusher_xy", None) if self.contact_push else None)
+        fits = fits + color_fits
         self.counts[name] += 1
         if self.viz is not None:
             with self.js_lock:
@@ -438,10 +460,56 @@ class ObjectTracker(Node):
             self.log.write(json.dumps(dict(t=t, cam=name, fits=[dict(xy=f["xy"].tolist(), yaw=f["yaw"], ext=f["ext"].tolist(),
                                                                      top=f["top"], n=f["n"], gate=f.get("gate", ""),
                                                                      roi=f.get("roi", -1), arrow=f.get("arrow"),
+                                                                     src=f.get("src", "depth"),
                                                                      edges=[bool(e[2]) for e in f.get("edges", ())])
                                                                 for f in fits + rejected])) + "\n")
         self.publish(msg.header)
         self.proc_ms.append(1e3 * (time.perf_counter() - t0))
+
+    def _color_fits(self, c, t, T_wc, k, depth_fits):
+        """colour-image box fits (color_fit.py) for the tracked boxes this frame's depth fits missed ("fallback") / all."""
+        from ci_mpc_perception import color_fit as CF
+        buf = list(c.get("rgb") or [])
+        m_ = min(buf, key=lambda m: abs(self.stamp(m) - t)) if buf else None
+        if m_ is None or abs(self.stamp(m_) - t) > 0.02 or m_.encoding not in ("rgb8", "bgr8"):
+            self.n_color["no_rgb"] += 1
+            return []
+        with self.js_lock:
+            trs = [(tid, tr, tr.estimate(t)[1], next(iter(tr.size_cam.values()), None))
+                   for tid, tr in self.tracker.tracks.items() if tr.n_meas >= 3]
+        out, mask = [], None
+        for tid, tr, x, size in trs:
+            if self.color_size is not None:
+                size_, top = self.color_size[:2], self.table_z + self.color_size[2]
+            elif size is not None:
+                size_ = np.asarray(size, float)
+                top = (self.obj_top[0] + self.obj_top[1]) / 2 if self.obj_top[1] > self.obj_top[0] else self.table_z + float(np.mean(size_))
+            else:
+                continue
+            if self.color_mode == "fallback":
+                with self.js_lock:
+                    seen = any(self.tracker._inside(tr, t, f) >= self.tracker.inside_frac for f in depth_fits)
+                if seen:
+                    self.n_color["depth_ok"] += 1
+                    continue
+            if mask is None:
+                img = np.frombuffer(m_.data, np.uint8).reshape(m_.height, m_.width, -1)[..., :3]
+                if m_.encoding == "rgb8":
+                    img = np.ascontiguousarray(img[..., ::-1])
+                mask = CF.color_mask(img, self.color_name)
+            r = CF.fit_box_2d(mask, T_wc, (k[0], k[4], k[2], k[5]), x[:3], size_, self.table_z, top)
+            if r is None:
+                self.n_color["none"] += 1
+                continue
+            if r["cost"] > self.color_max_cost:
+                self.n_color["cost"] += 1
+                continue
+            face = CF.top_face_points(r["xy"], r["yaw"], size_, top)
+            f = dict(xy=r["xy"], yaw=r["yaw"], ext=np.array(size_, float), top=float(top), n=r["n_px"], face=face,
+                     edges=[], spawn_ok=False, gate="", src="color", cost=r["cost"], trusted=True)
+            out.append(f)
+            self.n_color["ok"] += 1
+        return out
 
     def publish(self, header):
         det = Detection3DArray()
@@ -491,7 +559,7 @@ class ObjectTracker(Node):
         pm = np.median(self.proc_ms) if self.proc_ms else float("nan")
         self.get_logger().info(f"frames {dict(self.counts)}, tracks {len(self.tracker.tracks)} {self.tracker.stats}, "
                                f"contact {self.n_contact} rej {dict(self.contact_rej)} static {self.n_static} freeze {self.n_freeze}, "
-                               f"arrow {dict(self.n_arrow)}, size_anchor {self.n_size_anchor}, "
+                               f"arrow {dict(self.n_arrow)}, size_anchor {self.n_size_anchor}, color {dict(self.n_color)}, "
                                f"proc {pm:.1f} ms med, dropped {dict(self.drops)}")
         if self.log:
             self.log.flush()

@@ -130,6 +130,10 @@ def parse_args():
     ap.add_argument("--arrow", action="store_true", help="the box has a dark arrow drawn on its top face (real: black marker "
                     "on the red cube): the tracker reads it from the ZED colour image (session ZED_RGB=1) and the yaw is "
                     "tracked / planned over 360 deg instead of mod 90 (goal yaws then mean where the arrow points)")
+    ap.add_argument("--color-fit", choices=("off", "fallback", "always"), default="off",
+                    help="tracker colour fit from the ZED colour image (session ZED_RGB=1; object_tracker color_fit): "
+                         "fallback = only when the depth fit misses the tracked box (pusher at the cube)")
+    ap.add_argument("--color-name", default="red", help="box colour for --color-fit (color_fit.HUES)")
     ap.add_argument("--wrist-cams", default="camera_1,camera_2", help="wrist cameras the tracker uses with --wrist-fusion "
                     "(match the session's GEMINI_CAMS)")
     ap.add_argument("--wrist-depth-only", action="store_true", help="Geminis run depth-only (session GEMINI_DEPTH=only): "
@@ -399,6 +403,8 @@ def main():
                                 *(["-p", f"handeye:={a.joint_offsets}", "-p", f"depth_only:={'true' if a.wrist_depth_only else 'false'}",
                                    "-p", f"wrist_gate:={a.wrist_gate}", "-p", "stride_wrist:=4", "-p", "wrist_every:=3"] if a.wrist_fusion else []),
                                 *(["-p", "arrow:=true"] if a.arrow else []),
+                                *(["-p", f"color_fit:={a.color_fit}", "-p", f"color_name:={a.color_name}",
+                                   "-p", f"color_size:=[{2 * p0.size[0]}, {2 * p0.size[1]}, {H}]"] if a.color_fit != "off" else []),
                                 *(["-p", f"object_size:=[{2 * p0.size[0]}, {2 * p0.size[1]}]"] if a.size_anchor else []),
                                 *(["-p", "viz:=true", "-p", f"viz_log:={os.path.join(a.out, 'perception_dash.jsonl')}"]
                                   if a.viz else []),

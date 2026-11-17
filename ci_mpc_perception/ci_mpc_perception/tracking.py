@@ -566,6 +566,9 @@ class Tracker:
             # a fit next to the (low) hand is suspect (robot parts / edge pixels pass the box gate): it may only update a
             # track whose predicted footprint it lies in - no widened gate, no anchor re-seat, no spawn (c3push_1352)
             near_p = pusher_xy is not None and np.linalg.norm(f["xy"] - np.asarray(pusher_xy)) < spawn_clear
+            # colour fits (object_tracker color_fit) are made FOR a track from the object's own colour blob, so the pusher-
+            # proximity rule (robot parts passing the depth box gate) does not apply; they still never spawn (spawn_ok)
+            near_p = near_p and not f.get("trusted", False)
             for tid, tr in self.tracks.items():
                 if tid in used:
                     continue
