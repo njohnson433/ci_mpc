@@ -156,15 +156,25 @@ if [ "$CAMERA" = 2 ]; then  # both wrist Geminis: one driver each, by serial (de
   echo "--- cameras: camera_1 = Gemini $SER1, camera_2 = Gemini $SER2 (logs $LOG/camera_{1,2}.log)"
   echo "camera_1 $SER1
 camera_2 $SER2" > "$LOG/gemini_serials.txt"
-  setsid ros2 launch orbbec_camera gemini_301_series.launch.py camera_name:=camera_1 serial_number:="$SER1" device_num:=2 \
-    color_width:=1280 color_height:=800 color_fps:=${CAM_FPS:-15} enable_depth:=false enable_point_cloud:=false \
-    > "$LOG/camera_1.log" 2>&1 &
-  CAM_PID=$!
-  sleep 2
-  setsid ros2 launch orbbec_camera gemini_301_series.launch.py camera_name:=camera_2 serial_number:="$SER2" device_num:=2 \
-    color_width:=1280 color_height:=800 color_fps:=${CAM_FPS:-15} enable_depth:=false enable_point_cloud:=false \
-    > "$LOG/camera_2.log" 2>&1 &
-  CAM2_PID=$!
+  # GEMINI_CAMS=camera_1 here too (src-59, 2026-11-17: camera_2 stalled in zedcal_1358 / 1402 / 0918, each mid-run)
+  if [ -n "$GEMINI_CAMS" ]; then
+    grep -E "^($(echo "$GEMINI_CAMS" | tr ',' '|')) " "$LOG/gemini_serials.txt" > "$LOG/gemini_serials.sel"
+    mv "$LOG/gemini_serials.sel" "$LOG/gemini_serials.txt"
+    echo "--- GEMINI_CAMS: only $(cut -d' ' -f1 "$LOG/gemini_serials.txt" | paste -sd,)"
+  fi
+  if grep -q "^camera_1 " "$LOG/gemini_serials.txt"; then
+    setsid ros2 launch orbbec_camera gemini_301_series.launch.py camera_name:=camera_1 serial_number:="$SER1" device_num:=2 \
+      color_width:=1280 color_height:=800 color_fps:=${CAM_FPS:-15} enable_depth:=false enable_point_cloud:=false \
+      > "$LOG/camera_1.log" 2>&1 &
+    CAM_PID=$!
+    sleep 2
+  fi
+  if grep -q "^camera_2 " "$LOG/gemini_serials.txt"; then
+    setsid ros2 launch orbbec_camera gemini_301_series.launch.py camera_name:=camera_2 serial_number:="$SER2" device_num:=2 \
+      color_width:=1280 color_height:=800 color_fps:=${CAM_FPS:-15} enable_depth:=false enable_point_cloud:=false \
+      > "$LOG/camera_2.log" 2>&1 &
+    CAM2_PID=$!
+  fi
 elif [ "$CAMERA" = 3 ]; then  # both wrist Geminis WITH depth registered to colour (tracker wrist fallback), names by serial
   source ~/orbbec_ws/install/local_setup.bash
   HE=$HERE/../../ci_mpc_perception/config/wrist_gemini_handeye.yaml
@@ -340,7 +350,7 @@ if [ "$PRESET" = boardcal ] || [ "$PRESET" = zedcal ] || [ "$PRESET" = boardguid
     sleep 8
   else
   echo "--- 4. joint_calib_real.py ${PLAN_ARGS[*]} (joint-space moves, move_to_start) -> $D"
-  python3 -u "$HERE/joint_calib_real.py" --out "$D" --cam-topic /camera_1/color,/camera_2/color \
+  python3 -u "$HERE/joint_calib_real.py" --out "$D" --cam-topic "$(awk '{printf "%s/%s/color", (NR>1?",":""), $1}' "$D/gemini_serials.txt")" \
     "${PLAN_ARGS[@]}" "$@" 2>&1 | tee -i "$LOG/arm_id.out"
   fi
   kill -INT "$(cat "$ZED_PIDFILE")" 2>/dev/null

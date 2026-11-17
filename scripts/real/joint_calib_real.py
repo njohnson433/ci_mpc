@@ -404,8 +404,11 @@ elif a.plan.startswith("xy:"):  # known board: xy:x,y[,yaw_deg[,per_cam]] (e.g. 
     plan_cams = dict(nom)
     if a.handeye:  # an earlier (even rough) hand-eye: better visibility prediction than the CAD
         plan_cams.update(bc.load_handeye(a.handeye, serials))
+    # views only for the cameras actually subscribed (GEMINI_CAMS=camera_1: none for camera_2); the clearance check
+    # below still uses every mounted camera
+    view_cams = {k: v for k, v in plan_cams.items() if k in cams} if cams else plan_cams
     masks = dict(np.load(a.masks)) if a.masks else None
-    pl = bc.plan(v[:2], int(v[3]) if len(v) > 3 else 12, cams=plan_cams,
+    pl = bc.plan(v[:2], int(v[3]) if len(v) > 3 else 12, cams=view_cams,
                  board_yaw=np.radians(v[2]) if len(v) > 2 else None, p_home=P_HOME, r_home=R_HOME, masks=masks)
     print(f"plan: board at ({v[0]:.3f}, {v[1]:.3f}), {len(pl['poses'])} set-points "
           f"({'saved hand-eye' if a.handeye else 'CAD mount'})", flush=True)
