@@ -5,6 +5,16 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-17 ~20:30 OVERNIGHT (user: report in the morning): Isaac single-pin seeds 2-4, then Isaac pin DECLUTTER
+- Isaac single pin (pin_levers, 8 goals per run): prog32 22/24 (seeds 0-2: 6, 8, 8), clr06 17/24, base 11/24 (2/8 smoke
+  not counted), clr06+prog32 8/16, Q20 6/16, prog96 5/16, samp8 5/16, buf05 1/16. Running: seeds 2-4 of base / clr06 /
+  prog32 / clr06+prog32 (pid 957409).
+- NEW (677d073): Isaac declutter scene = push_c3plus --declutter: 5 free pins (seed 0-5 = src-eb held-out scenes, 6 =
+  zed_snap_1055), declutter.plan_push from TRUE poses picks pin + target, C3+ pushes it (screwdriver rod), re-plan, no
+  resets, until all graspable / 8 pushes / 900 s sim. No cameras (wrong-pin locks cannot happen here).
+  Queue `~/ci_mpc_runs/isaac_c3plus/pin_declutter_queue.sh`: smoke PD32 s0 + s6, then PD32 / PD / PD32c x seeds 0-6 ->
+  `~/ci_mpc_runs/isaac_c3plus/pin_declutter`. Morning: scoreboards + the real declutter run with cp.progress_loops=32.
+
 ### 2026-11-17 ~19:00 overnight results so far: fake sweep done (prog32 wins held-out), Isaac shows the repositioning weakness
 Fake (pin_sweep.py; mu_push 0.2, track 0.7 mm / 1 deg / 9 Hz / 50 ms; one lever each vs V6):
 | config | tune reached | t med | held-out reached | 2 cm | 5 cm | t med |
