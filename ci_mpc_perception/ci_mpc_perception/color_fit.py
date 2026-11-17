@@ -109,9 +109,11 @@ def fit_box_2d(mask, T_wc, K, init, size, z0, z1, w_in=0.3, min_px=40, max_jump_
     uvb = project(box_corners(best.x[0], best.x[1], best.x[2], L, W, z0, z1), T_wc, K) - off
     sb = np.zeros(m.shape, np.uint8)
     cv2.fillConvexPoly(sb, cv2.convexHull(np.round(uvb).astype(np.int32)), 1)
-    occ_frac = float(np.count_nonzero(sb.astype(bool) & ~vis) / max(1, np.count_nonzero(sb)))
-    return dict(xy=np.array(best.x[:2]), yaw=float(yaw), cost=float(best.fun), n_px=int(sum(st[i, 4] for i in keep)),
-                occ_frac=occ_frac)
+    sil_px = max(1, int(np.count_nonzero(sb)))
+    occ_frac = float(np.count_nonzero(sb.astype(bool) & ~vis) / sil_px)
+    n_px = int(sum(st[i, 4] for i in keep))
+    return dict(xy=np.array(best.x[:2]), yaw=float(yaw), cost=float(best.fun), n_px=n_px, occ_frac=occ_frac,
+                vis_frac=float(min(1.0, n_px / sil_px)))
 
 
 def top_face_points(xy, yaw, size, top, step=0.004):

@@ -154,6 +154,11 @@ class ObjectTracker(Node):
         dp("color_occlusion", True)
         dp("color_prior", 2.0)
         dp("color_occ_gain", 3.0)
+        # reject fits of a mostly hidden box (c3push_1106: the hand covered the cube, 48-150 red px of ~800, fits 14-45 mm
+        # off moved the estimate out of the region -> ABORT; fits with >= 175 px were within 3-8 mm): box-coloured pixels <
+        # color_min_vis of the fitted outline, or hidden fraction > 0.5 with mismatch > color_occ_cost
+        dp("color_min_vis", 0.2)
+        dp("color_occ_cost", 0.3)
         gp = lambda n: self.get_parameter(n).value  # noqa: E731
         cfg = yaml.safe_load(open(gp("config")))
         self.table_z, self.lo, self.hi, self.stride = gp("table_z"), gp("table_lo"), gp("table_hi"), gp("stride")
@@ -209,6 +214,7 @@ class ObjectTracker(Node):
         self.n_color = collections.Counter()
         self.color_occ, self.color_prior, self.color_occ_gain = bool(gp("color_occlusion")), float(gp("color_prior")), \
             float(gp("color_occ_gain"))
+        self.color_min_vis, self.color_occ_cost = float(gp("color_min_vis")), float(gp("color_occ_cost"))
         self.hand = self.model.getFrameId(cfg["mount"]["parent_frame"])
         self.flange = self.model.getFrameId("fr3_link8")
         self.link_frames = [self.model.getFrameId(n) for n in ("fr3_link4", "fr3_link5", "fr3_link6", "fr3_link7")]
@@ -553,6 +559,9 @@ class ObjectTracker(Node):
                 continue
             if r["cost"] > self.color_max_cost:
                 self.n_color["cost"] += 1
+                continue
+            if r.get("vis_frac", 1.0) < self.color_min_vis or (r.get("occ_frac", 0.0) > 0.5 and r["cost"] > self.color_occ_cost):
+                self.n_color["hidden"] += 1
                 continue
             face = CF.top_face_points(r["xy"], r["yaw"], size_, top)
             f = dict(xy=r["xy"], yaw=r["yaw"], ext=np.array(size_, float), top=float(top), n=r["n_px"], face=face,
