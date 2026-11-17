@@ -309,6 +309,21 @@ else:
 LOG_FILE = os.path.join(a.out, f"tool_session_{'_'.join(a.steps)}_{time.strftime('%H%M%S')}.json")
 
 
+def wait_enter():
+    """input() that Ctrl-C can end (user, tool_1451: the session could not be stopped at the look prompt; my SIGINT
+    handler only set a flag and input() kept waiting). Returns the typed line, or None on Ctrl-C (the caller then lifts
+    and goes home; a 2nd Ctrl-C during that retreat stops for good)."""
+    import select
+    while True:
+        if flags["sigint"]:
+            flags["sigint"] = False
+            print("\nCtrl-C: lifting the tool and going home (Ctrl-C again to stop where it is)", flush=True)
+            return None
+        r, _, _ = select.select([sys.stdin], [], [], 0.2)
+        if r:
+            return sys.stdin.readline()
+
+
 def save_log():
     json.dump(log, open(LOG_FILE, "w"), indent=1, default=lambda o: np.asarray(o).tolist())
 
@@ -325,7 +340,8 @@ def abort(msg):
         try:                                                  # abort -> tip_height ...) with an ungated calibration
             if st.get("q") is not None and os.path.exists(TOOL) and yaml.safe_load(open(TOOL)).get("gates_passed") \
                     and tip_height(st["q"] + Q_OFF) < 0.10:
-                print("ABORT: tool tip below 10 cm: lifting 8 cm and going home first", flush=True)
+                flags["sigint"] = False                       # tool_1451: the retreat was cancelled by the same Ctrl-C
+                print("ABORT: tool tip below 10 cm: lifting 8 cm and going home first (Ctrl-C again: stop here)", flush=True)
                 retreat_home()
         except SystemExit:
             pass
@@ -441,7 +457,8 @@ def step_grip():
         abort(f"gripper open failed: {out[-200:]}")
     print("\n>>> Insert the screwdriver: handle between the fingers, shaft straight DOWN along the hand, tip free.\n"
           ">>> Hold it in place, then press Enter (the gripper closes at %.0f N)." % a.grip_force, flush=True)
-    input()
+    if wait_enter() is None:
+        abort("stopped by Ctrl-C before the grasp")
     rc, out = sh(["ros2", "action", "send_goal", "/franka_gripper/grasp", "franka_msgs/action/Grasp",
                   "{width: 0.02, epsilon: {inner: 0.02, outer: 0.06}, speed: 0.03, force: %.1f}" % a.grip_force], 30)
     time.sleep(0.5)
@@ -453,7 +470,8 @@ def step_grip():
     print("\n>>> The gripper holds the tool. TAKE YOUR HAND AWAY from the tool and out of the cameras' view,\n"
           ">>> then press Enter (nothing is measured or moved before that; tool_1357: a hand in the images ruined the\n"
           ">>> calibration).", flush=True)
-    input()
+    if wait_enter() is None:
+        abort("stopped by Ctrl-C after the grasp")
     time.sleep(1.0)                                            # let the arm / tool settle after the hand left
 
 
@@ -580,7 +598,8 @@ def step_tipcheck():
           f"estimate ({L_min * 1000:.1f} mm),\n>>> {(a.check_h - (L_max - L_min)) * 1000:.0f} mm if the longest "
           f"({L_max * 1000:.1f} mm) is right.\n>>> Measure the gap between the tool tip and the table (ruler / calipers, "
           f"tip's lowest point), type it in mm and press Enter (empty = skip).", flush=True)
-    ans = input().strip().lower().replace(",", ".").replace("mm", "").strip()   # "17", "17mm", "17 mm", "17,5"
+    ans = wait_enter()
+    ans = "" if ans is None else ans.strip().lower().replace(",", ".").replace("mm", "").strip()  # "17mm", "17,5"
     if ans:
         try:
             gap = float(ans) / 1000.0
@@ -801,9 +820,9 @@ def step_look():
                             **{f"{k}_T": T_bf @ he[k] for k in frames})
         print(f"\n>>> Looking at ({c[0]:.3f}, {c[1]:.3f}), tip ~{a.look_h * 100:.0f} cm above the table (+ up to "
               f"{(safe_tip()[2] - tool_tip()[0][2]) * 1000:.0f} mm safety margin). Frames saved in {d}.\n"
-              f">>> Watch it live: scripts/real/gemini_live.sh (2nd terminal). Press Enter to lift and go home.",
+              f">>> Watch it live: scripts/real/gemini_live.sh (2nd terminal). Press Enter (or Ctrl-C) to lift and go home.",
               flush=True)
-        input()
+        wait_enter()
     retreat_home()
 
 

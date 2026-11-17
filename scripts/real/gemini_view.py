@@ -68,7 +68,12 @@ def main():
     tool = tool_geometry(tool_path) if tool_path else None
     print(f"gemini_view: tool overlay from {tool_path or '(none)'}" + (f" ({tool[3]} mm)" if tool else ""), flush=True)
 
-    rclpy.init()
+    import signal
+    from rclpy.signals import SignalHandlerOptions
+    rclpy.init(signal_handler_options=SignalHandlerOptions.NO)   # own handler: rclpy's ended ROS but not this loop
+    stop = {"flag": False}                                        # (user: the viewer could not be stopped by Ctrl-C)
+    signal.signal(signal.SIGINT, lambda *_: stop.__setitem__("flag", True))
+    signal.signal(signal.SIGTERM, lambda *_: stop.__setitem__("flag", True))
     node = Node("gemini_view")
     st = {k: {"col": None, "dep": None, "K": None, "n": 0, "t0": time.time()} for k in CAMS}
 
@@ -130,8 +135,8 @@ def main():
             grid = np.vstack([grid, np.hstack(deps)])
         cv2.imshow(win, cv2.resize(grid, None, fx=a.scale, fy=a.scale))
         key = cv2.waitKey(30) & 0xFF
-        if key == ord("q"):
-            break
+        if key == ord("q") or stop["flag"] or cv2.getWindowProperty(win, cv2.WND_PROP_VISIBLE) < 1:
+            break                                                 # q, Ctrl-C or the window closed
         if key == ord("t"):
             show_tool = not show_tool
         if key == ord("d"):
