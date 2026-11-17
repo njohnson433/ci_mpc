@@ -34,5 +34,24 @@ for name, true, init, occ in (("clean", (0.45, -0.20, math.radians(12)), (0.46, 
     good = e < 2.5 and ey < 4
     ok &= good
     print(f"{'OK  ' if good else 'FAIL'} {name}: xy err {e:.2f} mm, yaw err {ey:.1f} deg, cost {r['cost']:.2f}")
+
+# hand in front: a grey block covers the upper 60 % of the cube; with the occluder mask the fit must not slide onto the
+# visible bottom part (c3push_1045 retreats); without it, it does
+true = (0.46, -0.15, math.radians(15))
+img = render(*true)
+uv = project(box_corners(*true, SZ[0], SZ[1], TZ, TZ + H), T_WC, K)
+v_cut = int(uv[:, 1].min() + 0.6 * (uv[:, 1].max() - uv[:, 1].min()))
+occ = np.zeros(img.shape[:2], bool)
+occ[: v_cut, int(uv[:, 0].min()) - 15: int(uv[:, 0].max()) + 15] = True
+img[occ] = (200, 200, 200)
+init = (0.465, -0.155, math.radians(10))
+r_occ = fit_box_2d(color_mask(img), T_WC, K, init, SZ, TZ, TZ + H, occ=occ, w_prior=2.0)
+r_no = fit_box_2d(color_mask(img), T_WC, K, init, SZ, TZ, TZ + H)
+e_occ = np.linalg.norm(r_occ["xy"] - true[:2]) * 1e3
+e_no = np.linalg.norm(r_no["xy"] - true[:2]) * 1e3
+good = e_occ < 6 and r_occ["cost"] < 0.2
+ok &= good
+print(f"{'OK  ' if good else 'FAIL'} hand in front: with occluder {e_occ:.1f} mm (cost {r_occ['cost']:.2f}, hidden "
+      f"{r_occ['occ_frac']:.2f}), without {e_no:.1f} mm (cost {r_no['cost']:.2f})")
 print("ALL OK" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

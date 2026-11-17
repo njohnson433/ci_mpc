@@ -146,6 +146,13 @@ class ObjectTracker(Node):
         dp("color_size", [0.0])
         dp("color_max_cost", 0.4)                  # mask/outline mismatch above this: fit not used
         dp("color_std", [0.004, 0.15])             # [m, rad] measurement noise (yaw: 8-12 deg apart from the depth fit)
+        # occlusion (c3push_1045: the hand passed between the ZED and the cube, the fit slid onto the visible part, was
+        # rejected and the track went stale -> 4 retreats): outline pixels hidden behind something in front (same-frame
+        # depth) are not penalised, a prior (cost per m from the prediction) holds a mostly hidden box, and the position
+        # noise grows with the hidden fraction: std * (1 + color_occ_gain * occ_frac)
+        dp("color_occlusion", True)
+        dp("color_prior", 2.0)
+        dp("color_occ_gain", 3.0)
         gp = lambda n: self.get_parameter(n).value  # noqa: E731
         cfg = yaml.safe_load(open(gp("config")))
         self.table_z, self.lo, self.hi, self.stride = gp("table_z"), gp("table_lo"), gp("table_hi"), gp("stride")
@@ -198,6 +205,8 @@ class ObjectTracker(Node):
         cs = gp("color_std")
         self.R_color = np.diag([cs[0] ** 2, cs[0] ** 2, cs[1] ** 2])
         self.n_color = collections.Counter()
+        self.color_occ, self.color_prior, self.color_occ_gain = bool(gp("color_occlusion")), float(gp("color_prior")), \
+            float(gp("color_occ_gain"))
         self.hand = self.model.getFrameId(cfg["mount"]["parent_frame"])
         self.flange = self.model.getFrameId("fr3_link8")
         self.link_frames = [self.model.getFrameId(n) for n in ("fr3_link4", "fr3_link5", "fr3_link6", "fr3_link7")]
@@ -453,13 +462,10 @@ class ObjectTracker(Node):
             # AFTER the depth image with the same stamp (c3push_1013 bag): if it is not here yet, the colour step runs
             # from on_rgb when it arrives (single-threaded executor: no race)
             if self._rgb_at(c, t) is None:
-                c["pending_color"] = (t, T_wc, k, list(fits), msg.header)
+                c["pending_color"] = (t, T_wc, k, list(fits), msg.header, z)
             else:
-                color_fits = self._color_fits(c, t, T_wc, k, fits)
-                if color_fits:
-                    with self.js_lock:
-                        self.tracker.step(t, color_fits, self.R_color, cam=name, full_only=False,
-                                          pusher_xy=getattr(self, "pusher_xy", None) if self.contact_push else None)
+                color_fits = self._color_fits(c, t, T_wc, k, fits, z)
+                self._color_step(name, t, color_fits)
         fits = fits + color_fits
         self.counts[name] += 1
         if self.viz is not None:
@@ -487,20 +493,26 @@ class ObjectTracker(Node):
         if p is None or abs(self.stamp(m) - p[0]) > 0.02:
             return
         c["pending_color"] = None
-        t, T_wc, k, depth_fits, header = p
-        color_fits = self._color_fits(c, t, T_wc, k, depth_fits)
+        t, T_wc, k, depth_fits, header, z = p
+        color_fits = self._color_fits(c, t, T_wc, k, depth_fits, z)
         if not color_fits:
             return
-        with self.js_lock:
-            self.tracker.step(t, color_fits, self.R_color, cam=name, full_only=False,
-                              pusher_xy=getattr(self, "pusher_xy", None) if self.contact_push else None)
+        self._color_step(name, t, color_fits)
         if self.log:
             self.log.write(json.dumps(dict(t=t, cam=name, fits=[dict(xy=f["xy"].tolist(), yaw=f["yaw"], ext=f["ext"].tolist(),
                                                                      top=f["top"], n=f["n"], gate="", src="color",
                                                                      cost=f.get("cost")) for f in color_fits])) + "\n")
         self.publish(header)
 
-    def _color_fits(self, c, t, T_wc, k, depth_fits):
+    def _color_step(self, name, t, color_fits):
+        for f in color_fits:              # one step per fit: its noise grows with the hidden fraction
+            R = self.R_color.copy()
+            R[:2, :2] *= (1.0 + self.color_occ_gain * f.get("occ_frac", 0.0)) ** 2
+            with self.js_lock:
+                self.tracker.step(t, [f], R, cam=name, full_only=False,
+                                  pusher_xy=getattr(self, "pusher_xy", None) if self.contact_push else None)
+
+    def _color_fits(self, c, t, T_wc, k, depth_fits, z=None):
         """colour-image box fits (color_fit.py) for the tracked boxes this frame's depth fits missed ("fallback") / all."""
         from ci_mpc_perception import color_fit as CF
         m_ = self._rgb_at(c, t)
@@ -528,7 +540,12 @@ class ObjectTracker(Node):
                 if m_.encoding == "rgb8":
                     img = np.ascontiguousarray(img[..., ::-1])
                 mask = CF.color_mask(img, self.color_name)
-            r = CF.fit_box_2d(mask, T_wc, (k[0], k[4], k[2], k[5]), x[:3], size_, self.table_z, top)
+            K4 = (k[0], k[4], k[2], k[5])
+            occ = None
+            if self.color_occ and z is not None and z.shape == mask.shape:
+                occ = CF.occluder_mask(z, T_wc, K4, x[:3], size_, self.table_z, top)
+            r = CF.fit_box_2d(mask, T_wc, K4, x[:3], size_, self.table_z, top, occ=occ,
+                              w_prior=self.color_prior if occ is not None else 0.0)
             if r is None:
                 self.n_color["none"] += 1
                 continue
@@ -537,7 +554,8 @@ class ObjectTracker(Node):
                 continue
             face = CF.top_face_points(r["xy"], r["yaw"], size_, top)
             f = dict(xy=r["xy"], yaw=r["yaw"], ext=np.array(size_, float), top=float(top), n=r["n_px"], face=face,
-                     edges=[], spawn_ok=False, gate="", src="color", cost=r["cost"], trusted=True)
+                     edges=[], spawn_ok=False, gate="", src="color", cost=r["cost"], trusted=True,
+                     occ_frac=r.get("occ_frac", 0.0))
             out.append(f)
             self.n_color["ok"] += 1
         return out

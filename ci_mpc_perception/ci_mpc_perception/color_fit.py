@@ -42,10 +42,30 @@ def project(P, T_wc, K):
     return np.stack([K[0] * pc[:, 0] / pc[:, 2] + K[2], K[1] * pc[:, 1] / pc[:, 2] + K[3]], 1)
 
 
+def occluder_mask(depth, T_wc, K, init, size, z0, z1, margin=0.012):
+    """Pixels where something is IN FRONT of the box (the hand passing between the camera and the box, c3push_1045
+    retreats): the pixel's 3D point (depth in m, same pixel grid as the colour image) is closer than the box centre, above
+    the table (z > z0 + margin) and outside the box volume dilated by margin (so neither the table in front of the box
+    nor the box's own near faces count)."""
+    h, w = depth.shape
+    v, u = np.mgrid[0:h, 0:w]
+    z = depth
+    P = np.stack([(u - K[2]) * z / K[0], (v - K[3]) * z / K[1], z], -1) @ T_wc[:3, :3].T + T_wc[:3, 3]
+    c = np.array([init[0], init[1], (z0 + z1) / 2])
+    d_box = float(((c - T_wc[:3, 3]) @ T_wc[:3, :3])[2])
+    ca, sa = math.cos(init[2]), math.sin(init[2])
+    dx, dy = P[..., 0] - init[0], P[..., 1] - init[1]
+    lx, ly = ca * dx + sa * dy, -sa * dx + ca * dy
+    inside = (np.abs(lx) < size[0] / 2 + margin) & (np.abs(ly) < size[1] / 2 + margin) & (P[..., 2] < z1 + margin)
+    return (z > 0.05) & (z < d_box) & (P[..., 2] > z0 + margin) & ~inside
+
+
 def fit_box_2d(mask, T_wc, K, init, size, z0, z1, w_in=0.3, min_px=40, max_jump_px=80,
-               yaw_starts_deg=(-20, 0, 20, 40)):
+               yaw_starts_deg=(-20, 0, 20, 40), occ=None, w_prior=0.0):
     """mask: HxW uint8/bool; init (x, y, yaw); size (L, W); z0 table, z1 box top (base z).
-    Returns dict(xy, yaw, cost, n_px) or None (no component near the prediction)."""
+    occ: HxW bool, pixels hidden by something in front (occluder_mask): outline pixels there are not penalised.
+    w_prior: cost per metre of distance from init (keeps a mostly hidden box from sliding onto its visible part).
+    Returns dict(xy, yaw, cost, n_px, occ_frac) or None (no component near the prediction)."""
     mask = np.asarray(mask, np.uint8)
     n, lab, st, cen = cv2.connectedComponentsWithStats(mask)
     if n <= 1:
@@ -63,6 +83,8 @@ def fit_box_2d(mask, T_wc, K, init, size, z0, z1, w_in=0.3, min_px=40, max_jump_
     pad = 25
     u0, v0 = max(0, x0 - pad), max(0, y0 - pad)
     m = np.isin(lab[v0:y1 + pad, u0:x1 + pad], keep)
+    # a box-coloured pixel is the box, never an occluder (the occluder test uses the predicted pose, which can be off)
+    vis = ~(occ[v0:y1 + pad, u0:x1 + pad] & ~(mask[v0:y1 + pad, u0:x1 + pad] > 0)) if occ is not None else np.ones(m.shape, bool)
     off = np.array([u0, v0], float)
     n_m = max(1, int(m.sum()))
     L, W = size
@@ -72,7 +94,8 @@ def fit_box_2d(mask, T_wc, K, init, size, z0, z1, w_in=0.3, min_px=40, max_jump_
         s = np.zeros(m.shape, np.uint8)
         cv2.fillConvexPoly(s, cv2.convexHull(np.round(uv).astype(np.int32)), 1)
         s = s.astype(bool)
-        return (np.count_nonzero(m & ~s) + w_in * np.count_nonzero(s & ~m)) / n_m
+        return ((np.count_nonzero(m & ~s) + w_in * np.count_nonzero(s & ~m & vis)) / n_m
+                + w_prior * float(np.hypot(p[0] - init[0], p[1] - init[1])))
 
     best = None
     for dy in np.radians(yaw_starts_deg):
@@ -83,7 +106,12 @@ def fit_box_2d(mask, T_wc, K, init, size, z0, z1, w_in=0.3, min_px=40, max_jump_
         if best is None or r.fun < best.fun:
             best = r
     yaw = (best.x[2] + math.pi / 4) % (math.pi / 2) - math.pi / 4
-    return dict(xy=np.array(best.x[:2]), yaw=float(yaw), cost=float(best.fun), n_px=int(sum(st[i, 4] for i in keep)))
+    uvb = project(box_corners(best.x[0], best.x[1], best.x[2], L, W, z0, z1), T_wc, K) - off
+    sb = np.zeros(m.shape, np.uint8)
+    cv2.fillConvexPoly(sb, cv2.convexHull(np.round(uvb).astype(np.int32)), 1)
+    occ_frac = float(np.count_nonzero(sb.astype(bool) & ~vis) / max(1, np.count_nonzero(sb)))
+    return dict(xy=np.array(best.x[:2]), yaw=float(yaw), cost=float(best.fun), n_px=int(sum(st[i, 4] for i in keep)),
+                occ_frac=occ_frac)
 
 
 def top_face_points(xy, yaw, size, top, step=0.004):
