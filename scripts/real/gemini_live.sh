@@ -28,12 +28,15 @@ import sys, yaml
 for c in yaml.safe_load(open(sys.argv[1]))["cameras"]:
     print(c["topic_name"], c["serial"])
 PYEOF
+  GEM_EXTRA=()                                    # same optional tuning as the session script
+  [ -n "$GEMINI_PRESET" ] && GEM_EXTRA+=("device_preset:=$GEMINI_PRESET")
+  [ "${GEMINI_FILTERS:-0}" = 1 ] && GEM_EXTRA+=("enable_temporal_filter:=true" "enable_spatial_filter:=true")
   while read -r NAME SER; do
-    echo "gemini_live: starting $NAME (serial $SER), log $LOG/$NAME.log"
+    echo "gemini_live: starting $NAME (serial $SER) ${GEM_EXTRA[*]}, log $LOG/$NAME.log"
     setsid ros2 launch orbbec_camera gemini_301_series.launch.py camera_name:="$NAME" serial_number:="$SER" device_num:=2 \
       color_width:=848 color_height:=530 color_fps:=30 enable_depth:=true depth_fps:=30 depth_registration:=true \
       align_mode:=SW align_target_stream:=COLOR time_domain:=system enable_point_cloud:=false \
-      enable_colored_point_cloud:=false > "$LOG/$NAME.log" 2>&1 &
+      enable_colored_point_cloud:=false "${GEM_EXTRA[@]}" > "$LOG/$NAME.log" 2>&1 &
     PIDS="$PIDS $!"
     sleep 2
   done < "$LOG/serials.txt"

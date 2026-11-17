@@ -212,10 +212,16 @@ PYEOF
   else
     GEM_STREAMS="color_width:=848 color_height:=530 color_fps:=30 enable_depth:=true depth_fps:=30 depth_registration:=true align_mode:=SW align_target_stream:=COLOR"
   fi
+  # optional depth tuning (tool_1451 A/B, gemini_depth_ab.py): GEMINI_PRESET="High Accuracy" | "Close Range High
+  # Accuracy" (default: the driver's Default), GEMINI_FILTERS=1 (temporal + spatial filters). Unset = as before.
+  GEM_EXTRA=()
+  [ -n "$GEMINI_PRESET" ] && GEM_EXTRA+=("device_preset:=$GEMINI_PRESET")
+  [ "${GEMINI_FILTERS:-0}" = 1 ] && GEM_EXTRA+=("enable_temporal_filter:=true" "enable_spatial_filter:=true")
+  [ ${#GEM_EXTRA[@]} -gt 0 ] && echo "--- wrist Gemini depth tuning: ${GEM_EXTRA[*]}"
   CAM_PIDS=""
   while read -r NAME SER; do
     setsid ros2 launch orbbec_camera gemini_301_series.launch.py camera_name:="$NAME" serial_number:="$SER" device_num:=2 \
-      $GEM_STREAMS time_domain:=system enable_point_cloud:=false enable_colored_point_cloud:=false > "$LOG/$NAME.log" 2>&1 &
+      $GEM_STREAMS time_domain:=system enable_point_cloud:=false enable_colored_point_cloud:=false "${GEM_EXTRA[@]}" > "$LOG/$NAME.log" 2>&1 &
     CAM_PIDS="$CAM_PIDS $!"
     sleep 2
   done < "$LOG/gemini_serials.txt"
