@@ -5,6 +5,25 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-17 ~14:50 tool_1423: tipcheck ruler ground truth -> ZED is right; placement was in the NOMINAL frame (fixed)
+- Session `grip tipcal zedtip zedsolve tipcheck pinscan zedcheck` ran through; slip +0.01 mm; gates passed (SAM 285.5,
+  depth end 285.8); ZED 279.0 mm (6 pairs, spread 0.52 mm, mid-session zedsolve worked).
+- tipcheck: user measured a **17 mm gap** (input "17mm" was rejected by my parser -> fixed: accepts mm / comma). Naive
+  L = L_min + 20 - 17 = 282 mm is WRONG: the hover was placed with the NOMINAL FK (flange 309.0 mm) while the calibrated
+  FK (measured q + joint offsets, the frame of every tool estimate) gives 298.8 mm, and --table-z 10 mm is ~7 mm too
+  high (wrist depth 2.0 / ZED check 3.8 mm). Consistent frame: **tool length 279.9 / 278.1 mm (table 2.0 / 3.8) ->
+  ZED 279.0 within +-1 mm; SAM +5.6..+7.4, wrist depth +5.9..+7.7 mm too long.** Stored in tool_1423/tipcal/
+  tool_tip.yaml as tipcheck_tip_z 0.279 (backup .bak_before_tipcheck).
+- **Safety-relevant: every pose of the tool session was placed with the nominal model: ~10 mm lower than planned at low
+  poses**, masked by the too-high --table-z (+7 mm). Fixed: planning in the calibrated frame (model joints = measured +
+  joint offsets, command = model - offsets; clearance / retreat in the calibrated frame); tipcheck measures the table
+  with the wrist depth at its 'above' pose and the length from the measured q. Dry run OK (all moves + tipcheck).
+- pinscan with 8 touching pins and the tool hovering over the cluster centre: wrist colour detection FAILS (camera_1 vs
+  camera_2 11-16 mm, yaw 0 vs 90 up to 15 mm): instances merge, fits shift by half a pin, head/shank swapped; heads look
+  mid-grey with highlights in this light (weak head/shank contrast); the tool occludes the cluster centre. Works for
+  sparse pins (tool_1412 replay 1.2-2.3 mm). Next for perception: SAM instance masks per pin (CAD fit per mask, no
+  dark-blob splitting) + scan poses with the tool beside the cluster.
+
 ### 2026-11-17 ~14:40 tipcheck step (ruler ground truth for the tool length) + mid-session zedsolve
 - `tool ... tipcheck` (user-approved): needs >= 2 gated length estimates (SAM, depth end, ZED, ruler); refuses if they
   span > 12 mm or the worst case would leave < 8 mm. Placed with the SHORTEST estimate at --check-h 20 mm above the

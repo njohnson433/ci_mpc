@@ -141,6 +141,7 @@ def flange_for_tip(xy, h, yaw_deg):
 
 
 def tip_height(q):
+    """q in MODEL joints (= measured + joint offsets): the calibrated frame the tool calibration lives in."""
     T = T_flange(q, offsets=False)
     tip = safe_tip()
     return (T[:3, :3] @ tip + T[:3, 3])[2] - a.table_z
@@ -307,7 +308,7 @@ def abort(msg):
         RETREATING["on"] = True                               # set FIRST: tool_1408 looped (tip_height -> safe_tip ->
         try:                                                  # abort -> tip_height ...) with an ungated calibration
             if st.get("q") is not None and os.path.exists(TOOL) and yaml.safe_load(open(TOOL)).get("gates_passed") \
-                    and tip_height(st["q"]) < 0.10:
+                    and tip_height(st["q"] + Q_OFF) < 0.10:
                 print("ABORT: tool tip below 10 cm: lifting 8 cm and going home first", flush=True)
                 retreat_home()
         except SystemExit:
@@ -392,12 +393,15 @@ def wait_still(name, timeout=6.0):
 
 def go(targets, relaxed=False, tip_override=None, need_override=None):
     """Check the whole chain from the measured q, then move through it; yields (name, q_measured) at each pose."""
-    q0 = st["q"].copy()
+    # plan in the CALIBRATED frame: model joints = measured + joint offsets; command = model - offsets.
+    # tool_1423 tipcheck: the nominal model put the flange 10 mm higher than the calibrated one at the hover pose
+    # (309.0 vs 298.8 mm): every low pose was ~1 cm lower than planned (masked by a too-high --table-z).
+    q0 = st["q"] + Q_OFF
     ok, qs = plan_check(targets, q0, relaxed, tip_override, need_override)
     if not ok:
         abort(f"plan check failed for {[n for n, _, _ in targets]}")
     for (n, _, _), q in zip(targets, qs):
-        move_to(q, n)
+        move_to(q - Q_OFF, n)
         wait_still(n)
         yield n, st["q"].copy()
 
@@ -405,7 +409,7 @@ def go(targets, relaxed=False, tip_override=None, need_override=None):
 # ------------------------------------------------------------------------------------------------------------- steps
 def retreat_home():
     """Lift the tool 8 cm straight up from wherever it is, then home (relaxed checks: never lower than now)."""
-    T = T_flange(st["q"], offsets=False)
+    T = T_flange(st["q"])                                     # true (calibrated) pose
     up = T[:3, 3] + np.array([0.0, 0.0, 0.08])
     list(go([("lift", up, T[:3, :3]), ("home", P_HOME, R_HOME)], relaxed=True))
 
@@ -549,13 +553,18 @@ def step_tipcheck():
     p_tip = np.array([xy[0], xy[1], a.table_z + a.check_h])
     p_hover = p_tip - R_HOME @ tip_place
     targets = [("tipcheck_above", p_hover + np.array([0, 0, 0.08]), R_HOME), ("tipcheck_hover", p_hover, R_HOME)]
+    tz_meas = None
     for n, q in go(targets, tip_override=tip_worst, need_override=0.008):
-        pass
+        if n == "tipcheck_above":                             # table height from wrist depth (20 frames, median bin)
+            P, _ = wrist_cloud(n_frames=20)
+            tz_meas = table_height(P, a.table_z)
+            print(f"tipcheck: table z from the wrist cameras {tz_meas * 1000:.1f} mm (--table-z {a.table_z * 1000:.1f})",
+                  flush=True)
     print(f"\n>>> The tip hovers at x {xy[0]:.2f}, y {xy[1]:.2f}. Planned gap {a.check_h * 1000:.0f} mm with the SHORTEST "
           f"estimate ({L_min * 1000:.1f} mm),\n>>> {(a.check_h - (L_max - L_min)) * 1000:.0f} mm if the longest "
           f"({L_max * 1000:.1f} mm) is right.\n>>> Measure the gap between the tool tip and the table (ruler / calipers, "
           f"tip's lowest point), type it in mm and press Enter (empty = skip).", flush=True)
-    ans = input().strip().replace(",", ".")
+    ans = input().strip().lower().replace(",", ".").replace("mm", "").strip()   # "17", "17mm", "17 mm", "17,5"
     if ans:
         try:
             gap = float(ans) / 1000.0
@@ -563,11 +572,17 @@ def step_tipcheck():
             gap = None
             print(f"tipcheck: '{ans}' is not a number: skipped", flush=True)
         if gap is not None:
-            L_true = L_min + a.check_h - gap
+            # length in the CALIBRATED frame from the MEASURED pose and the MEASURED table (tool_1423: the planned
+            # pose / assumed table were 10 / 7 mm off; L = L_min + h - gap gave 282 instead of ~279 mm)
+            T = T_flange(st["q"])
+            tz = tz_meas if tz_meas is not None else a.table_z
+            b_ = T[2, 3] + T[2, 0] * tip_place[0] + T[2, 1] * tip_place[1]
+            L_true = (tz + gap - b_) / T[2, 2]
             print(f"tipcheck: measured tool length {L_true * 1000:.1f} mm (gap {gap * 1000:.1f} mm). Error of each "
                   f"estimate: " + ", ".join(f"{k} {(v - L_true) * 1000:+.1f} mm" for k, v in est.items()), flush=True)
             t["tipcheck_tip_z"] = round(L_true, 6)
             t["tipcheck_gap_mm"] = round(gap * 1000, 2)
+            t["tipcheck_table_z"] = round(tz, 5)
             t["tipcheck_estimates"] = {k: round(v, 6) for k, v in est.items()}
             yaml.safe_dump(t, open(TOOL, "w"), sort_keys=False)
             log["tipcheck"] = {"gap": gap, "L_true": L_true, "estimates": est}
