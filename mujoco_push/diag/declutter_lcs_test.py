@@ -45,6 +45,8 @@ def main():
     ap.add_argument("--wq", type=float, default=100.0, help="object cost scale (pin sweep: x100)")
     ap.add_argument("--set", action="append", default=[], metavar="cp.KEY=VAL", help="override a ControllerParams field")
     ap.add_argument("--tag", default="", help="suffix for the result json")
+    ap.add_argument("--keepout", action="store_true", help="the other pins as sampler keep-out discs ONLY (no rigid "
+                    "obstacle contacts in the LCS: a fixed wall in the model let plans shove pins into neighbours)")
     ap.add_argument("--obstacles", action="store_true", help="blind + the other pins as static obstacle discs (sampler "
                     "keep-out + LCS obstacle contacts), refreshed from their current poses every replan")
     a = ap.parse_args()
@@ -102,6 +104,9 @@ def main():
         while t - t_start < a.push_T:
             if t >= next_plan:
                 xs = ctrl_state(x)
+                if a.keepout:
+                    ctrl.obstacles = [(np.asarray(c, float), float(r)) for j in range(n) if j != i
+                                      for c, r in obstacle_discs(geoms[j].obj, *body_pose(x, j), r_min=0.005)]
                 if a.obstacles:
                     ctrl.set_obstacles([d for j in range(n) if j != i
                                         for d in obstacle_discs(geoms[j].obj, *body_pose(x, j), r_min=0.005)])

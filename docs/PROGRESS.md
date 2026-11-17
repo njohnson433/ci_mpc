@@ -5,6 +5,28 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-17 ~15:00 closed-loop declutter on the LCS plant: 5/5 with neighbours as sampler keep-out
+- `mujoco_push/diag/declutter_lcs_test.py`: all zed_snap_1055 pins are free 22.6 g bodies; loop = declutter.plan_push
+  on the current poses -> C3+ (Q x100, z_push 5 mm, r 3 mm, mu_ee 0.2) pushes the chosen pin -> replan.
+
+  | variant | result | pushes | max disturbance of other pins |
+  |---|---|---|---|
+  | blind | 3/5 stuck (dead end: touching pins) | 2 | 51 mm |
+  | blind + path fix | 3/5, then the same push repeated | 6 | 51 mm |
+  | multi, extras free (11-09 clutter settings) | push 0 timeout 13.7 mm | - | 33 mm |
+  | multi, extras held (w 5000 / 500 / 50) | stall: nothing moves | - | 0 |
+  | blind + neighbours as LCS obstacles | push 0 14.9 mm left, push 1 failed | - | 26 mm |
+  | **blind + neighbours as sampler keep-out only** | **5/5 (s0 and s1)** | **3** | **2.6 / 12.6 mm** |
+
+  Mechanisms: (1) the C3+ sampler picks pusher positions on ANY face, incl. the faces between pins, so pushes plough
+  into neighbours (the declutter planner's tool-access check is ignored by it); keep-out discs (obstacle_discs,
+  r_min 5 mm) on the other pins fix that. (2) sample_clearance 27 mm vs 10-15 mm pin gaps: with neighbours in the
+  sampler's object list no sample survived -> pusher never moved (all "hold" stalls); 8 mm (tool r 3 + 5) used.
+  (3) Rigid obstacle discs in the LCS: the model treats a neighbour as a wall, plans shove into it, the real pin
+  slides. (4) Path check needed min(2 mm, start gap): touching pins were unseparable. (5) Failed pushes (< 20 %
+  progress) are now skipped on replanning (blind loop repeated one push 3x).
+- Single scene, 2 seeds: next = held-out random clusters before adopting.
+
 ### 2026-11-17 ~13:30 offline: wrist pin fit, runner --tool, C3+ on a steel pin (LCS plant) -> object cost must scale up
 - Offline only (ZED / robot used by another session; tests 1 BLAS thread, niced, <= 4 processes).
 - `ci_mpc_perception/pin_fit.py` (4643184, 8fcfc11): fine pin poses from wrist depth: points 2.5-13 mm above the
