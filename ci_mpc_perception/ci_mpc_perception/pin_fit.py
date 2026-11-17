@@ -40,6 +40,18 @@ def sdf_local(L):
     return np.minimum(d_box, d_cyl)
 
 
+def mask_tool(P, T_base_flange, tip_flange, axis_flange, radius, margin=0.003, past_tip=0.003):
+    """Drop points of the held tool (tool_tip.yaml from tool_tip_calib.py / tool_tip_zed.py): within radius + margin of
+    its axis, from the fingertips down to past_tip beyond the tip. In contact the tip sits in the pins' height band."""
+    R, o = T_base_flange[:3, :3], T_base_flange[:3, 3]
+    tip = R @ np.asarray(tip_flange) + o
+    a = R @ np.asarray(axis_flange)
+    v = P - tip
+    t = v @ a                                              # <= 0 above the tip (axis points towards the tip)
+    d = np.linalg.norm(v - np.outer(t, a), axis=1)
+    return P[~((d < radius + margin) & (t < past_tip))]
+
+
 def select(P, table_z, lo=0.0025, hi=0.013):
     z = P[:, 2] - table_z
     return P[(z > lo) & (z < hi)]
