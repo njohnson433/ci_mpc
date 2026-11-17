@@ -5,6 +5,17 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-17 ~11:20 pin geometry from the user's CAD (docs/assembly_8fd9acc_bolts.step) -> planner object `pin`
+- STEP (mm, one solid, 12 faces) read from its surfaces: **square head 10 x 10 x 20 mm** (4 planes 5.0 mm from the axis),
+  **shank dia 8 x 19 mm** (1 x 45 deg end chamfer, 30 deg taper to a dia 6.1 neck, R0.6 fillet into the head); length 39 mm,
+  volume ~2.88 cm^3 (steel ~23 g, Al ~8 g, PLA ~3.6 g), COM 4 mm into the head.
+- Consequences: lying on a head face it is **stable and does not roll** (COM over the head; the coaxial shank hangs 1 mm
+  above the table) -> a sliding planar object, not the rolling screw I feared. 10 mm tall: push at ~4-6 mm, so the tip
+  needs 2-4 mm table clearance (axial tip error must stay < ~2 mm). Can also stand on its head end (39 mm tall).
+- `objects.make_object("pin")`: head box + shank box (8 x 8, `support=False`); new `Part.support` flag (default True) ->
+  ObjectGeometry ground support points only from supporting parts. Pin ground pts all on the head; box / T / tool
+  ground points unchanged.
+
 ### 2026-11-17 ~11:00 NEW TASK: pin sorting with a screwdriver pusher; tool-tip calibration from the wrist cameras
 - User task: declutter / sort small **pins** on the table with C3+ Push Anything so they can be grasped later. Pusher = a
   **screwdriver held in the closed gripper** (replaces the fingertip sphere). User decisions: **sorting only** (grasping

@@ -264,7 +264,7 @@ class ObjectGeometry:
         distributed patch (Isaac) and stalls ~12 mm from the goal (mujoco_push/diag/obstacle_lcs_test.py
         --plant-ground all)."""
         pts = []
-        for p in self.obj.parts:
+        for p in (q for q in self.obj.parts if q.support):
             px, py, pz = p.pos
             if p.kind == "box":
                 zb = pz - p.size[2]
@@ -280,7 +280,7 @@ class ObjectGeometry:
 
     def _support_points(self, n):
         cand = []
-        for p in self.obj.parts:
+        for p in (q for q in self.obj.parts if q.support):
             px, py, pz = p.pos
             zb = pz - (p.size[2] if p.kind == "box" else p.size[1])
             if p.kind == "box":

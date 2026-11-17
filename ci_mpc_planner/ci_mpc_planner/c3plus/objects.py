@@ -13,6 +13,7 @@ class Part:
     kind: str                      # "box" (size = half extents) | "cylinder" (size = [radius, half height])
     size: tuple
     pos: tuple = (0.0, 0.0, 0.0)   # in the object frame; the object frame origin is at the bottom-face level + h/2
+    support: bool = True           # False: no ground support points on this part (it does not touch the table)
 
 
 @dataclass
@@ -63,4 +64,11 @@ def make_object(kind: str, mass: float = 0.4) -> ObjectSpec:
         # screwdriver-like: handle 9 x 3 x 3 cm, shaft 13 x 1.2 x 1.2 cm on the table (origin = handle mid height)
         return ObjectSpec("tool", [Part("box", (0.045, 0.015, 0.015), (-0.045, 0.0, 0.0)),
                                    Part("box", (0.065, 0.006, 0.006), (0.065, 0.0, -0.009))], mass=mass)
+    if kind == "pin":
+        # square-head pin (docs/assembly_8fd9acc_bolts.step, user 2026-11-17), lying on a head face, axis = body x:
+        # head 10 x 10 x 20 mm, shank dia 8 x 19 mm (1 mm end chamfer, 30 deg taper to a dia 6.1 neck) coaxial with the
+        # head -> the shank hangs 1 mm above the table (no ground support). Shank = an 8 x 8 box (contact width right,
+        # volume 1216 vs 876 mm^3 -> COM 1.4 mm towards the shank vs the CAD). Origin ~ the CAD COM (4 mm into the head).
+        return ObjectSpec("pin", [Part("box", (0.010, 0.005, 0.005), (0.006, 0.0, 0.0)),
+                                  Part("box", (0.0095, 0.004, 0.004), (-0.0135, 0.0, 0.0), support=False)], mass=mass)
     raise ValueError(f"unknown object kind {kind}")
