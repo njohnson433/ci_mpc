@@ -2150,6 +2150,11 @@ Read this before starting work (and before re-investigating something "new").
   night (3x), E2 matches S. Mechanism E3: repos episodes 6.1 -> 3.9 s median (less lift + descent), 237 vs 201 tries in
   the same time, repos share of solves 83 -> 73 %; E2 leaves repos length unchanged (6.1 s) but triggers fewer (157).
   Single seeds swing +-3, so E4/E5/E1 are not separable from each other. b4 (04:53): ON+T+S+E3 and ON+T+S+E2, s0 s1.
+- **COMBINED (ovn_b4, seeds 0 1, BLAS 1):** ON+T+S+E3 = 7 + 10 = **17/20** (s1: median 33 s, 8 of 10 under 40 s);
+  ON+T+S+E2 = 3 + 6 = 9/20. Same seeds: E3 alone 15, S alone 12, E2 alone 12, reference 5. S and E3 stack (different
+  mechanisms: perception bias vs repos length); S and E2 do NOT (9 < 12 each; E2 = fewer repos triggers, which with the
+  precise S estimate presumably keeps fewer useful corrections - not checked). -> candidate default: S + repos_height
+  0.075. Held-out check queued (ovn_b5: OH+T+S+E3 s0-2, OH+T+E3 s0; hard stop 08:40).
 - **Next:** add back one group at a time onto v4: v5_m_fric (hybrid friction), v6_m_integ (3000 integral set),
   v7_m_nsdamp (2.0), v8_m_offset (joint offset), v9_m_rotdamp (0.65 / 0.5).
 
