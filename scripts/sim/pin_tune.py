@@ -8,8 +8,8 @@ random direction, goal yaw = start +-30 deg. Closed loop, no ROS:
   - plant: quasi-static pin (scripts/real/pin_qs_plant.QSPin, fitted to the real pinpush logs), randomised around the fit;
   - perception: tracker at rate f with latency L and noise (pos / yaw), all randomised; the planner also gets a tool-tip
     calibration error (constant pusher offset the planner does not know).
-Score per episode = sim time to reach (pos_tol 5 mm, ang_tol 0.2 rad), or timeout * 1.5 if not reached. A config's
-score = mean of its WORST 20 % episodes (CVaR 0.2) - robust, not average-case. Common random numbers: every config of a
+Score per episode = sim time to reach (pos_tol 5 mm, ang_tol 0.2 rad), or T_MAX + 2 * err_mm + 0.5 * yaw_err_deg if not
+reached. A config's score = mean of its WORST 25 % episodes (CVaR 0.25, + 0.2 * mean as tie-break) - robust, not average-case. Common random numbers: every config of a
 generation sees the same episodes.
 
 Search: CMA-ES (own minimal implementation) over log/linear-scaled parameters (PARAMS), popsize LAMBDA, EPS episodes per
@@ -154,7 +154,9 @@ def episode(cfg, seed):
         t += dt
     err = float(np.linalg.norm(pin[:2] - goal[:2]))
     yerr = abs((pin[2] - goal[2] + math.pi) % (2 * math.pi) - math.pi)
-    score = t if reached else 1.5 * T_MAX
+    # failures are graded by how far they got (a flat 1.5 * T_MAX saturated the CVaR: gen 0 of the first run had every
+    # config's worst 20 % = all timeouts -> no signal for CMA)
+    score = t if reached else T_MAX + 2.0 * err * 1e3 + 0.5 * math.degrees(yerr)
     return dict(score=score, reached=reached, t=t, err_mm=err * 1e3, yaw_err_deg=math.degrees(yerr), seed=int(seed))
 
 
@@ -216,7 +218,7 @@ class CMA:
         self.gen += 1
 
 
-def cvar(scores, q=0.2):
+def cvar(scores, q=0.25):
     s = np.sort(scores)[::-1]
     return float(np.mean(s[: max(1, int(math.ceil(q * len(s))))]))
 
@@ -227,7 +229,7 @@ def _job(args):
     try:
         r = episode(cfg, seed)
     except Exception as e:  # a crashing config is a bad config, not a crashed sweep
-        r = dict(score=1.5 * T_MAX, reached=False, t=T_MAX, err_mm=float("nan"), yaw_err_deg=float("nan"), seed=int(seed),
+        r = dict(score=T_MAX + 200.0, reached=False, t=T_MAX, err_mm=float("nan"), yaw_err_deg=float("nan"), seed=int(seed),
                  error=repr(e)[:200])
     r["wall"] = time.time() - t0
     return r
@@ -308,7 +310,7 @@ def main():
         f = []
         for z, r in zip(Z, R[:-1]):
             pen = 50.0 * float(np.sum((z - np.clip(z, 0, 1)) ** 2))
-            f.append(r["cvar"] + pen)
+            f.append(r["cvar"] + 0.2 * r["mean"] + pen)
             r.update(tag="cma", gen=g)
             log.write(json.dumps({k: v for k, v in r.items() if k != "episodes"} | {"episodes": r["episodes"]}) + "\n")
         R[-1].update(tag="base_gen", gen=g)
