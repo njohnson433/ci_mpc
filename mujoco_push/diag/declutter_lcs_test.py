@@ -22,7 +22,7 @@ from ci_mpc_planner import declutter as DC  # noqa: E402
 from ci_mpc_planner.c3plus.c3plus import C3Options, solve_lcp  # noqa: E402
 from ci_mpc_planner.c3plus.controller import ControllerParams, SamplingC3  # noqa: E402
 from ci_mpc_planner.c3plus.lcs import (IPE, IPO, IQ, IVE, NX, LCSFactory, ObjectGeometry, PlannerParams,  # noqa: E402
-                                       body_slices, quat_yaw, yaw_of)
+                                       body_slices, obstacle_discs, quat_yaw, yaw_of)
 from ci_mpc_planner.c3plus.objects import make_object  # noqa: E402
 
 sys.path.insert(0, HERE)
@@ -43,6 +43,10 @@ def main():
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--k-near", type=int, default=2, help="multi: neighbours (nearest to the pushed pin) in the model")
     ap.add_argument("--wq", type=float, default=100.0, help="object cost scale (pin sweep: x100)")
+    ap.add_argument("--set", action="append", default=[], metavar="cp.KEY=VAL", help="override a ControllerParams field")
+    ap.add_argument("--tag", default="", help="suffix for the result json")
+    ap.add_argument("--obstacles", action="store_true", help="blind + the other pins as static obstacle discs (sampler "
+                    "keep-out + LCS obstacle contacts), refreshed from their current poses every replan")
     a = ap.parse_args()
     P0 = [np.array(p, float) for p in json.load(open(a.pins))["poses"]]
     n = len(P0)
@@ -59,8 +63,10 @@ def main():
         x[sq], x[sp] = quat_yaw(p[2]), [p[0], p[1], geoms[b].h]
     cpar = dict(n_samples_c3=4, seed=a.seed, g_scale=0.1, radius_lim=(0.28, 0.78), pos_tol=0.005, ang_tol=0.2,
                 z_push=0.005, repos_height=0.04, w_Q=80.0 * a.wq, w_Q_pos=50.0 * a.wq)
+    import ast
+    cpar.update({kv.split("=", 1)[0].split(".", 1)[1]: ast.literal_eval(kv.split("=", 1)[1]) for kv in a.set})
     K, Dd = 300.0, 2 * np.sqrt(300.0 * pp.m_ee)
-    t, dt, w0, log = 0.0, 0.01, time.time(), []
+    t, dt, w0, log, failed = 0.0, 0.01, time.time(), [], []
     for k in range(a.max_pushes):
         poses = [body_pose(x, b) for b in range(n)]
         ok = DC.graspable(poses)
@@ -68,7 +74,7 @@ def main():
         if all(ok):
             break
         why = {}
-        pu = DC.plan_push(poses, why=why)
+        pu = DC.plan_push(poses, why=why, avoid=failed)
         if pu is None:
             print(f"  no valid push found; candidate rejections {why}", flush=True)
             break
@@ -96,6 +102,9 @@ def main():
         while t - t_start < a.push_T:
             if t >= next_plan:
                 xs = ctrl_state(x)
+                if a.obstacles:
+                    ctrl.set_obstacles([d for j in range(n) if j != i
+                                        for d in obstacle_discs(geoms[j].obj, *body_pose(x, j), r_min=0.005)])
                 if ctrl.at_goal(xs):
                     reached = True
                     break
@@ -113,13 +122,15 @@ def main():
         pe = body_pose(x, i)
         moved = {j: float(np.linalg.norm(body_pose(x, j)[:2] - others0[j][:2])) for j in others0}
         err = float(np.linalg.norm(pe[:2] - pu.target[:2]))
+        if not reached and err > 0.8 * float(np.linalg.norm(pu.target[:2] - poses[i][:2])):
+            failed.append((i, pu.target[:2].copy()))          # < 20 % progress: do not repeat this push
         log.append(dict(pin=i, target=pu.target.tolist(), reached=reached, err=err, dt=t - t_start,
                         others_moved_mm={j: round(m * 1e3, 1) for j, m in moved.items()}))
         print(f"  pin {i} -> ({pu.target[0]:.3f},{pu.target[1]:.3f}): {'REACHED' if reached else 'timeout'} err "
               f"{err * 1e3:.1f} mm in {t - t_start:.1f} s; others moved {log[-1]['others_moved_mm']} mm", flush=True)
     poses = [body_pose(x, b) for b in range(n)]
     ok = DC.graspable(poses)
-    out = os.path.expanduser(f"~/ci_mpc_runs/pin_lcs/declutter_{a.mode}_s{a.seed}.json")
+    out = os.path.expanduser(f"~/ci_mpc_runs/pin_lcs/declutter_{a.mode}{a.tag}_s{a.seed}.json")
     json.dump(dict(start=[p.tolist() for p in P0], final=[p.tolist() for p in poses], graspable=ok, pushes=log),
               open(out, "w"), indent=1)
     print(f"RESULT mode {a.mode} seed {a.seed}: graspable {sum(ok)}/{n}, pushes {len(log)}, sim {t:.1f} s, "

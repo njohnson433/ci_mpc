@@ -190,9 +190,11 @@ def access_ok(p, target, poses, i, access=0.025, tool_r=0.004):
 
 
 def plan_push(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35)), radii=(0.03, 0.05, 0.07, 0.10),
-              n_dir=24, yaw_opts=(0.0, math.radians(30), -math.radians(30)), w_yaw=10.0, why=None):
+              n_dir=24, yaw_opts=(0.0, math.radians(30), -math.radians(30)), w_yaw=10.0, why=None, avoid=()):
     """Best single push (greedy). Returns None when every pin is already graspable (done) or no valid push exists.
-    why: a dict -> filled with rejection counts per reason (diagnose dead ends)."""
+    why: a dict -> filled with rejection counts per reason (diagnose dead ends).
+    avoid: [(pin, target_xy)] pushes that already failed (timed out without progress): targets within 15 mm of one
+    are skipped for that pin, so the loop tries the next best push instead of repeating it (blind run: 3 x the same)."""
     why = {} if why is None else why
     poses = [np.asarray(p, float) for p in poses]
     ok = graspable(poses, g)
@@ -212,6 +214,9 @@ def plan_push(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35))
             for th in np.linspace(0, 2 * math.pi, n_dir, endpoint=False):
                 for dy in yaw_opts:
                     t = np.array([p[0] + r * math.cos(th), p[1] + r * math.sin(th), p[2] + dy])
+                    if any(j == i and np.linalg.norm(t[:2] - np.asarray(txy)) < 0.015 for j, txy in avoid):
+                        why["failed before"] = why.get("failed before", 0) + 1
+                        continue
                     if not (reach[0][0] <= t[0] <= reach[0][1] and reach[1][0] <= t[1] <= reach[1][1]):
                         why["reach"] = why.get("reach", 0) + 1
                         continue
