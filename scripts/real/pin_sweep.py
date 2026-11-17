@@ -55,6 +55,7 @@ CONFIGS = {
     "speed15": cfg(max_speed=0.15),
     "prog32": cfg(cp_progress_loops=32),
     "prog64": cfg(cp_progress_loops=64),
+    "prog24": cfg(cp_progress_loops=24),     # 2026-11-17 night: prog32 won held-out (21/24 vs V6 17/24), one step further
     "buf25": cfg(cp_buffer_distance=0.025),
     "Q60": cfg(cp_w_Q=4800.0, cp_w_Q_pos=3000.0),
     "Q150": cfg(cp_w_Q=12000.0, cp_w_Q_pos=7500.0),

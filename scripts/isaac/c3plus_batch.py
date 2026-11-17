@@ -253,6 +253,8 @@ CONFIGS["P+pin_clr06"], CONFIG_ENV["P+pin_clr06"] = PIN + ["--set", "cp.sample_c
 CONFIGS["P+pin_Q20"], CONFIG_ENV["P+pin_Q20"] = PIN + ["--set", "cp.w_Q=1600.0", "--set", "cp.w_Q_pos=1000.0"], PIN_ENV
 CONFIGS["P+pin_prog96"], CONFIG_ENV["P+pin_prog96"] = PIN + ["--set", "cp.progress_loops=96"], PIN_ENV
 CONFIGS["P+pin_samp8"], CONFIG_ENV["P+pin_samp8"] = PIN + ["--samples", "8"], PIN_ENV
+# fake sweep winner (held-out 21/24 vs V6 17/24): progress_loops 32
+CONFIGS["P+pin_prog32"], CONFIG_ENV["P+pin_prog32"] = PIN + ["--set", "cp.progress_loops=32"], PIN_ENV
 
 COMMON = ["--goals-from", "configs_combo", "--reset-per-goal", "--timeout", "60",
           "--set", "cp.pos_tol=0.005", "--set", "cp.ang_tol=0.05"]
