@@ -554,6 +554,17 @@ def main():
     ap.add_argument("--reset-tol", type=float, default=0.02, help="pusher error after the reset move that triggers a "
                     "joint-space re-home in the sim (m)")
     ap.add_argument("--start", type=float, nargs=3, default=[0.38, 0.0, 0.10], help="pusher centre start (planner frame)")
+    # declutter (pin sorting, 2026-11-17): every pin on the table (slider + PUSH_CLUTTER pins) is pushable; the high-level
+    # planner (ci_mpc_planner.declutter.plan_push, the real pinpush loop's) picks pin + target from the TRUE poses, C3+
+    # pushes it, then re-plan from where everything ended up (no reset: knocked neighbours stay knocked) until every pin
+    # is graspable / --declutter pushes / --declutter-budget sim s
+    ap.add_argument("--declutter", type=int, default=0, help="max pushes of the declutter loop (0 = off)")
+    ap.add_argument("--declutter-select", choices=["score", "centroid"], default="score")
+    ap.add_argument("--keep-free", action="store_true")
+    ap.add_argument("--grasp-margin", type=float, default=0.004)
+    ap.add_argument("--declutter-region", default="0.30,0.70,-0.30,0.30", help="x0,x1,y0,y1 pins that may be pushed / "
+                    "targets (the real runner's region)")
+    ap.add_argument("--declutter-budget", type=float, default=900.0, help="[sim s] total")
     ap.add_argument("--period", type=float, default=0.07, help="replanning period [sim s]")
     ap.add_argument("--cmd-rate", type=float, default=200.0, help="command rate [Hz sim]")
     ap.add_argument("--traj-dt", type=float, default=0.05)
@@ -643,8 +654,9 @@ def main():
         return p, v, R
 
     obj_path = os.path.join(a.sync_dir, "object.json")
+    TARGET = [0]                         # --declutter: the pushed body (0 = slider, k = clutter k-1)
 
-    def obj_state():
+    def obj_raw():
         try:
             o = json.load(open(obj_path))
         except (OSError, ValueError):
@@ -652,6 +664,54 @@ def main():
         if "lin_vel" not in o:
             return None
         return o
+
+    def bodies(o):
+        """slider + clutter as one list of dicts (kind, pos, quat_wxyz, lin_vel, ang_vel, mass)."""
+        return [dict(kind=a.object, pos=o["cube"], quat_wxyz=o["quat_wxyz"], lin_vel=o["lin_vel"], ang_vel=o["ang_vel"],
+                     mass=a.mass)] + list(o.get("clutter") or [])
+
+    def obj_state():
+        o = obj_raw()
+        if o is None or not a.declutter:
+            return o
+        B = bodies(o)                    # the target as "the object", every other body as clutter
+        tb = B[TARGET[0]]
+        o2 = dict(o, cube=tb["pos"], quat_wxyz=tb["quat_wxyz"], lin_vel=tb["lin_vel"], ang_vel=tb["ang_vel"])
+        o2["clutter"] = [b for i_, b in enumerate(B) if i_ != TARGET[0]]
+        return o2
+
+    def all_poses():
+        """(n, 3) x, y, yaw of every body (declutter indices), z column separately: (P, z)."""
+        o = obj_raw()
+        B = bodies(o)
+        P = np.array([[b["pos"][0], b["pos"][1], 2 * np.arctan2(b["quat_wxyz"][3], b["quat_wxyz"][0])] for b in B])
+        return P, np.array([b["pos"][2] for b in B])
+
+    dc = dict(log=[], t0=None)
+    if a.declutter:
+        from ci_mpc_planner import declutter as DC
+        dreg = [float(v_) for v_ in a.declutter_region.split(",")]
+        dgrip = DC.Gripper(margin=a.grasp_margin)
+
+    def declutter_plan():
+        """next push from the true poses: (pin, target) or None (all graspable / no valid push / limits)."""
+        P, Z = all_poses()
+        ok = DC.graspable(list(P), dgrip)
+        movable = [i_ for i_, p_ in enumerate(P) if dreg[0] <= p_[0] <= dreg[1] and dreg[2] <= p_[1] <= dreg[3]
+                   and Z[i_] - a.table_z > -0.01]
+        why = {}
+        plan = DC.plan_push(list(P), dgrip, reach=((dreg[0], dreg[1]), (dreg[2], dreg[3])), why=why, movable=movable,
+                            tool_r=a.ee_radius, select=a.declutter_select, keep_free=a.keep_free,
+                            avoid=[(e["pin"], e["target"][:2]) for e in dc["log"] if not e.get("success")])
+        ent = dict(n_graspable=int(sum(ok)), n=len(P), poses=P.tolist(), z=Z.tolist(), why=why)
+        if plan is None:
+            ent.update(stop="all graspable" if all(ok) else "no valid push")
+        dc.setdefault("states", []).append(ent)
+        print(f"push_c3plus: declutter state {sum(ok)}/{len(P)} graspable" +
+              (f" -> push pin {plan.pin} to ({plan.target[0]:.3f}, {plan.target[1]:.3f}, "
+               f"{np.degrees(plan.target[2]):.0f} deg), {plan.n_left} left after" if plan is not None else
+               f": STOP ({ent['stop']}; rejections {why})"), flush=True)
+        return plan
 
     def clutter_poses():
         """(n, 3) x, y, yaw of the clutter bodies (object.json "clutter"), or None without clutter."""
@@ -778,6 +838,18 @@ def main():
     if x is None:
         print("push_c3plus: no joint state / object.json (PUSH_PUSHER=fingers?)", flush=True)
         return 2
+    if a.declutter:
+        a.reset_per_goal = False             # declutter chains pushes on the current scene (batch COMMON sets it)
+        plan0 = declutter_plan()
+        if plan0 is None:
+            json.dump(dict(args=vars(a), results=[], declutter=dict(pushes=[], states=dc["states"])),
+                      open(os.path.join(a.out, "summary.json"), "w"), indent=1)
+            print("SUMMARY isaac declutter: nothing to push", flush=True)
+            return 0
+        TARGET[0] = plan0.pin
+        goals[:] = [(np.array(plan0.target[:2]), float(plan0.target[2]))]
+        dc["log"].append(dict(pin=plan0.pin, target=plan0.target.tolist()))
+        x, R0 = state()
     psi0 = float(np.arctan2(R0[1, 0], R0[0, 0]))
     psi = face_yaw(x[IPO][:2], yaw_of(x[IQ]), np.array(a.start[:2]), psi0)
     print(f"push_c3plus: start yaw {np.degrees(psi0):.1f} deg -> {np.degrees(psi):.1f} deg; box at "
@@ -929,6 +1001,19 @@ def main():
                 print(f"push_c3plus: goal {gi} {'reached' if ok else 'TIMEOUT'} in {t - t_goal0:.1f} s sim, "
                       f"err {r['pos_err'] * 1e3:.1f} mm / {r['ang_err']:.3f} rad{ctxt}", flush=True)
                 gi += 1
+                if a.declutter:
+                    dc["log"][-1].update(success=ok, time=t - t_goal0, pos_err=r["pos_err"], ang_err=r["ang_err"])
+                    dc["t0"] = dc["t0"] if dc["t0"] is not None else t_goal0
+                    if len(dc["log"]) < a.declutter and t - dc["t0"] < a.declutter_budget:
+                        nxt = declutter_plan()
+                        if nxt is not None:
+                            TARGET[0] = nxt.pin
+                            goals.append((np.array(nxt.target[:2]), float(nxt.target[2])))
+                            dc["log"].append(dict(pin=nxt.pin, target=nxt.target.tolist()))
+                            obs.reset()
+                    else:
+                        declutter_plan()             # final state for the record
+                        dc["states"][-1]["stop"] = "push / time limit"
                 if gi >= len(goals):
                     break
                 if a.reset_per_goal:
@@ -1011,9 +1096,22 @@ def main():
     np.savez(os.path.join(a.out, "traj.npz"), **{k: np.array(v) for k, v in tj.items()})
     n_ok = sum(r["success"] for r in results)
     times = [r["time"] for r in results if r["success"]]
+    dsum = None
+    if a.declutter:
+        fin = dc["states"][-1]
+        P0, Pf = np.array(dc["states"][0]["poses"]), np.array(fin["poses"])
+        dsum = dict(pushes=dc["log"], states=dc["states"], n_pushes=len(dc["log"]), final_graspable=fin["n_graspable"],
+                    n=fin["n"], start_graspable=dc["states"][0]["n_graspable"], stop=fin.get("stop"),
+                    all_graspable=fin["n_graspable"] == fin["n"],
+                    sim_time=float(sum(e.get("time", 0.0) for e in dc["log"])),
+                    off_table=int(sum(z_ - a.table_z < -0.01 for z_ in fin["z"])),
+                    moved_mm=(1e3 * np.linalg.norm(Pf[:, :2] - P0[:, :2], axis=1)).round(1).tolist())
+        print(f"SUMMARY isaac declutter: {dsum['start_graspable']} -> {dsum['final_graspable']}/{dsum['n']} graspable in "
+              f"{dsum['n_pushes']} pushes ({sum(bool(e.get('success')) for e in dc['log'])} reached), "
+              f"{dsum['sim_time']:.0f} s sim, stop: {dsum['stop']}, off table {dsum['off_table']}", flush=True)
     json.dump(dict(args=vars(a), results=results, reset_events=reset_events, n_retreat=n_retreat,
-                   perception=obs.stats if a.obs_source == "perception" else None),
-              open(os.path.join(a.out, "summary.json"), "w"), indent=1)
+                   perception=obs.stats if a.obs_source == "perception" else None, declutter=dsum),
+              open(os.path.join(a.out, "summary.json"), "w"), indent=1, default=float)
     for pr in procs:
         pr.terminate()
     print(f"SUMMARY isaac c3plus box: {n_ok}/{len(results)} goals, mean time "

@@ -14,6 +14,7 @@ batch, and run batches alone.
 """
 import argparse
 import json
+import math
 import os
 import subprocess
 import time
@@ -222,8 +223,21 @@ for _sfx in ("N", "H"):
         CONFIG_ENV[f"O{_sfx}{_sname}"] = dict(CONFIG_ENV[f"O{_sfx}+T+S"])
 
 
+def declutter_scene(s):
+    """pin declutter scenes: seeds 0-5 = the src-eb held-out scenes (pin_lcs/heldout/scene<s>.json, 5 pins each),
+    6 = the real zed_snap_1055 cluster (5 pins). Pin 0 = the slider, the rest PUSH_CLUTTER pins (22.6 g)."""
+    f = (os.path.expanduser(f"~/ci_mpc_runs/pin_lcs/heldout/scene{s}.json") if s < 6 else
+         os.path.expanduser("~/ci_mpc_runs/real/pins/zed_snap_1055/pins.json"))
+    P = json.load(open(f))["poses"]
+    env = dict(PUSH_XY=f"{P[0][0]:.4f},{P[0][1]:.4f}", PUSH_YAW=f"{math.degrees(P[0][2]):.2f}",
+               PUSH_CLUTTER=";".join(f"pin:{p[0]:.4f},{p[1]:.4f},{math.degrees(p[2]):.2f}:0.0226" for p in P[1:]))
+    return [], env
+
+
 def seed_extra(c, s):
     """(extra args, extra env) for config c, seed s: per-seed goal sets / clutter layouts."""
+    if c.startswith("PD"):
+        return declutter_scene(s)
     if c in ("D+far", "D+clutter", "D+clutterR", "D+clutterRA", "D+clutterM1", "D+clutterRxy"):
         env = {"PUSH_CLUTTER": clutter_tasks.env_string(clutter_tasks.layout(s))} if c != "D+far" else {}
         return clutter_tasks.goal_args(clutter_tasks.far_goals(s)), env
@@ -255,6 +269,14 @@ CONFIGS["P+pin_prog96"], CONFIG_ENV["P+pin_prog96"] = PIN + ["--set", "cp.progre
 CONFIGS["P+pin_samp8"], CONFIG_ENV["P+pin_samp8"] = PIN + ["--samples", "8"], PIN_ENV
 # fake sweep winner (held-out 21/24 vs V6 17/24): progress_loops 32
 CONFIGS["P+pin_prog32"], CONFIG_ENV["P+pin_prog32"] = PIN + ["--set", "cp.progress_loops=32"], PIN_ENV
+# pin DECLUTTER in Isaac (2026-11-17, user: "build the Isaac declutter scene"): 5 free pins (seed = scene, declutter_scene),
+# push_c3plus --declutter: high-level planner (declutter.plan_push from the true poses) -> C3+ pushes the chosen pin with
+# the screwdriver rod -> re-plan, no resets, until every pin is graspable (8 pushes / 900 s sim max). Neighbours are
+# real bodies (knocked = knocked); the planner sees only the pushed pin (as the real runner).
+PD = PIN + ["--declutter", "8"]
+CONFIGS["PD"], CONFIG_ENV["PD"] = PD, PIN_ENV
+CONFIGS["PD32"], CONFIG_ENV["PD32"] = PD + ["--set", "cp.progress_loops=32"], PIN_ENV
+CONFIGS["PD32c"], CONFIG_ENV["PD32c"] = PD + ["--set", "cp.progress_loops=32", "--declutter-select", "centroid"], PIN_ENV
 # both winners (Isaac clr06 11/16 vs base 8/16 on seeds 0-1; fake prog32 held-out 21/24)
 CONFIGS["P+pin_clr06_prog32"], CONFIG_ENV["P+pin_clr06_prog32"] = \
     PIN + ["--set", "cp.sample_clearance=0.006", "--set", "cp.progress_loops=32"], PIN_ENV
