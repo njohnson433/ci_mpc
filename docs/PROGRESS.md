@@ -5,6 +5,21 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-17 ~19:00 overnight results so far: fake sweep done (prog32 wins held-out), Isaac shows the repositioning weakness
+Fake (pin_sweep.py; mu_push 0.2, track 0.7 mm / 1 deg / 9 Hz / 50 ms; one lever each vs V6):
+| config | tune reached | t med | held-out reached | 2 cm | 5 cm | t med |
+|---|---|---|---|---|---|---|
+| V6 | 21/24 | 54.7 s | 17/24 | 12/12 | 5/12 | 45.9 s |
+| prog32 (progress_loops 48->32) | 22/24 | 48.1 s | **21/24** | 12/12 | **9/12** | 46.9 s |
+| speed06 (max speed 6 cm/s) | 22/24 | 47.1 s | 19/24 | 12/12 | 7/12 | 32.2 s |
+| speed15 / Q60 / buf25 / Q150 / prog64 | 21 / 17 / 17 / 13 / 9 of 24 (tune only) | | | | | |
+- Misses are 5 cm pushes (re-approaches); switching to repositioning sooner helps, staying longer hurts (prog64 9/24).
+  Pusher centre never below 7.9 mm. Running: prog24 (one step further).
+Isaac (P+pin with planner mass 0.0226 / mu_ee 0.2 - the first smoke run without them had C3 hover 2-16 mm off the pin):
+smoke 2/8 (only straight +x and one diagonal); lever batch seed 0: base 5/8, clr06 4/8, Q20 3/8, prog96 2/8, buf05 0/8
+(Isaac run-to-run spread: same config 2/8 vs 5/8). The fake's ellipsoidal limit surface is too forgiving on re-approach;
+real pinpush_1646 re-approached for 80 s. Queued: Isaac P+pin_prog32 seeds 0 1.
+
 ### 2026-11-17 ~17:00 real pin declutter: wrong-pin bug fixed + loop; overnight sims resumed
 - pinpush_1646 (5-pin cluster, auto): declutter chose pin 3, the wrist tracker never fitted it at the look pose, after 5 s
   relocation (+-5 cm) locked a NEIGHBOUR 42 mm away and C3+ pushed that one to pin 3's goal (80 s, many re-approaches).
