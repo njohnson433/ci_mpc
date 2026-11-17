@@ -100,13 +100,18 @@ class CubeTracker(Node):
         dp("pusher_r", 0.0088)                       # pusher (closed fingertips) radius
         dp("pusher_z", 0.1071)                       # pusher centre along the hand z axis from fr3_hand
         dp("hold_max", 2.0)                          # [s] pusher-only freshness (hold / contact) after the last camera fit
+        dp("late_max", 0.15)                         # [s] apply camera fits up to this much older than the filter
+        dp("init_margin", 0.05)                      # [m] the start search region is the run region + this margin
         dp("debug_log", "")
         gp = lambda n: self.get_parameter(n).value  # noqa: E731
         cfg = yaml.safe_load(open(gp("config")))
         self.tz = float(gp("table_z"))
         self.size = np.array(gp("size"), float)
         self.color, self.sym = gp("color"), float(gp("symmetry"))
-        self.region = list(gp("region"))
+        mg = float(gp("init_margin"))
+        rg = list(gp("region"))
+        self.region = [rg[0] - mg, rg[1] + mg, rg[2] - mg, rg[3] + mg]
+        self.late_max = float(gp("late_max"))
         self.max_cost, self.min_vis, self.occ_cost = gp("max_cost"), gp("min_vis"), gp("occ_cost")
         self.std = {True: gp("std_wrist"), False: gp("std_static")}
         self.occ_gain, self.prior = gp("occ_gain"), gp("prior")
@@ -257,7 +262,9 @@ class CubeTracker(Node):
         elif r["vis_frac"] < self.min_vis or (r["occ_frac"] > 0.5 and r["cost"] > self.occ_cost):
             gate = "hidden"
         self.n[f"{name}: {gate or 'ok'}"] += 1
-        if not gate and t >= self.kf.t - 0.05:
+        # a frame older than the filter by up to late_max (the ZED's ~50 ms latency vs camera_1: 533 of 1220 ZED fits
+        # were dropped as late on the c3push_1045 bag) is applied at the filter time; older ones are dropped
+        if not gate and t >= self.kf.t - self.late_max:
             yaw = x[2] + wrap(r["yaw"] - x[2] + self.sym / 2) % self.sym - self.sym / 2   # the branch nearest the prediction
             sd = self.std[c["wrist"]]
             ps = sd[0] * (1.0 + self.occ_gain * r["occ_frac"])
