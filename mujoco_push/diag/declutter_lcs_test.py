@@ -49,7 +49,11 @@ def main():
                     "obstacle contacts in the LCS: a fixed wall in the model let plans shove pins into neighbours)")
     ap.add_argument("--obstacles", action="store_true", help="blind + the other pins as static obstacle discs (sampler "
                     "keep-out + LCS obstacle contacts), refreshed from their current poses every replan")
+    ap.add_argument("--margin", type=float, default=0.004, help="grasp margin around the finger footprints [m]")
+    ap.add_argument("--select", choices=["score", "centroid"], default="score")
+    ap.add_argument("--keep-free", action="store_true")
     a = ap.parse_args()
+    G = DC.Gripper(margin=a.margin)
     P0 = [np.array(p, float) for p in json.load(open(a.pins))["poses"]]
     n = len(P0)
     mass = 0.0226
@@ -71,12 +75,12 @@ def main():
     t, dt, w0, log, failed = 0.0, 0.01, time.time(), [], []
     for k in range(a.max_pushes):
         poses = [body_pose(x, b) for b in range(n)]
-        ok = DC.graspable(poses)
+        ok = DC.graspable(poses, G)
         print(f"[push {k}] t {t:5.1f} s graspable {sum(ok)}/{n} {['%d' % i for i in range(n) if not ok[i]]} blocked", flush=True)
         if all(ok):
             break
         why = {}
-        pu = DC.plan_push(poses, why=why, avoid=failed)
+        pu = DC.plan_push(poses, G, why=why, avoid=failed, tool_r=0.003, select=a.select, keep_free=a.keep_free)
         if pu is None:
             print(f"  no valid push found; candidate rejections {why}", flush=True)
             break
@@ -134,7 +138,7 @@ def main():
         print(f"  pin {i} -> ({pu.target[0]:.3f},{pu.target[1]:.3f}): {'REACHED' if reached else 'timeout'} err "
               f"{err * 1e3:.1f} mm in {t - t_start:.1f} s; others moved {log[-1]['others_moved_mm']} mm", flush=True)
     poses = [body_pose(x, b) for b in range(n)]
-    ok = DC.graspable(poses)
+    ok = DC.graspable(poses, G)
     out = os.path.expanduser(f"~/ci_mpc_runs/pin_lcs/declutter_{a.mode}{a.tag}_s{a.seed}.json")
     json.dump(dict(start=[p.tolist() for p in P0], final=[p.tolist() for p in poses], graspable=ok, pushes=log),
               open(out, "w"), indent=1)

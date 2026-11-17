@@ -172,6 +172,7 @@ class Push:
 
 
 def access_ok(p, target, poses, i, access=0.025, tool_r=0.004):
+    # tool_r: pusher tip radius from the tool calibration (tool_tip.yaml "radius"), not a fixed screwdriver value
     """The pusher must reach the side of pin i opposite the push direction: a strip of length `access` and width
     2 * tool_r + 4 mm behind the pin's footprint must be free of other pins."""
     d = np.asarray(target[:2]) - np.asarray(p[:2])
@@ -191,13 +192,30 @@ def access_ok(p, target, poses, i, access=0.025, tool_r=0.004):
 
 def plan_push(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35)), radii=(0.03, 0.05, 0.07, 0.10),
               n_dir=24, yaw_opts=(0.0, math.radians(30), -math.radians(30)), w_yaw=10.0, why=None, avoid=(),
-              movable=None):
+              movable=None, tool_r=0.004, select="score", keep_free=False):
     """Best single push (greedy). Returns None when every pin is already graspable (done) or no valid push exists.
     why: a dict -> filled with rejection counts per reason (diagnose dead ends).
     avoid: [(pin, target_xy)] pushes that already failed (timed out without progress): targets within 15 mm of one
     are skipped for that pin, so the loop tries the next best push instead of repeating it (blind run: 3 x the same).
     movable: indices that may be pushed (None = all); the others are obstacles only (e.g. pins outside the robot's push
-    region, 2026-11-17)."""
+    region, 2026-11-17).
+    tool_r: pusher tip radius [m] (from the tool calibration; the tool is swappable).
+    select: "score" = every candidate pin, best score; "centroid" (user design 2026-11-17) = only the not-yet-graspable
+    pin furthest from the cluster centroid (next furthest if it has no valid push).
+    keep_free: reject targets that make an already graspable pin ungraspable (hard rule instead of the score)."""
+    if select == "centroid":
+        P = [np.asarray(p, float) for p in poses]
+        ok0 = graspable(P, g)
+        if all(ok0):
+            return None
+        cen = np.mean([p[:2] for p in P], 0)
+        order = sorted((i for i in range(len(P)) if not ok0[i] and (movable is None or i in movable)),
+                       key=lambda i: -np.linalg.norm(P[i][:2] - cen))
+        for i in order:
+            pu = plan_push(P, g, reach, radii, n_dir, yaw_opts, w_yaw, why, avoid, [i], tool_r, "score", keep_free)
+            if pu is not None:
+                return pu
+        return None
     why = {} if why is None else why
     poses = [np.asarray(p, float) for p in poses]
     ok = graspable(poses, g)
@@ -228,7 +246,7 @@ def plan_push(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35))
                     new = poses[:i] + [t] + poses[i + 1:]
                     for name, bad in (("overlap", lambda: min_pin_dist(i, new) < g.margin),
                                       ("not graspable at target", lambda: not is_graspable(i, new, g)),
-                                      ("no tool access", lambda: not access_ok(p, t, poses, i)),
+                                      ("no tool access", lambda: not access_ok(p, t, poses, i, tool_r=tool_r)),
                                       ("path blocked", lambda: not path_clear(i, p, t, poses))):
                         if bad():
                             why[name] = why.get(name, 0) + 1
@@ -239,6 +257,9 @@ def plan_push(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35))
                         continue
                     ok_new = graspable(new, g, only=[j for j in near(new, [p[:2], t[:2]]) if j != i], prev=ok)
                     ok_new[i] = True
+                    if keep_free and any(ok[j] and not ok_new[j] for j in range(len(poses))):
+                        why["breaks a free pin"] = why.get("breaks a free pin", 0) + 1
+                        continue
                     n_left = ok_new.count(False)
                     score = 100.0 * n_left + 1e3 * r + w_yaw * abs(dy)
                     why["valid"] = why.get("valid", 0) + 1

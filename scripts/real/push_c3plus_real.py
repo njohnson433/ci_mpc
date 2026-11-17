@@ -155,6 +155,12 @@ def parse_args():
                     "so contact keeps the track fresh instead of stale (c3push_1221: every touch triggered a retreat)")
     ap.add_argument("--tracker-stride", type=int, default=1, help="object_tracker stride (1 at zed_publisher decimate 2)")
     ap.add_argument("--box-hint", default="", help="x,y: pick the track nearest this if several are on the table")
+    ap.add_argument("--grasp-margin", type=float, default=0.004, help="declutter: free space required around the "
+                    "finger footprints for a pin to count as graspable [m] (perception error margin)")
+    ap.add_argument("--declutter-select", choices=["score", "centroid"], default="score", help="declutter: next pin = "
+                    "best-scoring push over all pins, or the ungraspable pin furthest from the cluster centroid")
+    ap.add_argument("--keep-free", action="store_true", help="declutter: never pick a push that makes a graspable pin "
+                    "ungraspable")
     ap.add_argument("--pin-hint", default="", help="--tracker pin: x,y[,yaw_deg] of the pin to track (e.g. from tool look / "
                     "push); also used as --box-hint. 'auto' (needs --zed-stills): the ZED finds the pins and, without "
                     "--goal / --goal-rel, the declutter planner (ci_mpc_planner.declutter.plan_push) picks the pin AND its "
@@ -519,9 +525,11 @@ def main():
             else:
                 from ci_mpc_planner import declutter as DC
                 why = {}
-                plan = DC.plan_push(zp, reach=((region[0], region[1]), (region[2], region[3])), why=why, movable=inreg)
+                g_ = DC.Gripper(margin=a.grasp_margin)
+                plan = DC.plan_push(zp, g_, reach=((region[0], region[1]), (region[2], region[3])), why=why,
+                                    movable=inreg, tool_r=a.ee_radius, select=a.declutter_select, keep_free=a.keep_free)
                 if plan is None:
-                    n_ok = sum(DC.graspable(zp))
+                    n_ok = sum(DC.graspable(zp, g_))
                     print(f"push_c3plus_real: auto: nothing to push ({n_ok}/{len(zp)} pins graspable; rejections {why})",
                           flush=True)
                     json.dump(dict(args=vars(a), **zinfo, results=[], aborted=None, nothing_to_do=True),
