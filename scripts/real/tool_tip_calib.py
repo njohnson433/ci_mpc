@@ -297,7 +297,7 @@ def capture_live(cam_names, n_frames, timeout, depth_only):
     from sensor_msgs.msg import CameraInfo, Image
     rclpy.init()
     node = rclpy.create_node("tool_tip_calib")
-    info, frames = {}, {k: [] for k in cam_names}
+    info, frames, colors = {}, {k: [] for k in cam_names}, {k: [] for k in cam_names}
     itopic = "depth" if depth_only else "color"
     for k in cam_names:
         node.create_subscription(CameraInfo, f"/{k}/{itopic}/camera_info", lambda m, k=k: info.setdefault(k, m), 5)
@@ -308,8 +308,16 @@ def capture_live(cam_names, n_frames, timeout, depth_only):
                 d = np.frombuffer(m.data, np.uint16).reshape(m.height, m.width).astype(np.float64) / 1000.0
                 frames[k].append(d)
         node.create_subscription(Image, f"/{k}/depth/image_raw", cb, qos_profile_sensor_data)
+
+        def cb_col(m, k=k):                                     # colour for tool_tip_color.py / tool_tip_sam.py
+            if len(colors[k]) < min(n_frames, 10) and m.encoding in ("rgb8", "bgr8"):
+                im = np.frombuffer(bytes(m.data), np.uint8).reshape(m.height, m.step)[:, :m.width * 3]
+                im = im.reshape(m.height, m.width, 3)
+                colors[k].append(im[:, :, ::-1].copy() if m.encoding == "bgr8" else im.copy())
+        node.create_subscription(Image, f"/{k}/color/image_raw", cb_col, qos_profile_sensor_data)
     t0 = time.time()
-    while time.time() - t0 < timeout and any(len(v) < n_frames for v in frames.values()):
+    while time.time() - t0 < timeout and (any(len(v) < n_frames for v in frames.values())
+                                          or any(len(v) < min(n_frames, 10) for v in colors.values())):
         rclpy.spin_once(node, timeout_sec=0.1)
     node.destroy_node()
     rclpy.shutdown()
@@ -318,7 +326,9 @@ def capture_live(cam_names, n_frames, timeout, depth_only):
         sys.exit(f"no depth frames from {[k for k, v in got.items() if v == 0]} in {timeout} s (driver running? topics "
                  f"/<cam>/depth/image_raw, /<cam>/{itopic}/camera_info)")
     K = {k: np.array([info[k].k[0], info[k].k[4], info[k].k[2], info[k].k[5]]) for k in cam_names}
-    return frames, K
+    if any(len(v) == 0 for v in colors.values()):
+        print(f"WARNING: no colour frames from {[k for k, v in colors.items() if not v]} (colour-based fits impossible)")
+    return frames, K, colors
 
 
 def main():
@@ -343,10 +353,11 @@ def main():
         a.frames = min(a.frames, 3)
         sys.exit(0 if selftest(cams, a) else 1)
     if a.live:
-        frames, K = capture_live(list(cams), a.frames, a.timeout, a.depth_only)
+        frames, K, colors = capture_live(list(cams), a.frames, a.timeout, a.depth_only)
         os.makedirs(a.out, exist_ok=True)
         np.savez_compressed(os.path.join(a.out, "tool_frames.npz"),
                             **{f"{k}_depth": (np.array(v) * 1000).astype(np.uint16) for k, v in frames.items()},
+                            **{f"{k}_color": np.array(v, np.uint8) for k, v in colors.items() if v},
                             **{f"{k}_K": K[k] for k in frames}, **{f"{k}_T": cams[k] for k in frames})
     else:
         Z = np.load(a.npz)

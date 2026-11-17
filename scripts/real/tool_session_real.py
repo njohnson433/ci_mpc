@@ -15,7 +15,8 @@ Steps (one or several, in order: e.g. `tool grip tipcal zedtip pinscan`):
   pinscan  ZED pin detection on the newest ZED frame (pin_detect_zed, region --pin-region) -> hand over the pin
            cluster, tip --scan-h above the table, 2 hand yaws, wrist depth (tool masked) -> pin_fit -> ZED vs wrist per
            pin -> <run>/pinscan/pinscan.json
-  zedsolve (offline, after the ZED capture stopped) pair + solve the zedtip captures
+  zedcheck the first zedtip site again at the END (slip check: zedsolve compares its tip length with zedtip's)
+  zedsolve (offline, after the ZED capture stopped) pair + solve the zedtip captures (+ the zedcheck pair separately)
   --dry-run  no ROS / robot: IK + safety of every planned pose (joint limits, hand / cameras >= 15 cm, tool tip >=
            --tool-clear above the table along the joint-linear moves), ZED pixel of each zedtip site
 
@@ -45,19 +46,22 @@ FLANGE_PROFILE = os.path.join(HERE, "desk_ee_none_flange.endeffector-profile.jso
 HANDEYE = os.path.join(ROOT, "ci_mpc_perception", "config", "wrist_gemini_handeye.yaml")
 CAMS_YAML = os.path.join(ROOT, "ci_mpc_perception", "config", "push_cams_real.yaml")
 MTS = "move_to_start_example_controller"
+FINGER_END = 0.1129 + 0.003                                  # closed fingertips, flange z [m]
 
 p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-p.add_argument("steps", nargs="+", choices=["grip", "tipcal", "zedtip", "pinscan", "zedsolve"])
+p.add_argument("steps", nargs="+", choices=["grip", "tipcal", "zedtip", "pinscan", "zedcheck", "zedsolve"])
 p.add_argument("--out", required=True, help="run dir (the session's <run>; ZED frames in <out>/zed)")
 p.add_argument("--dry-run", action="store_true")
 p.add_argument("--tool", default="", help="tool_tip.yaml (default: <out>/tipcal/tool_tip.yaml)")
 p.add_argument("--table-z", type=float, default=0.01, help="table top, base z [m] for the clearance checks")
 p.add_argument("--tool-clear", type=float, default=0.04, help="tool tip >= this above the table on every move [m]")
-p.add_argument("--tip-len", type=float, default=0.23, help="planning only, before tipcal: tip below the flange [m]")
+p.add_argument("--tip-len", type=float, default=0.29, help="planning only, before tipcal: tip below the flange [m] (tool_1336: ZED 0.287)")
 p.add_argument("--tip-h", type=float, default=0.06, help="zedtip: tip height above the table [m]")
 p.add_argument("--raise", dest="raise_h", type=float, default=0.08, help="zedtip: raise for the background image [m]")
 p.add_argument("--sites", default="0.45,-0.05;0.50,0.05;0.42,0.10", help="zedtip tip xy sites [m]")
 p.add_argument("--yaws", default="0,60", help="hand yaw offsets from home [deg]")
+p.add_argument("--sam-python", default=os.path.expanduser("~/venvs/sam/bin/python"),
+               help="python with SAM 2 for tool_tip_sam.py (missing: colour edge fallback tool_tip_color.py)")
 p.add_argument("--zed-dwell", type=float, default=1.5, help="[s] still at each zedtip pose (ZED frames every 0.5 s)")
 p.add_argument("--pin-region", default="0.35,0.65,-0.35,0.35", help="pinscan: x0,x1,y0,y1 base [m]")
 p.add_argument("--scan-h", type=float, default=0.05, help="pinscan: tip height above the table [m]")
@@ -177,7 +181,7 @@ else:
     rclpy.init()
     node = Node("tool_session_real")
     st = {"q": None, "t": None, "hist": [], "grip_w": None}
-    wrist = {k: {"msg": None, "t": None, "info": None} for k in ("camera_1", "camera_2")}
+    wrist = {k: {"msg": None, "t": None, "info": None, "col": None, "tc": None} for k in ("camera_1", "camera_2")}
 
     def on_js(m):
         if all(f"fr3_joint{i}" in m.name for i in range(1, 8)):
@@ -195,6 +199,8 @@ else:
     node.create_subscription(JointState, "/franka_gripper/joint_states", on_grip, 10)
     for k, c in wrist.items():
         node.create_subscription(Image, f"/{k}/depth/image_raw", lambda m, c=c: c.update(msg=m, t=time.monotonic()),
+                                 qos_profile_sensor_data)
+        node.create_subscription(Image, f"/{k}/color/image_raw", lambda m, c=c: c.update(col=m, tc=time.monotonic()),
                                  qos_profile_sensor_data)
         node.create_subscription(CameraInfo, f"/{k}/color/camera_info",
                                  lambda m, c=c: c.update(info=m) if c["info"] is None else None, qos_profile_sensor_data)
@@ -334,8 +340,20 @@ def step_tipcal():
                         "--out", d], capture_output=True, text=True, timeout=120)
     print(r.stdout[-2500:] + r.stderr[-800:], flush=True)
     log["tipcal"] = {"rc": r.returncode, "out": r.stdout[-2500:]}
-    if r.returncode != 0 or not os.path.exists(os.path.join(d, "tool_tip.yaml")):
-        abort("tool_tip_calib failed")
+    npz = os.path.join(d, "tool_frames.npz")
+    if not os.path.exists(npz):
+        abort("tool_tip_calib captured nothing")
+    # depth fit = coarse only (tool_1336: smeared 6-11 mm sideways); the axis / lateral offset come from COLOUR
+    if os.path.exists(a.sam_python):
+        cmd = [a.sam_python, "-u", os.path.join(HERE, "tool_tip_sam.py"), "--npz", npz]
+    else:
+        print(f"tipcal: no SAM python at {a.sam_python}: colour edge fallback (tool_tip_color.py)", flush=True)
+        cmd = [sys.executable, "-u", os.path.join(HERE, "tool_tip_color.py"), "--npz", npz]
+    r2 = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+    print(r2.stdout[-2500:] + r2.stderr[-1500:], flush=True)
+    log["tipcal"]["colour"] = {"cmd": cmd[1:3], "rc": r2.returncode, "out": r2.stdout[-2500:]}
+    if r2.returncode != 0 or not os.path.exists(os.path.join(d, "tool_tip.yaml")):
+        abort("colour tool fit failed (see the overlays in tipcal/)")
 
 
 def step_zedtip():
@@ -353,6 +371,22 @@ def step_zedtip():
     print(f"zedtip: {len(log['zedtip'])} poses logged; pairs + solve after the ZED stops (zedsolve)", flush=True)
 
 
+def step_zedcheck():
+    """Slip check: the first zedtip site again (same pose), logged as check_*; zedsolve compares the tip lengths."""
+    if not os.path.exists(TOOL):
+        abort(f"zedcheck needs {TOOL}")
+    tg = [(("check_" + n), pp, RR) for n, pp, RR in zedtip_targets()[:2]] + [("home", P_HOME, R_HOME)]
+    for n, q in go(tg):
+        if n == "home":
+            continue
+        t0 = time.time()
+        time.sleep(a.zed_dwell)
+        log["zedtip"].append({"name": n, "q": q.tolist(), "T_base_flange": T_flange(q).tolist(), "t0": t0,
+                              "t1": time.time()})
+        save_log()
+    print("zedcheck: 1 pair logged", flush=True)
+
+
 def step_zedsolve():
     import cv2
     logs = [json.load(open(os.path.join(a.out, f))) for f in sorted(os.listdir(a.out))
@@ -360,7 +394,7 @@ def step_zedsolve():
     logs = [g for g in logs if g.get("zedtip")]
     if not logs:
         sys.exit("zedsolve: no tool_session_*.json with zedtip poses in --out")
-    lg = logs[-1]
+    lg = {"zedtip": [e for g in logs for e in g["zedtip"]]}
     fr = json.load(open(os.path.join(a.out, "zed", "frames.json")))
     frames = fr["frames"]
     pairs, d = [], os.path.join(a.out, "zedtip")
@@ -379,12 +413,33 @@ def step_zedsolve():
             continue
         pairs.append({"img_tool": os.path.join("..", "zed", fa["img"]), "img_bg": os.path.join("..", "zed", fb["img"]),
                       "T_base_flange": e["T_base_flange"], "name": n[:-2]})
-    json.dump(pairs, open(os.path.join(d, "pairs.json"), "w"), indent=1)
+    main = [q for q in pairs if not q["name"].startswith("check_")]
+    check = [q for q in pairs if q["name"].startswith("check_")]
+    json.dump(main, open(os.path.join(d, "pairs.json"), "w"), indent=1)
     json.dump(fr["calib"], open(os.path.join(d, "zed_calib.json"), "w"), indent=1)
-    print(f"zedsolve: {len(pairs)} pairs -> {d}", flush=True)
+    print(f"zedsolve: {len(main)} pairs (+ {len(check)} slip-check) -> {d}", flush=True)
+    before = yaml.safe_load(open(TOOL))
     r = subprocess.run([sys.executable, "-u", os.path.join(HERE, "tool_tip_zed.py"), "--pairs", d, "--tool", TOOL],
                        capture_output=True, text=True, timeout=300)
     print(r.stdout[-3000:] + r.stderr[-1000:], flush=True)
+    if check:                                                 # same solve on a COPY of the yaml: compare tip lengths
+        dc = os.path.join(a.out, "zedcheck")
+        os.makedirs(dc, exist_ok=True)
+        json.dump(check, open(os.path.join(dc, "pairs.json"), "w"), indent=1)
+        json.dump(fr["calib"], open(os.path.join(dc, "zed_calib.json"), "w"), indent=1)
+        yaml.safe_dump(before, open(os.path.join(dc, "tool_tip.yaml"), "w"), sort_keys=False)
+        rc = subprocess.run([sys.executable, "-u", os.path.join(HERE, "tool_tip_zed.py"), "--pairs", dc, "--tool",
+                             os.path.join(dc, "tool_tip.yaml")], capture_output=True, text=True, timeout=300)
+        print(rc.stdout[-800:], flush=True)
+        try:
+            t_main = np.array(yaml.safe_load(open(TOOL))["tip_flange"])
+            t_chk = np.array(yaml.safe_load(open(os.path.join(dc, "tool_tip.yaml")))["tip_flange"])
+            ax = np.array(yaml.safe_load(open(TOOL))["axis_flange"])
+            dz = float((t_chk - t_main) @ ax) * 1e3
+            print(f"SLIP CHECK: tip at the end of the session {dz:+.2f} mm along the axis vs zedtip "
+                  f"({'OK' if abs(dz) < 2.0 else 'THE TOOL MOVED IN THE GRIPPER'}; threshold 2 mm)", flush=True)
+        except Exception as e:                                # noqa: BLE001
+            print(f"SLIP CHECK: could not compare ({e})", flush=True)
 
 
 def wrist_cloud(n_frames=5):
@@ -421,10 +476,50 @@ def table_height(P, z_nom):
     return float(np.median(z[(z >= e[i] - 0.001) & (z < e[i + 1] + 0.001)]))
 
 
+def wrist_color(k, n=5):
+    """Median of n fresh colour frames of wrist camera k as BGR (pin_detect_zed's input), or None."""
+    c, t_req, got, last = wrist[k], time.monotonic(), [], None
+    t_end = time.monotonic() + 5.0
+    while len(got) < n and time.monotonic() < t_end:
+        m = c["col"]
+        if m is not None and c["tc"] > t_req and m is not last:
+            last = m
+            im = np.frombuffer(bytes(m.data), np.uint8).reshape(m.height, m.step)[:, :m.width * 3].reshape(m.height, m.width, 3)
+            got.append(im[:, :, ::-1] if m.encoding == "rgb8" else im)
+        time.sleep(0.03)
+    return np.median(np.stack(got), 0).astype(np.uint8) if got else None
+
+
+def robot_ignore_mask(cam, shape, T_bf, tip_f, ax_f, rad):
+    """Pixels of the held tool (shaft r + 3 mm; 15 mm around the handle near the fingers) and the two finger blocks."""
+    import cv2
+    m = np.zeros(shape, np.uint8)
+    R, o = T_bf[:3, :3], T_bf[:3, 3]
+    t_top = (FINGER_END - 0.05 - tip_f[2]) / ax_f[2]
+    for t0, t1, r in ((t_top, (FINGER_END + 0.03 - tip_f[2]) / ax_f[2], 0.015), (t_top, 0.004, rad + 0.003)):
+        ts = np.linspace(t0, t1, 30)
+        P = (tip_f + np.outer(ts, ax_f)) @ R.T + o
+        uv = cam.project(P)
+        z = (P - cam.T[:3, 3]) @ cam.T[:3, 2]
+        for (u, v), zz in zip(uv, z):
+            if zz > 0.02:
+                cv2.circle(m, (int(u), int(v)), max(2, int(r * cam.K[0] / zz)), 1, -1)
+    c45, s45 = math.cos(math.radians(-45)), math.sin(math.radians(-45))
+    Rh = np.array([[c45, -s45, 0], [s45, c45, 0], [0, 0, 1]])  # hand frame = flange turned -45 deg (+3 mm plate)
+    for sy in (-1, 1):
+        lo = np.array([-0.0088, -0.0152 if sy < 0 else 0.0, 0.058])
+        hi = lo + np.array([0.0176, 0.0152, FINGER_END - 0.058 + 0.002])
+        C = np.array([[x, y, z] for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])])
+        uv = cam.project((C @ Rh.T) @ R.T + o)
+        cv2.fillConvexPoly(m, cv2.convexHull(np.round(uv).astype(np.int32)), 1)
+    return m.astype(bool)
+
+
 def step_pinscan():
     import cv2
     import pin_detect_zed as PD
     from ci_mpc_perception import pin_fit as PF
+    from tool_tip_calib import load_cams
     zdir = os.path.join(a.out, "zed")
     imgs = sorted(f for f in os.listdir(zdir) if f.startswith("zed_") and f.endswith(".png"))
     if not imgs:
@@ -444,31 +539,62 @@ def step_pinscan():
         abort("pinscan: no pins found by the ZED (pins in --pin-region? arm in the way?)")
     c = np.mean([p[:2] for p in poses], 0)
     tip_f, ax_f, rad = tool_tip()
+    he = load_cams(HANDEYE)
     res = {"zed": [list(map(float, p)) for p in poses], "views": []}
     for yaw in (0.0, 90.0):
         pf, Rf = flange_for_tip(c, a.scan_h, yaw)
         for n, q in go([(f"scan_yaw{yaw:+.0f}", pf, Rf)]):
-            P, T_bf = wrist_cloud()
+            P, T_bf = wrist_cloud(n_frames=20)
             P = PF.mask_tool(P, T_bf, tip_f, ax_f, rad)
-            tz = table_height(P, a.table_z)
+            tz = table_height(P, a.table_z)                  # depth: table height only (noisy per point, mean is fine)
+            view = {"yaw": yaw, "table_z_wrist": tz, "cams": {}}
+            for k in ("camera_1", "camera_2"):
+                im = wrist_color(k)
+                ci = wrist[k]["info"]
+                if im is None or ci is None:
+                    print(f"  yaw {yaw:+.0f}: no colour from {k}", flush=True)
+                    continue
+                cv2.imwrite(os.path.join(d, f"wrist_{k}_yaw{yaw:+.0f}.png"), im)
+                wc = PD.Cam.from_KT((ci.k[0], ci.k[4], ci.k[2], ci.k[5]), T_bf @ he[k])
+                ign = robot_ignore_mask(wc, im.shape[:2], T_bf, tip_f, ax_f, rad)
+                roi_w = PD.roi_from_region(wc, (c[0] - 0.08, c[0] + 0.08, c[1] - 0.08, c[1] + 0.08), tz, im.shape[:2])
+                try:
+                    wp, wst, _ = PD.detect(im, wc, tz, roi_w, ignore=ign, verbose=False)
+                except Exception as e:                       # noqa: BLE001
+                    print(f"  yaw {yaw:+.0f} {k}: detection failed ({e})", flush=True)
+                    continue
+                PD.overlay(im, wc, wp, tz, roi_w, os.path.join(d, f"wrist_{k}_yaw{yaw:+.0f}_overlay.png"))
+                view["cams"][k] = {"poses": [list(map(float, p)) for p in wp], "head_iou": wst["head_iou"]}
+                print(f"  yaw {yaw:+.0f} {k}: {len(wp)} pins, head IoU {wst['head_iou']:.2f}", flush=True)
+            # match each ZED pin to the nearest detection per camera (<= 20 mm)
+            view["pins"] = []
+            for i, pz in enumerate(poses):
+                m = {}
+                for k, v in view["cams"].items():
+                    cand = [np.array(p) for p in v["poses"]]
+                    if cand:
+                        j = int(np.argmin([np.linalg.norm(p[:2] - pz[:2]) for p in cand]))
+                        if np.linalg.norm(cand[j][:2] - pz[:2]) < 0.02:
+                            m[k] = cand[j]
+                ent = {"pin": i, "per_cam": {k: v.tolist() for k, v in m.items()}}
+                if m:
+                    w = np.mean([v[:2] for v in m.values()], 0)
+                    ent.update(wrist_xy=w.tolist(), d_zed_mm=float(np.linalg.norm(w - pz[:2]) * 1e3))
+                if len(m) == 2:
+                    ent["d_cam1_cam2_mm"] = float(np.linalg.norm(m["camera_1"][:2] - m["camera_2"][:2]) * 1e3)
+                view["pins"].append(ent)
+                print(f"  yaw {yaw:+.0f}: pin {i}: " + (f"wrist vs ZED {ent['d_zed_mm']:5.1f} mm" if m else "not seen by the wrist")
+                      + (f", camera_1 vs camera_2 {ent['d_cam1_cam2_mm']:4.1f} mm" if len(m) == 2 else ""), flush=True)
+            # depth fit kept for comparison only (tool_1336: too noisy at this range)
             fine, info = PF.fit(P, tz, poses)
+            view["depth_fit"] = [list(map(float, p)) for p in fine]
             np.savez_compressed(os.path.join(d, f"cloud_yaw{yaw:+.0f}.npz"), P=P.astype(np.float32), T_bf=T_bf, q=q)
-            diffs = []
-            for k, (pz, pw, inf) in enumerate(zip(poses, fine, info)):
-                dp = float(np.linalg.norm(pw[:2] - pz[:2]))
-                dy = math.degrees((pw[2] - pz[2] + math.pi) % (2 * math.pi) - math.pi)
-                diffs.append({"pin": k, "wrist": list(map(float, pw)), "d_mm": dp * 1e3, "dyaw_deg": dy,
-                              "n": inf["n"], "rms_mm": inf["rms"] * 1e3 if inf["rms"] == inf["rms"] else None,
-                              "refined": inf["refined"]})
-                print(f"  yaw {yaw:+.0f}: pin {k}: ZED vs wrist {dp * 1e3:5.1f} mm, {dy:+5.1f} deg, n {inf['n']}"
-                      f"{'' if inf['refined'] else ' (NOT refined: too few points / implausible jump)'}", flush=True)
-            res["views"].append({"yaw": yaw, "table_z_wrist": tz, "pins": diffs})
+            res["views"].append(view)
     list(go([("home", P_HOME, R_HOME)]))
-    for k in range(len(poses)):
-        w = [v["pins"][k]["wrist"] for v in res["views"] if v["pins"][k]["refined"]]
+    for i in range(len(poses)):
+        w = [v["pins"][i]["wrist_xy"] for v in res["views"] if "wrist_xy" in v["pins"][i]]
         if len(w) == 2:
-            print(f"  pin {k}: wrist yaw 0 vs 90 view {np.linalg.norm(np.subtract(w[0][:2], w[1][:2])) * 1e3:.1f} mm",
-                  flush=True)
+            print(f"  pin {i}: wrist yaw 0 vs yaw 90 view {np.linalg.norm(np.subtract(w[0], w[1])) * 1e3:.1f} mm", flush=True)
     json.dump(res, open(os.path.join(d, "pinscan.json"), "w"), indent=1)
     log["pinscan"] = res
     print(f"pinscan -> {d}/pinscan.json", flush=True)
@@ -486,7 +612,7 @@ if a.steps != ["zedsolve"]:
 for s_ in a.steps:
     print(f"=== {s_}", flush=True)
     {"grip": step_grip, "tipcal": step_tipcal, "zedtip": step_zedtip, "pinscan": step_pinscan,
-     "zedsolve": step_zedsolve}[s_]()
+     "zedcheck": step_zedcheck, "zedsolve": step_zedsolve}[s_]()
     save_log()
 print("RESULT DONE", flush=True)
 if a.steps != ["zedsolve"]:

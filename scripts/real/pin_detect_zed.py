@@ -32,6 +32,15 @@ H_AX = 0.005                                         # axis height above the tab
 
 
 class Cam:
+    @classmethod
+    def from_KT(cls, K, T_base_cam):
+        """Any calibrated camera (e.g. a wrist Gemini: T_base_cam = FK_flange(q) @ T_ee_cam)."""
+        c = cls.__new__(cls)
+        c.K = np.asarray(K, float)
+        c.T = np.asarray(T_base_cam, float)
+        c.Ti = np.linalg.inv(c.T)
+        return c
+
     def __init__(self, calib, cams_yaml=CAMS_YAML):
         c = json.load(open(calib))
         self.K = np.array([c["fx"], c["fy"], c["cx"], c["cy"]])
@@ -96,13 +105,17 @@ def cost(cam, poses, table_z, D, N, off, w=(1.0, 1.0, 0.6, 0.6, 2.0)):
     return float(c)
 
 
-def detect(img, cam, table_z, roi, dark_v=75, table_dv=28, verbose=True):
+def detect(img, cam, table_z, roi, dark_v=None, table_dv=28, verbose=True, ignore=None):
+    """dark_v None: 0.5 x the table's median brightness (ZED zed_snap_1055: 147 -> 73.5, was fixed 75; wrist cameras
+    expose differently). ignore: bool image (full size) of pixels to treat as table (the held tool, fingers)."""
     u0, v0, u1, v1 = roi
     crop = img[v0:v1, u0:u1]
     hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
     V = hsv[..., 2].astype(float)
-    v_table = np.median(V)
-    D = V < dark_v
+    ig = ignore[v0:v1, u0:u1] if ignore is not None else np.zeros(V.shape, bool)
+    v_table = np.median(V[~ig]) if (~ig).any() else np.median(V)
+    V[ig] = v_table
+    D = V < (0.5 * v_table if dark_v is None else dark_v)
     N = V < v_table - table_dv
     D = cv2.morphologyEx(D.astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)).astype(bool)
     N = cv2.morphologyEx(N.astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)).astype(bool)

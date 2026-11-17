@@ -5,6 +5,28 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-17 ~15:30 colour tool + pin perception (offline), SAM 2 installed; next robot run ready
+- User plan: SAM on the tool once its rough place is known (axis through the TCP), lowest tip per image, cross-check with
+  the two cameras' rays. Implemented `scripts/real/tool_tip_sam.py` (venv ~/venvs/sam: torch 2.14 cu130, SAM 2.1
+  hiera_small in ~/ci_mpc_assets/sam2): prompts from the flange z axis (positives at z 0.14/0.17/0.20, negatives +-60 px,
+  box to z 0.36), mask -> centre line on the middle 20-80 % of the mask (handle / taper excluded), lowest mask pixel per
+  camera -> two rays -> closest point = TIP, ray gap = quality.
+- Selftest (synthetic wrist colour, 4 tools incl. shiny and 20-grey-level contrast): **two-ray tip lateral 0.41-0.82 mm**,
+  axial -0.1..+2.1 mm (mask blur, safe side); ray gap 0.4-2.9 mm. Radius from the mask is biased (+2..6 mm) -> `--shaft-d`
+  (calipers). **The two silhouette planes are DEGENERATE for the axis**: both cameras sit on the flange y axis, ~opposite
+  the tool, so both planes ~contain the y-z plane (plane intersection 87 deg off). Axis = grip point (gripper centres the
+  handle along its closing direction + the planes' perpendicular constraint) -> two-ray tip. Pushing needs the tip.
+- Colour edge fallback `tool_tip_color.py` (no SAM): 2/4 selftest cases (grey / shiny 0.07-0.24 mm; dark shaft and low
+  contrast fail on handle / texture edges). Not tuned further.
+- Wrist-colour pins (pin_detect_zed generalised: `Cam.from_KT`, dark threshold 0.5 x table median, `ignore` mask; ZED
+  zed_snap_1055 unchanged 5/5): synthetic wrist colour of the 5 pins at the scan pose, both cams, yaw 0/90: **20/20
+  found, median 0.50 mm, p90 1.14 mm, yaw 1.5 deg** (no tool in the image; real shading / tool occlusion not modelled).
+- Session driver: tipcal = depth + COLOUR capture (10 frames/cam) -> SAM (fallback: colour edges); pinscan = wrist colour
+  detection (tool + finger pixels masked by projection; table z from 20 averaged depth frames; depth fit kept for
+  comparison); new `zedcheck` (first zedtip site again at the end; zedsolve reports the tip change, > 2 mm = the tool
+  moved); grip 70 N; planning tool length 0.29 m.
+- Next robot run: `mpc_free_space_session.sh tool grip tipcal zedtip pinscan zedcheck` (+ the shaft diameter if known).
+
 ### 2026-11-17 ~13:40 FIRST REAL tool session (tool_1336, run by the user): ZED length OK, wrist DEPTH too noisy
 - Grip: 50 N, finger opening 21.6 mm (handle dia). User: close harder so the tool cannot move -> default --grip-force 70
   (Franka Hand continuous rating; > 70 warns, > 100 refused).

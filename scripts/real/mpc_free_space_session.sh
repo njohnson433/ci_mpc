@@ -296,7 +296,7 @@ if [ "$PRESET" = tool ]; then  # pin sorting session 1 (tool_session_real.py): g
   kill -INT "$(cat "$ZED_PIDFILE")" 2>/dev/null
   for _ in $(seq 20); do [ -f "$D/zed/frames.json" ] && break; sleep 0.5; done
   ZED_PIDFILE=
-  if echo " $* " | grep -q " zedtip "; then
+  if echo " $* " | grep -qE " zedtip | zedcheck "; then
     cleanup   # robot off before the offline solve
     python3 -u "$HERE/tool_session_real.py" zedsolve --out "$D" 2>&1 | tee -i "$LOG/tool_zedsolve.out"
   fi
