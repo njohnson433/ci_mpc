@@ -5,6 +5,32 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-17 ~11:00 NEW TASK: pin sorting with a screwdriver pusher; tool-tip calibration from the wrist cameras
+- User task: declutter / sort small **pins** on the table with C3+ Push Anything so they can be grasped later. Pusher = a
+  **screwdriver held in the closed gripper** (replaces the fingertip sphere). User decisions: **sorting only** (grasping
+  out of scope: the tool occupies the gripper), pin **CAD provided by the user**, tip calibration **camera-based, automatic**.
+- Plan (one stage at a time): (1) tool tip -> runner pusher = 3D tip vector + shaft radius (today: `--pusher-offset`
+  along the TCP z only, `push_c3plus_real.py:324,619`); (2) one pin, known pose, measure the rolling-vs-sliding model
+  error; (3) RGB pin detection (table-plane ray cast, tool masked from FK + tip); (4) multi-object LCS (`lcs.extras`,
+  parked 11-09) + declutter goal selection (free space for the fingers around each pin).
+- Geometry: both wrist Geminis' optical axes point ~5 deg off a spot ~0.2 m down the flange z axis -> an axially held
+  tool sits near the image centre of BOTH cameras, ~0.2 m away, from opposite diagonals. Tip fixed in the flange frame
+  -> no arm motion / joint states needed, only the hand-eye (`wrist_gemini_handeye.yaml`, T_ee_cam).
+- New `scripts/real/tool_tip_calib.py` (`--selftest` | `--live` | `--npz`): depth -> flange frame -> crop around the
+  flange z axis below the fingertips, cut at the first z gap > 2 cm (drops the table; the handle shadows ~8 mm of shaft
+  below it, so an 8 mm gap rule cut the shaft off) -> robust cylinder fit on the lower 60 % (the handle is thicker) ->
+  tip = end of the contiguous run of points inside the shaft radius (a 99.5 % percentile cut off the cone: < 1 % of the
+  points). Output tool_tip.yaml (tip, axis, radius, pusher centre, per-camera tips, frame scatter).
+- **Selftest (synthetic ray-cast depth through the real camera poses, stereo noise, mm quantisation): lateral tip
+  offset 0.01-0.03 mm, axis 0.00-0.11 deg, radius within 0.04 mm. Axial end: -0.55 / -1.36 mm for sharp tips (14 / 23 deg
+  cone half-angle), -4.9 mm for a PH2-like 27 deg tip, -3.3 mm for a blunt 37 deg tip.** Mechanism: the cameras see the
+  tool at ~26 deg from its axis; a tip blunter than that hides its apex behind the shaft end from every flange camera
+  (r / cone_len > tan(view)), and the last ~1 mm is thinner than a pixel. Not fixable by processing: the view angle is
+  fixed by the mount. So the wrist value is a LOWER BOUND on the tip length (flagged in the yaml).
+- Next: axial tip length from the static ZED (sees the tool ~70 deg from its axis, apex visible; tip-to-table measured in
+  the same image, so the extrinsic error largely cancels) or an automatic low-stiffness table touch-off. Then a live
+  `--live` capture with the real screwdriver (shiny shaft: real stereo depth unknown).
+
 ### 2026-11-17 ~10:05 real push error sources: default height 3/3, perception in contact + planner model (src-eb)
 - Runs (new ZED pose bc992af, goal_rel (0, +10 cm, 0), Dhalf): default height, both Geminis (`--wrist-cams camera_1,camera_2`): c3push_0953 OK 37.4 s / 3.9 mm, 0955 OK 48.8 s / 4.1 mm, 0956 OK 23.0 s / 4.6 mm. **3/3** vs 0942 (repos_height 0.075, camera_1) 0/1. **Don't adopt repos_height 0.075 on the real robot**: repos 2.1 s, but the gain per push dropped to 0.2 mm (default runs: 1.5-4.8 mm). No camera_2 stall in 3 runs (only a 0.5 s device-lock wait at start-up, harmless).
 - New `scripts/real/analyze_c3push.py RUN...` (offline; needs `PYTHONPATH=~/.local/ros_numpy1` for matplotlib): per run analysis/{timeline,topview,perception,model,contact}.png + metrics.json; older runs without dash.jsonl are aligned by matching ZED fits to the track.
