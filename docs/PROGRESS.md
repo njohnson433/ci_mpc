@@ -5,6 +5,22 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-17 ~11:55 ZED axial tip (tool_tip_zed.py) + first look at the real pins
+- `scripts/real/tool_tip_zed.py` (f586a32): per site image A (tool down, tip ~6 cm above the table) and B (raised 8 cm)
+  -> |A-B| sampled along the projected tool axis (strip MAX over the shaft width; threshold = background noise level,
+  not 50 %: a duller cone was cut off at 50 %, -4..-6 mm) -> end along axis_flange. Selftest with ONE fixed ZED bias
+  (1 mm / 0.1 deg) + FK 0.5 mm, scored as **tip height above the ZED-measured table at the push spot (what the runner
+  uses): 0.70-0.95 mm rms for pointed tips (23-37 deg), 2.2 mm for a flat end** (its rim projects below the axis end;
+  correctable later). Absolute flange-frame error alone is +-4-7 mm per site with per-site extrinsic draws: the ZED
+  bias cancels only against the ZED's own table. Robot capture (poses + A/B pairs) not written yet.
+- User (2026-11-17): the pins **lie flat**; "decluttered" = **separated enough to grasp with the gripper** (free finger
+  space on both sides of each head).
+- ZED HD2K snapshot with 6 pins on the table: `~/ci_mpc_runs/real/pins/zed_snap_1055/` (zed_left.png, calib, blobs.png).
+  Heads are **dark** (black oxide), shanks **bright machined** -> strong contrast on the white table. Pins at base
+  ~(0.49-0.53, 0.25-0.31) m, near the image's bottom-right edge, 0.4 mm/px. Plain dark-threshold + table ray cast:
+  extents ~50 mm (10 mm height smears the projection) and touching pins merge (blob 2 = 2 pins) -> needs a CAD
+  silhouette fit per instance (seg2d_proto style: projected 3D pin outline vs mask, dark head + bright shank).
+
 ### 2026-11-17 ~11:20 pin geometry from the user's CAD (docs/assembly_8fd9acc_bolts.step) -> planner object `pin`
 - STEP (mm, one solid, 12 faces) read from its surfaces: **square head 10 x 10 x 20 mm** (4 planes 5.0 mm from the axis),
   **shank dia 8 x 19 mm** (1 x 45 deg end chamfer, 30 deg taper to a dia 6.1 neck, R0.6 fillet into the head); length 39 mm,
