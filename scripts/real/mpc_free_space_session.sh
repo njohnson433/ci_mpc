@@ -58,6 +58,9 @@
 #             zedtip   3 spots x 2 hand yaws in front of the ZED, tip 6 cm up, then raised 8 cm; solved after the session
 #             pinscan  ZED pin detection, hand over the cluster (tip 5 cm up), wrist depth fit, ZED vs wrist per pin
 #           Check the plan first, no robot:  python3 scripts/real/tool_session_real.py zedtip pinscan --out /tmp/x --dry-run
+#   pinpush C3+ push of ONE pin with the held screwdriver (gripper NOT commanded): pin_tracker (wrist colour) +
+#           push_c3plus_real.py --object pin with the fake-tested defaults (10 cm/s, z_push 8 mm = tip ~5 mm, Q x100).
+#           e.g. pinpush --tool <run>/tipcal/tool_tip.yaml --pin-hint 0.443,-0.022,171 --goal-rel 0.0,0.03,0
 #   e.g. mpc_free_space_session.sh all --step 0.08 --path-speed 0.08
 #        mpc_free_space_session.sh armid --axes x,z --freqs 0.5,2
 #        mpc_free_space_session.sh armid --chirp-axes z   (+ a 2-6 Hz z chirp, 10 s; arm_model_fit.py scores it)
@@ -79,6 +82,8 @@ case "$PRESET" in
   boardcal|zedcal|boardguide) DRIVER=handeye; CAMERA=2; ZED=1 ;;
   ringtest) DRIVER=ring; [ "${RING_LOAD:-0}" = 1 ] && { CAMERA=2; ZED=1; } ;;
   push) DRIVER=push; CAMERA=1; GRIPPER=1 ;;
+  pinpush) DRIVER=c3push; GRIPPER=1; ZEDPUB=1; CAMERA=3      # pin sorting: C3+ pin push with the held screwdriver;
+          PARAMS=${PARAMS:-$(cd "$(dirname "$0")" && pwd)/controller_configs/real_robot_controllers_push.yaml} ;;  # gripper untouched
   c3push) DRIVER=c3push; GRIPPER=1; ZEDPUB=1; case "${GEMINI_DEPTH:-0}" in 1|only) CAMERA=3 ;; esac
           PARAMS=${PARAMS:-$(cd "$(dirname "$0")" && pwd)/controller_configs/real_robot_controllers_push.yaml} ;;
   tool) DRIVER=tool; CAMERA=3; GRIPPER=1 ;;
@@ -287,7 +292,7 @@ if [ "$PRESET" = push ] || [ "$PRESET" = c3push ]; then
     || { echo "gripper close failed:"; tail -5 "$LOG/gripper.txt"; exit 1; }
 fi
 HANDEYE_CFG=$(cd "$HERE/../../ci_mpc_perception/config" && pwd)/wrist_gemini_handeye.yaml
-if [ "$PRESET" = c3push ]; then
+if [ "$PRESET" = c3push ] || [ "$PRESET" = pinpush ]; then
   mkdir -p "$D"; cp "$PARAMS" "$D/params.yaml"
   ZED_PIDFILE=$D/zed.pid
   # sg is setgid: the loader drops LD_LIBRARY_PATH, so rclpy cannot find librcl_action.so unless ROS is sourced INSIDE the
@@ -299,7 +304,15 @@ if [ "$PRESET" = c3push ]; then
   for _ in $(seq 30); do grep -q "frames" "$LOG/zed.log" 2>/dev/null && break; sleep 0.5; done
   grep -q "zed_publisher: ZED" "$LOG/zed.log" || { echo "ZED publisher did not start:"; tail -5 "$LOG/zed.log"; exit 1; }
   echo "--- 4. push_c3plus_real.py $* -> $D"
-  python3 -u "$HERE/push_c3plus_real.py" --out "$D" "$@" 2>&1 | tee -i "$LOG/c3push.out"
+  PIN_DEFAULTS=()
+  if [ "$PRESET" = pinpush ]; then
+    # C3+ pin push defaults (fake robot V6, 2026-11-17: reached; see PROGRESS): the user adds --tool, --pin-hint, --goal-rel
+    PIN_DEFAULTS=(--object pin --mass 0.0226 --tracker pin --gripper-max-width -1 --z-push 0.008 --z-floor 0.006
+                  --table-guard 0.004 --mu-ee 0.2 --max-speed 0.10 --timeout 120 --max-force 8.0
+                  --set cp.w_Q=8000.0 --set cp.w_Q_pos=5000.0 --set cp.repos_height=0.04 --set cp.progress_loops=48
+                  --set cp.buffer_distance=0.015 --set cp.sample_clearance=0.012 --set cp.ang_tol=0.2)
+  fi
+  python3 -u "$HERE/push_c3plus_real.py" --out "$D" "${PIN_DEFAULTS[@]}" "$@" 2>&1 | tee -i "$LOG/c3push.out"
   exit
 fi
 if [ "$PRESET" = tool ]; then  # pin sorting session 1 (tool_session_real.py): grip / tipcal / zedtip / pinscan, no pushing

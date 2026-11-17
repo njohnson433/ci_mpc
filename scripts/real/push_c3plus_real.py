@@ -138,9 +138,10 @@ def parse_args():
     ap.add_argument("--arrow", action="store_true", help="the box has a dark arrow drawn on its top face (real: black marker "
                     "on the red cube): the tracker reads it from the ZED colour image (session ZED_RGB=1) and the yaw is "
                     "tracked / planned over 360 deg instead of mod 90 (goal yaws then mean where the arrow points)")
-    ap.add_argument("--tracker", choices=("object", "cube"), default="object",
+    ap.add_argument("--tracker", choices=("object", "cube", "pin", "external"), default="object",
                     help="cube = cube_tracker (colour fit in every camera, one filter; session ZED_RGB=1 GEMINI_DEPTH=1); "
-                         "object = object_tracker (depth box fits)")
+                         "object = object_tracker (depth box fits); pin = pin_tracker.py (wrist colour, needs --tool and "
+                         "--pin-hint); external = start no tracker, read /perception/tracks (fake_push_robot.py --track)")
     ap.add_argument("--color-fit", choices=("off", "fallback", "always"), default="off",
                     help="tracker colour fit from the ZED colour image (session ZED_RGB=1; object_tracker color_fit): "
                          "fallback = only when the depth fit misses the tracked box (pusher at the cube)")
@@ -154,6 +155,8 @@ def parse_args():
                     "so contact keeps the track fresh instead of stale (c3push_1221: every touch triggered a retreat)")
     ap.add_argument("--tracker-stride", type=int, default=1, help="object_tracker stride (1 at zed_publisher decimate 2)")
     ap.add_argument("--box-hint", default="", help="x,y: pick the track nearest this if several are on the table")
+    ap.add_argument("--pin-hint", default="", help="--tracker pin: x,y[,yaw_deg] of the pin to track (e.g. from tool look / "
+                    "push); also used as --box-hint")
     ap.add_argument("--perceive-time", type=float, default=20.0)
     ap.add_argument("--perc-hold", type=float, default=1.0, help="box track older than this -> hold the pusher [s]")
     ap.add_argument("--cam-stale", type=float, default=0.0, help="also hold / retreat when the box had no CAMERA fit for "
@@ -226,16 +229,26 @@ def main():
     region = [float(v) for v in a.region.split(",")]
     reach = [float(v) for v in a.reach.split(",")]
     spec = make_object(a.object, a.mass)
-    p0 = spec.parts[0]
-    assert len(spec.parts) == 1 and p0.kind == "box", "real runner: single boxes only (box:LxWxH)"
-    H = 2 * p0.size[2]
-    sym = np.pi / 2 if abs(p0.size[0] - p0.size[1]) < 1e-6 else np.pi
-    if a.arrow:                                  # arrow on the top face: yaw observable over 360 deg (planner + tracker)
+    if a.object == "pin":
+        # pin sorting (2026-11-17): the planner uses the pin's parts (head box + shank); the runner's box-only code
+        # (keep-out zone, viewer, size check) gets the pin FOOTPRINT box 39 x 10 x 10 mm. No yaw symmetry (head / shank).
+        from types import SimpleNamespace
+        p0 = SimpleNamespace(kind="box", size=(0.0195, 0.005, 0.005), pos=(-0.0035, 0.0, 0.0))
+        H = 0.010
         sym = 2 * np.pi
-    pc.OBJ_PARTS = [((0.0, 0.0), tuple(p0.size[:2]))]
+        pc.OBJ_PARTS = [((float(q_.pos[0]), float(q_.pos[1])), tuple(q_.size[:2])) for q_ in spec.parts]
+    else:
+        p0 = spec.parts[0]
+        assert len(spec.parts) == 1 and p0.kind == "box", "real runner: single boxes or --object pin"
+        H = 2 * p0.size[2]
+        sym = np.pi / 2 if abs(p0.size[0] - p0.size[1]) < 1e-6 else np.pi
+        if a.arrow:                              # arrow on the top face: yaw observable over 360 deg (planner + tracker)
+            sym = 2 * np.pi
+        pc.OBJ_PARTS = [((0.0, 0.0), tuple(p0.size[:2]))]
 
     # ---- planner settings: Isaac defaults, real-robot adjustments, then --set
     if a.tool:                                   # shaft radius now (z_push rule, guards); centre later (needs the URDF)
+        import yaml                              # main() imports yaml further down: without this, yaml is unbound here
         a.ee_radius = float(yaml.safe_load(open(a.tool))["radius"])
     z_push = float(np.clip(H / 2, a.ee_radius + 0.006, 0.031)) if a.z_push < 0 else a.z_push
     if z_push < a.z_floor + 1e-9:
@@ -294,7 +307,14 @@ def main():
     if a.tool:
         tl = yaml.safe_load(open(a.tool))
         T_f_tcp = data.oMf[flange].actInv(data.oMf[fid])                 # tcp in flange (neutral q; fixed joints)
-        OFF = T_f_tcp.actInv(np.array(tl["pusher_centre_flange"], float))
+        pcf = np.array(tl["pusher_centre_flange"], float)
+        if tl.get("tipcheck_tip_z"):               # ruler-verified length (tool_1423: ZED within 1 mm, SAM / depth 6-8 long)
+            tipf, axf = np.array(tl["tip_flange"], float), np.array(tl["axis_flange"], float)
+            tipf = tipf + axf * ((float(tl["tipcheck_tip_z"]) - tipf[2]) / axf[2])
+            pcf = tipf - float(tl["radius"]) * axf
+            print(f"push_c3plus_real: tool length from the ruler tipcheck: tip {tipf[2] * 1e3:.1f} mm below the flange",
+                  flush=True)
+        OFF = T_f_tcp.actInv(pcf)
         a.ee_radius = float(tl["radius"])
         print(f"push_c3plus_real: tool {a.tool}: pusher centre (TCP frame) {np.round(OFF * 1e3, 2).tolist()} mm, radius "
               f"{a.ee_radius * 1e3:.2f} mm{'; ' + '; '.join(tl['warnings']) if tl.get('warnings') else ''}", flush=True)
@@ -438,7 +458,18 @@ def main():
                  "-p", f"size:=[{2 * p0.size[0]}, {2 * p0.size[1]}, {H}]", "-p", f"color:={a.color_name}",
                  "-p", f"pusher_r:={a.ee_radius}", "-p", f"pusher_z:={TCP_Z + OFF[2]}",
                  "-p", f"debug_log:={os.path.join(a.out, 'perception_meas.jsonl')}"]
-    tracker = subprocess.Popen(cube_args, stdout=plog, stderr=subprocess.STDOUT, env=env) if a.tracker == "cube" else \
+    if a.tracker == "pin":
+        assert a.tool and a.pin_hint, "--tracker pin needs --tool and --pin-hint x,y[,yaw_deg]"
+        tracker = subprocess.Popen([sys.executable, "-u", os.path.join(HERE, "pin_tracker.py"), "--hint", a.pin_hint,
+                                    "--table-z", str(table_z), "--tool", a.tool,
+                                    "--log", os.path.join(a.out, "pin_tracks.jsonl")],
+                                   stdout=plog, stderr=subprocess.STDOUT, env=env)
+    elif a.tracker == "external":
+        tracker = subprocess.Popen(["sleep", "infinity"])       # placeholder process: the runner checks tracker liveness
+    else:
+        tracker = None
+    tracker = tracker if tracker is not None else \
+        subprocess.Popen(cube_args, stdout=plog, stderr=subprocess.STDOUT, env=env) if a.tracker == "cube" else \
         subprocess.Popen([exe, "--ros-args", "-p", f"config:={a.camera_config}", "-p", f"table_z:={table_z}",
                                 "-p", f"table_lo:={lo}", "-p", f"table_hi:={hi}", "-p", "joint_stamp:=header",
                                 "-p", f"cameras:=[{a.zed}{(',' + a.wrist_cams) if a.wrist_fusion else ''}]",
@@ -500,11 +531,12 @@ def main():
     if not tr:
         print(f"push_c3plus_real: FAIL no box track in the region {region} within 30 s (see {plog.name})", flush=True)
         return finish(3)
-    if len(tr) > 1 and not a.box_hint:
+    if len(tr) > 1 and not (a.box_hint or a.pin_hint):
         print("push_c3plus_real: FAIL several tracks on the table, pass --box-hint x,y: " +
               ", ".join(f"{kk} {np.round(v[1], 3).tolist()}" for kk, v in tr.items()), flush=True)
         return finish(3)
-    ref = np.array([float(v) for v in a.box_hint.split(",")]) if a.box_hint else None
+    hint_ = a.box_hint or ",".join(a.pin_hint.split(",")[:2])
+    ref = np.array([float(v) for v in hint_.split(",")]) if hint_ else None
     sel = min(tr, key=lambda kk: 0 if ref is None else np.linalg.norm(tr[kk][1] - ref))
     box_xy, box_yaw = tr[sel][1].copy(), float(tr[sel][2])
     size = dets.get(sel)
@@ -607,21 +639,32 @@ def main():
         # move OUT of the zone along the nearest face normal (z held), then descend outside, and the planner moves in
         # horizontally (src-59 review: blocked z + height-first otherwise deadlocked above a contact pose after a retreat)
         escaping = False
-        if tgt[2] < s["sp"][2] - 1e-4 and s.get("box") is not None:
+        # pin (2026-11-17, fake test): the guard only for a pusher still ABOVE the pin's top (a real descent onto it).
+        # At push height the plan's z wobbles by fractions of a mm, every tiny "descent" pushed the pusher out of the
+        # dilated footprint and it stopped ~4 mm short of the 10 mm pin forever (0/3 fake pushes, pin never touched).
+        # Boxes: unchanged (real-robot tested).
+        above_ok = a.object != "pin" or s["sp"][2] - a.ee_radius > table_z + H
+        if tgt[2] < s["sp"][2] - 1e-4 and s.get("box") is not None and above_ok:
             bxy_, byaw_ = s["box"]
             c_, sn_ = np.cos(byaw_), np.sin(byaw_)
             d_ = s["sp"][:2] - bxy_
             loc = np.array([c_ * d_[0] + sn_ * d_[1], -sn_ * d_[0] + c_ * d_[1]])
+            if a.object == "pin":
+                loc = loc - np.asarray(p0.pos[:2])                # footprint centre 3.5 mm from the COM (shank side)
             zone = np.asarray(p0.size[:2], float) + a.ee_radius + 0.005
             if np.all(np.abs(loc) < zone) and tgt[2] < table_z + H + a.ee_radius + 0.01:
                 # exit on the TARGET's side (else the later horizontal move-in would cross the box); target inside the
                 # zone too: nearest face
                 dt_ = tgt[:2] - bxy_
                 tloc = np.array([c_ * dt_[0] + sn_ * dt_[1], -sn_ * dt_[0] + c_ * dt_[1]])
+                if a.object == "pin":
+                    tloc = tloc - np.asarray(p0.pos[:2])
                 ref = tloc if np.any(np.abs(tloc) >= zone - 0.006) else loc
                 k_ = int(np.argmax(np.abs(ref) / zone))
                 out = loc.copy()
                 out[k_] = np.copysign(zone[k_] + 0.002, ref[k_] if ref[k_] != 0 else 1.0)
+                if a.object == "pin":
+                    out = out + np.asarray(p0.pos[:2])
                 esc = bxy_ + np.array([c_ * out[0] - sn_ * out[1], sn_ * out[0] + c_ * out[1]])
                 step = np.r_[esc - s["sp"][:2], 0.0]
                 escaping = True

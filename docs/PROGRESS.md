@@ -5,6 +5,25 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-17 ~17:00 C3+ pin push works in the fake robot; real tool_1528 scripted push; overnight sim planned
+- Real scripted push (tool_1528, user --push-dist 0.1): tip 6.7-8.1 mm above the table, tracking <= 2.8 mm, |F| <= 2 N:
+  execution fine, but the open-loop line lost the pin (contact 6 mm off the COM -> it turned away).
+- `pin_tracker.py` (71a7867): live wrist-colour single-pin tracker, refine ~6 ms, replay 9 Hz, jitter 0.67 / 0.45 mm.
+- Runner pin mode (push_c3plus_real.py): --object pin (planner parts; footprint box for box-only code), --tracker
+  pin | external, --pin-hint, ruler tool length in --tool, yaml import bug fixed (my 5af150a). fake_push_robot.py:
+  --pin (footprint 39x10x10, COM offset 3.5 mm), --tool (pusher from the calibration), --track (/perception/tracks).
+- Fake closed loop (goal +3 cm): defaults 0/1 (pusher never touched the pin). Causes, found one at a time:
+  (1) the runner's "never descend onto the box" guard fired on every sub-mm z wobble at push height and kept the
+  pusher ~4 mm short -> pin only: guard only while the pusher is ABOVE the pin; (2) **--max-speed 0.03 (my choice) was
+  the blocker**: C3+ needs short contact moves up to ~10 cm/s (contact speed p50 0.3, p90 1.8, p99 10 cm/s) -> V5 (20 cm/s)
+  pushed the pin 30 mm (1.0 mm, failed on yaw 0.05 rad), **V6 (10 cm/s, ang_tol 0.2, progress_loops 48, buffer 1.5 cm,
+  clearance 1.2 cm): goal reached in 71.8 s, 4.4 mm / 11 deg.** Planner-only LCS check with the runner's settings:
+  pushes (with and without the feed-forward force) -> the stall was runner-side.
+- New preset `pinpush` (gripper untouched, colour Geminis + ZED, V6 defaults, --max-force 8).
+- User: sim overnight instead of a robot run tonight. Plan: fake made more realistic (pusher-pin friction, measured
+  track noise / rate / latency), sweep around V6 one lever at a time on tuning scenes + held-out scenes; Isaac pin scene
+  if ready tonight.
+
 ### 2026-11-17 ~15:40 depth A/B, camera robustness, ZED in the viewer, scripted push step (stage A) - push NOT run yet
 - Depth A/B at the tool_1451 look pose (`gemini_depth_ab.py`, cameras only): Default noise 9.7 / 5.5 mm, pin invisible;
   presets High Accuracy / Close Range cut it 2-3x (best 1.9 mm: close range + temporal/spatial filters, camera_2) and the

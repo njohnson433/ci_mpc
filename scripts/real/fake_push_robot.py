@@ -41,7 +41,14 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 ARM = [f"fr3_joint{i}" for i in range(1, 8)]
 
 p = argparse.ArgumentParser()
-p.add_argument("--box", default="0.50,0.0,10", help="x,y,yaw_deg")
+p.add_argument("--box", default="0.50,0.0,10", help="x,y,yaw_deg (with --pin: the pin's COM pose, +x = towards the head)")
+p.add_argument("--pin", action="store_true", help="the object is a pin (2026-11-17): footprint 39 x 10 x 10 mm, its centre "
+               "3.5 mm from the COM towards the shank (objects.make_object('pin'))")
+p.add_argument("--tool", default="", help="tool_tip.yaml: pusher = the calibrated tool (centre + radius, ruler length if "
+               "present), as push_c3plus_real.py --tool")
+p.add_argument("--track", action="store_true", help="publish the object pose (COM) on /perception/tracks (id pin0) at 10 Hz "
+               "with --track-noise (runner --tracker external); the ZED depth is still published")
+p.add_argument("--track-noise", default="0.0005,1.0", help="position [m], yaw [deg] noise std of --track")
 p.add_argument("--size", default="0.10,0.10,0.06", help="full extents L,W,H [m]")
 p.add_argument("--table-z", type=float, default=0.01)
 p.add_argument("--camera-config", default=os.path.join(ROOT, "ci_mpc_perception", "config", "push_cams_real.yaml"))
@@ -78,6 +85,24 @@ Q0 = q.copy()
 bx, by, byaw = (float(v) for v in a.box.split(","))
 box = np.array([bx, by, np.radians(byaw)])
 L, W, H = (float(v) for v in a.size.split(","))
+COM_OFF = 0.0
+if a.pin:                                   # 'box' = the footprint centre; the pin COM is 3.5 mm towards the head (+x)
+    L, W, H = 0.039, 0.010, 0.010
+    COM_OFF = 0.0035
+    box[:2] -= COM_OFF * np.array([np.cos(box[2]), np.sin(box[2])])
+if a.tool:                                  # pusher = calibrated tool, exactly as push_c3plus_real.py --tool
+    tl = yaml.safe_load(open(a.tool))
+    pcf = np.array(tl["pusher_centre_flange"], float)
+    if tl.get("tipcheck_tip_z"):
+        tipf, axf = np.array(tl["tip_flange"], float), np.array(tl["axis_flange"], float)
+        tipf = tipf + axf * ((float(tl["tipcheck_tip_z"]) - tipf[2]) / axf[2])
+        pcf = tipf - float(tl["radius"]) * axf
+    pin.framesForwardKinematics(model, data, pin.neutral(model))
+    T_f_tcp = data.oMf[model.getFrameId("fr3_link8")].actInv(data.oMf[fid])
+    PUSH_OFF_V = T_f_tcp.actInv(pcf)
+    R_PUSH = float(tl["radius"])
+else:
+    PUSH_OFF_V = np.array([0.0, 0.0, PUSH_OFF])
 hb = np.array([L / 2, W / 2])
 c2 = (hb[0] ** 2 + hb[1] ** 2) / 3.0
 
@@ -203,6 +228,12 @@ ci = CameraInfo()
 ci.width, ci.height, ci.distortion_model, ci.d = ZW, ZH, "plumb_bob", [0.0] * 5
 ci.k = [fx, 0.0, cx, 0.0, fy, cy, 0.0, 0.0, 1.0]
 truth = open(a.truth, "w") if a.truth else None
+pub_tr = None
+if a.track:
+    from nav_msgs.msg import Odometry
+    pub_tr = node.create_publisher(Odometry, "/perception/tracks", 10)
+    tn_pos, tn_yaw = (float(v) for v in a.track_noise.split(","))
+t_track = 0.0
 push_box.prev = None
 print(f"fake_push_robot: box {box.round(3).tolist()} size {L}x{W}x{H}, table z {a.table_z}, joint offsets "
       f"{np.round(q_off * 1e3, 1).tolist()} mrad", flush=True)
@@ -225,7 +256,7 @@ while rclpy.ok():
             dq_ = Jp @ err + (np.eye(7) - Jp @ J) @ (0.05 * (Q0 - q))
             q = q + dq_ * min(1.0, 0.003 / max(np.abs(dq_).max(), 1e-9))   # <= 1.5 rad/s, direction kept
     Mt = fk(q + q_off)                              # the true arm
-    pc = Mt.translation + Mt.rotation[:, 2] * PUSH_OFF
+    pc = Mt.translation + Mt.rotation @ PUSH_OFF_V
     push_box(pc)
     push_box.prev = pc.copy()
     if a.blind_contact > 0 and n_blind < a.blind_max and time.monotonic() >= blind_until:
@@ -263,9 +294,19 @@ while rclpy.ok():
         ci.header = img.header
         pub_i.publish(ci)
         pub_d.publish(img)
+    if pub_tr is not None and tn >= t_track:
+        t_track = tn + 0.1
+        com = box[:2] + COM_OFF * np.array([np.cos(box[2]), np.sin(box[2])]) + rng.normal(0, tn_pos, 2)
+        yw = box[2] + np.radians(rng.normal(0, tn_yaw))
+        od = Odometry()
+        od.header.stamp, od.header.frame_id, od.child_frame_id = stamp, "base", "pin0"
+        od.pose.pose.position.x, od.pose.pose.position.y, od.pose.pose.position.z = float(com[0]), float(com[1]), a.table_z + H / 2
+        od.pose.pose.orientation.z, od.pose.pose.orientation.w = float(np.sin(yw / 2)), float(np.cos(yw / 2))
+        pub_tr.publish(od)
     if truth and tn >= t_tr:
         t_tr = tn + 0.1
-        truth.write(json.dumps(dict(t=time.time(), box=box.tolist(), pusher=(Mt.translation + Mt.rotation[:, 2] * PUSH_OFF).tolist())) + "\n")
+        com = box[:2] + COM_OFF * np.array([np.cos(box[2]), np.sin(box[2])])
+        truth.write(json.dumps(dict(t=time.time(), box=box.tolist(), com=com.tolist(), pusher=pc.tolist())) + "\n")
         truth.flush()
     n += 1
     if n % 5000 == 0:

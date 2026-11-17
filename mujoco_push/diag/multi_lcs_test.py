@@ -58,6 +58,8 @@ def main():
                     "setup; a 10 mm pin needs ~5 mm or the pusher passes over it)")
     ap.add_argument("--repos-height", type=float, default=0.1064)
     ap.add_argument("--set", action="append", default=[], metavar="cp.KEY=VAL", help="override a ControllerParams field")
+    ap.add_argument("--no-ff", action="store_true", help="drop the plan's feed-forward force (positions only, like the "
+                    "real / Isaac runners' set-points)")
     a = ap.parse_args()
     if not a.items:
         a.items = ""
@@ -99,7 +101,7 @@ def main():
             solve_ms.append((time.perf_counter() - ts) * 1e3)
             next_plan = t + 0.07
         pd, ff = interp(cmd, t)
-        u = K * (pd - x[IPE]) - Dd * x[IVE] + ff
+        u = K * (pd - x[IPE]) - Dd * x[IVE] + (0.0 if a.no_ff else ff)
         L = plant.build(x)
         lam = solve_lcp(L.F, L.E @ x + L.H @ u + L.c)
         x = L.A @ x + L.B @ u + L.D @ lam + L.d
