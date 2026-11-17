@@ -5,6 +5,30 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-17 ~08:00 overnight Isaac result (src-eb) -> robot session
+- Scoreboard (5 cm cube, ZED-fed, 10 goals per seed, 90 s; within-batch comparisons only, BLAS 1 thread):
+
+  | config | tuning goals (s0 s1 [s2]) | held-out goals (s0 s1 s2) |
+  |---|---|---|
+  | ON / OH baseline tracker | 0/20 | 0/19 |
+  | +T (today's real tracker) | 9/30 (b2), 5/20 on s0 s1 | 10/30 |
+  | +T+S known-size anchoring | 20/30, 12/20 on s0 s1 | 13/30 |
+  | +T+E3 repos_height 0.075 | 15/20 | **21/30** (9, 5, 7) |
+  | **+T+S+E3** | **17/20** | **20/30** (6, 7, 7) |
+  | +T+E2 progress_drop 0.25 | 12/20 | - |
+  | +T+S+E2 | 9/20 (does not stack) | - |
+
+- Adopt: (1) `cp.repos_height=0.075` (default 0.1064): repos 6.1 -> 3.9 s, the single largest lever, holds on held-out.
+  Real runner: `--set cp.repos_height=0.075` (same z frame; pusher clears the 5 cm cube by 2.5 cm - check on the robot
+  at low speed first). (2) Known-size anchoring (+S) helps alone (13 vs 10 held-out, 12 vs 5 tuning); on top of E3 it
+  is within noise (+2 tuning, -1 held-out). On the real ZED faces read LONG (54-57 mm), so `--size-anchor` is mostly
+  inactive there: measure the real ZED bias first (pusher-touch ground truth), then decide.
+- Also new, not yet closed loop: `--cam-stale 4` (retreat when the hand hides the box; 5 deadlocks in 23 Isaac runs);
+  arrow confidence rules (wrong 180 flips 5-12.5 % -> 0-0.8 % in Isaac) for `--arrow`.
+- Drop: contact coast 3 s (14 vs 20/30), progress_loops 32 (7/20), S+E2.
+- Isaac is stopped; machine free for the robot.
+
+
 ### 2026-11-16 ~19:00 dashboard replay (step 2)
 - New real runs log the dashboard stream into the run folder:
   - `dash.jsonl` (runner: state 20 Hz, plan per solve, events);
@@ -2155,6 +2179,11 @@ Read this before starting work (and before re-investigating something "new").
   mechanisms: perception bias vs repos length); S and E2 do NOT (9 < 12 each; E2 = fewer repos triggers, which with the
   precise S estimate presumably keeps fewer useful corrections - not checked). -> candidate default: S + repos_height
   0.075. Held-out check queued (ovn_b5: OH+T+S+E3 s0-2, OH+T+E3 s0; hard stop 08:40).
+- **HELD-OUT CHECK OF THE WINNERS (ovn_b5 / ovn_b5e, configs_near_cube_ho):** OH+T+E3 = 9 + 5 + 7 = **21/30**;
+  OH+T+S+E3 = 6 + 7 + 7 = 20/30; (earlier) OH+T+S 13/30, OH+T 10/30. E3 (repos_height 0.075) generalises; S adds
+  nothing measurable on top of it on held-out (and +2 on tuning) - within the +-3 per-seed noise. Practical default:
+  E3; S optional (cheap, helps when E3 is off; real-ZED applicability unverified). ovn_b5 first ran S+E3 one at a time:
+  the two batches shared ovn_b5/max_parallel (the 1-job batch wrote 1); raised to 3 at 06:06.
 - **Next:** add back one group at a time onto v4: v5_m_fric (hybrid friction), v6_m_integ (3000 integral set),
   v7_m_nsdamp (2.0), v8_m_offset (joint offset), v9_m_rotdamp (0.65 / 0.5).
 
