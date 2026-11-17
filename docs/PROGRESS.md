@@ -167,6 +167,20 @@ Read this before starting work (and before re-investigating something "new").
   the same image, so the extrinsic error largely cancels) or an automatic low-stiffness table touch-off. Then a live
   `--live` capture with the real screwdriver (shiny shaft: real stereo depth unknown).
 
+### 2026-11-17 ~13:30 real push-side start; planner leaves a working push; pad planner with fixed hand yaw (src-eb)
+- Real, cube_tracker: c3push_1314 (base start: cube at y -0.255 -> fallback) 62.6 s; `--start-side push`: c3push_1322 78.5 s,
+  c3push_1325 43.2 s. All OK, 0 retreats (cube_tracker 6/6). The push-side first push moves the cube 54 / 53 mm in 2.2 s
+  (err 99 -> 45 mm). After it the planner leaves the useful face: 'cheaper sample' switches 0.0-0.5 s after landing on the
+  -y face (3x in 1325, 2x in 1314 / 1322), side-face pushes move the cube 1-3 mm; candidate rollout costs mostly identical
+  (165.23 x4, 84.33 x5): the 0.525 s horizon ends before the pusher crosses the 3.5 cm standoff. 1322: 50 s for 8 -> 4 mm.
+- Runner: --start-side push steps closer (12 -> 5 cm) / turns (<= 90 deg) into the workspace; --ws-margin 0.08 (default; far-face
+  samples of a box near the region edge were rejected with 5 cm). Placement still limited by --region (goal must be inside).
+- Pad planner with the plant's fixed hand yaw (LCSFactory.pad_axis_at): 0/3 in 90 s, all within 1.9-5.4 mm but 7 / 11 / 15 deg
+  yaw left (face-aligned pad: 1/3, 53 / 59 deg). Better but still worse than the ball planner on the pad plant (6.8 s x3).
+  The model can rotate the cube (off-centre pad position, angled push direction, friction); why the planner does not pick
+  those pushes is open (likely the same short-horizon scoring).
+- Next: opt-in minimum push time before 'cheaper sample' (cp.c3_min_time), longer candidate-scoring horizon; Isaac when free.
+
 ### 2026-11-17 ~13:20 Franka fingertip pad in the planner model: worse on the LCS plant (src-eb)
 - Real pusher from the CAD (franka_description collision boxes): closed fingertips = one flat block 17.5 x 30.4 x 18.5 mm;
   the runner turns the hand so the 30.4 mm face pushes. Planner model was a sphere (r 8.8 mm, point contact).
