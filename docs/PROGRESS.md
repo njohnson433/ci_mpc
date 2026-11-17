@@ -5,6 +5,17 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-17 ~17:00 real pin declutter: wrong-pin bug fixed + loop; overnight sims resumed
+- pinpush_1646 (5-pin cluster, auto): declutter chose pin 3, the wrist tracker never fitted it at the look pose, after 5 s
+  relocation (+-5 cm) locked a NEIGHBOUR 42 mm away and C3+ pushed that one to pin 3's goal (80 s, many re-approaches).
+- 6a13f08: tracker first lock <= 12 mm of the hint, other ZED pins masked (dilated, minus the target) until lock / when
+  relocating, relocation <= 3 cm and closer to the estimate than to any other pin; runner aborts BEFORE contact if the
+  track is > 15 mm from the chosen pin (fake: 30 mm off -> abort); clear pose (home) after each push, fresh ZED still,
+  ZED ROI around the pins; pinpush loop (auto, no goal) until "every pin graspable" / abort / 2 misses / PIN_LOOP 8.
+  NOT tested on real cluster wrist images (none recorded): if locking fails in a cluster expect a clean abort.
+- Robot done for today (user). Resumed: fake sweep (pin_sweep.py, --look-z 0 for comparability) and Isaac pin smoke ->
+  pin_night_queue.sh. Morning: scoreboards + declutter-loop first real test.
+
 ### 2026-11-17 16:45 FIRST REAL C3+ PIN PUSH: reached (pinpush_1643, --pin-hint auto --goal-rel 0.03,0,0)
 - New (0568d68): `--pin-hint auto` (ZED stills -> pin_detect_zed -> declutter.plan_push picks pin + goal; with a goal given
   the most isolated pin), rough hints snapped to the ZED pin (<= 4 cm), look move (pusher 6 cm over the pin) before the
