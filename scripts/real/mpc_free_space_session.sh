@@ -228,10 +228,14 @@ PYEOF
   CAM_PID=$(echo $CAM_PIDS | awk '{print $1}'); CAM2_PID=$(echo $CAM_PIDS | awk '{print $2}')
   # 2026-11-17 (tool_1458): a leftover camera driver held the devices, the new drivers hung at start-up (no frames) and
   # the look step hovered blind -> require frames from every started camera before any robot step
+  # the message TYPE is required: without it `ros2 topic echo` exits at once (error) while the topic does not exist yet
+  # (tool_1526: camera_2 was still starting, the check failed in 0.2 s and the cleanup killed both drivers mid-start)
+  CAM_T0=$(date +%s)
   for NAME in $(cut -d' ' -f1 "$LOG/gemini_serials.txt"); do
-    timeout 20 ros2 topic echo --once "/$NAME/depth/camera_info" > /dev/null 2>&1 \
-      || { echo "wrist camera $NAME: no frames after 20 s (driver hung? another camera driver still running?"
-           echo "  check: ps -eo pid,cmd | grep component_container) - stopping before any robot step"; exit 1; }
+    timeout 30 ros2 topic echo --once "/$NAME/depth/camera_info" sensor_msgs/msg/CameraInfo > /dev/null 2>&1 \
+      || { echo "wrist camera $NAME: no camera_info after $(( $(date +%s) - CAM_T0 )) s (driver hung? another camera"
+           echo "  driver still running? check: ps -eo pid,cmd | grep component_container) - stopping before any robot step"
+           exit 1; }
   done
   echo "--- wrist Geminis streaming"
 elif [ -n "$CAMERA" ]; then
