@@ -5,6 +5,22 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-17 ~14:25 tool_1412: FIRST COMPLETE session-1 run (grip tipcal zedtip pinscan zedcheck)
+- Grip 70 N (21.4 mm), hands-off Enter used. tipcal gates PASSED: SAM two-ray tip 288.2 mm (ray gap 0.10 mm, radius
+  3.13 mm, axis 1.7 deg), wrist depth end 288.2 mm. All moves placed with 298 mm; tip >= 4.8 cm above the table on
+  every move; retreats (lift + home) worked.
+- **Slip check: -0.32 mm** between zedtip and zedcheck (~6 min, 70 N) -> the tool does not creep.
+- **Tool length disagreement: ZED 282.3 mm (6 pairs, spread 0.83 mm) vs SAM / depth 288.2 mm.** Earlier grasps: ZED
+  286-287 (1336 / 1357). Placement uses the max (safe); pushing at 5 mm needs the truth -> next: a ruler check of the
+  tip-table gap at a hover pose (6 mm is visible).
+- pinscan: ZED (HD720) still poor (head IoU 0.09, ~1 cm off: only good for aiming). Wrist colour: camera_1 fits
+  excellent (overlay), camera_2 found 1 of 4 because its heads read 84-121 vs table ~200 under side light (threshold
+  0.5 x table = 100). Offline re-detection on the saved images (`scratchpad redetect.py`): Otsu table-vs-dark -> 4/4
+  images all pins but a phantom pin + 3.4-9.3 mm disagreement and it flipped 2 ZED pins' shank side; **2-means
+  head-vs-shank threshold + phantom drop (projected head >= 50 % dark) -> 13/16 pin views, every pin in >= 3 of 4
+  images, views agree within 1.2-2.3 mm; ZED regression back to exactly 5/5 (IoU 0.71).**
+- robot_ignore_mask moved into pin_detect_zed (ROS-free) for offline replays.
+
 ### 2026-11-17 ~14:15 tool_1408: gates REJECTED tipcal (no moves) - two SAM post-processing bugs, fixed offline
 - Run (hands-off Enter used, no hand in the images): SAM masks good (cover 1.00, centre lines 0.64 px), but rejected on
   ray gap 33 mm + radius 15.6 mm. Causes: (1) camera_2's mask held a separate blob = a PIN on the table next to the tip;

@@ -617,31 +617,6 @@ def wrist_color(k, n=5):
     return np.median(np.stack(got), 0).astype(np.uint8) if got else None
 
 
-def robot_ignore_mask(cam, shape, T_bf, tip_f, ax_f, rad):
-    """Pixels of the held tool (shaft r + 3 mm; 15 mm around the handle near the fingers) and the two finger blocks."""
-    import cv2
-    m = np.zeros(shape, np.uint8)
-    R, o = T_bf[:3, :3], T_bf[:3, 3]
-    t_top = (FINGER_END - 0.05 - tip_f[2]) / ax_f[2]
-    for t0, t1, r in ((t_top, (FINGER_END + 0.03 - tip_f[2]) / ax_f[2], 0.015), (t_top, 0.004, rad + 0.003)):
-        ts = np.linspace(t0, t1, 30)
-        P = (tip_f + np.outer(ts, ax_f)) @ R.T + o
-        uv = cam.project(P)
-        z = (P - cam.T[:3, 3]) @ cam.T[:3, 2]
-        for (u, v), zz in zip(uv, z):
-            if zz > 0.02:
-                cv2.circle(m, (int(u), int(v)), max(2, int(r * cam.K[0] / zz)), 1, -1)
-    c45, s45 = math.cos(math.radians(-45)), math.sin(math.radians(-45))
-    Rh = np.array([[c45, -s45, 0], [s45, c45, 0], [0, 0, 1]])  # hand frame = flange turned -45 deg (+3 mm plate)
-    for sy in (-1, 1):
-        lo = np.array([-0.0088, -0.0152 if sy < 0 else 0.0, 0.058])
-        hi = lo + np.array([0.0176, 0.0152, FINGER_END - 0.058 + 0.002])
-        C = np.array([[x, y, z] for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])])
-        uv = cam.project((C @ Rh.T) @ R.T + o)
-        cv2.fillConvexPoly(m, cv2.convexHull(np.round(uv).astype(np.int32)), 1)
-    return m.astype(bool)
-
-
 def step_pinscan():
     import cv2
     import pin_detect_zed as PD
@@ -683,7 +658,7 @@ def step_pinscan():
                     continue
                 cv2.imwrite(os.path.join(d, f"wrist_{k}_yaw{yaw:+.0f}.png"), im)
                 wc = PD.Cam.from_KT((ci.k[0], ci.k[4], ci.k[2], ci.k[5]), T_bf @ he[k])
-                ign = robot_ignore_mask(wc, im.shape[:2], T_bf, tip_f, ax_f, rad)
+                ign = PD.robot_ignore_mask(wc, im.shape[:2], T_bf, tip_f, ax_f, rad)
                 roi_w = PD.roi_from_region(wc, (c[0] - 0.08, c[0] + 0.08, c[1] - 0.08, c[1] + 0.08), tz, im.shape[:2])
                 try:
                     wp, wst, _ = PD.detect(im, wc, tz, roi_w, ignore=ign, verbose=False)

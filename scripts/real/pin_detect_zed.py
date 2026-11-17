@@ -71,6 +71,33 @@ def roi_from_region(cam, region, table_z, shape, margin_px=40):
     return [int(max(0, u0)), int(max(0, v0)), int(min(w, u1)), int(min(h, v1))]
 
 
+FINGER_END_FLANGE = 0.1129 + 0.003                           # closed fingertips, flange z [m]
+
+
+def robot_ignore_mask(cam, shape, T_bf, tip_f, ax_f, rad):
+    """Pixels of the held tool (shaft r + 3 mm; 15 mm around the handle near the fingers) and the two finger blocks."""
+    m = np.zeros(shape, np.uint8)
+    R, o = T_bf[:3, :3], T_bf[:3, 3]
+    t_top = (FINGER_END_FLANGE - 0.05 - tip_f[2]) / ax_f[2]
+    for t0, t1, r in ((t_top, (FINGER_END_FLANGE + 0.03 - tip_f[2]) / ax_f[2], 0.015), (t_top, 0.004, rad + 0.003)):
+        ts = np.linspace(t0, t1, 30)
+        P = (tip_f + np.outer(ts, ax_f)) @ R.T + o
+        uv = cam.project(P)
+        z = (P - cam.T[:3, 3]) @ cam.T[:3, 2]
+        for (u, v), zz in zip(uv, z):
+            if zz > 0.02:
+                cv2.circle(m, (int(u), int(v)), max(2, int(r * cam.K[0] / zz)), 1, -1)
+    c45, s45 = math.cos(math.radians(-45)), math.sin(math.radians(-45))
+    Rh = np.array([[c45, -s45, 0], [s45, c45, 0], [0, 0, 1]])  # hand frame = flange turned -45 deg (+3 mm plate)
+    for sy in (-1, 1):
+        lo = np.array([-0.0088, -0.0152 if sy < 0 else 0.0, 0.058])
+        hi = lo + np.array([0.0176, 0.0152, FINGER_END_FLANGE - 0.058 + 0.002])
+        C = np.array([[x, y, z] for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])])
+        uv = cam.project((C @ Rh.T) @ R.T + o)
+        cv2.fillConvexPoly(m, cv2.convexHull(np.round(uv).astype(np.int32)), 1)
+    return m.astype(bool)
+
+
 def box_corners(pose, part, table_z):
     (cx, cy), (hx, hy, hz) = part
     x, y, yaw = pose
@@ -115,7 +142,25 @@ def detect(img, cam, table_z, roi, dark_v=None, table_dv=28, verbose=True, ignor
     ig = ignore[v0:v1, u0:u1] if ignore is not None else np.zeros(V.shape, bool)
     v_table = np.median(V[~ig]) if (~ig).any() else np.median(V)
     V[ig] = v_table
-    D = V < (0.5 * v_table if dark_v is None else dark_v)
+    if dark_v is None:
+        # split HEADS (black oxide) from SHANKS (machined, lighter grey) among the non-table pixels: 2-means on their
+        # brightness, threshold midway between the centres, clamped to [0.35, 0.8] x table. History: fixed 0.5 x table
+        # missed camera_2's grey-lit heads (tool_1412: 84-121 vs table 200, 1 of 4 found); an Otsu split table-vs-dark
+        # made shanks "dark" too and flipped 2 ZED pins' shank side (zed_snap_1055).
+        nt = V[(~ig) & (V < v_table - table_dv)].ravel()
+        if len(nt) > 100:
+            c_lo, c_hi = np.percentile(nt, 15), np.percentile(nt, 85)
+            for _ in range(20):
+                thr = 0.5 * (c_lo + c_hi)
+                lo_, hi_ = nt[nt < thr], nt[nt >= thr]
+                if len(lo_) == 0 or len(hi_) == 0:
+                    break
+                c_lo, c_hi = lo_.mean(), hi_.mean()
+            dark_v = 0.5 * (c_lo + c_hi)
+        else:
+            dark_v = 0.5 * v_table
+        dark_v = float(np.clip(dark_v, 0.35 * v_table, 0.8 * v_table))
+    D = V < dark_v
     N = V < v_table - table_dv
     D = cv2.morphologyEx(D.astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)).astype(bool)
     N = cv2.morphologyEx(N.astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)).astype(bool)
@@ -170,6 +215,17 @@ def detect(img, cam, table_z, roi, dark_v=None, table_dv=28, verbose=True, ignor
                                                                   initial_simplex=None))
         z0 = res.x
     poses = [np.array([z0[3 * i] * 1e-3, z0[3 * i + 1] * 1e-3, math.radians(z0[3 * i + 2])]) for i in range(len(poses))]
+    # drop phantom pins: a kept pin's projected head must be mostly dark (tool_1412 camera_2: the head count from blob
+    # area over-counted and one "pin" was fitted onto empty table between two real ones)
+    keep = []
+    for p_ in poses:
+        h1, _ = render(cam, [p_], table_z, D.shape, off)
+        cov = (h1 & D).sum() / max(h1.sum(), 1)
+        if cov >= 0.5:
+            keep.append(p_)
+        elif verbose:
+            print(f"dropped a phantom pin at ({p_[0]:.3f}, {p_[1]:.3f}): head {cov:.2f} dark")
+    poses = keep
     hm, sm = render(cam, poses, table_z, D.shape, off)
     stats = dict(dark_px=int(D.sum()), head_iou=float((hm & D).sum() / max((hm | D).sum(), 1)),
                  pin_iou=float(((hm | sm) & N).sum() / max(((hm | sm) | N).sum(), 1)), cost=float(res.fun))
