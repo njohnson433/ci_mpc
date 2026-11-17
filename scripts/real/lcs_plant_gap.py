@@ -77,6 +77,9 @@ def main():
     ap.add_argument("--plant-pad", type=float, default=0.0, help="plant pusher = Franka fingertip pad, half width [m] "
                     "(0.0152 from the CAD); the pad axis is fixed at the start of each push (the hand yaw does not follow the box)")
     ap.add_argument("--plan-pad", type=float, default=0.0, help="planner pusher_half_width [m] (0 = sphere)")
+    ap.add_argument("--plan-pad-fixed", action="store_true",
+                    help="the planner's pad axis = the plant's fixed hand yaw for the push (real: the runner knows the hand yaw), "
+                         "instead of re-aligning it with the nearest face every plan (which hides angled contacts)")
     a = ap.parse_args()
     if not a.items:
         a.items = ""
@@ -156,6 +159,10 @@ def main():
                 _, _, n_ = geom_pl.nearest_to_sphere(x[IPE], quat_to_mat(x[IQ] / np.linalg.norm(x[IQ])), x[IPO])
                 nh = np.array([n_[0], n_[1]]); nh /= max(np.linalg.norm(nh), 1e-9)
                 plant.pad_axis = (-nh[1], nh[0])
+            if a.plan_pad_fixed:
+                ax_ = plant.pad_axis if cmd.mode == "c3" else None
+                for f_ in (ctrl.fac, ctrl.fac_fine):
+                    f_.pad_axis, f_.pad_axis_at = ax_, x[IPE][:2].copy()
             solve_ms.append((time.perf_counter() - ts) * 1e3)
             next_plan = t + 0.07
         pd, ff = interp(cmd, t)

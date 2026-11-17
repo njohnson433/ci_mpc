@@ -372,6 +372,8 @@ class LCSFactory:
         self.obstacles = []          # [(centre_xy, r)] static obstacle discs (clutter-aware planning)
         self.extras = []             # [ObjectGeometry] more free objects (multi-object state, Push Anything)
         self.pad_axis = None         # fixed horizontal pad axis (unit xy) for pusher_half_width > 0; None = along the face
+        self.pad_axis_at = None      # xy: use pad_axis only for a pusher within 2 cm of here (the hand as it is now); other
+                                     # candidates get the face-aligned axis the runner will turn the hand to there
 
     def geoms(self):
         return [self.geom] + list(self.extras)
@@ -396,7 +398,8 @@ class LCSFactory:
         if pp.pusher_half_width > 0:
             # two spheres along the pad axis (a capsule); both always in the list (fixed LCS size: 2 pusher pairs)
             b = best[3]
-            if self.pad_axis is not None:
+            if self.pad_axis is not None and (self.pad_axis_at is None
+                                              or np.linalg.norm(x[IPE][:2] - np.asarray(self.pad_axis_at)) < 0.02):
                 ax = np.array([self.pad_axis[0], self.pad_axis[1], 0.0])
             else:
                 nh = np.array([best[2][0], best[2][1], 0.0])

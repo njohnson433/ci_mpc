@@ -108,6 +108,10 @@ def parse_args():
     ap.add_argument("--max-speed-z", type=float, default=0.05, help="vertical set-point speed limit [m/s] (the planner's "
                     "lifts / descents near the table; 10-29 pushes descended at 0.03)")
     ap.add_argument("--start-back", type=float, default=0.12, help="start this far from the box towards the base [m]")
+    ap.add_argument("--ws-margin", type=float, default=0.08,
+                    help="planner pusher workspace = --region + this [m]. A far-face contact sample sits ~7 cm beyond the box "
+                         "centre (half side + pusher + 3.5 cm standoff); with 5 cm (before 2026-11-17) a box near the region edge "
+                         "could not be pushed away from the edge (c3push_1106 / 1314)")
     ap.add_argument("--start-side", choices=("base", "push"), default="base",
                     help="base = start --start-back from the box towards the robot base (radial); push = behind the box "
                          "relative to the first goal, so the first push already points at the goal (c3push_1106: the "
@@ -238,8 +242,8 @@ def main():
         sys.exit(f"z_push {z_push * 1e3:.1f} mm <= --z-floor {a.z_floor * 1e3:.1f} mm: the floor clamp would hold the "
                  f"pusher above its push height (lower --z-floor / --table-guard for the tool)")
     sets = PLANNER_DEFAULTS + [f"cp.yaw_symmetry={sym}", f"cp.z_push={z_push}", f"cp.repos_speed={a.repos_speed}",
-                               f"cp.ws_lo=({region[0] - 0.05},{region[2] - 0.05})",
-                               f"cp.ws_hi=({region[1] + 0.05},{region[3] + 0.05})"] + a.set
+                               f"cp.ws_lo=({region[0] - a.ws_margin},{region[2] - a.ws_margin})",
+                               f"cp.ws_hi=({region[1] + a.ws_margin},{region[3] + a.ws_margin})"] + a.set
     over = {"cp": {}, "c3": {}, "pp": {}}
     for s in sets:
         k, v = s.split("=", 1)
@@ -740,17 +744,32 @@ def main():
 
         psi0 = float(np.arctan2(R0[1, 0], R0[0, 0]))
         u_ = box_xy / max(np.linalg.norm(box_xy), 1e-6)
+        back = a.start_back
         if a.start_side == "push" and goals and np.linalg.norm(goals[0][0] - box_xy) > 0.01:
+            # behind the box relative to the goal; closer (down to 5 cm) or turned (up to 90 deg) until the start pose is in
+            # the workspace and reach (c3push_1314: cube at y -0.255, the 12 cm start at -0.374 was outside -> base side)
             u_p = (goals[0][0] - box_xy) / np.linalg.norm(goals[0][0] - box_xy)
-            s_p = box_xy - a.start_back * u_p
             ws_lo, ws_hi = np.array(over["cp"].get("ws_lo", (0.25, -0.35))), np.array(over["cp"].get("ws_hi", (0.75, 0.35)))
-            r_p = float(np.linalg.norm(s_p))
-            if np.all(s_p > ws_lo + 0.01) and np.all(s_p < ws_hi - 0.01) and reach[0] + 0.01 < r_p < reach[1] - 0.01:
-                u_ = u_p
+            found = None
+            for dang in (0, 20, -20, 45, -45, 70, -70, 90, -90):
+                c_, s_ = np.cos(np.radians(dang)), np.sin(np.radians(dang))
+                u_t = np.array([c_ * u_p[0] - s_ * u_p[1], s_ * u_p[0] + c_ * u_p[1]])
+                for b_ in np.arange(a.start_back, 0.0499, -0.01):
+                    s_p = box_xy - b_ * u_t
+                    r_p = float(np.linalg.norm(s_p))
+                    if np.all(s_p > ws_lo + 0.01) and np.all(s_p < ws_hi - 0.01) and reach[0] + 0.01 < r_p < reach[1] - 0.01:
+                        found = (u_t, b_, dang)
+                        break
+                if found:
+                    break
+            if found:
+                u_, back = found[0], found[1]
+                if found[2] or back < a.start_back - 1e-9:
+                    print(f"push_c3plus_real: --start-side push: start {back * 100:.0f} cm behind the box, turned "
+                          f"{found[2]} deg from the push direction (workspace / reach)", flush=True)
             else:
-                print(f"push_c3plus_real: --start-side push: {np.round(s_p, 3).tolist()} outside the workspace / reach, "
-                      f"starting on the base side", flush=True)
-        start = np.r_[box_xy - a.start_back * u_, table_z + (a.start_z if a.start_z >= 0 else z_push + 0.01)]
+                print("push_c3plus_real: --start-side push: no start behind the box in the workspace, base side", flush=True)
+        start = np.r_[box_xy - back * u_, table_z + (a.start_z if a.start_z >= 0 else z_push + 0.01)]
         psi = face_yaw(box_xy, box_yaw, start[:2], psi0)
         # up first (never sweep low over the table), then over to the start pose
         p_, *_ = ee()
