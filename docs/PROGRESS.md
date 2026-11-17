@@ -149,6 +149,26 @@ Read this before starting work (and before re-investigating something "new").
   the same image, so the extrinsic error largely cancels) or an automatic low-stiffness table touch-off. Then a live
   `--live` capture with the real screwdriver (shiny shaft: real stereo depth unknown).
 
+### 2026-11-17 ~12:00 real push: perception rebuilt around colour (cube_tracker); planner relaxation finding; --start-side (src-eb)
+- **Why the cube estimate failed in contact** (c3push_0942-1106): the ZED depth top-face fit turns into slivers next to the hand
+  (robot mask / depth blur) -> size-gate rejects -> estimate frozen 1-4 s; camera_1 views dropped as "partial" (140-171/run) or
+  gated against the frozen track; camera_2 scatter 23-32 mm. The ZED colour image shows the cube in every frame.
+- **cube_tracker** (`ci_mpc_perception/cube_tracker.py`, runner `--tracker cube`, needs session `ZED_RGB=1 GEMINI_DEPTH=1`):
+  colour fit in every camera (color_fit.py: red mask -> projected-outline fit; same-frame depth marks the hand in front;
+  fits of a mostly hidden cube rejected), one CV Kalman filter, pusher constraints (no overlap; held at rest when untouched).
+  object_tracker unchanged (Isaac / other sessions). Bag replays (ZED + camera_1), estimate > 0.5 s old while pushing / max age:
+  c3push_1013 30 % / 2.2 s (object_tracker) -> 0 % / 0.11 s; c3push_1045 0 % / 0.36 s; c3push_1106 0 % / 0.15 s (no false jump).
+  Cube at rest: ZED and camera_1 colour fits agree ~1 mm; the old ZED depth fit sat ~7 mm towards the ZED.
+- Colour fit on the old tracker (`--color-fit always`, c3push_1045 OK 77.9 s / 5.0 mm, 4 retreats; c3push_1106 ABORT: cube placed
+  at the region edge y -0.30 + a hidden-cube fit 3 cm off) -> superseded by cube_tracker.
+- Default repos height today 4/4 (0953 37 s, 0955 49 s, 0956 23 s, 1013 35 s) vs repos_height 0.075 0/1: keep the default.
+- **Planner finding** (`scripts/real/plan_vs_rollout.py`, 20 logged c3 states of c3push_1013, re-planned offline): over 0.225 s the
+  relaxed C3 plan (executed) moves the cube 9.2 mm for 7.9 mm of pusher motion; the SAME plan rolled out with exact contact (the
+  planner's own fine-LCS scoring) moves it 2.5 mm. ADMM 6 / 10 / rho_scale 3 make plans agree better but plan almost no cube
+  motion (exact 0.6 / 0.3 / 0.6 mm): not a fix. Next: Isaac push suite (tuning / held-out), e.g. execute exact-consistent plans.
+- `--start-side push` (opt-in): start --start-back behind the box relative to the first goal (radial start put the pusher behind a
+  box that had to move sideways, c3push_1106); falls back to the base side if outside the workspace.
+
 ### 2026-11-17 ~10:05 real push error sources: default height 3/3, perception in contact + planner model (src-eb)
 - Runs (new ZED pose bc992af, goal_rel (0, +10 cm, 0), Dhalf): default height, both Geminis (`--wrist-cams camera_1,camera_2`): c3push_0953 OK 37.4 s / 3.9 mm, 0955 OK 48.8 s / 4.1 mm, 0956 OK 23.0 s / 4.6 mm. **3/3** vs 0942 (repos_height 0.075, camera_1) 0/1. **Don't adopt repos_height 0.075 on the real robot**: repos 2.1 s, but the gain per push dropped to 0.2 mm (default runs: 1.5-4.8 mm). No camera_2 stall in 3 runs (only a 0.5 s device-lock wait at start-up, harmless).
 - New `scripts/real/analyze_c3push.py RUN...` (offline; needs `PYTHONPATH=~/.local/ros_numpy1` for matplotlib): per run analysis/{timeline,topview,perception,model,contact}.png + metrics.json; older runs without dash.jsonl are aligned by matching ZED fits to the track.

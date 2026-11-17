@@ -108,6 +108,10 @@ def parse_args():
     ap.add_argument("--max-speed-z", type=float, default=0.05, help="vertical set-point speed limit [m/s] (the planner's "
                     "lifts / descents near the table; 10-29 pushes descended at 0.03)")
     ap.add_argument("--start-back", type=float, default=0.12, help="start this far from the box towards the base [m]")
+    ap.add_argument("--start-side", choices=("base", "push"), default="base",
+                    help="base = start --start-back from the box towards the robot base (radial); push = behind the box "
+                         "relative to the first goal, so the first push already points at the goal (c3push_1106: the "
+                         "radial start put the pusher behind a box that had to move sideways)")
     # workspace / perception
     ap.add_argument("--region", default="0.30,0.70,-0.30,0.30", help="x0,x1,y0,y1: where the box may be / go [m]")
     ap.add_argument("--table-z", default="auto", help="table top in base z [m], or auto (from the ZED)")
@@ -736,6 +740,16 @@ def main():
 
         psi0 = float(np.arctan2(R0[1, 0], R0[0, 0]))
         u_ = box_xy / max(np.linalg.norm(box_xy), 1e-6)
+        if a.start_side == "push" and goals and np.linalg.norm(goals[0][0] - box_xy) > 0.01:
+            u_p = (goals[0][0] - box_xy) / np.linalg.norm(goals[0][0] - box_xy)
+            s_p = box_xy - a.start_back * u_p
+            ws_lo, ws_hi = np.array(over["cp"].get("ws_lo", (0.25, -0.35))), np.array(over["cp"].get("ws_hi", (0.75, 0.35)))
+            r_p = float(np.linalg.norm(s_p))
+            if np.all(s_p > ws_lo + 0.01) and np.all(s_p < ws_hi - 0.01) and reach[0] + 0.01 < r_p < reach[1] - 0.01:
+                u_ = u_p
+            else:
+                print(f"push_c3plus_real: --start-side push: {np.round(s_p, 3).tolist()} outside the workspace / reach, "
+                      f"starting on the base side", flush=True)
         start = np.r_[box_xy - a.start_back * u_, table_z + (a.start_z if a.start_z >= 0 else z_push + 0.01)]
         psi = face_yaw(box_xy, box_yaw, start[:2], psi0)
         # up first (never sweep low over the table), then over to the start pose
