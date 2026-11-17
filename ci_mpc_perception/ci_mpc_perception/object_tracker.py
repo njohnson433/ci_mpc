@@ -141,7 +141,8 @@ class ObjectTracker(Node):
         # box. "fallback": only when no depth fit of this frame lies in the track's footprint (pusher at the cube: depth
         # fits rejected as slivers, c3push_0942-1013); "always": every frame, alongside the depth fit; "off".
         # color_size [L, W, H] (m): box size for the outline (0 = the track's measured footprint + object_top centre).
-        dp("color_fit", "off")
+        from rcl_interfaces.msg import ParameterDescriptor
+        dp("color_fit", "off", ParameterDescriptor(dynamic_typing=True))   # "off" on the command line arrives as bool False
         dp("color_name", "red")
         dp("color_size", [0.0])
         dp("color_max_cost", 0.4)                  # mask/outline mismatch above this: fit not used
@@ -197,7 +198,8 @@ class ObjectTracker(Node):
         self.obj_size = np.array(osz[:2]) if len(osz) >= 2 and min(osz[:2]) > 0 else None
         self.n_size_anchor = 0
         self.n_arrow = collections.Counter()
-        self.color_mode = str(gp("color_fit"))
+        cm = gp("color_fit")
+        self.color_mode = "off" if cm is False else str(cm)
         assert self.color_mode in ("off", "fallback", "always"), f"color_fit: off | fallback | always, not {self.color_mode}"
         self.color_name, self.color_max_cost = str(gp("color_name")), float(gp("color_max_cost"))
         csz = [float(v) for v in gp("color_size")]
