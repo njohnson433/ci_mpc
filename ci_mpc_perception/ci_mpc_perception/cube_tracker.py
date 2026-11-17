@@ -369,6 +369,9 @@ def main():
         rclpy.spin(node)
     except (KeyboardInterrupt, rclpy.executors.ExternalShutdownException):
         pass
+    except Exception:  # noqa: BLE001
+        if rclpy.ok():
+            raise                     # a real error; after SIGINT a frame still in flight fails to publish (c3push_1252)
     finally:
         if node.log:
             node.log.close()
