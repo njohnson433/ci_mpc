@@ -255,6 +255,9 @@ CONFIGS["P+pin_prog96"], CONFIG_ENV["P+pin_prog96"] = PIN + ["--set", "cp.progre
 CONFIGS["P+pin_samp8"], CONFIG_ENV["P+pin_samp8"] = PIN + ["--samples", "8"], PIN_ENV
 # fake sweep winner (held-out 21/24 vs V6 17/24): progress_loops 32
 CONFIGS["P+pin_prog32"], CONFIG_ENV["P+pin_prog32"] = PIN + ["--set", "cp.progress_loops=32"], PIN_ENV
+# both winners (Isaac clr06 11/16 vs base 8/16 on seeds 0-1; fake prog32 held-out 21/24)
+CONFIGS["P+pin_clr06_prog32"], CONFIG_ENV["P+pin_clr06_prog32"] = \
+    PIN + ["--set", "cp.sample_clearance=0.006", "--set", "cp.progress_loops=32"], PIN_ENV
 
 COMMON = ["--goals-from", "configs_combo", "--reset-per-goal", "--timeout", "60",
           "--set", "cp.pos_tol=0.005", "--set", "cp.ang_tol=0.05"]
