@@ -232,6 +232,51 @@ def detect(img, cam, table_z, roi, dark_v=None, table_dv=28, verbose=True, ignor
     return poses, stats, (D, N, hm, sm, off)
 
 
+def refine(img, cam, pose0, table_z, ignore=None, win=0.03, table_dv=28, max_iter=120):
+    """Fast single-pin tracking step (pin_tracker.py): fit ONE pin's (x, y, yaw) on a crop around its predicted pose,
+    warm-started at pose0 (no blob counting / k-means / multi-start: ~10x faster than detect()). Masks as detect():
+    dark = heads (2-means head-vs-shank split), not-table = heads + shanks; ignore = tool / finger pixels.
+    Returns (pose, info) with info["ok"] = projected head >= 50 % dark and the fit stayed within win of pose0."""
+    x0, y0 = float(pose0[0]), float(pose0[1])
+    roi = roi_from_region(cam, (x0 - win, x0 + win, y0 - win, y0 + win), table_z, img.shape[:2], margin_px=10)
+    u0, v0, u1, v1 = roi
+    if u1 - u0 < 20 or v1 - v0 < 20:
+        return np.asarray(pose0, float), dict(ok=False, why="crop outside the image")
+    crop = img[v0:v1, u0:u1]
+    V = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)[..., 2].astype(float)
+    ig = ignore[v0:v1, u0:u1] if ignore is not None else np.zeros(V.shape, bool)
+    v_table = np.median(V[~ig]) if (~ig).any() else np.median(V)
+    V[ig] = v_table
+    nt = V[(~ig) & (V < v_table - table_dv)].ravel()
+    if len(nt) < 30:
+        return np.asarray(pose0, float), dict(ok=False, why="no dark pixels near the prediction")
+    c_lo, c_hi = np.percentile(nt, 15), np.percentile(nt, 85)
+    for _ in range(15):
+        thr = 0.5 * (c_lo + c_hi)
+        lo_, hi_ = nt[nt < thr], nt[nt >= thr]
+        if len(lo_) == 0 or len(hi_) == 0:
+            break
+        c_lo, c_hi = lo_.mean(), hi_.mean()
+    dark_v = float(np.clip(0.5 * (c_lo + c_hi), 0.35 * v_table, 0.8 * v_table))
+    D = V < dark_v
+    N = V < v_table - table_dv
+    off = np.array([u0, v0], float)
+
+    def f(z):
+        return cost(cam, [np.array([z[0] * 1e-3, z[1] * 1e-3, math.radians(z[2])])], table_z, D, N, off)
+    z0 = np.array([x0 * 1e3, y0 * 1e3, math.degrees(float(pose0[2]))])
+    simplex = np.array([z0, z0 + [3, 0, 0], z0 + [0, 3, 0], z0 + [0, 0, 12]])
+    res = minimize(f, z0, method="Nelder-Mead", options=dict(maxiter=max_iter, xatol=0.1, fatol=0.5,
+                                                              initial_simplex=simplex))
+    pose = np.array([res.x[0] * 1e-3, res.x[1] * 1e-3, math.radians(res.x[2])])
+    h1, _ = render(cam, [pose], table_z, D.shape, off)
+    cov = float((h1 & D).sum() / max(h1.sum(), 1))
+    jump = float(np.hypot(pose[0] - x0, pose[1] - y0))
+    ok = cov >= 0.5 and jump < win
+    return pose, dict(ok=ok, head_dark=cov, jump=jump, cost=float(res.fun), nfev=int(res.nfev),
+                      why="" if ok else f"head {cov:.2f} dark, jump {jump * 1000:.1f} mm")
+
+
 def overlay(img, cam, poses, table_z, roi, path):
     u0, v0, u1, v1 = roi
     out = img[v0:v1, u0:u1].copy()
