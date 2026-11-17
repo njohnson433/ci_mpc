@@ -26,6 +26,7 @@ def main():
     ap.add_argument("--k", type=int, default=3)
     ap.add_argument("--set", action="append", default=[], help="extra planner setting cp.X=V / c3.X=V / pp.X=V")
     ap.add_argument("--admm", type=int, default=0, help="ADMM iterations (0 = the run's)")
+    ap.add_argument("--N", type=int, default=0, help="horizon knots (0 = the run's)")
     a = ap.parse_args()
     S = json.load(open(os.path.join(a.run, "summary.json")))
     A = S["args"]
@@ -35,7 +36,7 @@ def main():
         g, n = k.split(".", 1)
         over[g][n] = ast.literal_eval(v)
     cfg = dict(object=A["object"], mass=A["mass"], mu_ee=A["mu_ee"], mu_ground=A["mu_ground"], ee_radius=A["ee_radius"],
-               N=A["N"], admm=a.admm or A["admm"], samples=A["samples"], seed=A["seed"], g_scale=A["g_scale"], over=over,
+               N=a.N or A["N"], admm=a.admm or A["admm"], samples=A["samples"], seed=A["seed"], g_scale=A["g_scale"], over=over,
                aware=False, route=False, route_mode="pose", multi=0, table_z=S["table_z"])
     pc.w_init(cfg)
     c = pc._C["ctrl"]

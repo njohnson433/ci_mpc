@@ -68,6 +68,17 @@ Read this before starting work (and before re-investigating something "new").
   contact) + primary sampling + keep-out; done = position within tol (yaw only for graspability, re-checked by the
   planner); shorter timeout on no progress.
 
+### 2026-11-17 ~13:40 real A+Q (admm 1, g_ratio 20) with cube_tracker + push-side start: worse, stopped (src-eb)
+- c3push_1333 (user stopped at ~103 s, not reached): first push 99 -> 48 mm in 1.3 s as before, then 80 s stuck at 34-40 mm:
+  17 short pushes, 6 from the +y (goal) side, 3 landings on the useful -y face abandoned within 0.1 s ('cheaper sample').
+  No perception retreats (track age <= 0.21 s); the "retreats" are planner repositionings. Loop 87 ms (vs ~110 ms).
+  MuJoCo combo winner A+Q (0.94 at 5 mm) does not carry over here; the abandon-the-good-face problem is unchanged.
+- Offline (plan_vs_rollout, c3push_1325 states): one C3 solve N7/admm3 10 ms, N14 22 ms, A+Q 6 ms, N14+A+Q 13 ms.
+- Offline (horizon_check, 10 'cheaper sample' moments of 1314/1322/1325): the abandoned -y push is predicted to move the
+  cube 9-29 mm toward the goal, but its rollout cost is 90-97 % ROTATION (1500-7850 vs position 42-167) -> rated 3-25x worse
+  than doing nothing elsewhere; N 14 makes the ratio worse (0.04-0.16 vs 0.14-0.72). Next: rotation weight in the
+  position phase / model spin (sphere contact lets the 50 g cube spin), then the switch rule.
+
 ### 2026-11-17 ~13:30 offline: wrist pin fit, runner --tool, C3+ on a steel pin (LCS plant) -> object cost must scale up
 - Offline only (ZED / robot used by another session; tests 1 BLAS thread, niced, <= 4 processes).
 - `ci_mpc_perception/pin_fit.py` (4643184, 8fcfc11): fine pin poses from wrist depth: points 2.5-13 mm above the
