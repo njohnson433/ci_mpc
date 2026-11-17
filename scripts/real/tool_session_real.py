@@ -105,6 +105,13 @@ p.add_argument("--still", type=float, default=0.0005)
 p.add_argument("--hold", default="cartesian_impedance_controller")
 p.add_argument("--tol", type=float, default=0.1)
 a = p.parse_args()
+for _name in ("look_xy", "check_xy"):                          # fail BEFORE any robot step (tool_1525: --look-xy X,Y)
+    _v = getattr(a, _name)
+    if _v:
+        try:
+            assert len([float(x) for x in _v.split(",")]) == 2
+        except (ValueError, AssertionError):
+            p.error(f"--{_name.replace('_', '-')} must be two numbers in metres, e.g. 0.443,-0.022 (got '{_v}')")
 os.makedirs(a.out, exist_ok=True)
 TOOL = a.tool or os.path.join(a.out, "tipcal", "tool_tip.yaml")
 arm = pik.Arm(pik.URDF, FLANGE_PROFILE)                       # EE = flange: set-points are flange poses
