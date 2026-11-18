@@ -83,6 +83,8 @@ def parse_args():
     ap.add_argument("--set", action="append", default=[], metavar="cp.KEY=VAL", help="planner overrides (after defaults)")
     ap.add_argument("--N", type=int, default=7)
     ap.add_argument("--admm", type=int, default=3)
+    ap.add_argument("--viol-warn", type=float, default=10.0, help="warn when the median last-round ADMM violation of 30 "
+                    "C3 solves exceeds this (pinpush_1214, admm 3: ~50; admm 10: ~0 phantom plans)")
     ap.add_argument("--g-scale", type=float, default=0.1)
     ap.add_argument("--samples", type=int, default=4)
     ap.add_argument("--seed", type=int, default=0)
@@ -1203,7 +1205,18 @@ def main():
                     log_fh.write(json.dumps(dict(t=fut_t - t_start, goal=gi, mode=r["mode"], pos_err=r["pos_err"],
                                                  ang_err=r["ang_err"], wall_ms=r["wall_ms"], solve=last_solve,
                                                  reason=r["reason"], curr=r["curr"], best=r["best"], psi=psi,
-                                                 track_age=age)) + "\n")
+                                                 track_age=age,
+                                                 viol=(float(r["viol"][-1]) if r.get("viol") else None))) + "\n")
+                    # complementarity health (pinpush_1214 root cause: unconverged ADMM let ground friction "propel"
+                    # the pin in the plan): warn when the last ADMM round is still far from consensus
+                    if r.get("viol") and r["mode"] == "c3":
+                        s["viol_hist"] = (s.get("viol_hist") or [])[-29:] + [float(r["viol"][-1])]
+                        if len(s["viol_hist"]) == 30 and np.median(s["viol_hist"]) > a.viol_warn and \
+                                not s.get("viol_warned"):
+                            s["viol_warned"] = True
+                            print(f"push_c3plus_real: WARNING C3 complementarity not converged (median ADMM "
+                                  f"violation {np.median(s['viol_hist']):.1f} over 30 solves > {a.viol_warn}): plans "
+                                  f"may move the object without contact - raise --admm", flush=True)
             # a held (stale-track) run must still reach its goal timeout: the timeout is evaluated on a solve result, and
             # with no solves while held a run hung until the batch job limit (ovn_b1 ON/s0, src-eb 2026-11-16)
             if fut is None and t >= next_solve and (not held or t - t_goal0 > a.timeout):

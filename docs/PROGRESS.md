@@ -5,6 +5,22 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-18 ~15:40 ROOT CAUSE of "approaches but never pushes" (pinpush_1214): unconverged C3 complementarity
+- pinpush_1214 (8 pins, 1 push, timeout 120 s): C3 phases kept the tip ~12 mm from the pin, the pin did not move.
+  Logged plans: in 180 / 1040 the tip never touches the pin in the horizon yet the pin moves 7.6 mm in step 1.
+- Replay (scripts/real/replay_c3_plans.py, logged states through the planner): with admm_iter 3 the GROUND rows violate
+  complementarity (lam*eta up to 3, ADMM violation 121 -> 81 -> 52); the ground forces give the resting pin -0.13 m/s
+  toward the goal with zero pusher force; the exact LCP with the same input gives 0. 98 % of plans predict > 2 mm pin
+  travel without real contact. Not perception (track 1.4 mm, scans 0.1-0.4 mm, phantom track velocity irrelevant), not
+  the Anitescu mu v dt term (~1.5-2 mm), not face extent (C3Options.face_slab: 98 -> 96 %).
+- admm 6 / 8 / 10 / 20: phantom plans 17 / 4 / 0 / 0 %, real-contact travel 8.4 / 5.1 / 3.7 / 0 mm, 31-69 ms per candidate.
+- Closed loop, fake robot, one seed each (1214 pin 5 = 5 cm; 1200 pin 2 = 3 cm):
+  admm 3 / buf 15: timeout 22.7 mm | reached 16.8 s.  admm 8 / buf 15: timeout 24.4 | timeout 28.8 (cycle 240-255 ms).
+  admm 8 + buffer 10 / clearance 8 + eval_workers 4: timeout 8.9 mm (best so far) | reached 90.9 s (21 repos), cycle
+  86-98 ms, ADMM violation median 1.3-1.8 (admm 3: 14-33).  admm 3 + buf 10 / clr 8 + workers 4: timeout 26.3 | reached 9.7 s.
+  (buffer 6 < clearance 12 rejected every sample: invalid config.)
+- Runner logs the last-round ADMM violation per solve (log.jsonl `viol`) and warns above --viol-warn 10 (median of 30).
+
 ### 2026-11-18 ~14:40 pinpush_1200 aborted: tip landed on the TARGET head; descend-first guard; heuristics vs planner
 - Push 1 (pin 2, sideways 3 cm, scan pose spread 7 mm "uncertain"): a C3 phase began at 20 mm 5 mm beside the pin and
   drove down + in; the old box guard judged height from the set-point (fell 20 -> 8 mm in 0.2 s), switched off, the tip
