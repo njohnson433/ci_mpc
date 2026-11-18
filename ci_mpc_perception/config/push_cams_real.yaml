@@ -45,16 +45,15 @@ depth_noise:
 # Static cameras in the world (= robot base) frame. eye / target [m]; image x is horizontal (up = world +z).
 static_cameras:
   - name: zed
-    # REAL ZED pose in the robot base frame (zedcal_0934 + zedcal_0953, 2026-11-18 ~10:00, HD720, rigid 11x8 30 mm
-    # ChArUco, both wrist cameras, hand-eye + joint offsets refit the same morning on 0934/0948/0953: held-out
-    # camera_1 vs camera_2 0.45 / 0.37 / 0.53 mm). Reprojection 0.67 px; hold-out in-plane bias 0.54 / 0.33 mm.
-    # The ZED had been moved overnight: yesterday's pose (zedcal_1225/1232/1238: [-0.604327 0.269428 -0.749798
-    # 1.190601; 0.795889 0.160746 -0.583714 0.437645; -0.036742 -0.949510 -0.311578 0.487242]) is 24 cm off over the
-    # push area (put the table at z +0.17). Real table top ~ base z +0.01.
+    # REAL ZED pose in the robot base frame (zedcal_1012 / 1018 / 1030, 2026-11-18 ~10:35, HD720, checker board,
+    # both wrist cameras, hand-eye + joint offsets of the ChArUco refit the same morning (cam-vs-cam 0.40-0.74 mm on
+    # these runs)). Reprojection 0.23 px; hold-out in-plane bias 0.73 / 1.38 / 1.46 mm. The ZED was tapped at ~10:05
+    # (~2.6 cm in y vs the ~10:00 ChArUco pose [-0.412176 0.448650 -0.792984 1.166659; 0.909296 0.147751 -0.389039
+    # 0.433734; -0.057378 -0.881409 -0.468855 0.477918]). Real table top ~ base z +0.01.
     T_base_optical:
-      - [-0.412176,  0.448650, -0.792984, 1.166659]
-      - [ 0.909296,  0.147751, -0.389039, 0.433734]
-      - [-0.057378, -0.881409, -0.468855, 0.477918]
+      - [-0.431362,  0.449951, -0.781966, 1.162765]
+      - [ 0.900359,  0.159677, -0.404793, 0.406369]
+      - [-0.057275, -0.878662, -0.473996, 0.478222]
       - [ 0.0, 0.0, 0.0, 1.0]
     width: 640               # what zed_publisher.py --decimate 2 publishes (the tracker uses camera_info)
     height: 360
