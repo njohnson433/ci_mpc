@@ -5,6 +5,18 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-18 ~14:40 pinpush_1200 aborted: tip landed on the TARGET head; descend-first guard; heuristics vs planner
+- Push 1 (pin 2, sideways 3 cm, scan pose spread 7 mm "uncertain"): a C3 phase began at 20 mm 5 mm beside the pin and
+  drove down + in; the old box guard judged height from the set-point (fell 20 -> 8 mm in 0.2 s), switched off, the tip
+  landed on the head at 10.7 mm, 10.6 N -> abort. New descend-first guard (real tip height, whole outline; bb88e8e).
+- Fake robot on that scenario (2 seeds each): guard on 0/2, off 1/2 (both failures: low contact, no progress, yaw err
+  39-45 deg: head-only sideways pushes rotate the pin), guard on + cp.ang_tol 0.5: 2/2 (9.9 / 20.0 s, yaw err 16 deg).
+  ang_tol not changed (fake-only evidence).
+- User: "a lot of heuristics - should the CI-MPC take over?" Split: safety layers stay (force, table, neighbour keep-out,
+  descend-first); behaviour workarounds (sample_parts, start pose, ang_tol) should move into the planner: multi-object
+  LCS for the neighbours (Push Anything --multi K), head-only contact in the model, declutter goal as a region, approach
+  as part of repositioning. To be judged in the Isaac declutter scene (all pins physical), not the fake robot.
+
 ### 2026-11-18 ~14:05 Grasp margin 8 -> 12 mm (user: "too slim")
 - declutter.Gripper.margin and push_c3plus_real --grasp-margin default 0.012. pinpush_1150 final scan: 6/6 at 8 mm ->
   4/6 at 10 / 12 mm, 3/6 at 15 mm; plan_sequence at 12 mm: 1 more push (pin 1 -> (0.400, -0.106)) -> 6/6.
