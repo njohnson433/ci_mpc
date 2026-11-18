@@ -1328,9 +1328,14 @@ def step_pinsee():
         print(f"  {n}: captured", flush=True)
     retreat_home()
     json.dump(dict(cluster=cl, zed_img=zimg_path, shots=shots), open(os.path.join(d, "shots.json"), "w"), indent=1)
-    # SAM (GPU) + fitting run AFTER the robot is off (session script: pinsee_solve after cleanup, like zedsolve)
-    print(f"pinsee: {len(shots)} wrist images + ZED {os.path.basename(zimg_path)} -> {d}/shots.json (solve after the "
-          f"robot session)", flush=True)
+    # solve ON the robot session (user: the algorithm has to run on the robot), but only with the arm holding still at
+    # home, SAM on the GPU at nice 10 with 2 CPU threads, the fit with 2 threads: the reflexes of 10-27 / 11-16 came from
+    # CPU load ~15 (Isaac + MPC), not from a GPU job. robot_state.npz shows whether the link stayed clean meanwhile.
+    print(f"pinsee: {len(shots)} wrist images + ZED {os.path.basename(zimg_path)}; solving with the arm at home",
+          flush=True)
+    t0 = time.monotonic()
+    pinsee_solve(d)
+    print(f"pinsee: solve took {time.monotonic() - t0:.1f} s", flush=True)
 
 
 def pinsee_solve(d):
@@ -1339,6 +1344,7 @@ def pinsee_solve(d):
     import cv2
     import pin_detect_zed as PD
     import pin_fit as PF
+    cv2.setNumThreads(2)                                      # the fit renders with OpenCV: keep the CPU free
     meta = json.load(open(os.path.join(d, "shots.json")))
     cl = meta["cluster"]
     views, used = [], []
@@ -1360,7 +1366,9 @@ def pinsee_solve(d):
                "--roi", ",".join(map(str, roi)), "--out", seg]
         if D and any(abs(v) > 0 for v in D):
             cmd += ["--K", ",".join(f"{v:.6f}" for v in K), f"--D={','.join(f'{v:.8g}' for v in D)}"]
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+        env = dict(os.environ, OMP_NUM_THREADS="2", MKL_NUM_THREADS="2", OPENBLAS_NUM_THREADS="2")
+        env.pop("PYTHONPATH", None)
+        r = subprocess.run(["nice", "-n", "10"] + cmd, capture_output=True, text=True, timeout=300, env=env)
         if r.returncode != 0 or not os.path.exists(seg):
             print(f"  {tag}: SAM failed: {r.stderr.strip()[-300:]}", flush=True)
             continue
