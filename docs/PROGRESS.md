@@ -5,6 +5,21 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-18 ~12:00 Real declutter run stopped at 0 pushes: the ZED missed 2 of 6 touching pins -> new wrist pin perception
+- pinpush_1042 (tool_1037 recalibrated tool, 6 touching pins): `DECLUTTER DONE: every pin graspable after 0 pushes`. The
+  ZED (now ~1.3 m away, 0.7 px/mm) found 4 of 6 (pin vs dark IoU 0.47 vs 0.84 on zed_snap_1055), so the finger
+  footprints were checked against free space with pins in it (`pinpush_1042/grasp_overlay_run.png`).
+- New pipeline (user): ZED -> coarse region only (`pin_scan.coarse_region`: not-table blobs, no per-pin fit) -> wrist
+  scan poses with the tool BESIDE the cluster (`pin_scan.scan_views`: grid over hand yaw +-120 deg / tip height /
+  flange offset; a camera aimed straight at the cluster has the tool in the way) -> SAM 2 automatic masks per view
+  (`pin_sam_segment.py`, SAM venv) -> CAD silhouette fit per mask and per touching mask pair, greedy selection
+  (`pin_fit.py`) -> fusion, a pin needs >= 2 wrist views (ZED only confirms). Session step `tool pinsee`
+  (offline re-solve: `tool_session_real.py pinsee_solve --out <run>`).
+- Offline on tool_1423 (old images, tool over the cluster, colour K scaled): 8 pins in 4/4 wrist views, spread 2.3-3.4 mm
+  (two 5.9 / 7.8 mm), vs the old blob splitting 11-16 mm. Dry run on the pinpush_1042 ZED frame: 4 views, tip >= 9.3 cm
+  above the table, joint margin 0.28 rad, retreat OK.
+- Not yet in the declutter loop (push_c3plus_real still plans from the ZED): next after the live scan run.
+
 ### 2026-11-18 ~10:05 Full wrist + ZED re-calibration with the rigid ChArUco board; ZED was moved overnight (src-59)
 - **Result:** hand-eye + joint offsets refit on 3 ChArUco placements (zedcal_0934 / 0948 / 0953, both Geminis):
   held-out camera_1 vs camera_2 **0.45 / 0.37 / 0.53 mm** (gate 1.5; with the old hand-eye 2.2-3.8 mm), held-out

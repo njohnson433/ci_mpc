@@ -59,7 +59,7 @@ FINGER_END = 0.1129 + 0.003                                  # closed fingertips
 
 p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 p.add_argument("steps", nargs="+", choices=["grip", "tipcal", "zedtip", "pinscan", "zedcheck", "tipcheck", "look", "push", "zedsolve",
-                                                "gatecheck"])
+                                                "gatecheck", "pinsee", "pinsee_solve"])
 p.add_argument("--out", required=True, help="run dir (the session's <run>; ZED frames in <out>/zed)")
 p.add_argument("--dry-run", action="store_true")
 p.add_argument("--tool", default="", help="tool_tip.yaml (default: <out>/tipcal/tool_tip.yaml)")
@@ -98,6 +98,10 @@ p.add_argument("--max-track", type=float, default=0.012, help="push: abort if th
 p.add_argument("--zed-dwell", type=float, default=1.5, help="[s] still at each zedtip pose (ZED frames every 0.5 s)")
 p.add_argument("--pin-region", default="0.35,0.65,-0.35,0.35", help="pinscan: x0,x1,y0,y1 base [m]")
 p.add_argument("--scan-h", type=float, default=0.05, help="pinscan: tip height above the table [m]")
+p.add_argument("--see-views", type=int, default=4, help="pinsee: wrist scan poses over the ZED cluster")
+p.add_argument("--see-heights", default="0.10,0.13,0.16", help="pinsee: tool-tip heights above the table to search [m]")
+p.add_argument("--pin-table-z", type=float, default=0.0033, help="pinsee: table top for the pin geometry (ZED plane) [m]")
+p.add_argument("--zed-img", default="", help="pinsee --dry-run: ZED still for the coarse region (default: newest <out>/zed)")
 p.add_argument("--grip-force", type=float, default=70.0, help="[N] Franka Hand: 70 N continuous rating (user, tool_1336: "
                "50 N may let the screwdriver move); > 70 warns, > 100 refused")
 p.add_argument("--settle", type=float, default=1.0)
@@ -233,6 +237,58 @@ def zed_pixel(P):
     return f * pc[0] / pc[2] + w / 2, f * pc[1] / pc[2] + 360.0, pc[2]
 
 
+
+def _die(msg):
+    """abort() once the robot side exists (it lifts + goes home); a plain exit in --dry-run / offline."""
+    f = globals().get("abort")
+    if f is None or a.dry_run:
+        sys.exit(f"ABORT: {msg}")
+    f(msg)
+
+def pinsee_plan(Ks, shape, zimg_path=None):
+    """ZED coarse cluster (pin_scan.coarse_region) -> wrist scan views (pin_scan.scan_views / pick_views, IK-checked)."""
+    import cv2
+    import pin_detect_zed as PD
+    import pin_scan as PS
+    from tool_tip_calib import load_cams
+    zdir = os.path.join(a.out, "zed")
+    if zimg_path is None:
+        imgs = sorted(f for f in os.listdir(zdir) if f.startswith("zed_") and f.endswith(".png")) if os.path.isdir(zdir) else []
+        if not imgs:
+            _die("pinsee: no ZED frame in <out>/zed")
+        zimg_path = os.path.join(zdir, imgs[-1])
+    calib = os.path.join(os.path.dirname(zimg_path), "zed_calib.json")
+    zimg, zcam = cv2.imread(zimg_path), PD.Cam(calib)
+    region = [float(v) for v in a.pin_region.split(",")]
+    clusters, _ = PS.coarse_region(zimg, zcam, a.pin_table_z, region)
+    if not clusters:
+        _die("pinsee: the ZED sees no pins in --pin-region")
+    for c in clusters:
+        print(f"pinsee: ZED cluster at ({c['centre'][0]:.3f}, {c['centre'][1]:.3f}), bbox x {c['bbox'][0]:.3f}..{c['bbox'][1]:.3f} "
+              f"y {c['bbox'][2]:.3f}..{c['bbox'][3]:.3f} ({c['n_blobs']} blobs, {c['n_px']} px)", flush=True)
+    cl = clusters[0]
+    he = load_cams(HANDEYE)
+    tip_f, ax_f, rad = tool_tip()
+    tip_s = safe_tip()                                        # the LONGEST estimate: the tool drawn as long as it may be
+    cands = PS.scan_views(cl["bbox"], a.pin_table_z, R_HOME, tip_s, ax_f, rad, he, Ks, shape=shape,
+                          heights=[float(v) for v in a.see_heights.split(",")])
+
+    def ok_ik(o):
+        ok, _ = pik.check({"poses": [{"p": list(o["p"]), "R": o["R"].tolist(), "for": "scan"}], "table_z": a.table_z},
+                          arm=arm, verbose=False, clear=0.15)
+        return ok
+    views = PS.pick_views(cands, a.see_views, 60.0, ok_ik)
+    if not views:
+        _die(f"pinsee: no scan pose sees the whole cluster clear of the tool ({len(cands)} candidates before IK)")
+    # visit in hand-yaw order: joint 7 turns one way only (azimuth order chained +135 -> -120 deg: joint limit)
+    views.sort(key=lambda o: o["yaw"])
+    for i, o in enumerate(views):
+        print(f"  view {i}: {o['cam']} hand yaw {o['yaw']:+.0f} deg, tip {o['h'] * 100:.0f} cm up, flange "
+              f"({o['p'][0]:.3f}, {o['p'][1]:.3f}, {o['p'][2]:.3f}), {o['dist']:.2f} m away, {o['px_per_mm']:.2f} px/mm, "
+              f"elevation {o['elev_deg']:.0f} deg ({len(cands)} candidates)", flush=True)
+    return cl, views, zimg_path
+
+
 # ------------------------------------------------------------------------------------------------------------ dry run
 if a.dry_run:
     print(f"tool: {'calibrated ' + TOOL if os.path.exists(TOOL) else f'nominal straight, --plan-len {a.plan_len * 100:.0f} cm below the flange (dry run only)'}")
@@ -292,6 +348,21 @@ if a.dry_run:
             print(f"push dry run, pin yaw {math.degrees(yaw_pin):+.0f} deg: contact in the pin frame "
                   f"({loc[0] * 1000:+.1f}, {loc[1] * 1000:+.1f}) mm -> {'HEAD' if on_head else 'NOT THE HEAD!'}; "
                   f"joint moves {'OK' if ok else 'FAIL'}")
+    if "pinsee" in a.steps:
+        import glob
+        from tool_tip_calib import load_cams
+        ci_files = sorted(glob.glob(os.path.expanduser("~/ci_mpc_runs/real/mpc_free/zedcal_*/handeye/camera_info_camera_1.json")))
+        Ks, shape = {}, (530, 848)                              # the tool preset's colour stream
+        for k in load_cams(HANDEYE):
+            ci = json.load(open(ci_files[-1].replace("camera_1", k)))
+            sc = shape[1] / ci["width"]
+            Ks[k] = [ci["K"][0] * sc, ci["K"][4] * sc, ci["K"][2] * sc, ci["K"][5] * sc]
+        cl, views, _ = pinsee_plan(Ks, shape, a.zed_img or None)
+        tg = [(f"see_{i}", o["p"], o["R"]) for i, o in enumerate(views)]
+        ok, qs = plan_check(tg, pik.Q_HOME)
+        okr, _ = plan_check([("lift", tg[-1][1] + np.array([0, 0, 0.08]), tg[-1][2]), ("home", P_HOME, R_HOME)], qs[-1],
+                            relaxed=True)
+        print(f"pinsee plan: {len(views)} views, moves {'OK' if ok else 'FAIL'}, retreat {'OK' if okr else 'FAIL'}")
     if "tipcheck" in a.steps and os.path.exists(TOOL):
         est = length_estimates()
         L_min, L_max = min(est.values()), max(est.values())
@@ -307,7 +378,7 @@ if a.dry_run:
         print(f"tipcheck plan: {'OK' if ok else 'FAIL'}")
     sys.exit(0)
 
-if a.steps in (["zedsolve"], ["gatecheck"]):
+if a.steps in (["zedsolve"], ["gatecheck"], ["pinsee_solve"]):
     pass                                                       # offline: no ROS below
 else:
     import rclpy
@@ -393,7 +464,7 @@ def abort(msg):
     print("ABORT: " + msg, flush=True)
     save_log()
     # never leave the arm parked low (tool_1357): one relaxed lift + home, unless this abort came from that retreat
-    if not RETREATING["on"] and a.steps not in (["zedsolve"], ["gatecheck"]) and not a.dry_run:
+    if not RETREATING["on"] and a.steps not in (["zedsolve"], ["gatecheck"], ["pinsee_solve"]) and not a.dry_run:
         RETREATING["on"] = True                               # set FIRST: tool_1408 looped (tip_height -> safe_tip ->
         try:                                                  # abort -> tip_height ...) with an ungated calibration
             if st.get("q") is not None and os.path.exists(TOOL) and yaml.safe_load(open(TOOL)).get("gates_passed") \
@@ -1220,8 +1291,111 @@ def step_pinscan():
     print(f"pinscan -> {d}/pinscan.json", flush=True)
 
 
+
+def step_pinsee():
+    """ZED coarse cluster -> wrist scan poses (tool beside the cluster) -> colour from both Geminis at each -> home ->
+    SAM 2 masks per view (pin_sam_segment.py, SAM venv) -> CAD fit + fusion (pin_fit.py) -> <out>/pinsee/pins.json."""
+    import subprocess
+    import cv2
+    import pin_detect_zed as PD
+    import pin_fit as PF
+    from tool_tip_calib import load_cams
+    d = os.path.join(a.out, "pinsee")
+    os.makedirs(d, exist_ok=True)
+    t_end = time.monotonic() + 10
+    while any(v["info"] is None for v in wrist.values()) and time.monotonic() < t_end:
+        time.sleep(0.1)
+    infos = {k: v["info"] for k, v in wrist.items() if v["info"] is not None}
+    if not infos:
+        abort("pinsee: no wrist colour camera_info")
+    Ks = {k: [ci.k[0], ci.k[4], ci.k[2], ci.k[5]] for k, ci in infos.items()}
+    shape = (infos[next(iter(infos))].height, infos[next(iter(infos))].width)
+    cl, views, zimg_path = pinsee_plan(Ks, shape)
+    he = load_cams(HANDEYE)
+    shots = []
+    targets = [(f"see_{i}", o["p"], o["R"]) for i, o in enumerate(views)]
+    for (n, q) in go(targets):
+        T_bf = T_flange(q)
+        for k, ci in infos.items():
+            im = wrist_color(k)
+            if im is None:
+                print(f"  {n}: no colour from {k}", flush=True)
+                continue
+            f = os.path.join(d, f"{n}_{k}.png")
+            cv2.imwrite(f, im)
+            shots.append(dict(view=n, cam=k, img=f, K=Ks[k], D=list(ci.d), T=(T_bf @ he[k]).tolist(), q=q.tolist(),
+                              T_bf=T_bf.tolist()))
+        print(f"  {n}: captured", flush=True)
+    retreat_home()
+    json.dump(dict(cluster=cl, zed_img=zimg_path, shots=shots), open(os.path.join(d, "shots.json"), "w"), indent=1)
+    pinsee_solve(d)
+
+
+def pinsee_solve(d):
+    """Offline half of pinsee (also: tool_session_real.py pinsee_solve --out <run>): SAM + fit + fusion."""
+    import subprocess
+    import cv2
+    import pin_detect_zed as PD
+    import pin_fit as PF
+    meta = json.load(open(os.path.join(d, "shots.json")))
+    cl = meta["cluster"]
+    views, used = [], []
+    tz = a.pin_table_z
+    allshots = list(meta["shots"])
+    allshots.append(dict(view="zed", cam="zed", img=meta["zed_img"], zed=True))
+    for sh in allshots:
+        if sh.get("zed"):
+            cam = PD.Cam(os.path.join(os.path.dirname(sh["img"]), "zed_calib.json"))
+            K, D = list(cam.K), []
+        else:
+            cam = PD.Cam.from_KT(sh["K"], np.array(sh["T"]))
+            K, D = sh["K"], sh["D"]
+        img = cv2.imread(sh["img"])
+        roi = PD.roi_from_region(cam, cl["bbox"], tz, img.shape[:2], margin_px=30)
+        tag = f"{sh['view']}_{sh['cam']}"
+        seg = os.path.join(d, f"seg_{tag}.npz")
+        cmd = [a.sam_python, "-u", os.path.join(HERE, "pin_sam_segment.py"), "--img", sh["img"],
+               "--roi", ",".join(map(str, roi)), "--out", seg]
+        if D and any(abs(v) > 0 for v in D):
+            cmd += ["--K", ",".join(f"{v:.6f}" for v in K), f"--D={','.join(f'{v:.8g}' for v in D)}"]
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+        if r.returncode != 0 or not os.path.exists(seg):
+            print(f"  {tag}: SAM failed: {r.stderr.strip()[-300:]}", flush=True)
+            continue
+        kept, stv = PF.detect_view(cam, dict(np.load(seg)), tz)
+        PF.overlay(dict(np.load(seg))["img_ud"], cam, kept, tz, roi, os.path.join(d, f"fit_{tag}.png"))
+        print(f"  {tag}: {stv['n_pins']} pins, explained {stv['explained']:.2f}, mean IoU {stv['mean_iou']:.2f}", flush=True)
+        views.append(dict(zed=bool(sh.get("zed")), kept=kept))
+        used.append(dict(tag=tag, stats=stv, pins=[dict(pose=[float(t) for t in k_["pose"]], iou=k_["iou"]) for k_ in kept]))
+    # pins = clusters seen by >= 2 WRIST views (the ZED, 0.7 px/mm and pins smeared by their height, only confirms);
+    # single-view detections are dropped as noise but counted (many of them = the views disagree -> not trusted)
+    wv = [v["kept"] for v in views if not v["zed"]]
+    n_wrist = len(wv)
+    allf = PF.fuse(wv)
+    fused = [f for f in allf if f["n_views"] >= 2]
+    singles = [f for f in allf if f["n_views"] < 2]
+    zed = [k_ for v in views if v["zed"] for k_ in v["kept"]]
+    for i, f in enumerate(fused):
+        p = f["pose"]
+        f["zed_confirmed"] = any(np.linalg.norm(np.subtract(z["pose"][:2], p[:2])) < 0.015 for z in zed)
+        f["uncertain"] = f["spread_mm"] > 6.0
+        print(f"pin {i}: ({p[0]:.4f}, {p[1]:.4f}, {math.degrees(p[2]):6.1f} deg) seen in {f['n_views']}/{n_wrist} wrist "
+              f"views, spread {f['spread_mm']:.1f} mm{', ZED too' if f['zed_confirmed'] else ''}"
+              f"{'  <-- pose UNCERTAIN' if f['uncertain'] else ''}", flush=True)
+    for f in singles:
+        p = f["pose"]
+        print(f"  dropped: single-view detection at ({p[0]:.4f}, {p[1]:.4f})", flush=True)
+    ok = bool(fused) and n_wrist >= 2 and len(singles) <= max(1, len(fused) // 4)
+    json.dump(dict(cluster=cl, views=used, pins=fused, dropped=singles, ok=ok),
+              open(os.path.join(d, "pins.json"), "w"), indent=1)
+    print(f"pinsee: {len(fused)} pins ({sum(f['uncertain'] for f in fused)} uncertain), {len(singles)} single-view "
+          f"detections dropped, {n_wrist} wrist views -> {'OK' if ok else 'NOT TRUSTED (planner must not declare done)'}"
+          f" -> {d}/pins.json", flush=True)
+    log["pinsee"] = dict(n=len(fused), ok=ok)
+
+
 # -------------------------------------------------------------------------------------------------------------- main
-if a.steps not in (["zedsolve"], ["gatecheck"]):
+if a.steps not in (["zedsolve"], ["gatecheck"], ["pinsee_solve"]):
     t_end = time.monotonic() + 20
     while st["q"] is None and time.monotonic() < t_end:
         time.sleep(0.1)
@@ -1233,10 +1407,11 @@ for s_ in a.steps:
     print(f"=== {s_}", flush=True)
     {"grip": step_grip, "tipcal": step_tipcal, "zedtip": step_zedtip, "pinscan": step_pinscan,
      "zedcheck": step_zedcheck, "tipcheck": step_tipcheck, "look": step_look, "push": step_push,
-     "zedsolve": step_zedsolve,
+     "zedsolve": step_zedsolve, "pinsee": step_pinsee,
+     "pinsee_solve": lambda: pinsee_solve(os.path.join(a.out, "pinsee")),
      "gatecheck": lambda: (log.setdefault("tipcal", {}), gate_tipcal(os.path.join(a.out, "tipcal"),
                                                                       os.path.join(a.out, "tipcal", "tool_frames.npz")))}[s_]()
     save_log()
 print("RESULT DONE", flush=True)
-if a.steps not in (["zedsolve"], ["gatecheck"]):
+if a.steps not in (["zedsolve"], ["gatecheck"], ["pinsee_solve"]):
     rclpy.try_shutdown()
