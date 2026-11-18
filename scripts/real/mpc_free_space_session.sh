@@ -414,6 +414,12 @@ if [ "$PRESET" = boardcal ] || [ "$PRESET" = zedcal ] || [ "$PRESET" = boardguid
       XY=$(env -u PYTHONPATH python3 "$HERE/board_calib.py" --board-from-zed "$D/zed_find" --zed-pose "$ZED_POSE" \
         2>>"$LOG/zed_find.log") && PLAN="xy:$XY,${AUTO_PER_CAM:-8}" \
         || echo "--- ZED could not locate the board (log $LOG/zed_find.log): auto search from home"
+      # a ZED moved far from its last pose puts the board off the table (zedcal_0902: z 0.167 m, wrist cams saw 1/36)
+      BZ=$(grep -o "centre \[[^]]*\]" "$LOG/zed_find.log" | tail -1 | tr -d '[],' | awk '{print $4}')
+      if [ -n "$BZ" ] && ! awk -v z="$BZ" 'BEGIN{exit !(z > -0.03 && z < 0.05)}'; then
+        echo "--- board from the stale ZED pose is at z $BZ m (not on the table): ZED moved, auto search from home"
+        PLAN="auto:${AUTO_PER_CAM:-8}"
+      fi
       echo "--- board from the ZED ($ZED_POSE): $PLAN"
     fi
     PLAN_ARGS=(--plan "$PLAN" --handeye "$HANDEYE_CFG" --serials "$D/gemini_serials.txt")
