@@ -28,7 +28,11 @@ Read this before starting work (and before re-investigating something "new").
   (default; True = the old shank fallback). tool_1101 pins: graspable 5/6 -> 2/6 (pins 0, 1, 4 passed only via the
   shank); plan_sequence: 2 pushes (pin 2 ~4 cm, then pin 0) -> 6/6. Earlier sim / LCS / Isaac declutter results all
   used the shank fallback (optimistic; not re-run yet).
-- Next: declutter loop on pinsee pins (instead of the ZED detection), persistent SAM process (~4 s per view), touching-pin
+- **Declutter loop now runs on the scan (6272428):** pinpush --pin-hint auto: scan_i (pinsee; from the push's clear pose
+  it goes home first) -> push_c3plus_real --pins-json (refuses an untrusted scan) -> again; stops on all graspable
+  (head only), an untrusted scan, an abort, 2 misses or PIN_LOOP. SAM once per scan (`--jobs`): 61 -> 33 s. Fake robot
+  with the tool_1101 scan: pin 2 pushed 5 cm, reached in 46 s (1.4 mm). PIN_SCAN=0 = old ZED-only path.
+- Next: first real declutter run on the scan loop, persistent SAM process (~4 s per view), touching-pin
   stress test.
 
 ### 2026-11-18 ~10:05 Full wrist + ZED re-calibration with the rigid ChArUco board; ZED was moved overnight (src-59)
