@@ -27,6 +27,7 @@ import concurrent.futures as cf
 import json
 import multiprocessing as mp
 import os
+import signal
 import sys
 import time
 
@@ -1127,7 +1128,33 @@ def main():
     for _ in range(50):
         rclpy.spin_once(node, timeout_sec=0.002)
         publish(x[IPE] + [0, 0, 0.05], np.zeros(3), R_yaw(psi), True)
-    pool.shutdown(cancel_futures=True)
+    # pin_learn smoke (2026-11-18): with cp.eval_workers the solver process owns a nested pool whose workers never exit;
+    # a waiting shutdown hung the finished run for the whole job timeout -> kill the tree below the solver, no wait
+    _procs = list(getattr(pool, "_processes", {}).values())
+    _kids = {}
+    for _d in os.listdir("/proc"):
+        if _d.isdigit():
+            try:
+                _kids.setdefault(int(open(f"/proc/{_d}/stat").read().rsplit(")", 1)[1].split()[1]), []).append(int(_d))
+            except (OSError, IndexError, ValueError):
+                pass
+    _tree, _stack = [], [p_.pid for p_ in _procs]
+    while _stack:
+        for _c in _kids.get(_stack.pop(), []):
+            _tree.append(_c)
+            _stack.append(_c)
+    for _pid in reversed(_tree):
+        try:
+            os.kill(_pid, signal.SIGKILL)
+        except OSError:
+            pass
+    pool.shutdown(wait=False, cancel_futures=True)
+    for _p in _procs:
+        try:
+            _p.kill()
+            _p.join(2.0)
+        except Exception:                                      # noqa: BLE001
+            pass
     return 0
 
 
