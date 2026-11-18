@@ -59,8 +59,9 @@ DECLUTTER_CP = {"position_only": True,
 DECLUTTER_N = 12
 # "phased" (user: like Push Anything - position cost first, pose cost at the end): the existing crossed switch, but at
 # 8 mm from the goal instead of 5 cm (a 3 cm declutter goal started inside 5 cm, i.e. in the pose phase); the pose
-# phase keeps the light tip-velocity / spin weights so the last mm are not blocked; yaw done at 0.35 rad
-DECLUTTER_PHASED_CP = {"position_only": False, "switch_dist": 0.008, "ang_tol": 0.35,
+# phase keeps the light tip-velocity / spin weights so the last mm are not blocked; yaw done at 0.35 rad. The switch is
+# RELATIVE to the object (user): 0.2 x the longest footprint side = 7.8 mm for the 39 mm pin, 2 cm for a 10 cm box
+DECLUTTER_PHASED_CP = {"position_only": False, "switch_frac": 0.2, "ang_tol": 0.35,
                        "q_position": DECLUTTER_CP["q_position"],
                        "q_pose": (0.01, 0.01, 0.01, 0.1, 0.1, 0.1, 0.1, 150, 150, 120, 3, 3, 2, 0.005, 0.005, 0.005,
                                   0.05, 0.05, 0.05)}

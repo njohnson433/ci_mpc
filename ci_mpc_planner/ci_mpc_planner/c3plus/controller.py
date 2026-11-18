@@ -49,6 +49,9 @@ class ControllerParams:
     r: tuple = (0.01, 0.01, 1.0)
     quat_weight: float = 1000.0
     switch_dist: float = 0.05            # cost_switching_threshold_distance
+    switch_frac: float = 0.0             # > 0: switch at switch_frac x the object's longest footprint side instead of the
+                                         # absolute switch_dist (user 2026-11-18: an object smaller than 5 cm, e.g. the
+                                         # 39 mm pin, sat inside the 5 cm switch from the start -> pose cost all along)
     # goal
     lookahead_step: float = 0.15
     lookahead_angle: float = 2.0
@@ -170,6 +173,13 @@ class SamplingC3:
         self.fac_fine = LCSFactory(geom, fpp)
         self.rng = np.random.default_rng(self.cp.seed)
         self.faces = self._side_faces()
+        lo_, hi_ = np.full(2, np.inf), np.full(2, -np.inf)          # footprint bounding box of the primary object
+        for p_ in geom.obj.parts:
+            ext = np.array(p_.size[:2]) if p_.kind == "box" else np.array([p_.size[0], p_.size[0]])
+            lo_ = np.minimum(lo_, np.array(p_.pos[:2]) - ext)
+            hi_ = np.maximum(hi_, np.array(p_.pos[:2]) + ext)
+        self.obj_size = float(np.max(hi_ - lo_))
+        self.switch_dist = self.cp.switch_frac * self.obj_size if self.cp.switch_frac > 0 else self.cp.switch_dist
         self.obstacles = []
         self.extras = []                  # [ObjectGeometry] (multi-object state)
         self.extra_faces = []
@@ -271,7 +281,7 @@ class SamplingC3:
     def _costs(self, x, xg):
         cp = self.cp
         if (not cp.position_only and not self.crossed
-                and np.linalg.norm(x[IPO][:2] - self.goal_xy) < cp.switch_dist):
+                and np.linalg.norm(x[IPO][:2] - self.goal_xy) < self.switch_dist):
             self.crossed = True
             self.buffer = []
             self.progress.clear()        # dairlib ResetProgressMetrics at the crossing: cost scales change
