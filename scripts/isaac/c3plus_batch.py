@@ -223,12 +223,20 @@ for _sfx in ("N", "H"):
         CONFIG_ENV[f"O{_sfx}{_sname}"] = dict(CONFIG_ENV[f"O{_sfx}+T+S"])
 
 
+REAL_SCENES = ["pinpush_1134", "pinpush_1200", "pinpush_1214", "pinpush_1254"]
+
+
 def declutter_scene(s):
     """pin declutter scenes: seeds 0-5 = the src-eb held-out scenes (pin_lcs/heldout/scene<s>.json, 5 pins each),
     6 = the real zed_snap_1055 cluster (5 pins). Pin 0 = the slider, the rest PUSH_CLUTTER pins (22.6 g)."""
-    f = (os.path.expanduser(f"~/ci_mpc_runs/pin_lcs/heldout/scene{s}.json") if s < 6 else
-         os.path.expanduser("~/ci_mpc_runs/real/pins/zed_snap_1055/pins.json"))
-    P = json.load(open(f))["poses"]
+    if s >= 7:      # 7-10: today's REAL clusters, fused wrist-scan poses (2026-11-18): 1134 (6), 1200 (6), 1214 (8), 1254 (8)
+        run = REAL_SCENES[s - 7]
+        P = [q["pose"] for q in json.load(open(os.path.expanduser(
+            f"~/ci_mpc_runs/real/mpc_free/{run}/scan_1/pinsee/pins.json")))["pins"]]
+    else:
+        f = (os.path.expanduser(f"~/ci_mpc_runs/pin_lcs/heldout/scene{s}.json") if s < 6 else
+             os.path.expanduser("~/ci_mpc_runs/real/pins/zed_snap_1055/pins.json"))
+        P = json.load(open(f))["poses"]
     env = dict(PUSH_XY=f"{P[0][0]:.4f},{P[0][1]:.4f}", PUSH_YAW=f"{math.degrees(P[0][2]):.2f}",
                PUSH_CLUTTER=";".join(f"pin:{p[0]:.4f},{p[1]:.4f},{math.degrees(p[2]):.2f}:0.0226" for p in P[1:]))
     return [], env
@@ -277,6 +285,27 @@ PD = PIN + ["--declutter", "8"]
 CONFIGS["PD"], CONFIG_ENV["PD"] = PD, PIN_ENV
 CONFIGS["PD32"], CONFIG_ENV["PD32"] = PD + ["--set", "cp.progress_loops=32"], PIN_ENV
 CONFIGS["PD32c"], CONFIG_ENV["PD32c"] = PD + ["--set", "cp.progress_loops=32", "--declutter-select", "centroid"], PIN_ENV
+# 2026-11-18 real-robot learnings, one lever per step (each config = the previous + one change):
+#  G   : today's GRASP RULE (12 mm margin, head only; declutter.py default) - last night's PD runs used the runner default
+#        --grasp-margin 0.004 with shank grasps, i.e. a much looser "graspable"
+#  Gh  : + touch-down samples on the square head only (cp.sample_parts, pinpush_1134: shank contacts moved the pin < 2 mm)
+#  Ghk : + neighbour pins as sampler obstacles at TRUE size (obs_r_min / obstacle_clearance 4 mm, not in the LCS)
+#  Ghk8: + admm 8 (ROOT CAUSE pinpush_1214: admm 3 leaves ground complementarity unconverged, the plan "propels" the pin
+#        without contact in 98 % of plans; 8 rounds: 4 %) + 2 eval workers to keep the cycle time
+#  Ghk8b: + closer touch-downs (buffer 10 mm, clearance 8 mm; converged C3 does not commit to contact from 15 mm)
+PDG = PD + ["--set", "cp.progress_loops=32", "--grasp-margin", "0.012"]
+LADDER = [("G", []),
+          ("Gh", ["--set", "cp.sample_parts=(0,)"]),
+          ("Ghk", ["--clutter-aware", "--obs-r-min", "0.004", "--set", "cp.obstacle_clearance=0.004",
+                   "--set", "pp.n_obstacle=0"]),
+          ("Ghk8", ["--admm", "8", "--set", "cp.eval_workers=2"]),
+          ("Ghk8b", ["--set", "cp.buffer_distance=0.010", "--set", "cp.sample_clearance=0.008"])]
+_acc = list(PDG)
+for _name, _extra in LADDER:
+    _acc = _acc + _extra
+    CONFIGS["PD" + _name], CONFIG_ENV["PD" + _name] = list(_acc), PIN_ENV
+# the root-cause lever alone on top of the current rules (is admm 8 the main effect, or the obstacles / head samples?)
+CONFIGS["PDG8"], CONFIG_ENV["PDG8"] = PDG + ["--admm", "8", "--set", "cp.eval_workers=2"], PIN_ENV
 # both winners (Isaac clr06 11/16 vs base 8/16 on seeds 0-1; fake prog32 held-out 21/24)
 CONFIGS["P+pin_clr06_prog32"], CONFIG_ENV["P+pin_clr06_prog32"] = \
     PIN + ["--set", "cp.sample_clearance=0.006", "--set", "cp.progress_loops=32"], PIN_ENV

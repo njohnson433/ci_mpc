@@ -424,10 +424,14 @@ def main():
             rclpy.spin_once(node, timeout_sec=0.001)
 
     t0w = time.monotonic()
-    while st["q"] is None and time.monotonic() - t0w < 5.0:
+    # 20 s (pinpush_1313: a fresh node right after the scan process exited saw no /joint_states in 5 s although the
+    # broadcaster published throughout - DDS discovery, not the robot)
+    while st["q"] is None and time.monotonic() - t0w < 20.0:
         spin(0.05)
     if st["q"] is None:
-        sys.exit("no /joint_states with the 7 FR3 joints within 5 s")
+        sys.exit("no /joint_states with the 7 FR3 joints within 20 s")
+    if time.monotonic() - t0w > 5.0:
+        print(f"push_c3plus_real: /joint_states only after {time.monotonic() - t0w:.1f} s (DDS discovery)", flush=True)
 
     def ee():
         """(pusher centre true [base], velocity, R true, dp model-true, R model R_true^T) at the current joint state."""

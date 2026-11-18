@@ -544,6 +544,8 @@ def main():
     ap.add_argument("--perception-config", default=os.path.join(os.path.dirname(os.path.dirname(HERE)),
                                                                "ci_mpc_perception", "config", "push_cams_sim.yaml"))
     ap.add_argument("--table-xy", type=float, nargs=2, default=[0.6, 0.8], help="table top extent (PUSH_TABLE) [m]")
+    ap.add_argument("--obs-r-min", type=float, default=0.012, help="obstacle disc inflation for --clutter-aware [m]; "
+                    "real pins: 0.004 (true half-widths; 0.012 blocked every side in a cluster, pinpush_1114)")
     ap.add_argument("--clutter-aware", action="store_true", help="clutter items (object.json clutter) as static "
                     "obstacle contacts in the LCS + sampler, updated every replan")
     ap.add_argument("--route", action="store_true", help="object-level router (c3plus.router) around the clutter: C3+ "
@@ -610,7 +612,7 @@ def main():
     OBJ_PARTS = [(tuple(p.pos[:2]), tuple(p.size[:2]) if p.kind == "box" else (p.size[0], p.size[0])) for p in spec.parts]
     cfg = dict(object=a.object, mass=a.mass, mu_ee=a.mu_ee, mu_ground=a.mu_ground, ee_radius=a.ee_radius, N=a.N, admm=a.admm,
                samples=a.samples, seed=a.seed, g_scale=a.g_scale, over=over, aware=a.clutter_aware, route=a.route,
-               route_mode=a.route_mode, multi=a.multi, table_z=a.table_z)
+               route_mode=a.route_mode, multi=a.multi, table_z=a.table_z, obs_r_min=a.obs_r_min)
     z_push = ControllerParams(**over["cp"]).z_push
     pool = cf.ProcessPoolExecutor(max_workers=1, mp_context=mp.get_context("spawn"), initializer=w_init,
                                   initargs=(cfg,))
