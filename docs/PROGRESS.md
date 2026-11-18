@@ -39,6 +39,21 @@ Read this before starting work (and before re-investigating something "new").
 - Questions for the morning: does admm 8 alone (PDG8) fix the repositioning in sim? Which rung helps / hurts? Then:
   replace heuristics by planner changes where the ladder says so (user: "a lot of heuristics").
 
+### 2026-11-18 ~18:30 Fixed-mode test: exact-LCP rollouts scored with C3's own cost -> two causes
+- Method: input sequences rolled out through the planner's own LCS with the EXACT LCP (Lemke, rebuilt every step), scored
+  with C3's stage cost (same Q, R, goal); pin at rest, tip on the head side, goal 3 cm sideways.
+- (1) COST: a real push LOSES in C3's own cost. Tip-speed-controlled push 40 / 60 mm/s vs no push: +9738 / +35149.
+  Terms (no push / 40 / 60): obj position 8640 / 8009 / 6377 (gain), obj ANGULAR VELOCITY 0 / 9037 / 27266 (w 400),
+  QUATERNION 0 / 1024 / 6710 (w 8000: a 3 cm declutter goal is inside switch_dist 5 cm -> 'crossed' pose cost from
+  the start), tip velocity 0 / 308 / 3433. In the model a push rotates the pin 34-75 deg (realistic: it rests on the
+  head, real pins turned 20-60 deg). Position-only: +5314 / +17301; position-only + no spin penalty: -334 / +260.
+- (2) SOLVER: with position-only + no spin penalty the push is cheaper, yet converged C3 (admm 8 / 20) still plans
+  2.0 / 0 mm -> the static-friction dead zone (below mu m g = 0.10 N nothing moves, no slope) is real; admm 3 crosses it
+  only with phantom ground forces.
+- Even favourable, the gain is small (-334 of ~8700): 0.5 s horizon, tip velocity weight 75000 per (m/s)^2.
+- Next: declutter cost (position-only, no spin penalty, lower tip-velocity weight, longer horizon) + a two-stage solve
+  (loose rounds find the mode, then fixed-mode exact solve) -> judge in Isaac vs the pin_learn ladder.
+
 ### 2026-11-18 ~18:00 Why converged C3 does not commit to contact (offline probes, pin from contact / gap, 3 cm sideways goal)
 - Ruled out: (a) no gradient from a gap: converged C3 (admm 20) still moves the tip 13 mm in from a 15 mm gap;
   (b) rotation from pushing ahead of the COM: contact x -3..+12 mm along the pin gives the same 2.3 mm (admm 8) / 0 mm
