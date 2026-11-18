@@ -31,7 +31,7 @@
 #   ringtest  no MPC, no cameras: hold-controller ring test (joint_calib_real.py --ring 8): 8 joint-space moves around
 #           home (move_to_start), each followed by 3 s of cartesian_impedance_controller hold; prints how long until
 #           the arm is still and the residual ringing. Compare controller variants: PARAMS=scripts/real/ring_variants/
-#           v1_rotdamp1.0.yaml mpc_free_space_session.sh ringtest                                            ~1.5 min
+#           v10_best.yaml    mpc_free_space_session.sh ringtest                                            ~1.5 min
 #   zedcal  no MPC: (2)+(3) only, with the saved hand-eye + joint offsets (ci_mpc_perception/config/
 #           wrist_gemini_handeye.yaml): board found from one view, AUTO_PER_CAM (8) views per camera, ZED (HD720) ->
 #           base with kin_calib.py. Run it when the ZED moved: 3-4 runs, board moved between them, ZED untouched; pass

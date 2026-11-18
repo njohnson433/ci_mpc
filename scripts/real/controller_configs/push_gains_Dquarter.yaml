@@ -1,7 +1,0 @@
-# --fixed-gains file for push_c3plus_real.py: mpc_real.yaml K with 0.25 x its D (2026-11-16).
-# Why: the 37-40 Hz buzz when moving is the joint drive resonating (measured j4 torque 7.4 Nm rms vs 2.8 commanded,
-# motor-link deflection 0.57 mrad); our commanded torque damps the link but J^T D J puts 68-133 Nms/rad on j4 and 27 on j6
-# (Franka move_to_start, which moves cleanly at 0.4-0.6 rad/s: 30 / 10). Too much link-side damping on an elastic joint.
-# Joint-space D at the start pose with this file: j4 ~33, j6 ~7 Nms/rad.
-stiffness: [2500.0, 2500.0, 2500.0, 130.0, 130.0, 45.0]
-damping: [84.2, 53.5, 57.8, 1.6, 2.8, 1.7]
