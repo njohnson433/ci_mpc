@@ -18,7 +18,7 @@ Numbers (what the push needs, entry 2026-10-30 14:35: ZED-vs-wrist relative bias
     measured (the ZED pose is fitted to that same board), only the in-sample residual is printed.
 Board: 9 x 12 squares of 30 mm = 8 x 11 inner corners (the 10-29 board). Corner order is made unique (dark cell
 first): the ZED sees the board from the opposite side, where the detector may number the corners from the other end.
-CALIB_BOARD=charuco: the 13 x 9 ChArUco board (wrist hand-eye only; see BOARD below).
+CALIB_BOARD=charuco: the 9 x 13 ChArUco board (wrist hand-eye only; see BOARD below).
 
   board_calib.py --plan [--board-xy 0.5,0] [--per-cam 12] > plan.json   wrist set-points (nominal mount geometry)
   board_calib.py RUN [RUN2 ...] [--out DIR]                               solve; RUN = <boardcal dir>/handeye
@@ -39,14 +39,14 @@ from scipy.optimize import least_squares
 HERE = os.path.dirname(os.path.abspath(__file__))
 MOUNT_CFG = os.path.join(HERE, "..", "..", "ci_mpc_perception", "config", "wrist_mount_2x_gemini_sim.yaml")
 # Board (CALIB_BOARD env): "checker" (default): the 10-29 board, 9 x 12 squares of 30 mm = 8 x 11 inner corners.
-# "charuco": 13 x 9 squares of 20 mm, 15 mm markers, DICT_5X5_100 (CHARUCO="13x9,0.020,0.015,DICT_5X5_100"
-# overrides) = 12 x 8 inner corners with unique ids: partial wrist views count, no orientation ambiguity.
+# "charuco": 9 x 13 squares of 20 mm (9 along the board x = squaresX; checked on the real board 11-18), 15 mm markers, DICT_5X5_100 (CHARUCO="9x13,0.020,0.015,DICT_5X5_100"
+# overrides) = 8 x 12 inner corners with unique ids: partial wrist views count, no orientation ambiguity.
 # Use ChArUco for the WRIST hand-eye only, not for the ZED: from the ZED (~1 m, ~30 deg elevation) the markers sit
 # ~1 px from each corner and pull the refinement: synthetic ZED corners 0.3-0.5 px mean / 2 px max vs 0.1 px for the
 # checker on the same geometry (selftest: hold-out bias 1.1 mm vs 0.2 mm, 2026-11-18).
 BOARD = os.environ.get("CALIB_BOARD", "checker")
 if BOARD == "charuco":
-    _c = os.environ.get("CHARUCO", "13x9,0.020,0.015,DICT_5X5_100").split(",")
+    _c = os.environ.get("CHARUCO", "9x13,0.020,0.015,DICT_5X5_100").split(",")
     CH_SQUARES = tuple(int(v) for v in _c[0].split("x"))
     SQ, CH_MARKER, CH_DICT = float(_c[1]), float(_c[2]), _c[3]
     COLS, ROWS = CH_SQUARES[0] - 1, CH_SQUARES[1] - 1
