@@ -5,6 +5,22 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-18 ~13:20 pinpush_1134: 2/2 pushes reached, no abort; head-only contacts, close high start, rescan only when needed
+- Real: scan 1 (6/6, 8/8 views) -> push 1 pin 2 3 cm reached 10.3 s (0.7 mm) -> scan 2 -> push 2 pin 5 3 cm reached 49.6 s
+  (5.0 mm) -> scan 3 stopped by the user. Keep-out holds 56 / 61. Scan 2 vs scan 1: the 5 untouched pins within ~1 mm.
+- User: "moved to the side of it": push 2 had 11 C3 phases (~3.5 s = progress_loops); the ones on the HEAD moved the pin
+  (end face 22.5 / 6.8 mm, head side 9.4 / 4.9 mm), 5 on the shank / past its end / along its side moved it < 2 mm ->
+  `cp.sample_parts=(0,)` (new, default () = all): touch-down samples on the head's end face + two long sides only.
+- Found: push 2's first C3 phase swept from the 12 cm / 18 mm start straight across the table and passed OVER pin 1 at
+  pusher centre 6.8 mm (tip below the 10 mm pin top; the set-point guard lifted the set-point but the arm lagged ~4 mm).
+  -> pins start 4 cm from the target, 30 mm up, never within 15 mm of another pin.
+- Rescan only when needed (user): `pin_update.py` after each push: pushed pin = last tracked pose; others unchanged if
+  neither the swept pin footprint nor the low pusher (< 16 mm) came within 3 mm of them; else / miss / abort / stale track
+  -> scan. Done on a tracked list -> confirmation scan. Check on 1134: tracked pin 4.6 mm / 4 deg from scan 2, others
+  0.6-1.3 mm (both real pushes would have rescanned: the low passes over pins 0 / 1).
+- Fake robot on both 1134 scenarios with all changes: reached 44.9 s (10 repos) / 37.4 s (8 repos), 0 keep-out holds,
+  no rescan needed.
+
 ### 2026-11-18 ~12:40 First real declutter on the scan loop (pinpush_1114): scan perfect, push aborted on a neighbour pin
 - scan_1: 6/6 pins in 8/8 wrist views, 1.7-2.4 mm, solve 40 s. Planner: pin 1 -> 5 cm (head-only grasps). Wrist tracker
   locked 1.4 mm from the scan pin.

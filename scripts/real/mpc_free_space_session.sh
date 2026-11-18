@@ -338,19 +338,29 @@ if [ "$PRESET" = c3push ] || [ "$PRESET" = pinpush ]; then
     # (pinpush_1042: the ZED-only detection lost 2 of 6 touching pins and stopped "all graspable" at 0 pushes).
     # PIN_SCAN=0: the old ZED-only detection. A scan that is not trusted stops the loop (never "done" on it).
     TOOL_ARG=$(echo " $* " | grep -oE -- " --tool [^ ]+" | awk '{print $2}')
-    ROI_ARGS=(); FAILS=0
-    for i in $(seq 1 "${PIN_LOOP:-8}"); do
+    # Re-scan only when needed (user 2026-11-18): after a push that reached its goal with no possible contact with the other
+    # pins (pin_update.py: swept pin footprint + low pusher >= 3 mm from every other pin), the pushed pin's tracked pose
+    # replaces its old one and the next push plans on that list; any possible contact / miss / abort / stale track -> scan.
+    # "Done" on a tracked list is always confirmed by a scan.
+    ROI_ARGS=(); FAILS=0; i=0; NEED_SCAN=1; NSCAN=0; PJ=""
+    while [ $i -lt "${PIN_LOOP:-8}" ]; do
       SRC_ARGS=()
       if [ "${PIN_SCAN:-1}" = 1 ]; then
-        echo "=== declutter scan $i -> $D/scan_$i"
-        python3 -u "$HERE/tool_session_real.py" pinsee --out "$D/scan_$i" --tool "$TOOL_ARG" --zed-dir "$D/zed" \
-          --zed-fresh 15 2>&1 | tee -i -a "$LOG/scan.out"
-        PJ="$D/scan_$i/pinsee/pins.json"
-        if [ ! -f "$PJ" ] || ! python3 -c "import json,sys; sys.exit(0 if json.load(open('$PJ')).get('ok') else 1)"; then
-          echo "=== stopped: scan $i not trusted or failed (see $D/scan_$i/pinsee)"; break
+        if [ $NEED_SCAN = 1 ]; then
+          NSCAN=$((NSCAN + 1))
+          echo "=== declutter scan $NSCAN -> $D/scan_$NSCAN"
+          python3 -u "$HERE/tool_session_real.py" pinsee --out "$D/scan_$NSCAN" --tool "$TOOL_ARG" --zed-dir "$D/zed" \
+            --zed-fresh 15 2>&1 | tee -i -a "$LOG/scan.out"
+          PJ="$D/scan_$NSCAN/pinsee/pins.json"
+          if [ ! -f "$PJ" ] || ! python3 -c "import json,sys; sys.exit(0 if json.load(open('$PJ')).get('ok') else 1)"; then
+            echo "=== stopped: scan $NSCAN not trusted or failed (see $D/scan_$NSCAN/pinsee)"; break
+          fi
+        else
+          echo "=== no rescan: planning on the tracked pin list $PJ"
         fi
         SRC_ARGS=(--pins-json "$PJ")
       fi
+      i=$((i + 1))
       echo "=== declutter push $i (${PIN_LOOP:-8} max) -> $D/push_$i"
       python3 -u "$HERE/push_c3plus_real.py" --out "$D/push_$i" "${PIN_DEFAULTS[@]}" --zed-fresh 15 \
         --clear-pose 0.31,0.0,0.30 "${ROI_ARGS[@]}" "${SRC_ARGS[@]}" "$@" 2>&1 | tee -i -a "$LOG/c3push.out"
@@ -374,12 +384,24 @@ PYEOF
       STATE=${RES%% *}; R=${RES#* }
       echo "=== push $i: $STATE"
       [ "$R" != none ] && ROI_ARGS=(--zed-roi "$R")
+      if [ "$STATE" = done ]; then
+        i=$((i - 1))                                       # no push happened
+        if [ "${PIN_SCAN:-1}" = 1 ] && [ $NEED_SCAN = 0 ]; then
+          echo "=== planner: all graspable on the TRACKED list -> confirming with a scan"; NEED_SCAN=1; continue
+        fi
+        echo "=== DECLUTTER DONE: every pin graspable after $i pushes ($NSCAN scans)"; break
+      fi
       case "$STATE" in
-        done) echo "=== DECLUTTER DONE: every pin graspable after $((i - 1)) pushes"; break ;;
         aborted|error) echo "=== stopped: push $i $STATE (see $D/push_$i)"; break ;;
         missed) FAILS=$((FAILS + 1)); [ $FAILS -ge 2 ] && { echo "=== stopped: 2 pushes missed their goal"; break; } ;;
         reached) FAILS=0 ;;
       esac
+      NEED_SCAN=1
+      if [ "${PIN_SCAN:-1}" = 1 ] && [ -n "$PJ" ]; then
+        python3 -u "$HERE/pin_update.py" --pins "$PJ" --push "$D/push_$i" --out "$D/push_$i/pins_after.json" \
+          2>&1 | tee -i -a "$LOG/c3push.out"
+        [ "${PIPESTATUS[0]}" = 0 ] && { NEED_SCAN=0; PJ="$D/push_$i/pins_after.json"; }
+      fi
     done
     exit
   fi

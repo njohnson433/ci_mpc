@@ -985,6 +985,16 @@ def main():
             print(f"push_c3plus_real: wrist track {off_ * 1e3:.1f} mm from the ZED pin: ok", flush=True)
         u_ = box_xy / max(np.linalg.norm(box_xy), 1e-6)
         back = a.start_back
+        if a.object == "pin" and a.start_back == 0.12:
+            # pins (pinpush_1134 push 2): a 12 cm start 18 mm up made the first C3 phase sweep 10 cm across the table at
+            # push height, the tip passed OVER a neighbour pin at 7 mm (arm lag beat the keep-out set-point guard) -> start
+            # 4 cm from the pin, 30 mm up, never over another pin
+            back = a.start_back = 0.04
+            if a.start_z < 0:
+                a.start_z = 0.03
+
+        def start_clear(xy):
+            return not keep_polys or min(_poly_gap(np.asarray(xy), P_) for P_ in keep_polys) > 0.015
         if a.start_side == "push" and goals and np.linalg.norm(goals[0][0] - box_xy) > 0.01:
             # behind the box relative to the goal; closer (down to 5 cm) or turned (up to 90 deg) until the start pose is in
             # the workspace and reach (c3push_1314: cube at y -0.255, the 12 cm start at -0.374 was outside -> base side)
@@ -997,7 +1007,8 @@ def main():
                 for b_ in np.arange(a.start_back, 0.0499, -0.01):
                     s_p = box_xy - b_ * u_t
                     r_p = float(np.linalg.norm(s_p))
-                    if np.all(s_p > ws_lo + 0.01) and np.all(s_p < ws_hi - 0.01) and reach[0] + 0.01 < r_p < reach[1] - 0.01:
+                    if np.all(s_p > ws_lo + 0.01) and np.all(s_p < ws_hi - 0.01) and reach[0] + 0.01 < r_p < reach[1] - 0.01 \
+                            and start_clear(s_p):
                         found = (u_t, b_, dang)
                         break
                 if found:
@@ -1009,6 +1020,13 @@ def main():
                           f"{found[2]} deg from the push direction (workspace / reach)", flush=True)
             else:
                 print("push_c3plus_real: --start-side push: no start behind the box in the workspace, base side", flush=True)
+        if not start_clear(box_xy - back * u_):           # base side blocked by a pin: any clear direction
+            for dang in range(0, 360, 15):
+                c_, s_ = np.cos(np.radians(dang)), np.sin(np.radians(dang))
+                u_t = np.array([c_ * u_[0] - s_ * u_[1], s_ * u_[0] + c_ * u_[1]])
+                if start_clear(box_xy - back * u_t):
+                    u_ = u_t
+                    break
         start = np.r_[box_xy - back * u_, table_z + (a.start_z if a.start_z >= 0 else z_push + 0.01)]
         psi = face_yaw(box_xy, box_yaw, start[:2], psi0)
         # up first (never sweep low over the table), then over to the start pose
@@ -1039,6 +1057,8 @@ def main():
         # sees them as fixed discs
         if keep_polys and not any(v.startswith("cp.obstacle_clearance") for v in a.set):
             over["cp"]["obstacle_clearance"] = 0.004     # 12 mm (+ disc inflation) blocked every side in a cluster
+        if a.object == "pin" and not any(v.startswith("cp.sample_parts") for v in a.set):
+            over["cp"]["sample_parts"] = (0,)            # touch-downs on the square head only (pinpush_1134 analysis)
         if keep_polys and not any(v.startswith("pp.n_obstacle") for v in a.set):
             # neighbours only as a sampler keep-out (+ the set-point guard), NOT as fixed walls in the LCS: fake robot on
             # the pinpush_1114 scan, pin 1: LCS walls -> TIMEOUT (27-34 repositions), sampler-only -> reached 23 s, 5 repos

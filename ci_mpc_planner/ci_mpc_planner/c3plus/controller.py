@@ -67,6 +67,9 @@ class ControllerParams:
     sample_clearance: float = 0.027
     obstacle_clearance: float = -1.0     # pusher samples vs obstacle discs; < 0 = sample_clearance (pins: 0.004, pinpush_1114)
     face_margin: float = 0.0             # keep samples this far from a face's ends (0 = dairlib: whole face)
+    sample_parts: tuple = ()             # primary-object part indices whose faces may be sampled; () = all. Pins: (0,)
+                                         # = the square head (pinpush_1134: shank / tail contacts moved the pin < 2 mm in
+                                         # 5 of 11 C3 phases; user: contact on the square head only)
     z_push: float = 0.031                # z_height 0.002 in dairlib's frame (table top at -0.029) -> 31 mm here
     ee_goal_z_offset: float = 0.06       # ee_target_z_offset_above_object
     angle_hysteresis: float = 0.4
@@ -308,9 +311,31 @@ class SamplingC3:
 
     # ------------------------------------------------------------------------------------------ sampling
     def _side_faces(self):
-        """Vertical side faces of the primary object (sets face_w)."""
+        """Vertical side faces of the primary object (sets face_w). cp.sample_parts: only those parts' faces, minus faces
+        that lie against another part (e.g. the pin head's face towards the shank)."""
         faces, self.face_w = self._faces_of(self.geom)
-        return faces
+        sel = tuple(self.cp.sample_parts or ())
+        if not sel:
+            return faces
+        parts = self.geom.obj.parts
+        owner = [i for i, p in enumerate(parts) for _ in range(4 if p.kind == "box" else 1)]
+
+        def inside_other(pt, i):
+            for j, q in enumerate(parts):
+                if j == i:
+                    continue
+                loc = pt[:2] - np.array(q.pos[:2])
+                if q.kind == "box" and abs(loc[0]) <= q.size[0] and abs(loc[1]) <= q.size[1]:
+                    return True
+                if q.kind != "box" and np.linalg.norm(loc) <= q.size[0]:
+                    return True
+            return False
+        keep = [k for k, f in enumerate(faces) if owner[k] in sel and
+                not (f[0] == "plane" and inside_other(f[1] + 0.001 * f[2], owner[k]))]
+        assert keep, f"cp.sample_parts {sel}: no sampleable face"
+        w = np.array([faces[k][4] for k in keep])
+        self.face_w = w / w.sum()
+        return [faces[k] for k in keep]
 
     @staticmethod
     def _faces_of(geom):
