@@ -138,7 +138,10 @@ cleanup() {
   [ "${n:-0}" -gt 0 ] && echo "controller: $n x 'no MPC command' (> 50 ms gap: held the pose; 1 at the end is normal)"
   echo "logs: $LOG"
 }
-trap cleanup EXIT INT TERM
+# Ctrl-C / TERM: clean up AND exit (2026-11-18: 'trap cleanup INT' alone returned into the script, which went on
+# starting camera_2 / error recovery / the home move after the cleanup; later Ctrl-Cs then hit 'timeout' children)
+trap cleanup EXIT
+trap 'cleanup; exit 130' INT TERM
 
 echo "--- 1. franka_hardware on $ROBOT_IP (ROS_DOMAIN_ID $ROS_DOMAIN_ID), log $LOG/launch.log"
 # CPU pinning (2026-11-16): with both wrist Geminis running, the robot's 1 kHz link degraded (success_rate min 0.99 in the
