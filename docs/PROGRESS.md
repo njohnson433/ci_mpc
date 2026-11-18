@@ -24,6 +24,10 @@ Read this before starting work (and before re-investigating something "new").
   robot success_rate over that window min 0.98 / mean 1.00, no reflex. The live gate said NOT TRUSTED only because of two
   single-view detections 5-10 cm outside the ZED cluster box (things at the image edge) -> detections outside the box
   (+2 cm) are now ignored; re-solve: OK.
+- **Grasp rule change (user): pins can only be gripped at the square HEAD.** declutter.py `Gripper.shank_grasp=False`
+  (default; True = the old shank fallback). tool_1101 pins: graspable 5/6 -> 2/6 (pins 0, 1, 4 passed only via the
+  shank); plan_sequence: 2 pushes (pin 2 ~4 cm, then pin 0) -> 6/6. Earlier sim / LCS / Isaac declutter results all
+  used the shank fallback (optimistic; not re-run yet).
 - Next: declutter loop on pinsee pins (instead of the ZED detection), persistent SAM process (~4 s per view), touching-pin
   stress test.
 

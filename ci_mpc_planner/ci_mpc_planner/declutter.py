@@ -5,7 +5,8 @@ Goal (user): push pins apart until EVERY pin can be grasped with the standard Fr
 Graspable: a top-down grasp across the head's 10 mm width (closing perpendicular to the pin axis) whose two finger
 footprints, at the pre-grasp opening, keep `margin` from every other pin. Fingers (push_scene FINGER_TIP): pad width
 17.6 mm along the pin axis, ~15.2 mm thick each in the closing direction; pre-grasp opening = head width + 2 * `gap`
-(<= 80 mm; the hand only opens to ~22 mm for a head, not fully). The grasp centre may slide along the head (+-`slide`); a grasp across the shank is the fallback.
+(<= 80 mm; the hand only opens to ~22 mm for a head, not fully). The grasp centre may slide along the head (+-`slide`). Grasps are on the square HEAD only (user, 2026-11-18: the
+pins can only be gripped at the square end); `Gripper.shank_grasp=True` re-enables the old shank fallback.
 
 Goal picker (one push at a time, greedy one-step lookahead): for every pin that is not graspable OR blocks another pin,
 sample target poses (same yaw, and yaw +-30 deg) on rings around it, inside the reach area; a target is valid when the
@@ -35,6 +36,7 @@ class Gripper:
     gap: float = 0.006                        # pre-grasp clearance between pad and pin face, per side
     margin: float = 0.008                     # required free space around the finger footprints (perception error); 4 -> 8 mm (user, 2026-11-17: LCS held-out 6/6 vs 5/6)
     slide: float = 0.004                      # grasp centre may move +-slide along the head
+    shank_grasp: bool = False                 # user 2026-11-18: grip the square head only (was: shank as fallback)
 
 
 def rect(cx, cy, hx, hy, yaw):
@@ -99,7 +101,7 @@ def grasp_clearance(i, poses, g: Gripper = Gripper()):
     others = [q for j, p in enumerate(poses) if j != i and np.linalg.norm(np.asarray(p[:2]) - pi) < NEAR
               for q in pin_polys(p)]
     best = (-np.inf, None)
-    for part, sl_max in (("head", g.slide), ("shank", 0.0)):
+    for part, sl_max in (("head", g.slide),) + ((("shank", 0.0),) if g.shank_grasp else ()):
         hy = HEAD_H[1] if part == "head" else SHANK_H[1]
         if 2 * (hy + g.gap) > g.max_open:
             continue
@@ -116,7 +118,7 @@ def is_graspable(i, poses, g: Gripper = Gripper()):
     pi = np.asarray(poses[i][:2])
     others = [q for j, p in enumerate(poses) if j != i and np.linalg.norm(np.asarray(p[:2]) - pi) < NEAR
               for q in pin_polys(p)]
-    for part, sl_max in (("head", g.slide), ("shank", 0.0)):
+    for part, sl_max in (("head", g.slide),) + ((("shank", 0.0),) if g.shank_grasp else ()):
         hy = HEAD_H[1] if part == "head" else SHANK_H[1]
         if 2 * (hy + g.gap) > g.max_open:
             continue
