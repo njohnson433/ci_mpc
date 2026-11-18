@@ -18,7 +18,8 @@ Read this before starting work (and before re-investigating something "new").
   1.5-18x longer than admm 3 (e.g. 1054 vs 58 plant steps) but ends further off on 5/8 seeds; reached 1/8 vs 2/8. Same
   symptom as real pinpush_1254 (pin now moves, drifts sideways, many repositions): the cheap sim reproduces the real
   admm-8 behaviour, so push ACCURACY, not phantom propulsion, is now the bottleneck in sim too.
-- Retune: `pin_tune.py --admm 8 --gens 20 --lam 10 --eps 16 --workers 6` (nice 19, beside the Isaac ladder) ->
+- Retune: `pin_tune.py --admm 8 --gens 15 --lam 8 --eps 12 --heldout 48 --workers 6` (nice 19, beside the Isaac
+  ladder; the first 20 x 10 x 16 launch ran ~2 h per generation at admm 8 = ~40 h, restarted smaller) ->
   ~/ci_mpc_runs/pin_tune_a8. Caveat: the planner is still changing (switch_frac / warm start commits 14:38-14:57); the
   run uses the code as imported at start (b8af04c).
 
