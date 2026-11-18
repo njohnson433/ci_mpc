@@ -5,6 +5,23 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-18 ~17:00 Robot day over; overnight Isaac ladder with today's learnings (src-40132)
+- **Real state:** wrist-scan perception works (6-8 pins, 8/8 views, 1.5-2.5 mm); first complete declutter pinpush_1150
+  (6 pins, 2 pushes). Grasp rule now 12 mm, head only. ROOT CAUSE of hover / reposition loops = unconverged C3
+  complementarity (admm 3: phantom ground "propulsion" in 98 % of plans); admm 8 removes it (viol ~2) and the pin moves
+  (pinpush_1254) but drifts / repositions a lot. Last real run pinpush_1313: runner saw no /joint_states in 5 s after the
+  scan (DDS discovery; robot state was continuous) -> wait 20 s.
+- **Real command (last used):** `pinpush --tool .../tool_1037/tipcal/tool_tip.yaml --pin-hint auto --set
+  cp.progress_loops=32 --admm 8 --set cp.buffer_distance=0.010 --set cp.sample_clearance=0.008 --set cp.eval_workers=4`.
+- **Running overnight:** `~/ci_mpc_runs/isaac_c3plus/pin_learn_queue.sh` (waits for the other session's pin_tune PID
+  997002, resumed 13:16), smoke PDGhk8b s7, then batch 1 PDG / PDG8 / PDGhk8b and batch 2 PDGh / PDGhk / PDGhk8 on
+  scenes 0-10 (7-10 = today's real clusters 1134 / 1200 / 1214 / 1254) -> `~/ci_mpc_runs/isaac_c3plus/pin_learn`.
+  Read with `scripts/isaac/declutter_report.py ~/ci_mpc_runs/isaac_c3plus/pin_learn` (done, pushes, reached,
+  repos/push, viol, sim time, off-table, collateral). Earlier Isaac PD runs: grasp margin 4 mm + shank grasps + admm 3
+  (report: viol 22-25, 14-18 repos/push) -> not comparable to PDG*.
+- Questions for the morning: does admm 8 alone (PDG8) fix the repositioning in sim? Which rung helps / hurts? Then:
+  replace heuristics by planner changes where the ladder says so (user: "a lot of heuristics").
+
 ### 2026-11-18 ~16:30 pinpush_1304: abort on the pin's top edge (guard ended too early); runner hang fixed properly
 - Push 1 (pin 6, 3 cm, admm 8 / buffer 10 / clearance 8): repositioning parked the tip ~5 mm from the pin at 19 mm; the C3
   phase descended AND closed in; at tip bottom 8.6 mm (< 10 mm top) the descend-first guard switched off (it was "tip
