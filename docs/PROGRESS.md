@@ -5,6 +5,16 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-18 ~13:55 **FIRST COMPLETE REAL DECLUTTER (pinpush_1150): 6 pins, 2 pushes, 2 scans -> all graspable (head only)**
+- scan 1 (6/6, 8/8 views) -> push 1: pin 3 3 cm, reached 13.2 s (4.9 mm), 3 repos, 0 keep-out holds -> pin_update: closest
+  approach 17.8 mm, NO rescan -> push 2 (on the tracked list): pin 1 3 cm, reached 8.0 s (5.0 mm), 1 repos -> planner
+  "nothing to push" on the tracked list -> confirmation scan 2 -> 6/6 graspable, head-grasp clearance 9.3-20.2 mm
+  (margin 8) -> DONE. Total push time 21 s.
+- Tracked list vs the confirmation scan: pushed pins 3.9 mm / 3.7 deg and 1.1 mm / 2.8 deg, untouched 0.1-0.4 mm.
+- Smoothness (user's "bumpy" before): j2/j4/j6 hf tau_d rms 0.17 / 0.19 / 0.08 Nm, j4 p99 0.53 Nm (pinpush_1114: 0.33 /
+  0.50 / 0.28, p99 3.0; box-push reference 0.19-0.21); f_ext max 4.2 N; success_rate >= 0.98 while moving.
+- Overlay: `pinpush_1150/scan_2/pinsee/final_grasp_see_1.png`.
+
 ### 2026-11-18 ~13:20 pinpush_1134: 2/2 pushes reached, no abort; head-only contacts, close high start, rescan only when needed
 - Real: scan 1 (6/6, 8/8 views) -> push 1 pin 2 3 cm reached 10.3 s (0.7 mm) -> scan 2 -> push 2 pin 5 3 cm reached 49.6 s
   (5.0 mm) -> scan 3 stopped by the user. Keep-out holds 56 / 61. Scan 2 vs scan 1: the 5 untouched pins within ~1 mm.
