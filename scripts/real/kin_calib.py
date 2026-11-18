@@ -155,7 +155,11 @@ def zed_only(a, runs):
         if len(ok) == 2:
             msg += f"; camera_1 vs camera_2 rms {bc.corner_diff(ok[0][0], ok[1][0])['rms_mm']:.2f} mm"
         print(msg, flush=True)
-    T_bz, zr = bc.zed_fit(runs, boards, range(len(runs)))
+    fit = bc.zed_fit(runs, boards, range(len(runs)))
+    if fit is None:  # e.g. ChArUco runs: the ZED cannot read the markers at HD720 (wrist data still usable for a refit)
+        print("no ZED pose: the ZED saw the board in none of these runs (wrist data kept for a hand-eye refit)")
+        return 1
+    T_bz, zr = fit
     print(f"ZED pose (all {len(runs)} placements): t {np.round(T_bz[:3, 3], 4).tolist()} m, reprojection {zr:.3f} px")
     out = {"T_base_zed_optical": T_bz.tolist(), "reproj_px": zr, "heldout": []}
     for k in range(len(runs)):
