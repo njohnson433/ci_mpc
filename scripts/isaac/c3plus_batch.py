@@ -319,6 +319,8 @@ CONFIGS["PDGcp"], CONFIG_ENV["PDGcp"] = PDG + ["--declutter-cost", "phased", "--
 # the old cost with only the object-relative switch (user: same cost, adapted switch): offline a real push still loses
 # (+74 % vs +112 % with the 5 cm switch; declutter cost -11 %) - how far does the switch alone get in closed loop?
 CONFIGS["PDGs"], CONFIG_ENV["PDGs"] = PDG + ["--set", "cp.switch_frac=0.2"], PIN_ENV
+CONFIGS["PDGcp8"], CONFIG_ENV["PDGcp8"] = (PDG + ["--declutter-cost", "phased", "--set", "cp.ang_tol=0.35", "--admm", "8",
+                                                  "--set", "cp.eval_workers=2"], PIN_ENV)
 CONFIGS["PDG8b"], CONFIG_ENV["PDG8b"] = PDG + ["--admm", "8", "--set", "cp.eval_workers=2",
                                               "--set", "cp.buffer_distance=0.010", "--set", "cp.sample_clearance=0.008"], PIN_ENV
 # both winners (Isaac clr06 11/16 vs base 8/16 on seeds 0-1; fake prog32 held-out 21/24)
