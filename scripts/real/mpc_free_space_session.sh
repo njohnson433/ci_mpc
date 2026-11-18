@@ -362,8 +362,11 @@ if [ "$PRESET" = c3push ] || [ "$PRESET" = pinpush ]; then
       fi
       i=$((i + 1))
       echo "=== declutter push $i (${PIN_LOOP:-8} max) -> $D/push_$i"
+      # no --clear-pose when the pins come from the wrist scan (it was for the ZED-only loop: the next ZED still had to
+      # see the table); the next push starts from the lifted end pose, a scan goes home itself (user, pinpush_1254)
+      CLR=(); [ "${PIN_SCAN:-1}" = 1 ] || CLR=(--clear-pose 0.31,0.0,0.30)
       python3 -u "$HERE/push_c3plus_real.py" --out "$D/push_$i" "${PIN_DEFAULTS[@]}" --zed-fresh 15 \
-        --clear-pose 0.31,0.0,0.30 "${ROI_ARGS[@]}" "${SRC_ARGS[@]}" "$@" 2>&1 | tee -i -a "$LOG/c3push.out"
+        "${CLR[@]}" "${ROI_ARGS[@]}" "${SRC_ARGS[@]}" "$@" 2>&1 | tee -i -a "$LOG/c3push.out"
       RES=$(python3 - "$D/push_$i/summary.json" <<'PYEOF'
 import json, sys
 try:

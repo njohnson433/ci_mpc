@@ -158,6 +158,8 @@ def parse_args():
                     "so contact keeps the track fresh instead of stale (c3push_1221: every touch triggered a retreat)")
     ap.add_argument("--tracker-stride", type=int, default=1, help="object_tracker stride (1 at zed_publisher decimate 2)")
     ap.add_argument("--box-hint", default="", help="x,y: pick the track nearest this if several are on the table")
+    ap.add_argument("--near-miss", type=float, default=0.0015, help="declutter: pins short of the grasp margin by less "
+                    "than this are pushed only after every clearly blocked pin [m]")
     ap.add_argument("--grasp-margin", type=float, default=0.012, help="declutter: free space required around the "
                     "finger footprints for a pin to count as graspable [m] (perception error margin)")
     ap.add_argument("--no-descend-first", action="store_true", help="pin mode: turn off the descend-first guard (tip above "
@@ -550,8 +552,17 @@ def main():
                 from ci_mpc_planner import declutter as DC
                 why = {}
                 g_ = DC.Gripper(margin=a.grasp_margin)
+                # near misses last (pinpush_1254: a pin 0.2 mm short of the 12 mm margin got a 3 cm push while 5
+                # pins were truly blocked): pins short by < --near-miss may only move once no clearly blocked pin is left
+                clr_ = [DC.grasp_clearance(i_, zp, g_)[0] for i_ in range(len(zp))]
+                blocked_ = [i_ for i_ in inreg if clr_[i_] < g_.margin - a.near_miss]
+                mov_ = [i_ for i_ in inreg if clr_[i_] >= g_.margin or i_ in blocked_] if blocked_ else inreg
                 plan = DC.plan_push(zp, g_, reach=((region[0], region[1]), (region[2], region[3])), why=why,
-                                    movable=inreg, tool_r=a.ee_radius, select=a.declutter_select, keep_free=a.keep_free)
+                                    movable=mov_, tool_r=a.ee_radius, select=a.declutter_select, keep_free=a.keep_free)
+                if plan is None and blocked_ and mov_ != inreg:
+                    plan = DC.plan_push(zp, g_, reach=((region[0], region[1]), (region[2], region[3])), why=why,
+                                        movable=inreg, tool_r=a.ee_radius, select=a.declutter_select,
+                                        keep_free=a.keep_free)
                 if plan is None:
                     n_ok = sum(DC.graspable(zp, g_))
                     print(f"push_c3plus_real: auto: nothing to push ({n_ok}/{len(zp)} pins graspable; rejections {why})",
@@ -635,7 +646,19 @@ def main():
 
     def finish(code):
         if pool is not None:
-            pool.shutdown(cancel_futures=True)
+            # pinpush_1254: with cp.eval_workers the solver process owns a nested worker pool that never exits, a
+            # waiting shutdown hung the runner after the push (user had to Ctrl-C): do not wait, terminate the workers
+            procs = list(getattr(pool, "_processes", {}).values())
+            pool.shutdown(wait=False, cancel_futures=True)
+            for pr_ in procs:
+                try:
+                    pr_.terminate()
+                except Exception:                                  # noqa: BLE001
+                    pass
+            for pr_ in procs:
+                pr_.join(2.0)
+                if pr_.is_alive():
+                    pr_.kill()
         tracker.terminate()
         try:
             tracker.wait(5)

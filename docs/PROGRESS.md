@@ -5,6 +5,17 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-18 ~16:05 First real run with converged C3 (pinpush_1254: --admm 8, buffer 10 / clearance 8, eval_workers 4)
+- ADMM violation median 2.1 (p90 3.5; admm 3 runs ~50), cycle 83 ms. The pin now MOVES (6.6 cm total, was ~2 cm in
+  1214) but drifted sideways: x toward the goal (380 -> 356 mm, goal 352), y 6 cm off (-67 -> -128, goal -74), yaw
+  102-151 vs 113, 29 repositions, TIMEOUT 54 mm. Next problem = push accuracy, not phantom propulsion.
+- User: (1) a pin with "lots of margin" got pushed: pin 3 had 11.8 mm clearance vs the new 12 mm margin (0.2 mm short),
+  only 2/8 graspable at 12 mm -> `--near-miss 0.0015`: pins short by < 1.5 mm move only after every clearly blocked pin.
+  (2) home between pins: the --clear-pose was for the ZED-only loop -> dropped when pins come from the wrist scan; the
+  next push starts from the lifted end pose (a scan still goes home itself). (3) "stuck": the push finished, then
+  finish() hung in pool.shutdown (eval_workers' nested pool in the solver process never exits) -> no-wait shutdown +
+  terminate the workers.
+
 ### 2026-11-18 ~15:40 ROOT CAUSE of "approaches but never pushes" (pinpush_1214): unconverged C3 complementarity
 - pinpush_1214 (8 pins, 1 push, timeout 120 s): C3 phases kept the tip ~12 mm from the pin, the pin did not move.
   Logged plans: in 180 / 1040 the tip never touches the pin in the horizon yet the pin moves 7.6 mm in step 1.
