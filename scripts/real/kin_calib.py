@@ -126,6 +126,56 @@ def board_by_cam(model, k, ci, Tec, delta, T0):
     return T, np.array(per)
 
 
+def fix_flips(runs, handeye_yaml, arm):
+    """Checker board only: an image whose detected corner order is rotated 180 deg (the dark-cell test can fail under
+    glare: zedcal_1018 camera_2 image 11, board yaw -55 vs 125 deg) puts its board 180 deg off and wrecks the board /
+    ZED fit (scatter 190 mm). With a saved hand-eye each image's board yaw in base is known: images ~180 deg from the
+    run's majority get their corner order reversed (= the 180-deg relabelling); still inconsistent -> dropped."""
+    if bc.BOARD != "checker" or not handeye_yaml:
+        return
+    import yaml
+    off = np.zeros(7)
+    off[:] = np.array(yaml.safe_load(open(handeye_yaml))["joint_offsets_rad"], float)
+    fixed = bc.load_handeye(handeye_yaml, runs[0].get("serials", {}))
+
+    def yaw_ctr(r, c, i, u):
+        cc = r["cams"][c]
+        ok, rv, tv = bc.pnp(u, cc["K"], cc["D"])
+        p, R = arm.fk(r["q"][i] + off)
+        T = bc.Tmat(R, p) @ fixed[c] @ bc.Tmat(cv2.Rodrigues(rv)[0], tv)
+        return np.arctan2(T[1, 0], T[0, 0]), bc.tf(T, bc.BOARD_CENTRE[None])[0]
+
+    for r in runs:
+        ys = [(c, k, *yaw_ctr(r, c, i, u)) for c in r["cams"] if c in fixed for k, (i, u) in enumerate(r["cams"][c]["dets"])]
+        if len(ys) < 3:
+            continue
+        z = np.exp(1j * np.array([y[2] for y in ys]))
+        ref = np.angle(np.median(z.real) + 1j * np.median(z.imag))
+        ctr_ref = np.median([y[3] for y in ys], 0)
+        for c, k, y, ctr in ys:
+            dc = np.linalg.norm(ctr - ctr_ref)
+            if dc > 0.01:  # grid locked one square off (zedcal_1018 camera_2 image 11: centre 30 mm = 1 square off)
+                i = r["cams"][c]["dets"][k][0]
+                r["cams"][c]["dets"][k] = None
+                print(f"{os.path.basename(os.path.dirname(r['dir']))}: {c} image {i}: board centre {dc * 1000:.0f} mm "
+                      f"from the run's median (grid shifted / wrong pattern): dropped", flush=True)
+                continue
+            if abs(np.angle(np.exp(1j * (y - ref)))) < np.radians(90):
+                continue
+            i, u = r["cams"][c]["dets"][k]
+            y2, _ = yaw_ctr(r, c, i, u[::-1].copy())
+            if abs(np.angle(np.exp(1j * (y2 - ref)))) < np.radians(10):
+                r["cams"][c]["dets"][k] = (i, u[::-1].copy())
+                print(f"{os.path.basename(os.path.dirname(r['dir']))}: {c} image {i}: corner order was rotated 180 deg "
+                      f"(board yaw {np.degrees(y):.0f} vs {np.degrees(ref):.0f} deg): re-ordered", flush=True)
+            else:
+                r["cams"][c]["dets"][k] = None
+                print(f"{os.path.basename(os.path.dirname(r['dir']))}: {c} image {i}: board yaw {np.degrees(y):.0f} vs "
+                      f"{np.degrees(ref):.0f} deg, not a 180-deg relabelling: dropped", flush=True)
+        for c in r["cams"]:
+            r["cams"][c]["dets"] = [d for d in r["cams"][c]["dets"] if d is not None]
+
+
 def zed_only(a, runs):
     """Fixed wrist calibration: each run's board from the wrist cameras (FK with the joint offsets), ZED pose fitted on
     all runs, and every run held out once (ZED fitted on the others vs the wrist board)."""
@@ -136,6 +186,7 @@ def zed_only(a, runs):
     fixed = bc.load_handeye(a.calib, serials)
     cams = sorted(fixed)
     arm = pik.Arm(ee_profile=runs[0]["profile"])
+    fix_flips(runs, a.calib, arm)
     m = Model(runs, cams, arm, False)
     Tec = [fixed[c] for c in cams]
     boards = []
@@ -200,6 +251,7 @@ def main():
         return zed_only(a, runs)
     cams = sorted({c for r in runs for c in r["cams"]})
     arm = pik.Arm(ee_profile=runs[0]["profile"])
+    fix_flips(runs, a.init_handeye, arm)
     report = {"runs": a.runs, "models": {}}
     for offsets in (False, True):
         name = "hand-eye + joint offsets j2-j6" if offsets else "hand-eye only"
