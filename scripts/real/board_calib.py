@@ -18,6 +18,7 @@ Numbers (what the push needs, entry 2026-10-30 14:35: ZED-vs-wrist relative bias
     measured (the ZED pose is fitted to that same board), only the in-sample residual is printed.
 Board: 9 x 12 squares of 30 mm = 8 x 11 inner corners (the 10-29 board). Corner order is made unique (dark cell
 first): the ZED sees the board from the opposite side, where the detector may number the corners from the other end.
+CALIB_BOARD=charuco: the 13 x 9 ChArUco board (wrist hand-eye only; see BOARD below).
 
   board_calib.py --plan [--board-xy 0.5,0] [--per-cam 12] > plan.json   wrist set-points (nominal mount geometry)
   board_calib.py RUN [RUN2 ...] [--out DIR]                               solve; RUN = <boardcal dir>/handeye
@@ -37,7 +38,23 @@ from scipy.optimize import least_squares
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MOUNT_CFG = os.path.join(HERE, "..", "..", "ci_mpc_perception", "config", "wrist_mount_2x_gemini_sim.yaml")
-COLS, ROWS, SQ = 11, 8, 0.03
+# Board (CALIB_BOARD env): "checker" (default): the 10-29 board, 9 x 12 squares of 30 mm = 8 x 11 inner corners.
+# "charuco": 13 x 9 squares of 20 mm, 15 mm markers, DICT_5X5_100 (CHARUCO="13x9,0.020,0.015,DICT_5X5_100"
+# overrides) = 12 x 8 inner corners with unique ids: partial wrist views count, no orientation ambiguity.
+# Use ChArUco for the WRIST hand-eye only, not for the ZED: from the ZED (~1 m, ~30 deg elevation) the markers sit
+# ~1 px from each corner and pull the refinement: synthetic ZED corners 0.3-0.5 px mean / 2 px max vs 0.1 px for the
+# checker on the same geometry (selftest: hold-out bias 1.1 mm vs 0.2 mm, 2026-11-18).
+BOARD = os.environ.get("CALIB_BOARD", "checker")
+if BOARD == "charuco":
+    _c = os.environ.get("CHARUCO", "13x9,0.020,0.015,DICT_5X5_100").split(",")
+    CH_SQUARES = tuple(int(v) for v in _c[0].split("x"))
+    SQ, CH_MARKER, CH_DICT = float(_c[1]), float(_c[2]), _c[3]
+    COLS, ROWS = CH_SQUARES[0] - 1, CH_SQUARES[1] - 1
+    MIN_CORNERS = int(os.environ.get("CHARUCO_MIN_CORNERS", "12"))  # and >= 3 distinct rows and columns
+elif BOARD == "checker":
+    COLS, ROWS, SQ = 11, 8, 0.03
+else:
+    sys.exit(f"CALIB_BOARD={BOARD}: charuco or checker")
 EE_TCP_Z = 0.1114      # EE TCP from the flange: Franka Hand 103.4 mm + 8 mm ring (old v1 profile); planning
 SPACER = 0.003         # mount frame M = hand mounting face = flange + 3 mm bracket plate (user 2026-11-13)
 R_HOME = np.diag([1.0, -1.0, -1.0])  # EE orientation at home (fr3 ready pose, EE x forward, z down)
@@ -77,6 +94,23 @@ OBJ = board_points()
 BOARD_CENTRE = OBJ.mean(0)
 
 
+def vis(u):
+    """(board points, image points) of the detected corners (u: N x 2, NaN rows = corner not seen)."""
+    m = ~np.isnan(u[:, 0])
+    return OBJ[m], u[m]
+
+
+def pnp(u, K, D, **kw):
+    """cv2.solvePnP on the detected corners only."""
+    o, uu = vis(u)
+    return cv2.solvePnP(o, np.ascontiguousarray(uu), K, D, **kw)
+
+
+def rres(proj, u):
+    """Reprojection residual (proj - u, flattened); corners not seen contribute 0 (fixed vector length)."""
+    return np.nan_to_num(proj.reshape(-1, 2) - u).ravel()
+
+
 def tf(T, P):
     return P @ T[:3, :3].T + T[:3, 3]
 
@@ -107,8 +141,67 @@ NOM_SIZE = (1280, 800)
 
 
 # ---------------------------------------------------------------- corner detection with a unique order
+_CH = {}
+
+
+def charuco_board():
+    if not _CH:
+        d = cv2.aruco.getPredefinedDictionary(getattr(cv2.aruco, CH_DICT))
+        b = cv2.aruco.CharucoBoard(CH_SQUARES, SQ, CH_MARKER, d)
+        if os.environ.get("CHARUCO_LEGACY"):  # boards printed with OpenCV < 4.6 (differs only for an even row count)
+            b.setLegacyPattern(True)
+        P = np.asarray(b.getChessboardCorners(), float) - [SQ, SQ, 0]
+        assert np.abs(P - OBJ).max() < 1e-6, "ChArUco corner numbering != board_points()"
+        prm = cv2.aruco.DetectorParameters()
+        prm.cornerRefinementMethod = cv2.aruco.CORNER_REFINE_SUBPIX
+        cp = cv2.aruco.CharucoParameters()
+        cp.minMarkers = 2  # a corner needs both neighbouring markers (default 2): no single-marker guesses
+        _CH.update(board=b, det=cv2.aruco.CharucoDetector(b, cp, prm))
+    return _CH
+
+
 def detect(img):
-    """Inner corners (N x 2, row-major from the dark-cell end) or None."""
+    """Board corners N x 2 (N = ROWS*COLS, row-major) or None. Checker: every corner, ordered from the dark-cell end.
+    ChArUco: NaN rows for corners not seen; None below MIN_CORNERS or fewer than 3 distinct rows / columns. Small
+    boards (< 25 px squares) are detected on a 2x upsampled image as well (keep whichever finds more corners)."""
+    if BOARD == "charuco":
+        det = charuco_board()["det"]
+        best = None
+        for scale in (1, 2):
+            im = img if scale == 1 else cv2.resize(img, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
+            cc, ci, _, _ = det.detectBoard(im)
+            if ci is not None and (best is None or len(ci) > len(best[1])):
+                # resize pixel centres: source x = (x' + 0.5) / scale - 0.5
+                best = ((cc.reshape(-1, 2).astype(np.float64) + 0.5) / scale - 0.5, ci.ravel())
+            if best is not None and scale == 1 and len(best[1]) >= 0.8 * ROWS * COLS:
+                break
+            if scale == 1 and best is not None:  # squares already large: upsampling does not help
+                sq = np.median(np.linalg.norm(np.diff(best[0][:2], axis=0), axis=1)) if len(best[1]) > 1 else 0
+                if sq > 25 and len(best[1]) >= MIN_CORNERS:
+                    break
+        if best is None or len(best[1]) < MIN_CORNERS:
+            return None
+        ids = best[1]
+        if len(np.unique(ids // COLS)) < 3 or len(np.unique(ids % COLS)) < 3:
+            return None
+        u = np.full((ROWS * COLS, 2), np.nan)
+        u[ids] = best[0]
+        # re-refine every corner on the original image: OpenCV 4.12's CharucoDetector output is offset by ~+0.5 px in
+        # x and y (synthetic boards, 2026-11-18: bias 0.47-0.50 px, after this 0.00-0.02 px, mean error 0.02-0.16 px).
+        # Half-window ~0.1 square: stays clear of the markers (2.5 mm = 1/8 square from each corner).
+        g = u.reshape(ROWS, COLS, 2)
+        d = np.r_[np.linalg.norm(np.diff(g, axis=1), axis=2).ravel(), np.linalg.norm(np.diff(g, axis=0), axis=2).ravel()]
+        sq = float(np.nanmedian(d)) if np.isfinite(d).any() else 20.0
+        w = max(2, int(round(0.1 * sq)))
+        m = ~np.isnan(u[:, 0])
+        r = cv2.cornerSubPix(img, u[m].astype(np.float32).reshape(-1, 1, 2), (w, w), (-1, -1),
+                             (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 50, 0.001)).reshape(-1, 2)
+        moved = np.linalg.norm(r - u[m], axis=1)
+        rr = u[m].copy()
+        ok_ = moved < 1.5  # the refinement ran off (blur / glare): keep the detector's corner
+        rr[ok_] = r[ok_]
+        u[m] = rr
+        return u
     ok, c = cv2.findChessboardCornersSB(img, (COLS, ROWS), flags=cv2.CALIB_CB_EXHAUSTIVE | cv2.CALIB_CB_ACCURACY)
     if not ok:
         return None
@@ -126,6 +219,17 @@ def detect(img):
     if cell(0, 0) > cell(ROWS - 2, COLS - 2):
         c = c[::-1, ::-1]
     return c.reshape(-1, 2)
+
+
+def rms_px(fun):
+    """rms reprojection [px] over the corners actually seen (rres gives exact zeros for the others)."""
+    r = (np.asarray(fun).reshape(-1, 2) ** 2).sum(1)
+    r = r[r > 0]
+    return float(np.sqrt(r.mean())) if len(r) else 0.0
+
+
+def n_seen(u):
+    return int((~np.isnan(u[:, 0])).sum())
 
 
 # ---------------------------------------------------------------- static-pixel masks (fingers / bracket in view)
@@ -154,11 +258,13 @@ def static_masks(run_dir, out_npz, thresh=6.0, dilate=25):
 
 
 # ---------------------------------------------------------------- planning
-def plan(board_xy, per_cam, table_z=0.0, margin=0.15, box=0.35, seed=0, cams=None, board_yaw=None, p_home=None,
+def plan(board_xy, per_cam, table_z=0.0, margin=None, box=0.35, seed=0, cams=None, board_yaw=None, p_home=None,
          r_home=None, masks=None):
     """Wrist set-points (TCP position + world rotation) where a camera sees the whole board.
     cams: EE-T-cam per camera (default: nominal mount); board_yaw: board x axis in base [rad] (default: either way)."""
     cams = cams or nominal_mount()
+    if margin is None:  # whole board this far inside the image (ChArUco: partial views still count, plan closer)
+        margin = 0.05 if BOARD == "charuco" else 0.15
     names = sorted(cams)
     # FK at Q_HOME (EE pointing down): 0.4784 m with the 111.9 mm TCP
     P_HOME = np.array([0.3069, 0.0, 0.4784 + 0.1119 - EE_TCP_Z]) if p_home is None else np.asarray(p_home, float)
@@ -300,8 +406,11 @@ def merge_runs(runs):
     zs = [r["zed"] for r in runs if r.get("zed") is not None]
     if zs:  # pool the ZED corners of all runs (same board, same ZED): weight by frames
         n = sum(z["n"] for z in zs)
-        U = sum(z["U"] * z["n"] for z in zs) / n
-        ok, rv, tv = cv2.solvePnP(OBJ, U, zs[0]["K"], None)
+        Us, w = np.array([z["U"] for z in zs]), np.array([z["n"] for z in zs], float)[:, None, None]
+        wv = w * ~np.isnan(Us)
+        with np.errstate(invalid="ignore"):
+            U = np.nansum(Us * w, 0) / wv.sum(0)
+        ok, rv, tv = pnp(U, zs[0]["K"], None)
         jump = max(np.linalg.norm(tf(z["T_zb"], BOARD_CENTRE[None]) - tf(zs[0]["T_zb"], BOARD_CENTRE[None])) for z in zs)
         print(f"merged {len(runs)} runs as one placement; ZED board centre differs by up to {jump * 1000:.2f} mm between "
               f"runs{'  <- BOARD OR ZED MOVED?' if jump > 0.002 else ''}")
@@ -324,22 +433,25 @@ def load_zed(d):
 
 def zed_from_corners(K, us, calib, d=""):
     if len(us) < 3:
-        print(f"ZED: board fully visible in only {len(us)} frames: no ZED pose")
+        print(f"ZED: board detected in only {len(us)} frames: no ZED pose")
         return None
     poses = []
     for u in us:
-        ok, rv, tv = cv2.solvePnP(OBJ, u, K, None, flags=cv2.SOLVEPNP_ITERATIVE)
+        ok, rv, tv = pnp(u, K, None, flags=cv2.SOLVEPNP_ITERATIVE)
         poses.append(Tmat(cv2.Rodrigues(rv)[0], tv))
     ctr = np.array([tf(T, BOARD_CENTRE[None])[0] for T in poses])
     dev = np.linalg.norm(ctr - np.median(ctr, 0), axis=1)
     keep = dev < max(0.002, 4 * np.median(dev) + 1e-4)  # frames off by > 2 mm: board moved / bad detection
-    U = np.mean([u for u, k in zip(us, keep) if k], 0)
-    ok, rv, tv = cv2.solvePnP(OBJ, U, K, None, flags=cv2.SOLVEPNP_ITERATIVE)
+    import warnings
+    with warnings.catch_warnings():  # corners never seen stay NaN
+        warnings.simplefilter("ignore", RuntimeWarning)
+        U = np.nanmean([u for u, k in zip(us, keep) if k], 0)
+    ok, rv, tv = pnp(U, K, None, flags=cv2.SOLVEPNP_ITERATIVE)
     T = Tmat(cv2.Rodrigues(rv)[0], tv)
     rep = cv2.projectPoints(OBJ, rv, tv, K, None)[0].reshape(-1, 2) - U
     print(f"ZED: {keep.sum()}/{len(us)} frames used, per-frame board centre std "
           f"{(ctr[keep].std(0) * 1000).round(2).tolist()} mm, board centre at {np.linalg.norm(tf(T, BOARD_CENTRE[None])[0]):.3f} m, "
-          f"reprojection rms {np.sqrt((rep ** 2).sum(1).mean()):.3f} px")
+          f"reprojection rms {np.sqrt(np.nanmean((rep ** 2).sum(1))):.3f} px, {n_seen(U)}/{len(U)} corners")
     return {"K": K, "U": U, "T_zb": T, "n": int(keep.sum()), "n_full": len(us), "calib": calib,
             "frame_std_mm": (ctr[keep].std(0) * 1000).tolist()}
 
@@ -354,7 +466,7 @@ def wrist_init(runs, cam):
             continue
         T_be, T_cb = [], []
         for i, u in c["dets"]:
-            ok, rv, tv = cv2.solvePnP(OBJ, u, c["K"], c["D"])
+            ok, rv, tv = pnp(u, c["K"], c["D"])
             T_be.append(r["T_be"][i])
             T_cb.append(Tmat(cv2.Rodrigues(rv)[0], tv))
         if best is None or len(T_be) > len(best[0]):
@@ -372,7 +484,7 @@ def board_init(run, cams, T_ec):
     for cam in cams:
         c = run["cams"].get(cam)
         for i, u in (c["dets"] if c else []):
-            ok, rv, tv = cv2.solvePnP(OBJ, u, c["K"], c["D"])
+            ok, rv, tv = pnp(u, c["K"], c["D"])
             Ps.append(run["T_be"][i] @ T_ec[cam] @ Tmat(cv2.Rodrigues(rv)[0], tv))
     if not Ps:
         return None
@@ -413,7 +525,7 @@ def wrist_solve(runs, cams, fixed=None):
         for ci, s, Tbe, u, K, D in obs:
             T_cb = inv(Tbe @ Tec[ci]) @ Tbb[s]
             rv = cv2.Rodrigues(T_cb[:3, :3])[0]
-            out.append((cv2.projectPoints(OBJ, rv, T_cb[:3, 3], K, D)[0].reshape(-1, 2) - u).ravel())
+            out.append(rres(cv2.projectPoints(OBJ, rv, T_cb[:3, 3], K, D)[0], u))
         return np.concatenate(out)
 
     sol = least_squares(resid, x0[6 * nc:] if fixed else x0, x_scale="jac", method="lm")
@@ -422,8 +534,7 @@ def wrist_solve(runs, cams, fixed=None):
     T_bb_out = [None] * len(runs)
     for s, k in enumerate(use):
         T_bb_out[k] = vec2T(X[nc + s])
-    r = sol.fun.reshape(-1, 2)
-    return T_ec, T_bb_out, float(np.sqrt((r ** 2).sum(1).mean()))
+    return T_ec, T_bb_out, rms_px(sol.fun)
 
 
 def spread(runs, cam, T_ec, T_bb):
@@ -435,7 +546,7 @@ def spread(runs, cam, T_ec, T_bb):
             continue
         ref = tf(T_bb[k], OBJ)
         for i, u in c["dets"]:
-            ok, rv, tv = cv2.solvePnP(OBJ, u, c["K"], c["D"])
+            ok, rv, tv = pnp(u, c["K"], c["D"])
             P = tf(r["T_be"][i] @ T_ec @ Tmat(cv2.Rodrigues(rv)[0], tv), OBJ)
             dev.append(np.linalg.norm(P - ref, axis=1))
     dev = np.array(dev)
@@ -467,11 +578,10 @@ def zed_fit(runs, T_bb, ks, alt=None):
             z = get(runs[k])
             T = T_zb_ @ T_bb[k]
             rv = cv2.Rodrigues(T[:3, :3])[0]
-            out.append((cv2.projectPoints(OBJ, rv, T[:3, 3], z["K"], None)[0].reshape(-1, 2) - z["U"]).ravel())
+            out.append(rres(cv2.projectPoints(OBJ, rv, T[:3, 3], z["K"], None)[0], z["U"]))
         return np.concatenate(out)
     sol = least_squares(resid, x0, x_scale="jac", method="lm")
-    r = sol.fun.reshape(-1, 2)
-    return vec2T(sol.x), float(np.sqrt((r ** 2).sum(1).mean()))
+    return vec2T(sol.x), rms_px(sol.fun)
 
 
 def solve_all(runs, fixed=None):
@@ -605,7 +715,7 @@ def load_handeye(path, serials):
 
 def board_from_view(T_be, T_ec, u, K, D):
     """base-T-board from one image (PnP) with a given EE-T-cam."""
-    ok, rv, tv = cv2.solvePnP(OBJ, u, K, D)
+    ok, rv, tv = pnp(u, K, D)
     return T_be @ T_ec @ Tmat(cv2.Rodrigues(rv)[0], tv)
 
 
@@ -636,6 +746,10 @@ def render_board(K, T_cb, size, px_per_m=4000):
     if px_per_m not in _TEX:
         W, H = int(n_c * s) + 2 * b, int(n_r * s) + 2 * b
         tex = np.full((H, W), 235, np.uint8)
+        if BOARD == "charuco":
+            g = charuco_board()["board"].generateImage((W - 2 * b, H - 2 * b), marginSize=0)
+            tex[b:b + g.shape[0], b:b + g.shape[1]] = np.where(g > 128, 235, 25).astype(np.uint8)
+            n_r = 0  # squares drawn by OpenCV
         for r in range(n_r):
             for k in range(n_c):
                 if (r + k) % 2 == 0:
@@ -644,7 +758,9 @@ def render_board(K, T_cb, size, px_per_m=4000):
         _TEX[px_per_m] = tex
     tex = _TEX[px_per_m]
     # texture pixel (x, y) -> board point: corner (0,0) of the inner grid is one square in from the outer corner
-    A = np.array([[1 / px_per_m, 0, -(b / px_per_m + SQ)], [0, 1 / px_per_m, -(b / px_per_m + SQ)], [0, 0, 1]])
+    # (texel i covers [i, i+1) / px_per_m: its centre is at (i + 0.5) / px_per_m)
+    o = -(b / px_per_m + SQ) + 0.5 / px_per_m
+    A = np.array([[1 / px_per_m, 0, o], [0, 1 / px_per_m, o], [0, 0, 1]])
     Hm = K @ np.c_[T_cb[:3, 0], T_cb[:3, 1], T_cb[:3, 3]] @ A
     img = cv2.warpPerspective(tex, Hm, size, flags=cv2.INTER_AREA, borderValue=120)
     return cv2.GaussianBlur(img, (3, 3), 0.7)
@@ -672,11 +788,16 @@ def selftest():
     true_ec = {c: T @ vec2T(np.r_[rng.normal(0, 0.02, 3), rng.normal(0, 0.004, 3)]) for c, T in cams.items()}
     Kg = NOM_K.copy()
     eye, tgt = np.array([1.30, 0.40, 1.00]), np.array([0.50, 0.0, 0.20])
+    zsize = (1920, 1080)
+    if BOARD == "charuco" or os.environ.get("SELFTEST_ZED") == "real":  # the real ZED geometry (0.49 m above the
+        # table, ~1 m from the board) at HD2K (fx 1656): 20 mm squares are too small for the old 1.1 m / HD1080 one
+        eye, tgt, zsize = np.array([1.19, 0.44, 0.49]), np.array([0.50, 0.0, 0.0]), (2208, 1242)
     z = (tgt - eye) / np.linalg.norm(tgt - eye)
     x = np.cross(z, [0, 0, 1.0])
     x /= np.linalg.norm(x)
     T_bz = Tmat(np.c_[x, np.cross(z, x), z], eye)
-    Kz = np.array([[1060.0, 0, 960], [0, 1060.0, 540], [0, 0, 1]])
+    Kz = np.array([[1060.0, 0, 960], [0, 1060.0, 540], [0, 0, 1]]) if zsize[0] == 1920 else \
+        np.array([[1656.0, 0, 1104], [0, 1656.0, 621], [0, 0, 1]])
     runs = []
     for k, (bx, by, byaw) in enumerate([(0.50, 0.0, 0.1), (0.47, 0.06, 1.5)]):
         # board on the table, printed side up: board z points down into the table
@@ -694,7 +815,7 @@ def selftest():
                 u = detect(render_board(Kg, T_cb, NOM_SIZE))
                 if u is not None:
                     run["cams"][c]["dets"].append((i, u))
-        us = [detect(render_board(Kz, inv(T_bz) @ T_bb, (1920, 1080))) for _ in range(3)]
+        us = [detect(render_board(Kz, inv(T_bz) @ T_bb, zsize, px_per_m=8000)) for _ in range(3)]
         run["zed"] = zed_from_corners(Kz, [u for u in us if u is not None], {})
         runs.append(run)
         print(f"placement {k}: board seen in " + ", ".join(f"{c} {len(run['cams'][c]['dets'])}/{len(pl['poses'])}"
@@ -710,12 +831,16 @@ def selftest():
         Te = np.array(res["cams"][c]["T_ee_cam"])
         print(f"{c} EE-T-cam error {np.linalg.norm(Te[:3, 3] - true_ec[c][:3, 3]) * 1000:.2f} mm / "
               f"{rot_err(Te[:3, :3] @ true_ec[c][:3, :3].T) * 1000:.2f} mrad")
-    ok &= e_ws.max() < 3 and res.get("zed_holdout_max_xy_bias_mm", 99) < 1.0
+    if BOARD == "charuco":  # ZED numbers informative only (ChArUco is for the wrist hand-eye): judge the wrist chain
+        e_he = max(np.linalg.norm(np.array(res["cams"][c]["T_ee_cam"])[:3, 3] - true_ec[c][:3, 3]) for c in cams)
+        ok &= e_he < 0.003
+    else:
+        ok &= e_ws.max() < 3 and res.get("zed_holdout_max_xy_bias_mm", 99) < 1.0
     # 3. stage 3/4 with a saved hand-eye (the true one): boards + ZED only
     res2, T2 = solve_all(runs, fixed=true_ec)
     e2 = np.linalg.norm(T2[:3, 3] - T_bz[:3, 3]) * 1000
     print(f"fixed hand-eye: ZED pose error {e2:.2f} mm")
-    ok &= e2 < 3
+    ok &= e2 < 3 or BOARD == "charuco"
     # 4. board finding: camera rotation from three 3 cm EE translations (0.3 mm PnP noise)
     T_bb = runs[0]["T_be"][0] @ true_ec["camera_1"] @ Tmat(np.eye(3), [0.02, -0.03, 0.55])
     T_be0 = Tmat(R_HOME, [0.40, 0.10, 0.45])

@@ -838,7 +838,7 @@ def auto_plan(per_cam):
     if all(n in fixed for n in seen):
         T_ec = {n: fixed[n] for n in seen}
     else:  # 2. camera rotations from three 3 cm EE translations (the CAD image orientation is a guess)
-        tc = {n: [cv2.solvePnP(bc.OBJ, u, *KD[n])[2].ravel()] for n, u in seen.items()}
+        tc = {n: [bc.pnp(u, *KD[n])[2].ravel()] for n, u in seen.items()}
         Tb = {n: [T_be0] for n in seen}
         for j, dpos in enumerate(([0.03, 0, 0], [0, 0.03, 0], [0, 0, 0.03])):
             he_goto(p_ref + np.array(dpos), R_ref, f"rotfind_{j}")
@@ -846,7 +846,7 @@ def auto_plan(per_cam):
             for n in seen:
                 u = bc.detect(imgs[n])
                 if u is not None:
-                    tc[n].append(cv2.solvePnP(bc.OBJ, u, *KD[n])[2].ravel())
+                    tc[n].append(bc.pnp(u, *KD[n])[2].ravel())
                     Tb[n].append(T_be)
         he_goto(p_ref, R_ref, "rotfind_back")
         for n in seen:

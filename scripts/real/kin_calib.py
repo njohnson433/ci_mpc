@@ -79,15 +79,13 @@ class Model:
             if sel is not None and n not in sel:
                 continue
             T = bc.inv(self.fk(q, delta) @ Tec[ci]) @ Tbb[k]
-            out.append((cv2.projectPoints(bc.OBJ, cv2.Rodrigues(T[:3, :3])[0], T[:3, 3], K, D)[0].reshape(-1, 2)
-                        - u).ravel())
+            out.append(bc.rres(cv2.projectPoints(bc.OBJ, cv2.Rodrigues(T[:3, :3])[0], T[:3, 3], K, D)[0], u))
         return np.concatenate(out)
 
 
 def fit(model, x0, sel=None, **fx):
     s = least_squares(model.resid, x0, args=(sel,), kwargs=fx, method="lm", x_scale="jac")
-    r = s.fun.reshape(-1, 2)
-    return s.x, float(np.sqrt((r ** 2).sum(1).mean()))
+    return s.x, bc.rms_px(s.fun)
 
 
 def init_x(runs, cams, offsets, init_handeye=""):
@@ -117,13 +115,12 @@ def board_by_cam(model, k, ci, Tec, delta, T0):
         out = []
         for q, u, K, D in obs:
             T = bc.inv(model.fk(q, delta) @ Tec[ci]) @ Tbb
-            out.append((cv2.projectPoints(bc.OBJ, cv2.Rodrigues(T[:3, :3])[0], T[:3, 3], K, D)[0].reshape(-1, 2)
-                        - u).ravel())
+            out.append(bc.rres(cv2.projectPoints(bc.OBJ, cv2.Rodrigues(T[:3, :3])[0], T[:3, 3], K, D)[0], u))
         return np.concatenate(out)
     T = bc.vec2T(least_squares(res, bc.T2vec(T0), method="lm").x)
     per = []
     for q, u, K, D in obs:
-        ok, rv, tv = cv2.solvePnP(bc.OBJ, u, K, D)
+        ok, rv, tv = bc.pnp(u, K, D)
         P = bc.tf(model.fk(q, delta) @ Tec[ci] @ bc.Tmat(cv2.Rodrigues(rv)[0], tv), bc.OBJ)
         per.append(np.linalg.norm(P - bc.tf(T, bc.OBJ), axis=1))
     return T, np.array(per)
