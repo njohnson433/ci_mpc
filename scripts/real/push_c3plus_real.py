@@ -84,6 +84,8 @@ def parse_args():
     ap.add_argument("--set", action="append", default=[], metavar="cp.KEY=VAL", help="planner overrides (after defaults)")
     ap.add_argument("--N", type=int, default=7)
     ap.add_argument("--admm", type=int, default=3)
+    ap.add_argument("--declutter-cost", action="store_true", help="position-only cost, no object-spin penalty, tip-velocity "
+                    "weight 3, N 12 (push_c3plus.DECLUTTER_CP): grasp position matters, not the pin's orientation")
     ap.add_argument("--viol-warn", type=float, default=10.0, help="warn when the median last-round ADMM violation of 30 "
                     "C3 solves exceeds this (pinpush_1214, admm 3: ~50; admm 10: ~0 phantom plans)")
     ap.add_argument("--g-scale", type=float, default=0.1)
@@ -325,6 +327,10 @@ def main():
         except (ValueError, SyntaxError):
             pass
         over[grp][key] = v
+    if a.declutter_cost:
+        from push_c3plus import apply_declutter_cost
+        apply_declutter_cost(a, over)
+        print(f"push_c3plus_real: declutter cost: position-only, no spin penalty, tip-velocity q 3, N {a.N}", flush=True)
     for grp, cls in (("cp", ControllerParams), ("c3", C3Options), ("pp", PlannerParams)):
         bad = set(over[grp]) - set(cls.__dataclass_fields__)
         assert not bad, f"--set: unknown {grp} fields {bad}"

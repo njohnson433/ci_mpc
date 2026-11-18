@@ -46,6 +46,27 @@ from objects import make_object  # noqa: E402
 ARM = [f"fr3_joint{i}" for i in range(1, 8)]
 TIP_Z, PAD_HALF, TCP_Z = 0.1129, 0.0088, 0.1034
 
+# declutter cost (2026-11-18, user: "reaching a position where we can grasp is more important than keeping a specific
+# orientation"). Exact-LCP rollouts scored with C3's own cost (PROGRESS ~18:30): with the pose cost a real 40 / 60 mm/s
+# push LOST vs not pushing (+9738 / +35149, spin w 400 + quaternion w 8000 dominate; a 3 cm goal is inside switch_dist,
+# so the pose cost is on from the start); position-only + no spin + tip-velocity q 3 + N 12 (0.9 s): -24 / -35 / -40 %
+# for 40 / 60 / 80 mm/s. User: keep a SLIGHT spin penalty (a push that does not spin the pin is more efficient):
+# spin q 0.05 (default) / 0.02 / 0.01 / 0.005 / 0 -> 40 mm/s push vs none +109 / +29 / +2 / -11 / -24 % -> 0.005.
+# q_position order: ee pos (3), quat (4), obj pos (3), ee vel (3), obj w (3), obj v (3).
+DECLUTTER_CP = {"position_only": True,
+                "q_position": (0.01, 0.01, 0.01, 0, 0, 0, 0, 200, 200, 120, 3, 3, 2, 0.005, 0.005, 0.005,
+                               0.05, 0.05, 0.05)}
+DECLUTTER_N = 12
+
+
+def apply_declutter_cost(a, over):
+    """--declutter-cost: DECLUTTER_CP (unless --set overrides a key) and N 12 (unless --N was given explicitly)."""
+    for k, v in DECLUTTER_CP.items():
+        over["cp"].setdefault(k, v)
+    if a.N == 7:
+        a.N = DECLUTTER_N
+
+
 # ------------------------------------------------------------------------------------------------ solver process
 _C = {}
 
@@ -520,6 +541,8 @@ def main():
     ap.add_argument("--set", action="append", default=[], metavar="cp.KEY=VAL", help="as mujoco_push/run.py")
     ap.add_argument("--N", type=int, default=7)
     ap.add_argument("--admm", type=int, default=3)
+    ap.add_argument("--declutter-cost", action="store_true", help="position-only cost, no object-spin penalty, tip-velocity "
+                    "weight 3, N 12 (DECLUTTER_CP): grasp position matters, the pin's orientation does not")
     ap.add_argument("--g-scale", type=float, default=0.1)
     ap.add_argument("--samples", type=int, default=4)
     ap.add_argument("--seed", type=int, default=0)
@@ -600,6 +623,8 @@ def main():
         except (ValueError, SyntaxError):
             pass
         over[grp][key] = v
+    if a.declutter_cost:
+        apply_declutter_cost(a, over)
     for grp, cls in (("cp", ControllerParams), ("c3", C3Options), ("pp", PlannerParams)):
         bad = set(over[grp]) - set(cls.__dataclass_fields__)
         assert not bad, f"--set: unknown {grp} fields {bad}"
