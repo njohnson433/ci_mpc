@@ -18,7 +18,14 @@ Read this before starting work (and before re-investigating something "new").
 - Offline on tool_1423 (old images, tool over the cluster, colour K scaled): 8 pins in 4/4 wrist views, spread 2.3-3.4 mm
   (two 5.9 / 7.8 mm), vs the old blob splitting 11-16 mm. Dry run on the pinpush_1042 ZED frame: 4 views, tip >= 9.3 cm
   above the table, joint margin 0.28 rad, retreat OK.
-- Not yet in the declutter loop (push_c3plus_real still plans from the ZED): next after the live scan run.
+- **LIVE tool_1101 (6 pins, spread out, not touching): 6/6 pins, every pin in 8/8 wrist views, view spread 1.8-2.4 mm,
+  all 6 confirmed by the ZED (SAM on the ZED still: explained 0.97, IoU 0.92 - the SAM path fixes the ZED too).** Moves:
+  4 scan poses, 3.5-7 s each. Solve inline with the arm holding at home: 61 s (9 SAM calls, model reloaded each time);
+  robot success_rate over that window min 0.98 / mean 1.00, no reflex. The live gate said NOT TRUSTED only because of two
+  single-view detections 5-10 cm outside the ZED cluster box (things at the image edge) -> detections outside the box
+  (+2 cm) are now ignored; re-solve: OK.
+- Next: declutter loop on pinsee pins (instead of the ZED detection), persistent SAM process (~4 s per view), touching-pin
+  stress test.
 
 ### 2026-11-18 ~10:05 Full wrist + ZED re-calibration with the rigid ChArUco board; ZED was moved overnight (src-59)
 - **Result:** hand-eye + joint offsets refit on 3 ChArUco placements (zedcal_0934 / 0948 / 0953, both Geminis):

@@ -1373,6 +1373,14 @@ def pinsee_solve(d):
             print(f"  {tag}: SAM failed: {r.stderr.strip()[-300:]}", flush=True)
             continue
         kept, stv = PF.detect_view(cam, dict(np.load(seg)), tz)
+        # only pins inside the ZED cluster box (+ 2 cm) count: a wide wrist view also sees things at its edge
+        # (tool_1101: 2 single-view "pins" 5-10 cm outside the box made the gate refuse a 6/6, 8/8-view result)
+        bx = cl["bbox"]
+        out_ = [k_ for k_ in kept if not (bx[0] - 0.02 <= k_["pose"][0] <= bx[1] + 0.02 and
+                                         bx[2] - 0.02 <= k_["pose"][1] <= bx[3] + 0.02)]
+        kept = [k_ for k_ in kept if all(k_ is not o_ for o_ in out_)]
+        if out_:
+            print(f"  {tag}: ignored {len(out_)} detection(s) outside the cluster box", flush=True)
         PF.overlay(dict(np.load(seg))["img_ud"], cam, kept, tz, roi, os.path.join(d, f"fit_{tag}.png"))
         print(f"  {tag}: {stv['n_pins']} pins, explained {stv['explained']:.2f}, mean IoU {stv['mean_iou']:.2f}", flush=True)
         views.append(dict(zed=bool(sh.get("zed")), kept=kept))
