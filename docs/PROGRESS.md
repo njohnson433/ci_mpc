@@ -25,6 +25,10 @@ Read this before starting work (and before re-investigating something "new").
   no USB errors. `net.core.rmem_max/rmem_default` were 1 MB vs 3 MB colour frames x 2 synced cameras. Raised to 64 MB
   (`sudo sysctl -w net.core.rmem_max=67108864 net.core.rmem_default=67108864`, **not persistent: redo after a
   reboot** or add to /etc/sysctl.d). After: 0 and 2 re-subscribes per run (before: run aborted at pose 9).
+  **CORRECTION ~10:30: not the cause.** With 64 MB buffers zedcal_1012 still had 5 stalls (recovered in 4-11 s) and
+  zedcal_1027 aborted at 12 s; the SDK streamed 15 fps throughout. Cause still open (driver publisher side?
+  needs a cameras-only test). Workaround: up to 3 re-subscribes / 30 s (6a1db9a). The planner now widens its search
+  when a camera has < 8 views (board off to +y: camera_1 had 6 / 0 views) instead of giving up.
 
 ### 2026-11-18 ~03:15 Isaac declutter, 3 runs per scene: progress_loops 32 better (the 48 "win" was noise)
 | config (3 runs x 7 scenes) | all graspable | pushes med | pushes reaching own goal | sim s med | graspable at end |
