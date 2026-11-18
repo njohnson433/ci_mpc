@@ -158,6 +158,8 @@ def parse_args():
     ap.add_argument("--box-hint", default="", help="x,y: pick the track nearest this if several are on the table")
     ap.add_argument("--grasp-margin", type=float, default=0.012, help="declutter: free space required around the "
                     "finger footprints for a pin to count as graspable [m] (perception error margin)")
+    ap.add_argument("--no-descend-first", action="store_true", help="pin mode: turn off the descend-first guard (tip above "
+                    "the pin top never moves over the target pin's outline + r + 2 mm)")
     ap.add_argument("--no-pin-keepout", action="store_true", help="pin mode: do NOT treat the other (scanned / ZED) "
                     "pins as obstacles. Default: they are planner obstacle discs (sampler + LCS) and a set-point below "
                     "table + 14 mm within ee_radius + 3 mm of one is held at table + 16 mm (pinpush_1114: a repositioning "
@@ -637,6 +639,8 @@ def main():
             tracker.wait(5)
         except subprocess.TimeoutExpired:
             tracker.kill()
+        if "s" in outer and outer["s"].get("descend_first"):
+            out["descend_first_holds"] = outer["s"]["descend_first"]
         if "s" in outer and outer["s"].get("keepout"):
             out["keepout_holds"] = outer["s"]["keepout"]
             print(f"push_c3plus_real: pin keep-out held the tip up {outer['s']['keepout']} times", flush=True)
@@ -725,10 +729,12 @@ def main():
     # ---- set-point stream with clipping, rate limit, model-frame mapping; watchdog
     s = {"sp": p_now.copy(), "t_pub": time.monotonic(), "lag_t": None, "watch": False, "aborting": False, "keepout": 0}
     outer["s"] = s
-    keep_polys = []
-    if a.object == "pin" and not a.no_pin_keepout and zinfo.get("others"):
+    keep_polys, keep_tgt = [], None
+    if a.object == "pin":
         from ci_mpc_planner import declutter as DC_
-        keep_polys = [poly for o_ in zinfo["others"] for poly in DC_.pin_polys(o_)]
+        keep_tgt = DC_.pin_polys
+        if not a.no_pin_keepout and zinfo.get("others"):
+            keep_polys = [poly for o_ in zinfo["others"] for poly in DC_.pin_polys(o_)]
 
     def _poly_gap(pt, P):
         """distance from point pt (xy) to convex polygon P (4 x 2); 0 inside."""
@@ -829,6 +835,22 @@ def main():
                 escaping = True
         if not escaping and a.z_first > 0 and abs(step[2]) > a.z_first:
             step[:2] = 0.0                     # height first, xy waits
+        if a.object == "pin" and s.get("box") is not None and keep_tgt is not None and not a.no_descend_first:
+            # descend first, then push (pinpush_1200: a C3 plan started at 20 mm, 5 mm beside the pin, and drove down AND
+            # in at once; the set-point fell to 8 mm in 0.2 s, the guard above judged "already low" from that set-point
+            # and switched off, the lagging tip came down ON the pin's head at 10.7 mm, 10.6 N -> abort). Uses the REAL tip
+            # height and the whole pin outline (head + shank) at the current estimate.
+            bxy_, byaw_ = s["box"]
+            polys_t = keep_tgt((bxy_[0], bxy_[1], byaw_))
+            tip_above = ee()[0][2] - a.ee_radius > table_z + H - 0.001
+            g_new = min(_poly_gap(s["sp"][:2] + step[:2], P_) for P_ in polys_t)
+            if tip_above and g_new < a.ee_radius + 0.002:
+                g_cur = min(_poly_gap(s["sp"][:2], P_) for P_ in polys_t)
+                if g_cur >= a.ee_radius + 0.002:
+                    step[:2] = 0.0             # beside the pin: come down here first, the push waits
+                else:
+                    step[2] = max(step[2], 0.0)   # over the pin: move out, no descent
+                s["descend_first"] = s.get("descend_first", 0) + 1
 
         n = float(np.linalg.norm(step))
         lim = a.max_speed * dt
