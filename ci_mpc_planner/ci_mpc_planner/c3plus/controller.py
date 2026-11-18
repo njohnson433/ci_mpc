@@ -458,7 +458,8 @@ class SamplingC3:
     # ------------------------------------------------------------------------------------------ evaluation
     def _evaluate(self, x, Q, R, xg):
         L = self.fac.build(x)
-        plan = self.c3.solve(L, x, Q, R, Q, xg)
+        slab = face_slab(self.fac.geom, x, self.c3.o.face_slab_margin) if self.c3.o.face_slab else None
+        plan = self.c3.solve(L, x, Q, R, Q, xg, slab=slab)
         if not plan["ok"]:
             return np.inf, plan
         plan["cost_roll"] = self._rollout_cost(x, plan, Q, xg)
@@ -658,6 +659,45 @@ class SamplingC3:
 
 
 # ---------------------------------------------------------------------------------------------- candidate pool
+def face_slab(geom, x, margin=0.0):
+    """(a, lo, hi) for C3Plus.solve(slab=...): the pusher's tangential offset from the object centre, s = t . (p_ee -
+    p_obj), stays within the face (box part side) its nearest point lies on, t = that face's horizontal tangent at x.
+    The interval always contains the current s (feasible at knot 1). None for cylinder parts / degenerate cases."""
+    R = quat_to_mat(x[IQ] / np.linalg.norm(x[IQ]))
+    p_o, p_e = x[IPO], x[IPE]
+    cl = R.T @ (p_e - p_o)
+    best = None
+    for part in geom.obj.parts:
+        if part.kind != "box":
+            continue
+        loc = cl - np.array(part.pos)
+        sz = np.array(part.size)
+        q = np.clip(loc, -sz, sz)
+        dist = np.linalg.norm((loc - q)[:2])
+        if best is None or dist < best[0]:
+            best = (dist, part, loc, sz)
+    if best is None:
+        return None
+    _, part, loc, sz = best
+    over = np.abs(loc[:2]) - sz[:2]                  # > 0: beyond that pair of faces
+    nax = int(np.argmax(over))                       # the face the pusher faces (end face: x, side: y)
+    tax = 1 - nax
+    tb = np.zeros(3)
+    tb[tax] = 1.0
+    t = (R @ tb)[:2]
+    t /= max(np.linalg.norm(t), 1e-9)
+    c = np.array(part.pos)
+    e1, e2 = c.copy(), c.copy()
+    e1[tax] -= sz[tax] - margin
+    e2[tax] += sz[tax] - margin
+    s1, s2 = sorted((float(t @ (R @ e1)[:2]), float(t @ (R @ e2)[:2])))
+    s0 = float(t @ (p_e - p_o)[:2])
+    a = np.zeros(len(x))                             # multi-object states are longer than NX
+    a[IPE.start:IPE.start + 2] = t
+    a[IPO.start:IPO.start + 2] = -t
+    return a, min(s1, s0), max(s2, s0)
+
+
 class _Evaluator:
     """the part of SamplingC3 a candidate evaluation needs (LCS factories, C3 solver, params), for pool workers"""
     _evaluate = SamplingC3._evaluate

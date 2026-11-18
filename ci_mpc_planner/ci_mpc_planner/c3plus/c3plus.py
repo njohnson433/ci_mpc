@@ -48,6 +48,10 @@ class C3Options:
     u_xy_max: float = 10.0
     u_z_max: float = 3.0
     ee_v_max: float = 0.14
+    face_slab: bool = False          # limit the pusher's tangential offset (relative to the object) at knots 1..N to the
+                                     # extent of the face its contact linearization was built on (2026-11-18, pinpush_1214:
+                                     # the frozen contact plane let the plan push the 10-20 mm pin faces past their ends)
+    face_slab_margin: float = 0.0    # shrink the face extent by this [m] at each end
     # workspace_limits x [0.23, 0.8], y [-0.507, 0.507], z [-0.04, 0.3] (dairlib frame, table at -0.029)
     # widened by workspace_margins 0.03, z shifted by +0.029 to our frame (table at 0); EE and object xyz
     ws_lo: np.ndarray = field(default_factory=lambda: np.array([0.20, -0.537, -0.041]))
@@ -73,8 +77,9 @@ class C3Plus:
     def __init__(self, opts: C3Options | None = None):
         self.o = opts or C3Options()
 
-    def solve(self, lcs: LCS, x0, Q, R, QN, xg):
-        """Q / R may be (N, nx, nx) / (N, nu, nu) stacks or single matrices; xg (nx,) or (N+1, nx)."""
+    def solve(self, lcs: LCS, x0, Q, R, QN, xg, slab=None):
+        """Q / R may be (N, nx, nx) / (N, nu, nu) stacks or single matrices; xg (nx,) or (N+1, nx).
+        slab: optional (a (nx,), lo, hi): lo <= a . x_k <= hi at knots 1..N (face_slab)."""
         t0 = time.perf_counter()
         o = self.o
         N, nx, nu = o.N, lcs.A.shape[0], NU
@@ -147,6 +152,14 @@ class C3Plus:
         bsel = np.where(np.isfinite(bl) | np.isfinite(bh))[0]
         rows.append(sp.csc_matrix((np.ones(len(bsel)), (np.arange(len(bsel)), bsel)), shape=(len(bsel), n)))
         lo.append(bl[bsel]); hi.append(bh[bsel])
+        if slab is not None:
+            a_s, lo_s, hi_s = slab
+            nzs = np.flatnonzero(a_s)
+            Sr = np.zeros((N, n))
+            for k in range(1, N + 1):
+                Sr[k - 1, xs(k).start + nzs] = a_s[nzs]
+            rows.append(sp.csc_matrix(Sr))
+            lo.append(np.full(N, lo_s)); hi.append(np.full(N, hi_s))
         Acon = sp.vstack(rows, format="csc")
         l_, u_ = np.concatenate(lo), np.concatenate(hi)
 
