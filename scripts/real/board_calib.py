@@ -285,50 +285,67 @@ def plan(board_xy, per_cam, table_z=0.0, margin=None, box=0.35, seed=0, cams=Non
         test_pts.append(ext @ Rb.T + [board_xy[0], board_xy[1], table_z])
     test_pts = np.vstack(test_pts)
     centre = np.array([board_xy[0], board_xy[1], table_z])
-    cand = {n: [] for n in names}
-    for z in (0.28, 0.33, 0.38, 0.43):
-        for dx in np.arange(-0.2, 0.201, 0.05):
-            for dy in np.arange(-0.2, 0.201, 0.05):
-                p = np.array([board_xy[0] + dx, board_xy[1] + dy, z])
-                if np.linalg.norm(p - P_HOME) > box or not (0.30 <= p[0] <= 0.65 and abs(p[1]) <= 0.25):
-                    continue
-                if np.hypot(p[0], p[1]) < 0.40 + 1.0 * (0.43 - z):  # low and close to the base folds the elbow
-                    continue  # (joint 4 within 0.07 rad of its limit at (0.32, -0.07, 0.28), plan_ik_check.py)
-                for ax in (-0.3, -0.15, 0, 0.15, 0.3):
-                    for ay in (-0.3, -0.15, 0, 0.15, 0.3):
-                        for az in (-0.6, -0.3, 0, 0.3, 0.6):
-                            R = cv2.Rodrigues(np.array([ax, ay, az], float))[0] @ R_HOME
-                            T_be = Tmat(R, p)
-                            for n in names:
-                                T_bc = T_be @ cams[n]
-                                if T_bc[2, 3] < table_z + 0.15:
-                                    continue
-                                Pc = tf(inv(T_bc), test_pts)
-                                if (Pc[:, 2] < 0.15).any():
-                                    continue
-                                u = Pc[:, :2] / Pc[:, 2:] * NOM_K[0, 0] + NOM_K[:2, 2]
-                                mx, my = margin * NOM_SIZE[0], margin * NOM_SIZE[1]
-                                if not ((u[:, 0] > mx) & (u[:, 0] < NOM_SIZE[0] - mx) & (u[:, 1] > my)
-                                        & (u[:, 1] < NOM_SIZE[1] - my)).all():
-                                    continue
-                                if masks and n in masks:  # board outline must not touch the static region
-                                    mk = masks[n]
-                                    poly = u[:4].round().astype(np.int32) if len(u) >= 4 else None
-                                    canvas = np.zeros(mk.shape, np.uint8)
-                                    for kk in range(0, len(u), 4):
-                                        cv2.fillConvexPoly(canvas, u[kk:kk + 4].round().astype(np.int32), 1)
-                                    if (canvas.astype(bool) & mk).any():
+
+    def search(margin, box, angs, ylim, ex):
+        cand = {n: [] for n in names}
+        for z in (0.28, 0.33, 0.38, 0.43):
+            for dx in np.arange(-0.2 - ex, 0.201 + ex, 0.05):
+                for dy in np.arange(-0.2 - ex, 0.201 + ex, 0.05):
+                    p = np.array([board_xy[0] + dx, board_xy[1] + dy, z])
+                    if np.linalg.norm(p - P_HOME) > box or not (0.30 <= p[0] <= 0.65 and abs(p[1]) <= ylim):
+                        continue
+                    if np.hypot(p[0], p[1]) < 0.40 + 1.0 * (0.43 - z):  # low and close to the base folds the elbow
+                        continue  # (joint 4 within 0.07 rad of its limit at (0.32, -0.07, 0.28), plan_ik_check.py)
+                    for ax in angs:
+                        for ay in angs:
+                            for az in (-0.6, -0.3, 0, 0.3, 0.6):
+                                R = cv2.Rodrigues(np.array([ax, ay, az], float))[0] @ R_HOME
+                                T_be = Tmat(R, p)
+                                for n in names:
+                                    T_bc = T_be @ cams[n]
+                                    if T_bc[2, 3] < table_z + 0.15:
                                         continue
-                                ray = centre - T_bc[:3, 3]
-                                dist = np.linalg.norm(ray)
-                                if not 0.25 <= dist <= 0.65 or -ray[2] / dist < np.cos(np.radians(50)):
-                                    continue
-                                cand[n].append((p, R, T_bc[:3, 3], T_bc[:3, 2]))
+                                    Pc = tf(inv(T_bc), test_pts)
+                                    if (Pc[:, 2] < 0.15).any():
+                                        continue
+                                    u = Pc[:, :2] / Pc[:, 2:] * NOM_K[0, 0] + NOM_K[:2, 2]
+                                    mx, my = margin * NOM_SIZE[0], margin * NOM_SIZE[1]
+                                    if not ((u[:, 0] > mx) & (u[:, 0] < NOM_SIZE[0] - mx) & (u[:, 1] > my)
+                                            & (u[:, 1] < NOM_SIZE[1] - my)).all():
+                                        continue
+                                    if masks and n in masks:  # board outline must not touch the static region
+                                        mk = masks[n]
+                                        canvas = np.zeros(mk.shape, np.uint8)
+                                        for kk in range(0, len(u), 4):
+                                            cv2.fillConvexPoly(canvas, u[kk:kk + 4].round().astype(np.int32), 1)
+                                        if (canvas.astype(bool) & mk).any():
+                                            continue
+                                    ray = centre - T_bc[:3, 3]
+                                    dist = np.linalg.norm(ray)
+                                    if not 0.25 <= dist <= 0.65 or -ray[2] / dist < np.cos(np.radians(50)):
+                                        continue
+                                    cand[n].append((p, R, T_bc[:3, 3], T_bc[:3, 2]))
+        return cand
+
+    # widen the search step by step when a camera has too few views (board far to one side, 2026-11-18: camera_1 had
+    # 1 / 6 candidates for a board at y +0.23 / +0.13); every plan still passes plan_ik_check (joint limits, clearance)
+    A0, A1 = (-0.3, -0.15, 0, 0.15, 0.3), (-0.45, -0.3, -0.15, 0, 0.15, 0.3, 0.45)
+    levels = [(margin, box, A0, 0.25, 0.0), (margin, box + 0.05, A1, 0.30, 0.05),
+              (0.6 * margin, box + 0.10, A1, 0.32, 0.10)]
+    for lv, prm in enumerate(levels):
+        cand = search(*prm)
+        short = {n: len(cand[n]) for n in names if len(cand[n]) < min(8, per_cam)}
+        if not short:
+            break
+        if lv + 1 < len(levels):
+            print(f"plan: too few views {short} (board at {board_xy}): widening the search (level {lv + 1})",
+                  file=sys.stderr)
     chosen = []
     for n in names:
         C = cand[n]
-        if len(C) < min(8, per_cam):
-            sys.exit(f"plan: only {len(C)} candidate poses for {n} (board at {board_xy})")
+        if len(C) < min(4, per_cam):  # after the widest search: fewer than 4 views is not worth a run
+            sys.exit(f"plan: only {len(C)} candidate poses for {n} (board at {board_xy}): move the board towards the "
+                     f"robot's centre line")
         k_cam = min(per_cam, len(C))
         if k_cam < per_cam:
             print(f"plan: {n}: only {len(C)} candidate poses, using all (wanted {per_cam})", file=sys.stderr)

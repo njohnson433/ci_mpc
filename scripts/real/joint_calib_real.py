@@ -230,15 +230,20 @@ def snap(name, sp):
     if not wait_fresh(t_req + 4.0):
         # 2026-11-17: the "silent stalls" were frames lost between driver and this subscriber (the Orbbec SDK kept
         # streaming at 15 fps): re-create the stale cameras' subscriptions once and wait again before aborting
-        bad = stale()
-        print(f"{name}: no frame from {bad} for 4 s: re-subscribing", flush=True)
-        for t_, (n, c) in zip(TOPICS, cams.items()):
-            if n in bad:
-                for s_ in c.get("subs", []):
-                    node.destroy_subscription(s_)
-                sub(t_, c)
-        if not wait_fresh(time.monotonic() + 8.0):
-            abort(f"{name}: no fresh frame from {stale()} (also after re-subscribing)")
+        # 2026-11-18: still happens with 64 MB socket buffers; recoveries took 4-11 s -> up to 3 re-subscribes, 30 s
+        for attempt in range(3):
+            bad = stale()
+            print(f"{name}: no frame from {bad} for {time.monotonic() - t_req:.0f} s: re-subscribing ({attempt + 1}/3)",
+                  flush=True)
+            for t_, (n, c) in zip(TOPICS, cams.items()):
+                if n in bad:
+                    for s_ in c.get("subs", []):
+                        node.destroy_subscription(s_)
+                    sub(t_, c)
+            if wait_fresh(time.monotonic() + 9.0):
+                break
+        else:
+            abort(f"{name}: no fresh frame from {stale()} (also after 3 re-subscribes, {time.monotonic() - t_req:.0f} s)")
         print(f"{name}: frames back after re-subscribing ({time.monotonic() - t_req:.1f} s)", flush=True)
     q = st["q"].copy()
     pe, Re = arm.fk(q)
