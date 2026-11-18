@@ -57,11 +57,20 @@ DECLUTTER_CP = {"position_only": True,
                 "q_position": (0.01, 0.01, 0.01, 0, 0, 0, 0, 200, 200, 120, 3, 3, 2, 0.005, 0.005, 0.005,
                                0.05, 0.05, 0.05)}
 DECLUTTER_N = 12
+# "phased" (user: like Push Anything - position cost first, pose cost at the end): the existing crossed switch, but at
+# 8 mm from the goal instead of 5 cm (a 3 cm declutter goal started inside 5 cm, i.e. in the pose phase); the pose
+# phase keeps the light tip-velocity / spin weights so the last mm are not blocked; yaw done at 0.35 rad
+DECLUTTER_PHASED_CP = {"position_only": False, "switch_dist": 0.008, "ang_tol": 0.35,
+                       "q_position": DECLUTTER_CP["q_position"],
+                       "q_pose": (0.01, 0.01, 0.01, 0.1, 0.1, 0.1, 0.1, 150, 150, 120, 3, 3, 2, 0.005, 0.005, 0.005,
+                                  0.05, 0.05, 0.05)}
 
 
 def apply_declutter_cost(a, over):
-    """--declutter-cost: DECLUTTER_CP (unless --set overrides a key) and N 12 (unless --N was given explicitly)."""
-    for k, v in DECLUTTER_CP.items():
+    """--declutter-cost [position|phased]: DECLUTTER_CP / DECLUTTER_PHASED_CP (unless --set overrides a key) and N 12
+    (unless --N was given explicitly)."""
+    preset = DECLUTTER_PHASED_CP if a.declutter_cost == "phased" else DECLUTTER_CP
+    for k, v in preset.items():
         over["cp"].setdefault(k, v)
     if a.N == 7:
         a.N = DECLUTTER_N
@@ -541,8 +550,9 @@ def main():
     ap.add_argument("--set", action="append", default=[], metavar="cp.KEY=VAL", help="as mujoco_push/run.py")
     ap.add_argument("--N", type=int, default=7)
     ap.add_argument("--admm", type=int, default=3)
-    ap.add_argument("--declutter-cost", action="store_true", help="position-only cost, no object-spin penalty, tip-velocity "
-                    "weight 3, N 12 (DECLUTTER_CP): grasp position matters, the pin's orientation does not")
+    ap.add_argument("--declutter-cost", nargs="?", const="position", default="", choices=["", "position", "phased"],
+                    help="position (DECLUTTER_CP): position-only, slight spin penalty, tip-velocity weight 3, N 12; phased "
+                    "(DECLUTTER_PHASED_CP): position phase until 8 mm from the goal, then a light pose phase")
     ap.add_argument("--g-scale", type=float, default=0.1)
     ap.add_argument("--samples", type=int, default=4)
     ap.add_argument("--seed", type=int, default=0)

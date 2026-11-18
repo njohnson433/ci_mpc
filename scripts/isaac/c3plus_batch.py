@@ -314,6 +314,8 @@ CONFIGS["PDG5"], CONFIG_ENV["PDG5"] = PDG + ["--admm", "5", "--set", "cp.eval_wo
 # q 3, N 12 - offline real pushes now beat no push by 11-19 % (pose cost: they lost by +109 %)
 CONFIGS["PDGc"], CONFIG_ENV["PDGc"] = PDG + ["--declutter-cost"], PIN_ENV
 CONFIGS["PDGc8"], CONFIG_ENV["PDGc8"] = PDG + ["--declutter-cost", "--admm", "8", "--set", "cp.eval_workers=2"], PIN_ENV
+# phased (user: position cost first, pose cost at the end, as Push Anything): switch at 8 mm instead of 5 cm
+CONFIGS["PDGcp"], CONFIG_ENV["PDGcp"] = PDG + ["--declutter-cost", "phased", "--set", "cp.ang_tol=0.35"], PIN_ENV
 CONFIGS["PDG8b"], CONFIG_ENV["PDG8b"] = PDG + ["--admm", "8", "--set", "cp.eval_workers=2",
                                               "--set", "cp.buffer_distance=0.010", "--set", "cp.sample_clearance=0.008"], PIN_ENV
 # both winners (Isaac clr06 11/16 vs base 8/16 on seeds 0-1; fake prog32 held-out 21/24)
