@@ -34,7 +34,7 @@ class Gripper:
     finger_t: float = 0.0152                  # finger thickness in the closing direction
     max_open: float = 0.080
     gap: float = 0.006                        # pre-grasp clearance between pad and pin face, per side
-    margin: float = 0.008                     # required free space around the finger footprints (perception error); 4 -> 8 mm (user, 2026-11-17: LCS held-out 6/6 vs 5/6)
+    margin: float = 0.012                     # required free space around the finger footprints (perception error); 4 -> 8 mm (user, 2026-11-17: LCS held-out 6/6 vs 5/6); 8 -> 12 mm (user, 2026-11-18: 'too slim' after pinpush_1150)
     slide: float = 0.004                      # grasp centre may move +-slide along the head
     shank_grasp: bool = False                 # user 2026-11-18: grip the square head only (was: shank as fallback)
 

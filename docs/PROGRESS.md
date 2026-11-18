@@ -5,6 +5,12 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-18 ~14:05 Grasp margin 8 -> 12 mm (user: "too slim")
+- declutter.Gripper.margin and push_c3plus_real --grasp-margin default 0.012. pinpush_1150 final scan: 6/6 at 8 mm ->
+  4/6 at 10 / 12 mm, 3/6 at 15 mm; plan_sequence at 12 mm: 1 more push (pin 1 -> (0.400, -0.106)) -> 6/6.
+- Scans in pinpush_1150 were only the initial one + the done-confirmation (no rescan between pushes). Scan-to-scan
+  repeatability of untouched pins 0.1-0.4 mm (no drift); tracked pushed pins 1.1-3.9 mm / 2.8-3.7 deg off the scan.
+
 ### 2026-11-18 ~13:55 **FIRST COMPLETE REAL DECLUTTER (pinpush_1150): 6 pins, 2 pushes, 2 scans -> all graspable (head only)**
 - scan 1 (6/6, 8/8 views) -> push 1: pin 3 3 cm, reached 13.2 s (4.9 mm), 3 repos, 0 keep-out holds -> pin_update: closest
   approach 17.8 mm, NO rescan -> push 2 (on the tracked list): pin 1 3 cm, reached 8.0 s (5.0 mm), 1 repos -> planner

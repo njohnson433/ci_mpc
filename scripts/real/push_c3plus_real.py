@@ -156,7 +156,7 @@ def parse_args():
                     "so contact keeps the track fresh instead of stale (c3push_1221: every touch triggered a retreat)")
     ap.add_argument("--tracker-stride", type=int, default=1, help="object_tracker stride (1 at zed_publisher decimate 2)")
     ap.add_argument("--box-hint", default="", help="x,y: pick the track nearest this if several are on the table")
-    ap.add_argument("--grasp-margin", type=float, default=0.008, help="declutter: free space required around the "
+    ap.add_argument("--grasp-margin", type=float, default=0.012, help="declutter: free space required around the "
                     "finger footprints for a pin to count as graspable [m] (perception error margin)")
     ap.add_argument("--no-pin-keepout", action="store_true", help="pin mode: do NOT treat the other (scanned / ZED) "
                     "pins as obstacles. Default: they are planner obstacle discs (sampler + LCS) and a set-point below "
