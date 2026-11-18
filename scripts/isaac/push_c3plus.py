@@ -58,6 +58,7 @@ def w_init(cfg):
     _C["aware"], _C["route_on"] = cfg.get("aware", False), cfg.get("route", False)
     _C["multi"], _C["geoms"], _C["n_ground"] = cfg.get("multi", 0), {}, pp.n_ground
     _C["table_z"] = cfg.get("table_z", 0.2)
+    _C["obs_r_min"] = cfg.get("obs_r_min", 0.012)   # obstacle disc inflation; real pins: 0.004 (true half-widths)
     _C["route_mode"] = cfg.get("route_mode", "pose")
     if _C["route_on"]:
         from ci_mpc_planner.c3plus.router import Router
@@ -92,7 +93,8 @@ def _clutter_update(x, clutter):
     from ci_mpc_planner.c3plus.lcs import obstacle_discs
     c = _C["ctrl"]
     if _C["aware"]:
-        c.set_obstacles([d for k, ox, oy, oyaw in clutter for d in obstacle_discs(make_object(k), ox, oy, oyaw)])
+        c.set_obstacles([d for k, ox, oy, oyaw in clutter
+                         for d in obstacle_discs(make_object(k), ox, oy, oyaw, r_min=_C["obs_r_min"])])
     if not _C["route_on"]:
         return
     pose = np.array([x[IPO][0], x[IPO][1], yaw_of(x[IQ])])

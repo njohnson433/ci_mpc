@@ -40,6 +40,7 @@ import argparse
 import ast
 import concurrent.futures as cf
 import json
+import math
 import multiprocessing as mp
 import os
 import subprocess
@@ -157,6 +158,10 @@ def parse_args():
     ap.add_argument("--box-hint", default="", help="x,y: pick the track nearest this if several are on the table")
     ap.add_argument("--grasp-margin", type=float, default=0.008, help="declutter: free space required around the "
                     "finger footprints for a pin to count as graspable [m] (perception error margin)")
+    ap.add_argument("--no-pin-keepout", action="store_true", help="pin mode: do NOT treat the other (scanned / ZED) "
+                    "pins as obstacles. Default: they are planner obstacle discs (sampler + LCS) and a set-point below "
+                    "table + 14 mm within ee_radius + 3 mm of one is held at table + 16 mm (pinpush_1114: a repositioning "
+                    "touch-down landed on a neighbour pin, 11 N down -> abort)")
     ap.add_argument("--declutter-select", choices=["score", "centroid", "hybrid"], default="score", help="declutter: next pin = "
                     "best-scoring push over all pins, or the ungraspable pin furthest from the cluster centroid")
     ap.add_argument("--keep-free", action="store_true", help="declutter: never pick a push that makes a graspable pin "
@@ -622,6 +627,7 @@ def main():
 
     pool = None
     out = dict(args=vars(a), planner_sets=sets, table_z=table_z, table=table, results=[], aborted=None, **zinfo)
+    outer = {}                                  # late-bound runner state for finish() (keep-out counter)
 
     def finish(code):
         if pool is not None:
@@ -631,6 +637,9 @@ def main():
             tracker.wait(5)
         except subprocess.TimeoutExpired:
             tracker.kill()
+        if "s" in outer and outer["s"].get("keepout"):
+            out["keepout_holds"] = outer["s"]["keepout"]
+            print(f"push_c3plus_real: pin keep-out held the tip up {outer['s']['keepout']} times", flush=True)
         json.dump(out, open(os.path.join(a.out, "summary.json"), "w"), indent=1, default=float)
         print(f"push_c3plus_real: wrote {os.path.join(a.out, 'summary.json')}", flush=True)
         node.destroy_node()
@@ -714,7 +723,21 @@ def main():
             return finish(rc_)
 
     # ---- set-point stream with clipping, rate limit, model-frame mapping; watchdog
-    s = {"sp": p_now.copy(), "t_pub": time.monotonic(), "lag_t": None, "watch": False, "aborting": False}
+    s = {"sp": p_now.copy(), "t_pub": time.monotonic(), "lag_t": None, "watch": False, "aborting": False, "keepout": 0}
+    outer["s"] = s
+    keep_polys = []
+    if a.object == "pin" and not a.no_pin_keepout and zinfo.get("others"):
+        from ci_mpc_planner import declutter as DC_
+        keep_polys = [poly for o_ in zinfo["others"] for poly in DC_.pin_polys(o_)]
+
+    def _poly_gap(pt, P):
+        """distance from point pt (xy) to convex polygon P (4 x 2); 0 inside."""
+        e = np.roll(P, -1, 0) - P
+        cr = e[:, 0] * (pt[1] - P[:, 1]) - e[:, 1] * (pt[0] - P[:, 0])
+        if np.all(cr >= 0) or np.all(cr <= 0):
+            return 0.0
+        tt = np.clip(((pt - P) * e).sum(1) / (e * e).sum(1), 0, 1)
+        return float(np.min(np.linalg.norm(P + tt[:, None] * e - pt, axis=1)))
     rec = []    # t, pusher true (3), set-point (3), plan target (3), f_ext (3), mode code
 
     def clip_sp(p):
@@ -725,6 +748,10 @@ def main():
         if r < reach[0] or r > reach[1]:
             q[:2] *= np.clip(r, *reach) / max(r, 1e-6)
         q[2] = max(q[2], table_z + a.z_floor)
+        if keep_polys and q[2] < table_z + 0.014 and \
+                min(_poly_gap(q[:2], P_) for P_ in keep_polys) < a.ee_radius + 0.003:
+            q[2] = table_z + 0.016                       # never bring the tip down onto / beside another pin
+            s["keepout"] += 1
         return q
 
     def check():
@@ -1006,8 +1033,18 @@ def main():
 
         # ---- planner (solver in a spawned process, as in Isaac)
         cfg = dict(object=a.object, mass=a.mass, mu_ee=a.mu_ee, mu_ground=a.mu_ground, ee_radius=a.ee_radius, N=a.N,
-                   admm=a.admm, samples=a.samples, seed=a.seed, g_scale=a.g_scale, over=over, aware=False, route=False,
-                   route_mode="pose", multi=0, table_z=table_z)
+                   admm=a.admm, samples=a.samples, seed=a.seed, g_scale=a.g_scale, over=over, aware=bool(keep_polys),
+                   route=False, route_mode="pose", multi=0, table_z=table_z, obs_r_min=0.004)
+        # the other pins (static, from the scan / ZED) as planner obstacles: sampler rejects touch-downs on them, the LCS
+        # sees them as fixed discs
+        if keep_polys and not any(v.startswith("cp.obstacle_clearance") for v in a.set):
+            over["cp"]["obstacle_clearance"] = 0.004     # 12 mm (+ disc inflation) blocked every side in a cluster
+        if keep_polys and not any(v.startswith("pp.n_obstacle") for v in a.set):
+            # neighbours only as a sampler keep-out (+ the set-point guard), NOT as fixed walls in the LCS: fake robot on
+            # the pinpush_1114 scan, pin 1: LCS walls -> TIMEOUT (27-34 repositions), sampler-only -> reached 23 s, 5 repos
+            over["pp"]["n_obstacle"] = 0
+        clutter = [dict(kind="pin", pos=[o_[0], o_[1], 0.0], quat_wxyz=[math.cos(o_[2] / 2), 0.0, 0.0, math.sin(o_[2] / 2)])
+                   for o_ in zinfo.get("others", [])] if keep_polys else None
         pool = cf.ProcessPoolExecutor(max_workers=1, mp_context=mp.get_context("spawn"), initializer=w_init,
                                       initargs=(cfg,))
         # the probe has been subscribed since start (a new PerceptionSource has no tracks yet: track age inf -> abort)
@@ -1128,7 +1165,7 @@ def main():
             # a held (stale-track) run must still reach its goal timeout: the timeout is evaluated on a solve result, and
             # with no solves while held a run hung until the batch job limit (ovn_b1 ON/s0, src-eb 2026-11-16)
             if fut is None and t >= next_solve and (not held or t - t_goal0 > a.timeout):
-                fut, fut_t = pool.submit(w_cycle, x, t, last_solve), t
+                fut, fut_t = pool.submit(w_cycle, x, t, last_solve, None, clutter), t
                 next_solve = t + a.period
             if t >= next_pub:
                 p, v = interp(cmd, t)

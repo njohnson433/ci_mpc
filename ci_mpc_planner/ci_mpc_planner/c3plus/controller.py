@@ -65,6 +65,7 @@ class ControllerParams:
     eval_workers: int = 0
     buffer_distance: float = 0.035
     sample_clearance: float = 0.027
+    obstacle_clearance: float = -1.0     # pusher samples vs obstacle discs; < 0 = sample_clearance (pins: 0.004, pinpush_1114)
     face_margin: float = 0.0             # keep samples this far from a face's ends (0 = dairlib: whole face)
     z_push: float = 0.031                # z_height 0.002 in dairlib's frame (table top at -0.029) -> 31 mm here
     ee_goal_z_offset: float = 0.06       # ee_target_z_offset_above_object
@@ -414,7 +415,7 @@ class SamplingC3:
                 dist, _, _ = g.nearest_to_sphere(pw, quat_to_mat(x[sq] / np.linalg.norm(x[sq])), x[sp_])
                 if dist <= cp.sample_clearance:
                     return False
-        r_e = self.pp.ee_radius + cp.sample_clearance
+        r_e = self.pp.ee_radius + (cp.obstacle_clearance if cp.obstacle_clearance >= 0 else cp.sample_clearance)
         if any(np.linalg.norm(pw[:2] - c) <= r + r_e for c, r in self.obstacles):
             return False                                  # pusher sample inside a clutter item
         rr = np.linalg.norm(pw[:2])

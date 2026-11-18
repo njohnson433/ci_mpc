@@ -5,6 +5,21 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-18 ~12:40 First real declutter on the scan loop (pinpush_1114): scan perfect, push aborted on a neighbour pin
+- scan_1: 6/6 pins in 8/8 wrist views, 1.7-2.4 mm, solve 40 s. Planner: pin 1 -> 5 cm (head-only grasps). Wrist tracker
+  locked 1.4 mm from the scan pin.
+- Push 1 ABORTED after 25 s: a repositioning touch-down landed ON pin 3 (11 N down). The pin had drifted +x towards pin 3
+  (C3+ knew only the target). The steady 2-3 N f_ext z is an offset (also in the air: the tool is not in the EE load),
+  not table drag. User: "bumpy ride" = push phase j4 hf tau_d rms 0.4-0.6 Nm, p99 3 Nm (scan moves 0.06-0.09; 11-17 pin
+  pushes 0.36 / p99 1.7): 4 lift-and-drop repositions in 25 s.
+- Fix: neighbours (scan pins) as planner obstacle discs at their TRUE size (obs_r_min 0.004, cp.obstacle_clearance
+  0.004) for the SAMPLER only (pp.n_obstacle 0) + a set-point guard (tip below table+14 mm within ee_r+3 mm of a
+  neighbour -> held at table+16 mm, counted). Fake robot, pinpush_1114 scan, pin 1, one seed each unless noted:
+  LCS walls with inflated discs: TIMEOUT 51 mm, 34 repos; true-size discs + LCS walls: TIMEOUT 32 mm, 27 repos;
+  **sampler-only: reached 3/3 seeds (23 / 20 / 115 s, 4-29 repos)**; sampler-only + max-speed 0.06: reached 117 s,
+  28 repos (slower speed did not help -> kept 0.10). Shared defaults unchanged (obstacle_clearance -1 = sample_clearance,
+  Isaac obs_r_min 0.012).
+
 ### 2026-11-18 ~12:00 Real declutter run stopped at 0 pushes: the ZED missed 2 of 6 touching pins -> new wrist pin perception
 - pinpush_1042 (tool_1037 recalibrated tool, 6 touching pins): `DECLUTTER DONE: every pin graspable after 0 pushes`. The
   ZED (now ~1.3 m away, 0.7 px/mm) found 4 of 6 (pin vs dark IoU 0.47 vs 0.84 on zed_snap_1055), so the finger
