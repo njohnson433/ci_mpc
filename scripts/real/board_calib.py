@@ -18,7 +18,7 @@ Numbers (what the push needs, entry 2026-10-30 14:35: ZED-vs-wrist relative bias
     measured (the ZED pose is fitted to that same board), only the in-sample residual is printed.
 Board: 9 x 12 squares of 30 mm = 8 x 11 inner corners (the 10-29 board). Corner order is made unique (dark cell
 first): the ZED sees the board from the opposite side, where the detector may number the corners from the other end.
-CALIB_BOARD=charuco: the 9 x 13 ChArUco board (wrist hand-eye only; see BOARD below).
+CALIB_BOARD=charuco: the rigid 11 x 8 ChArUco board (30 mm); charuco_a4: the paper one (see BOARD below).
 
   board_calib.py --plan [--board-xy 0.5,0] [--per-cam 12] > plan.json   wrist set-points (nominal mount geometry)
   board_calib.py RUN [RUN2 ...] [--out DIR]                               solve; RUN = <boardcal dir>/handeye
@@ -39,16 +39,21 @@ from scipy.optimize import least_squares
 HERE = os.path.dirname(os.path.abspath(__file__))
 MOUNT_CFG = os.path.join(HERE, "..", "..", "ci_mpc_perception", "config", "wrist_mount_2x_gemini_sim.yaml")
 # Board (CALIB_BOARD env): "checker" (default): the 10-29 board, 9 x 12 squares of 30 mm = 8 x 11 inner corners.
-# "charuco": 9 x 13 squares of 20 mm (9 along the board x = squaresX; checked on the real board 11-18), 15 mm markers, DICT_5X5_100 (CHARUCO="9x13,0.020,0.015,DICT_5X5_100"
-# overrides) = 8 x 12 inner corners with unique ids: partial wrist views count, no orientation ambiguity.
-# Use ChArUco for the WRIST hand-eye only, not for the ZED: from the ZED (~1 m, ~30 deg elevation) the markers sit
-# ~1 px from each corner and pull the refinement: synthetic ZED corners 0.3-0.5 px mean / 2 px max vs 0.1 px for the
-# checker on the same geometry (selftest: hold-out bias 1.1 mm vs 0.2 mm, 2026-11-18).
+# "charuco": the rigid 11 x 8 ChArUco board, 30 mm squares, 22 mm markers (21.8 mm measured), DICT_4X4_50, legacy
+#   (pre-OpenCV-4.6) pattern = 10 x 7 inner corners with unique ids. ZED HD2K frame of it (2026-11-18): 70/70 corners,
+#   frame-to-frame noise 0.04 px, 0.37 px rms after averaging (= 0.17 mm on the board; per-corner print / detection
+#   scatter, bend < 0.25 mm); a 2x downsampled copy (~HD720): 0.43 px = 0.4 mm -> capture the ZED at HD2K.
+# "charuco_a4": the paper 9 x 13 board, 20 mm squares, 15 mm markers, DICT_5X5_100 (squaresX = 9). Paper print, not
+#   flat (ZED: 1.1 px rms, 3.7 px at one end) and its markers sit 2.5 mm from the corners: wrist use only, if at all.
+# CHARUCO="SXxSY,square,marker,DICT[,legacy]" overrides the preset.
 BOARD = os.environ.get("CALIB_BOARD", "checker")
-if BOARD == "charuco":
-    _c = os.environ.get("CHARUCO", "9x13,0.020,0.015,DICT_5X5_100").split(",")
+_PRESETS = {"charuco": "11x8,0.030,0.022,DICT_4X4_50,legacy", "charuco_a4": "9x13,0.020,0.015,DICT_5X5_100"}
+if BOARD in _PRESETS:
+    _c = os.environ.get("CHARUCO", _PRESETS[BOARD]).split(",")
     CH_SQUARES = tuple(int(v) for v in _c[0].split("x"))
     SQ, CH_MARKER, CH_DICT = float(_c[1]), float(_c[2]), _c[3]
+    CH_LEGACY = len(_c) > 4 and _c[4] == "legacy" or bool(os.environ.get("CHARUCO_LEGACY"))
+    BOARD = "charuco"
     COLS, ROWS = CH_SQUARES[0] - 1, CH_SQUARES[1] - 1
     MIN_CORNERS = int(os.environ.get("CHARUCO_MIN_CORNERS", "12"))  # and >= 3 distinct rows and columns
 elif BOARD == "checker":
@@ -148,7 +153,7 @@ def charuco_board():
     if not _CH:
         d = cv2.aruco.getPredefinedDictionary(getattr(cv2.aruco, CH_DICT))
         b = cv2.aruco.CharucoBoard(CH_SQUARES, SQ, CH_MARKER, d)
-        if os.environ.get("CHARUCO_LEGACY"):  # boards printed with OpenCV < 4.6 (differs only for an even row count)
+        if CH_LEGACY:  # boards generated with OpenCV < 4.6 (differs only for an even row count)
             b.setLegacyPattern(True)
         P = np.asarray(b.getChessboardCorners(), float) - [SQ, SQ, 0]
         assert np.abs(P - OBJ).max() < 1e-6, "ChArUco corner numbering != board_points()"
@@ -188,19 +193,23 @@ def detect(img):
         u[ids] = best[0]
         # re-refine every corner on the original image: OpenCV 4.12's CharucoDetector output is offset by ~+0.5 px in
         # x and y (synthetic boards, 2026-11-18: bias 0.47-0.50 px, after this 0.00-0.02 px, mean error 0.02-0.16 px).
-        # Half-window ~0.1 square: stays clear of the markers (2.5 mm = 1/8 square from each corner).
+        # Half-window 1.0 x the marker-to-corner gap (0.6-1.2 tie on real ZED frames, 1.5+ worse; synthetic: <= 1.0) along the shorter-looking square side: clear of the markers.
         g = u.reshape(ROWS, COLS, 2)
-        d = np.r_[np.linalg.norm(np.diff(g, axis=1), axis=2).ravel(), np.linalg.norm(np.diff(g, axis=0), axis=2).ravel()]
-        sq = float(np.nanmedian(d)) if np.isfinite(d).any() else 20.0
-        w = max(2, int(round(0.1 * sq)))
+        # square size along the more foreshortened board axis (the markers are closest to the corners there)
+        dd = [np.linalg.norm(np.diff(g, axis=ax), axis=2) for ax in (0, 1)]
+        dd = [np.nanmedian(x) for x in dd if np.isfinite(x).any()]
+        sq = float(min(dd)) if dd else 20.0
+        margin = (SQ - CH_MARKER) / 2 / SQ  # marker-to-corner gap as a fraction of the square
+        w = max(2, int(round(float(os.environ.get("CHARUCO_WIN", "1.0")) * margin * sq)))
         m = ~np.isnan(u[:, 0])
         r = cv2.cornerSubPix(img, u[m].astype(np.float32).reshape(-1, 1, 2), (w, w), (-1, -1),
                              (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 50, 0.001)).reshape(-1, 2)
         moved = np.linalg.norm(r - u[m], axis=1)
-        rr = u[m].copy()
-        ok_ = moved < 1.5  # the refinement ran off (blur / glare): keep the detector's corner
-        rr[ok_] = r[ok_]
+        rr = r.astype(np.float64)
+        rr[moved >= 1.5] = np.nan  # refinement ran off: a mis-interpolated corner (real ZED frame 11-18: 5 px off)
         u[m] = rr
+        if n_seen(u) < MIN_CORNERS:
+            return None
         return u
     ok, c = cv2.findChessboardCornersSB(img, (COLS, ROWS), flags=cv2.CALIB_CB_EXHAUSTIVE | cv2.CALIB_CB_ACCURACY)
     if not ok:
@@ -447,6 +456,14 @@ def zed_from_corners(K, us, calib, d=""):
         warnings.simplefilter("ignore", RuntimeWarning)
         U = np.nanmean([u for u, k in zip(us, keep) if k], 0)
     ok, rv, tv = pnp(U, K, None, flags=cv2.SOLVEPNP_ITERATIVE)
+    if BOARD == "charuco":  # a mis-interpolated ChArUco corner (5 px on a real ZED frame, 11-18): drop it
+        rep = np.linalg.norm(cv2.projectPoints(OBJ, rv, tv, K, None)[0].reshape(-1, 2) - U, axis=1)
+        bad = rep > max(1.5, 5 * np.nanmedian(rep))
+        if bad.any():
+            print(f"ZED: {int(bad.sum())} corner(s) off by > 1.5 px dropped")
+            U = U.copy()
+            U[bad] = np.nan
+            ok, rv, tv = pnp(U, K, None, flags=cv2.SOLVEPNP_ITERATIVE)
     T = Tmat(cv2.Rodrigues(rv)[0], tv)
     rep = cv2.projectPoints(OBJ, rv, tv, K, None)[0].reshape(-1, 2) - U
     print(f"ZED: {keep.sum()}/{len(us)} frames used, per-frame board centre std "
@@ -780,7 +797,7 @@ def selftest():
             print("selftest: board not detected in a synthetic image")
             return 1
         truth = cv2.projectPoints(OBJ, cv2.Rodrigues(T_cb[:3, :3])[0], T_cb[:3, 3], K, None)[0].reshape(-1, 2)
-        errs.append(np.abs(u - truth).max())
+        errs.append(np.nanmax(np.abs(u - truth)))
     print(f"detection order from both sides: max corner error {max(errs):.3f} px (180-deg flip would be ~hundreds)")
     ok &= max(errs) < 1.0
     # 2. full chain: 2 placements, planned wrist poses, rendered images, ZED from the sim config's eye / target
