@@ -1328,7 +1328,9 @@ def step_pinsee():
         print(f"  {n}: captured", flush=True)
     retreat_home()
     json.dump(dict(cluster=cl, zed_img=zimg_path, shots=shots), open(os.path.join(d, "shots.json"), "w"), indent=1)
-    pinsee_solve(d)
+    # SAM (GPU) + fitting run AFTER the robot is off (session script: pinsee_solve after cleanup, like zedsolve)
+    print(f"pinsee: {len(shots)} wrist images + ZED {os.path.basename(zimg_path)} -> {d}/shots.json (solve after the "
+          f"robot session)", flush=True)
 
 
 def pinsee_solve(d):

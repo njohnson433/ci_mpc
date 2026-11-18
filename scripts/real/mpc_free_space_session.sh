@@ -57,6 +57,8 @@
 #             tipcal   wrist-camera tool calibration at home (axis, lateral offset, radius; length = lower bound)
 #             zedtip   3 spots x 2 hand yaws in front of the ZED, tip 6 cm up, then raised 8 cm; solved after the session
 #             pinscan  ZED pin detection, hand over the cluster (tip 5 cm up), wrist depth fit, ZED vs wrist per pin
+#             pinsee   ZED coarse cluster -> 4 wrist scan poses, tool beside the cluster (tip 10 cm up) -> colour images;
+#                      after the robot is off: SAM 2 + CAD fit + fusion -> <run>/pinsee/pins.json (fit_*.png overlays)
 #           Check the plan first, no robot:  python3 scripts/real/tool_session_real.py zedtip pinscan --out /tmp/x --dry-run
 #   pinpush C3+ push of ONE pin with the held screwdriver (gripper NOT commanded): pin_tracker (wrist colour) +
 #           push_c3plus_real.py --object pin with the fake-tested defaults (10 cm/s, z_push 8 mm = tip ~5 mm, Q x100).
@@ -385,6 +387,10 @@ if [ "$PRESET" = tool ]; then  # pin sorting session 1 (tool_session_real.py): g
   if echo " $* " | grep -qE " zedtip | zedcheck "; then
     cleanup   # robot off before the offline solve
     python3 -u "$HERE/tool_session_real.py" zedsolve --out "$D" 2>&1 | tee -i "$LOG/tool_zedsolve.out"
+  fi
+  if echo " $* " | grep -qE " pinsee " && [ -f "$D/pinsee/shots.json" ]; then
+    cleanup   # robot off before SAM (GPU) + the pin fit
+    python3 -u "$HERE/tool_session_real.py" pinsee_solve --out "$D" 2>&1 | tee -i "$LOG/tool_pinsee.out"
   fi
   exit
 fi
