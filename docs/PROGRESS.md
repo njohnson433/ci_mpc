@@ -5,6 +5,17 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-18 ~16:30 pinpush_1304: abort on the pin's top edge (guard ended too early); runner hang fixed properly
+- Push 1 (pin 6, 3 cm, admm 8 / buffer 10 / clearance 8): repositioning parked the tip ~5 mm from the pin at 19 mm; the C3
+  phase descended AND closed in; at tip bottom 8.6 mm (< 10 mm top) the descend-first guard switched off (it was "tip
+  above the pin top - 1 mm"), the last 3 mm sideways landed on the head edge, -8.7 N -> abort. Tracking was stable (pin
+  379 +- 0.5 mm, age < 0.07 s): guard logic, not perception; the closer touch-downs (buffer 10) left only ~5 mm.
+  -> guard now active until the tip is within 1.5 mm of push height.
+- Hang: killing only the solver process left its eval workers (grandchildren) alive -> kill the whole /proc tree below
+  each solver process. Fake: both runs exited by themselves, no processes left.
+- Fake, pin 6 scenario, admm 8 + buffer 10 / clr 8 + workers 4 + new guard: reached 117.9 s (4.7 mm) / TIMEOUT 14.9 mm,
+  30 repositions each, guard holds 3067 / 3445 (~15 s of each run). Slow: next lever = why so many repositions.
+
 ### 2026-11-18 ~16:05 First real run with converged C3 (pinpush_1254: --admm 8, buffer 10 / clearance 8, eval_workers 4)
 - ADMM violation median 2.1 (p90 3.5; admm 3 runs ~50), cycle 83 ms. The pin now MOVES (6.6 cm total, was ~2 cm in
   1214) but drifted sideways: x toward the goal (380 -> 356 mm, goal 352), y 6 cm off (-67 -> -128, goal -74), yaw

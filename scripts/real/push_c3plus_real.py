@@ -43,6 +43,7 @@ import json
 import math
 import multiprocessing as mp
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -249,6 +250,26 @@ def parse_args():
     ap.add_argument("--z-floor", type=float, default=0.012, help="pusher centre at least this above the table [m]")
     ap.add_argument("--reach", default="0.25,0.80", help="pusher xy radius limits from the base axis [m]")
     return ap.parse_args()
+
+
+def _descendants(pid):
+    """All descendant PIDs of pid (from /proc), deepest first."""
+    kids = {}
+    for d in os.listdir("/proc"):
+        if not d.isdigit():
+            continue
+        try:
+            ppid = int(open(f"/proc/{d}/stat").read().rsplit(")", 1)[1].split()[1])
+        except (OSError, IndexError, ValueError):
+            continue
+        kids.setdefault(ppid, []).append(int(d))
+    out, stack = [], [pid]
+    while stack:
+        p_ = stack.pop()
+        for c_ in kids.get(p_, []):
+            out.append(c_)
+            stack.append(c_)
+    return out[::-1]
 
 
 def main():
@@ -649,16 +670,23 @@ def main():
             # pinpush_1254: with cp.eval_workers the solver process owns a nested worker pool that never exits, a
             # waiting shutdown hung the runner after the push (user had to Ctrl-C): do not wait, terminate the workers
             procs = list(getattr(pool, "_processes", {}).values())
+            # pinpush_1304: killing only the solver process left ITS eval workers (grandchildren) alive and the exit
+            # still hung -> kill the whole tree below each solver process first (children before parents)
+            tree = []
+            for pr_ in procs:
+                tree += _descendants(pr_.pid)
+            for pid_ in tree:
+                try:
+                    os.kill(pid_, signal.SIGKILL)
+                except OSError:
+                    pass
             pool.shutdown(wait=False, cancel_futures=True)
             for pr_ in procs:
                 try:
-                    pr_.terminate()
+                    pr_.kill()
                 except Exception:                                  # noqa: BLE001
                     pass
-            for pr_ in procs:
                 pr_.join(2.0)
-                if pr_.is_alive():
-                    pr_.kill()
         tracker.terminate()
         try:
             tracker.wait(5)
@@ -867,7 +895,9 @@ def main():
             # height and the whole pin outline (head + shank) at the current estimate.
             bxy_, byaw_ = s["box"]
             polys_t = keep_tgt((bxy_[0], bxy_[1], byaw_))
-            tip_above = ee()[0][2] - a.ee_radius > table_z + H - 0.001
+            # active until the tip is (nearly) AT push height, not just below the pin top: pinpush_1304 came down with
+            # the tip bottom at 8.6 mm (< 10 mm top, guard off) while still closing the last 3 mm -> landed on the edge
+            tip_above = ee()[0][2] > table_z + z_push + 0.0015
             g_new = min(_poly_gap(s["sp"][:2] + step[:2], P_) for P_ in polys_t)
             if tip_above and g_new < a.ee_radius + 0.002:
                 g_cur = min(_poly_gap(s["sp"][:2], P_) for P_ in polys_t)
