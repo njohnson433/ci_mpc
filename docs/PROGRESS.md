@@ -39,6 +39,21 @@ Read this before starting work (and before re-investigating something "new").
 - Questions for the morning: does admm 8 alone (PDG8) fix the repositioning in sim? Which rung helps / hurts? Then:
   replace heuristics by planner changes where the ladder says so (user: "a lot of heuristics").
 
+### 2026-11-18 ~18:00 Why converged C3 does not commit to contact (offline probes, pin from contact / gap, 3 cm sideways goal)
+- Ruled out: (a) no gradient from a gap: converged C3 (admm 20) still moves the tip 13 mm in from a 15 mm gap;
+  (b) rotation from pushing ahead of the COM: contact x -3..+12 mm along the pin gives the same 2.3 mm (admm 8) / 0 mm
+  (admm 20), yaw ~1 deg; (c) the support model (pin parts: only the HEAD has support=True; best / corners / all);
+  (d) ADMM cold start: warm start (new optional C3Plus.solve(warm=...)) and seeding an explicit pusher force up to 0.1 N
+  -> still 0 mm, the solve lowers the seeded force to ~0.05 N; (e) projection weights u_lam 500 -> 0.5: admm 20 still 0.
+- Established: the exact LCS CAN push the pin (constant 0.08 N push: 8.5 mm in 0.5 s, i.e. the model is not the blocker);
+  converged C3 keeps the pusher force below mu m g = 0.10 N (pin static); admm 3 "moves" the pin with phantom ground
+  forces (pusher force only 0.002-0.004 N).
+- Hypothesis consistent with all of it: the static-friction DEAD ZONE. Below 0.10 N nothing moves (zero benefit, only
+  cost), so a local solve never climbs over the threshold; the loose ADMM smooths the dead zone (relaxed ground friction)
+  = the slope that finds contact AND the phantom motion. Direct test next: the QP with the mode fixed (pusher in contact,
+  pin sliding) vs "no push" cost. Candidate fix: two-stage solve (loose rounds to discover the mode, then fix the mode
+  and solve exactly).
+
 ### 2026-11-18 ~16:30 pinpush_1304: abort on the pin's top edge (guard ended too early); runner hang fixed properly
 - Push 1 (pin 6, 3 cm, admm 8 / buffer 10 / clearance 8): repositioning parked the tip ~5 mm from the pin at 19 mm; the C3
   phase descended AND closed in; at tip bottom 8.6 mm (< 10 mm top) the descend-first guard switched off (it was "tip

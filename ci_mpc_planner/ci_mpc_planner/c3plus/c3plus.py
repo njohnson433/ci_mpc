@@ -77,7 +77,7 @@ class C3Plus:
     def __init__(self, opts: C3Options | None = None):
         self.o = opts or C3Options()
 
-    def solve(self, lcs: LCS, x0, Q, R, QN, xg, slab=None):
+    def solve(self, lcs: LCS, x0, Q, R, QN, xg, slab=None, warm=None):
         """Q / R may be (N, nx, nx) / (N, nu, nu) stacks or single matrices; xg (nx,) or (N+1, nx).
         slab: optional (a (nx,), lo, hi): lo <= a . x_k <= hi at knots 1..N (face_slab)."""
         t0 = time.perf_counter()
@@ -186,6 +186,8 @@ class C3Plus:
         nc = len(cons)
         delta = np.zeros(nc)
         w = np.zeros(nc)
+        if warm is not None and len(warm[0]) == nc:          # warm start (dairlib C3 warm_start): previous delta / w
+            delta, w = np.array(warm[0], float), np.array(warm[1], float)
         viol = []
         dec_contact, dec_k0 = [], []      # per round: share of knots / knot 0 projected to pusher contact (lam > 0)
         pidx = list(o.final_idx)
@@ -237,6 +239,7 @@ class C3Plus:
         x_full_N = lcs.A @ X[N - 1] + lcs.B @ u_full[N - 1] + lcs.D @ lam_full[N - 1] + lcs.d
         X_full = np.vstack([X[:N], x_full_N])
         return {"ok": ok, "X": X, "U": U, "Lam": Lam, "Eta": Eta, "cost": float(cost), "viol": viol,
+                "warm": (delta.copy(), w.copy()),
                 "X_full": X_full, "U_full": u_full, "Lam_full": lam_full,
                 "comp": float(np.abs(Lam / s * Eta).max()), "scale": s, "time": t,
                 "dec_contact": dec_contact, "dec_k0": dec_k0}
