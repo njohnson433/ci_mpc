@@ -5,6 +5,27 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-18 ~10:05 Full wrist + ZED re-calibration with the rigid ChArUco board; ZED was moved overnight (src-59)
+- **Result:** hand-eye + joint offsets refit on 3 ChArUco placements (zedcal_0934 / 0948 / 0953, both Geminis):
+  held-out camera_1 vs camera_2 **0.45 / 0.37 / 0.53 mm** (gate 1.5; with the old hand-eye 2.2-3.8 mm), held-out
+  scatter 0.6-0.8 mm (camera_2 1.6 mm on 0953). Saved to `wrist_gemini_handeye.yaml` (cameras moved 1.2 / 1.4 mm,
+  0.6 deg; joint offsets changed <= 2.8 mrad). ZED pose on 0934 + 0953 with it: hold-out in-plane bias **0.54 / 0.33 mm**
+  (yesterday 1.5-2.9), reprojection 0.67 px -> `push_cams_real.yaml`. Yesterday's ZED pose was 24 cm off over the push
+  area (zedcal_0908 at 09:08 had already seen the board 17 cm above the table with it): **the ZED was moved overnight**.
+- **Board:** rigid 11 x 8 ChArUco, 30 mm squares, 22 mm markers (21.8 measured), DICT_4X4_50, legacy pattern
+  (`CALIB_BOARD=charuco`, board_calib.py presets; 75e902b / 6fdb04c / adb173b). Wrist images with the board 11-16 / 18
+  per camera (checker: 6-10 / 10); per-image PnP 0.17-0.34 px, partial views count. The paper 9x13 20 mm board
+  (`charuco_a4`) is not flat (1.1 px, 3.7 px at one end) -> not used.
+- **ZED + ChArUco at HD720 is marginal:** 22-52 of 70 corners, and 0 in one placement (yaw -44 deg, zedcal_0939 /
+  0948: markers ~1.5 px per cell). The ZED pose above uses the 2 placements it could read. For more ZED placements use
+  the checker (default board) with the new hand-eye.
+- **OpenCV 4.12 CharucoDetector corners are offset ~+0.5 px in x and y** (synthetic: 0.47-0.50 px bias; real ZED frames:
+  refinement moves every corner ~0.7 px); board_calib re-refines with cornerSubPix (window = marker-to-corner gap).
+- **Frame drops were DDS socket buffers:** the Orbbec SDK streamed 15 fps throughout every "no frame" stall (SDK log),
+  no USB errors. `net.core.rmem_max/rmem_default` were 1 MB vs 3 MB colour frames x 2 synced cameras. Raised to 64 MB
+  (`sudo sysctl -w net.core.rmem_max=67108864 net.core.rmem_default=67108864`, **not persistent: redo after a
+  reboot** or add to /etc/sysctl.d). After: 0 and 2 re-subscribes per run (before: run aborted at pose 9).
+
 ### 2026-11-18 ~03:15 Isaac declutter, 3 runs per scene: progress_loops 32 better (the 48 "win" was noise)
 | config (3 runs x 7 scenes) | all graspable | pushes med | pushes reaching own goal | sim s med | graspable at end |
 |---|---|---|---|---|---|
