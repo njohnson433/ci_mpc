@@ -5,6 +5,23 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-18 ~16:40 pin_tune at admm 8: the admm-3 tuning does NOT carry over; retune started (src-e2)
+- Same 96 held-out seeds, planner admm 8 (code at ~13:45):
+  | config      | CVaR25 | mean  | reached (admm 3 -> 8) |
+  | V6          | 244.5  | 137.7 | 39 -> 22/96 |
+  | cma_mean    | 162.1  | 110.3 | 54 -> 16/96 |
+  | cma_best    | 171.2  | 118.1 | 49 -> 12/96 |
+  | V6 + real 1254 (buffer 10 / clearance 8 / loops 32) | 239.9 | 137.6 | 23/96 |
+  cma_mean keeps the best CVaR but reaches the goal least often: the 13:45 tuning fitted admm-3 behaviour. Median final
+  error V6 8.6 -> 34.1 mm, cma_mean 4.6 -> 20.7 mm.
+- Paired check on the current code (b8af04c, V6, 8 held-out seeds, scratch diag): admm 8 is in contact with the pin
+  1.5-18x longer than admm 3 (e.g. 1054 vs 58 plant steps) but ends further off on 5/8 seeds; reached 1/8 vs 2/8. Same
+  symptom as real pinpush_1254 (pin now moves, drifts sideways, many repositions): the cheap sim reproduces the real
+  admm-8 behaviour, so push ACCURACY, not phantom propulsion, is now the bottleneck in sim too.
+- Retune: `pin_tune.py --admm 8 --gens 20 --lam 10 --eps 16 --workers 6` (nice 19, beside the Isaac ladder) ->
+  ~/ci_mpc_runs/pin_tune_a8. Caveat: the planner is still changing (switch_frac / warm start commits 14:38-14:57); the
+  run uses the code as imported at start (b8af04c).
+
 ### 2026-11-18 ~13:45 pin_tune CMA-ES done: tuned C3+ beats V6 on 96 held-out episodes, but tuned at admm 3 (src-e2)
 - 30 generations x 12 configs x 24 domain-randomised QSPin episodes (plant c_scale 0.5-3, mu_push, tracker rate /
   latency 30-150 ms / noise, tool offset +-2 mm), score CVaR25 + 0.2 mean. sigma 0.19 -> 0.08.
