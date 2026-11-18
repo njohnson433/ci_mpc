@@ -306,6 +306,12 @@ for _name, _extra in LADDER:
     CONFIGS["PD" + _name], CONFIG_ENV["PD" + _name] = list(_acc), PIN_ENV
 # the root-cause lever alone on top of the current rules (is admm 8 the main effect, or the obstacles / head samples?)
 CONFIGS["PDG8"], CONFIG_ENV["PDG8"] = PDG + ["--admm", "8", "--set", "cp.eval_workers=2"], PIN_ENV
+# after the PDGhk8b smoke (scene 7: 0/8 pushes reached, viol 2.2, 16 repos/push - converged C3 no longer commits to
+# contact): the middle ground (offline replay admm 5-6: 8-17 % phantom plans, real-contact travel 2.5-8.4 mm) and admm 8
+# with the closer touch-downs only (is the buffer what lets converged C3 reach contact?)
+CONFIGS["PDG5"], CONFIG_ENV["PDG5"] = PDG + ["--admm", "5", "--set", "cp.eval_workers=2"], PIN_ENV
+CONFIGS["PDG8b"], CONFIG_ENV["PDG8b"] = PDG + ["--admm", "8", "--set", "cp.eval_workers=2",
+                                              "--set", "cp.buffer_distance=0.010", "--set", "cp.sample_clearance=0.008"], PIN_ENV
 # both winners (Isaac clr06 11/16 vs base 8/16 on seeds 0-1; fake prog32 held-out 21/24)
 CONFIGS["P+pin_clr06_prog32"], CONFIG_ENV["P+pin_clr06_prog32"] = \
     PIN + ["--set", "cp.sample_clearance=0.006", "--set", "cp.progress_loops=32"], PIN_ENV
