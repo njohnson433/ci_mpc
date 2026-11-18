@@ -66,6 +66,8 @@
 #           Any pin position: --pin-hint auto = the ZED finds the pins, the declutter planner picks pin + goal (or, with
 #           --goal-rel, the most isolated pin); the arm goes 6 cm over it for the wrist tracker, then C3+ pushes.
 #           A rough --pin-hint x,y is snapped to the nearest ZED pin (<= 4 cm).
+#           Declutter loop (--pin-hint auto, no goal): before every push a wrist scan (tool pinsee) gives the pins;
+#           grasps on the square head only; stops when all are graspable, a scan is not trusted, or PIN_LOOP pushes.
 #   e.g. mpc_free_space_session.sh all --step 0.08 --path-speed 0.08
 #        mpc_free_space_session.sh armid --axes x,z --freqs 0.5,2
 #        mpc_free_space_session.sh armid --chirp-axes z   (+ a 2-6 Hz z chirp, 10 s; arm_model_fit.py scores it)
@@ -331,11 +333,27 @@ if [ "$PRESET" = c3push ] || [ "$PRESET" = pinpush ]; then
     # declutter loop (2026-11-17, pinpush_1646: one push per run left the cluster unfinished): ZED detect -> declutter
     # plan -> look / track / C3+ push -> clear pose (home, out of the ZED view) -> again, until every pin is graspable
     # ("nothing to push"), an abort, or PIN_LOOP pushes. From the 2nd push on the ZED searches only around the pins.
+    # 2026-11-18: before every push a wrist SCAN (tool_session_real.py pinsee: ZED coarse region -> 4 wrist poses with the
+    # tool beside the cluster -> SAM + CAD fit + fusion, >= 2 wrist views per pin) gives the pins the planner uses
+    # (pinpush_1042: the ZED-only detection lost 2 of 6 touching pins and stopped "all graspable" at 0 pushes).
+    # PIN_SCAN=0: the old ZED-only detection. A scan that is not trusted stops the loop (never "done" on it).
+    TOOL_ARG=$(echo " $* " | grep -oE -- " --tool [^ ]+" | awk '{print $2}')
     ROI_ARGS=(); FAILS=0
     for i in $(seq 1 "${PIN_LOOP:-8}"); do
+      SRC_ARGS=()
+      if [ "${PIN_SCAN:-1}" = 1 ]; then
+        echo "=== declutter scan $i -> $D/scan_$i"
+        python3 -u "$HERE/tool_session_real.py" pinsee --out "$D/scan_$i" --tool "$TOOL_ARG" --zed-dir "$D/zed" \
+          --zed-fresh 15 2>&1 | tee -i -a "$LOG/scan.out"
+        PJ="$D/scan_$i/pinsee/pins.json"
+        if [ ! -f "$PJ" ] || ! python3 -c "import json,sys; sys.exit(0 if json.load(open('$PJ')).get('ok') else 1)"; then
+          echo "=== stopped: scan $i not trusted or failed (see $D/scan_$i/pinsee)"; break
+        fi
+        SRC_ARGS=(--pins-json "$PJ")
+      fi
       echo "=== declutter push $i (${PIN_LOOP:-8} max) -> $D/push_$i"
       python3 -u "$HERE/push_c3plus_real.py" --out "$D/push_$i" "${PIN_DEFAULTS[@]}" --zed-fresh 15 \
-        --clear-pose 0.31,0.0,0.30 "${ROI_ARGS[@]}" "$@" 2>&1 | tee -i -a "$LOG/c3push.out"
+        --clear-pose 0.31,0.0,0.30 "${ROI_ARGS[@]}" "${SRC_ARGS[@]}" "$@" 2>&1 | tee -i -a "$LOG/c3push.out"
       RES=$(python3 - "$D/push_$i/summary.json" <<'PYEOF'
 import json, sys
 try:

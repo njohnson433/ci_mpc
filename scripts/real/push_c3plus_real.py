@@ -166,6 +166,9 @@ def parse_args():
                     "--goal / --goal-rel, the declutter planner (ci_mpc_planner.declutter.plan_push) picks the pin AND its "
                     "goal; with a goal given, the most isolated pin. x,y with --zed-stills: snapped to the nearest ZED pin "
                     "(<= 4 cm), so a rough hint is enough")
+    ap.add_argument("--pins-json", default="", help="pin mode: plan on this scan (tool_session_real.py pinsee "
+                    "<run>/pinsee/pins.json: SAM + CAD fit, >= 2 wrist views per pin) instead of the ZED detection; "
+                    "refuses if the scan is not trusted")
     ap.add_argument("--zed-stills", default="", help="--object pin: directory of zed_publisher.py --save-dir stills "
                     "(HD720 grey + zed_calib.json; the pinpush preset passes it): pin detection for --pin-hint")
     ap.add_argument("--zed-margin", type=float, default=0.0, help="--object pin: ZED pin detection over the region + this "
@@ -483,7 +486,17 @@ def main():
                  "-p", f"pusher_r:={a.ee_radius}", "-p", f"pusher_z:={TCP_Z + OFF[2]}",
                  "-p", f"debug_log:={os.path.join(a.out, 'perception_meas.jsonl')}"]
     zinfo = {}                       # ZED pin detection / declutter choice -> summary.json
-    if a.object == "pin" and a.zed_stills:
+    if a.object == "pin" and a.pins_json:
+        # fused wrist + ZED pins from the scan (tool_session_real.py pinsee: SAM instance masks, CAD fit, >= 2 wrist views
+        # per pin). pinpush_1042: the ZED-only detection lost 2 of 6 touching pins and declared "all graspable".
+        pj = json.load(open(a.pins_json))
+        if not pj.get("ok"):
+            sys.exit(f"REFUSED: {a.pins_json}: the pin scan is not trusted (see its views); not planning on it")
+        zp = [np.asarray(p_["pose"], float) for p_ in pj["pins"]]
+        mreg = region
+        print(f"push_c3plus_real: scan {a.pins_json}: {len(zp)} pins " +
+              "; ".join(f"({p_[0]:.3f}, {p_[1]:.3f}, {np.degrees(p_[2]):.0f} deg)" for p_ in zp), flush=True)
+    elif a.object == "pin" and a.zed_stills:
         # ZED pin poses (pin_detect_zed on the newest HD720 still: the tool session's pinscan path, ZED regression 5/5)
         import cv2
         import pin_detect_zed as PD
@@ -509,10 +522,12 @@ def main():
         zroi = PD.roi_from_region(zcam, mreg, table_z, zimg.shape[:2])
         zp, _, _ = PD.detect(zimg, zcam, table_z, zroi, verbose=False)
         zp = [np.asarray(p_, float) for p_ in zp if mreg[0] <= p_[0] <= mreg[1] and mreg[2] <= p_[1] <= mreg[3]]
-        inreg = [i_ for i_, p_ in enumerate(zp) if region[0] <= p_[0] <= region[1] and region[2] <= p_[1] <= region[3]]
-        zinfo["zed_pins"] = [p_.tolist() for p_ in zp]
         print(f"push_c3plus_real: ZED {imgs[-1]}: {len(zp)} pins " +
               "; ".join(f"({p_[0]:.3f}, {p_[1]:.3f}, {np.degrees(p_[2]):.0f} deg)" for p_ in zp), flush=True)
+    if a.object == "pin" and (a.pins_json or a.zed_stills):
+        inreg = [i_ for i_, p_ in enumerate(zp) if region[0] <= p_[0] <= region[1] and region[2] <= p_[1] <= region[3]]
+        zinfo["zed_pins"] = [p_.tolist() for p_ in zp]
+        zinfo["pin_source"] = a.pins_json or "zed"
         if a.pin_hint == "auto":
             if not inreg:
                 sys.exit("REFUSED: --pin-hint auto: the ZED found no pin in the region")

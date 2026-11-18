@@ -102,6 +102,9 @@ p.add_argument("--see-views", type=int, default=4, help="pinsee: wrist scan pose
 p.add_argument("--see-heights", default="0.10,0.13,0.16", help="pinsee: tool-tip heights above the table to search [m]")
 p.add_argument("--pin-table-z", type=float, default=0.0033, help="pinsee: table top for the pin geometry (ZED plane) [m]")
 p.add_argument("--zed-img", default="", help="pinsee --dry-run: ZED still for the coarse region (default: newest <out>/zed)")
+p.add_argument("--zed-dir", default="", help="pinsee: ZED stills dir (default <out>/zed; the pinpush loop: <run>/zed)")
+p.add_argument("--zed-fresh", type=float, default=0.0, help="pinsee: wait up to this long [s] for a ZED still newer than "
+               "the start (the arm just left the ZED's view)")
 p.add_argument("--grip-force", type=float, default=70.0, help="[N] Franka Hand: 70 N continuous rating (user, tool_1336: "
                "50 N may let the screwdriver move); > 70 warns, > 100 refused")
 p.add_argument("--settle", type=float, default=1.0)
@@ -251,9 +254,16 @@ def pinsee_plan(Ks, shape, zimg_path=None):
     import pin_detect_zed as PD
     import pin_scan as PS
     from tool_tip_calib import load_cams
-    zdir = os.path.join(a.out, "zed")
+    zdir = a.zed_dir or os.path.join(a.out, "zed")
     if zimg_path is None:
-        imgs = sorted(f for f in os.listdir(zdir) if f.startswith("zed_") and f.endswith(".png")) if os.path.isdir(zdir) else []
+        def _imgs():
+            return sorted(f for f in os.listdir(zdir) if f.startswith("zed_") and f.endswith(".png")) \
+                if os.path.isdir(zdir) else []
+        t_req, imgs = time.time(), _imgs()
+        while a.zed_fresh > 0 and time.time() - t_req < a.zed_fresh and \
+                not (imgs and os.path.getmtime(os.path.join(zdir, imgs[-1])) > t_req + 0.5):
+            time.sleep(0.2)
+            imgs = _imgs()
         if not imgs:
             _die("pinsee: no ZED frame in <out>/zed")
         zimg_path = os.path.join(zdir, imgs[-1])
@@ -1310,6 +1320,9 @@ def step_pinsee():
         abort("pinsee: no wrist colour camera_info")
     Ks = {k: [ci.k[0], ci.k[4], ci.k[2], ci.k[5]] for k, ci in infos.items()}
     shape = (infos[next(iter(infos))].height, infos[next(iter(infos))].width)
+    if np.abs(st["q"] - pik.Q_HOME).max() > 0.05:
+        # declutter loop: the push ended at its clear pose; home first, then the scan chain (dry-run tested from home)
+        list(go([("home", P_HOME, R_HOME)], relaxed=True))
     cl, views, zimg_path = pinsee_plan(Ks, shape)
     he = load_cams(HANDEYE)
     shots = []
@@ -1351,6 +1364,7 @@ def pinsee_solve(d):
     tz = a.pin_table_z
     allshots = list(meta["shots"])
     allshots.append(dict(view="zed", cam="zed", img=meta["zed_img"], zed=True))
+    jobs, prep = [], []
     for sh in allshots:
         if sh.get("zed"):
             cam = PD.Cam(os.path.join(os.path.dirname(sh["img"]), "zed_calib.json"))
@@ -1362,15 +1376,22 @@ def pinsee_solve(d):
         roi = PD.roi_from_region(cam, cl["bbox"], tz, img.shape[:2], margin_px=30)
         tag = f"{sh['view']}_{sh['cam']}"
         seg = os.path.join(d, f"seg_{tag}.npz")
-        cmd = [a.sam_python, "-u", os.path.join(HERE, "pin_sam_segment.py"), "--img", sh["img"],
-               "--roi", ",".join(map(str, roi)), "--out", seg]
+        j_ = dict(img=sh["img"], roi=",".join(map(str, roi)), out=seg)
         if D and any(abs(v) > 0 for v in D):
-            cmd += ["--K", ",".join(f"{v:.6f}" for v in K), f"--D={','.join(f'{v:.8g}' for v in D)}"]
-        env = dict(os.environ, OMP_NUM_THREADS="2", MKL_NUM_THREADS="2", OPENBLAS_NUM_THREADS="2")
-        env.pop("PYTHONPATH", None)
-        r = subprocess.run(["nice", "-n", "10"] + cmd, capture_output=True, text=True, timeout=300, env=env)
-        if r.returncode != 0 or not os.path.exists(seg):
-            print(f"  {tag}: SAM failed: {r.stderr.strip()[-300:]}", flush=True)
+            j_.update(K=",".join(f"{v:.6f}" for v in K), D=",".join(f"{v:.8g}" for v in D))
+        jobs.append(j_)
+        prep.append((sh, cam, roi, tag, seg))
+    json.dump(jobs, open(os.path.join(d, "sam_jobs.json"), "w"), indent=1)
+    # ONE SAM process for the whole scan (model loaded once: 61 s -> ~30 s for 9 views on tool_1101), GPU, nice 10,
+    # 2 CPU threads
+    env = dict(os.environ, OMP_NUM_THREADS="2", MKL_NUM_THREADS="2", OPENBLAS_NUM_THREADS="2")
+    env.pop("PYTHONPATH", None)
+    r = subprocess.run(["nice", "-n", "10", a.sam_python, "-u", os.path.join(HERE, "pin_sam_segment.py"),
+                        "--jobs", os.path.join(d, "sam_jobs.json")], capture_output=True, text=True, timeout=600, env=env)
+    print("\n".join(l_ for l_ in r.stdout.splitlines() if "loaded" in l_ or "FAILED" in l_), flush=True)
+    for sh, cam, roi, tag, seg in prep:
+        if not os.path.exists(seg):
+            print(f"  {tag}: SAM failed: {(r.stderr or '').strip()[-300:]}", flush=True)
             continue
         kept, stv = PF.detect_view(cam, dict(np.load(seg)), tz)
         # only pins inside the ZED cluster box (+ 2 cm) count: a wide wrist view also sees things at its edge
@@ -1419,8 +1440,10 @@ if a.steps not in (["zedsolve"], ["gatecheck"], ["pinsee_solve"]):
         time.sleep(0.1)
     if st["q"] is None:
         abort("no /joint_states")
-    if np.abs(st["q"] - pik.Q_HOME).max() > 0.05:
+    if np.abs(st["q"] - pik.Q_HOME).max() > 0.05 and a.steps != ["pinsee"]:
         abort("start is not at home: run it from the session script")
+    # pinsee alone may start anywhere (the declutter loop: after a push, at the clear pose): go() plan-checks the whole
+    # chain from the measured q and ends at home
 for s_ in a.steps:
     print(f"=== {s_}", flush=True)
     {"grip": step_grip, "tipcal": step_tipcal, "zedtip": step_zedtip, "pinscan": step_pinscan,
