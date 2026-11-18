@@ -66,6 +66,9 @@ T_MAX = 60.0
 REGION = ((0.38, 0.62), (-0.18, 0.18))
 
 
+ADMM = [3]   # C3 ADMM iterations (--admm); 3 left ground complementarity unconverged (PROGRESS 11-18 15:40)
+
+
 def scenario(seed):
     r = np.random.default_rng(seed)
     p0 = np.array([r.uniform(*REGION[0]), r.uniform(*REGION[1]), r.uniform(-math.pi, math.pi)])
@@ -103,7 +106,7 @@ def episode(cfg, seed):
     mass, r_tool = 0.0226, 0.0031
     pp = PlannerParams(m_obj=mass, inertia=None, mu_ee=0.2, mu_ground=0.46, ee_radius=r_tool)
     geom = ObjectGeometry(make_object("pin", mass), 3)
-    ctrl = SamplingC3(geom, pp, C3Options(N=7, admm_iter=3, rho_scale=1.73), ControllerParams(**cp))
+    ctrl = SamplingC3(geom, pp, C3Options(N=7, admm_iter=ADMM[0], rho_scale=1.73), ControllerParams(**cp))
     ctrl.reset_goal(goal[:2], goal[2])
     plant = QSPin(r=r_tool + env["r_extra"], c_scale=env["c_scale"], mu_push=env["mu_push"])
     h = geom.h
@@ -279,7 +282,10 @@ def main():
     ap.add_argument("--fit", default="", help="pin_qs_plant fit json (centres the plant randomisation)")
     ap.add_argument("--eval-only", default="", help="score only the base config on --eps episodes")
     ap.add_argument("--report", default="")
+    ap.add_argument("--admm", type=int, default=3, help="C3 admm_iter of the planner (real runs use 8 since 11-18)")
+    ap.add_argument("--eval-cfgs", default="", help='json {name: cfg} scored on the held-out seeds (--heldout), no tuning')
     a = ap.parse_args()
+    ADMM[0] = a.admm
     if a.report:
         return report(a.report)
     if a.fit:
@@ -291,6 +297,17 @@ def main():
     pool = mp.get_context("fork").Pool(a.workers)
     base = {k: v[0] for k, v in PARAMS.items()}
     HELD = list(range(10 ** 6, 10 ** 6 + a.heldout))      # held-out seeds: never used in tuning
+    if a.eval_cfgs:
+        C = json.load(open(a.eval_cfgs))
+        C = {n: base | c for n, c in C.items()}
+        R = evaluate(pool, list(C.values()), HELD)
+        for (name, c), r in zip(C.items(), R):
+            r.update(tag="evalcfg", name=name, admm=a.admm)
+            log.write(json.dumps(r) + "\n")
+            print(f"admm {a.admm} {name:12s}: cvar {r['cvar']:.1f} mean {r['mean']:.1f} reached {r['reached']}/{r['n']} "
+                  f"t_med {r['t_med']:.1f}", flush=True)
+        log.flush()
+        return
     if a.eval_only:
         r = evaluate(pool, [base], list(range(a.eps)))[0]
         r.update(tag="base", name="V6", fit=dict(FIT))

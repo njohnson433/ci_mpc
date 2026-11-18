@@ -5,6 +5,23 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-18 ~13:45 pin_tune CMA-ES done: tuned C3+ beats V6 on 96 held-out episodes, but tuned at admm 3 (src-e2)
+- 30 generations x 12 configs x 24 domain-randomised QSPin episodes (plant c_scale 0.5-3, mu_push, tracker rate /
+  latency 30-150 ms / noise, tool offset +-2 mm), score CVaR25 + 0.2 mean. sigma 0.19 -> 0.08.
+- HELD-OUT (seeds 1e6.., never tuned on), 96 episodes each:
+  | config   | CVaR25 | mean | reached | t_med [s] |
+  | V6       | 115.7  | 70.7 | 39/96   | 25.4 |
+  | cma_mean | 89.5   | 47.6 | 54/96   | 12.2 |
+  | cma_best | 93.4   | 54.3 | 49/96   | 19.0 |
+  cma_mean: w_Q 40000 (AT the upper bound), w_Q_pos 15100, progress_loops 18, buffer 13.7 mm, clearance 11.8 mm,
+  repos_height 21 mm, c3_to_repos_frac_pos 0.37, z_push 7.8 mm, max_speed 0.194 (bound 0.20). Mechanism (reading the
+  values): heavier goal weight + earlier switch to repositioning + lower, faster repositioning = fewer slow C3 phases.
+- CAVEAT: the planner ran admm_iter 3, which src-40132 found leaves ground complementarity unconverged (phantom pin
+  propulsion, 15:40 entry); real runs now use admm 8. The tuned values may partly fit admm-3 behaviour -> re-scoring
+  V6 / cma_mean / cma_best / V6 + the real 1254 settings (buffer 10, clearance 8, loops 32) at admm 8 on the same 96
+  held-out seeds: `pin_tune.py --admm 8 --eval-cfgs ~/ci_mpc_runs/pin_tune_admm/cfgs.json` (niced, 10 workers, next to
+  the Isaac ladder). max_speed 0.19 is near the bound and 2x V6: check against the real robot's push accuracy first.
+
 ### 2026-11-18 ~17:00 Robot day over; overnight Isaac ladder with today's learnings (src-40132)
 - **Real state:** wrist-scan perception works (6-8 pins, 8/8 views, 1.5-2.5 mm); first complete declutter pinpush_1150
   (6 pins, 2 pushes). Grasp rule now 12 mm, head only. ROOT CAUSE of hover / reposition loops = unconverged C3
