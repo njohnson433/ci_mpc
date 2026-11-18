@@ -5,6 +5,18 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-18 ~03:15 Isaac declutter, 3 runs per scene: progress_loops 32 better (the 48 "win" was noise)
+| config (3 runs x 7 scenes) | all graspable | pushes med | pushes reaching own goal | sim s med | graspable at end |
+|---|---|---|---|---|---|
+| **PD32** | **17/21** | **4** | **34/100** | **356** | 114/123 |
+| PD (48) | 15/21 | 5 | 24/105 | 447 | 113/123 |
+- Per scene PD32 / PD: s0 3/3 vs 1/3, s1 3/3 both, s2 2/3 vs 1/3, s3 3/3 both, s4 3/3 both, s5 **0/3** vs 2/3, s6 3/3 vs 2/3.
+  Scene 5 (7 pins, 0 graspable at start): PD32 hit the 8-push limit at 5-6/7 each time (not stuck); PD's 2 finishes
+  partly came from collateral shoves.
+- Both: only ~1 in 3 pushes reaches its own goal; the rest of the progress is collateral contact. 0 pins off the table.
+- Conclusion: cp.progress_loops=32 for the real declutter (single pin 28/40 vs 19/40, fake held-out 21/24 vs 17/24,
+  declutter 17/21 vs 15/21). Next levers: push precision in clutter (contact on neighbours), more pushes for 7-pin scenes.
+
 ### 2026-11-18 ~00:10 Isaac single-pin final + first Isaac DECLUTTER scoreboard (progress_loops reverses)
 Single pin (pin_levers, 5 seeds x 8 goals): prog32 28/40 (6 8 8 3 3), clr06 25/40 (4 7 6 1 7), clr06+prog32 23/40,
 base (48) 19/40 (5 3 3 3 5); seeds 0-1 only: Q20 6/16, prog96 5/16, samp8 5/16, buf05 1/16. Fake held-out: prog32 21/24
