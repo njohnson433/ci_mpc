@@ -146,8 +146,8 @@ cleanup() {
     for _ in $(seq 20); do [ -f "$ZED_PIDFILE" ] && kill -0 "$(cat "$ZED_PIDFILE")" 2>/dev/null || break; sleep 0.5; done
     if [ -s "$D/zed_video.avi" ]; then
       echo "--- converting the ZED video for the replay (nice 19)"
-      if nice -n 19 ffmpeg -hide_banner -loglevel error -y -i "$D/zed_video.avi" -c:v libx264 -preset veryfast -crf 26 \
-           -pix_fmt yuv420p -threads 2 "$D/zed_video.mp4"; then
+      if nice -n 19 ffmpeg -hide_banner -loglevel error -y -i "$D/zed_video.avi" -c:v libx264 -preset veryfast -crf 26 -g 15 \
+           -pix_fmt yuv420p -movflags +faststart -threads 2 "$D/zed_video.mp4"; then
         rm -f "$D/zed_video.avi"
       else
         echo "video conversion failed: $D/zed_video.avi kept"
@@ -435,8 +435,9 @@ PYEOF
       if [ "${PIN_SCAN:-1}" = 1 ] && [ -n "$PJ" ]; then
         python3 -u "$HERE/pin_update.py" --pins "$PJ" --push "$D/push_$i" --out "$D/push_$i/pins_after.json" \
           2>&1 | tee -i -a "$LOG/c3push.out"
+        PU_RC=${PIPESTATUS[0]}                   # read FIRST: any command in between resets PIPESTATUS (pinpush_1310)
         LAST_AFTER="$D/push_$i/pins_after.json"
-        [ "${PIPESTATUS[0]}" = 0 ] && { NEED_SCAN=0; PJ="$D/push_$i/pins_after.json";
+        [ "$PU_RC" = 0 ] && { NEED_SCAN=0; PJ="$D/push_$i/pins_after.json";
           pin_plan "$PJ" "$D/push_$i/plan.json" "$(basename "$D") after push $i (tracked list)" --done; PLAN_DONE=0; }
       fi
     done

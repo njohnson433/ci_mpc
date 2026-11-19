@@ -5,6 +5,17 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-19 ~15:50 pinpush_1310: classical scan live, video + replay live; loop bug (mine) stopped it after 1 push (src-40132)
+- tool_1305 (re-grip): ZED tip 276.4 mm, wrist SAM +3.0 (same +3.0 as tool_1142: steady wrist bias), depth +7.6.
+- Scan: classical, coverage 1/8 views, 8 pins, trusted. Plan 4 pushes (33 s). Push 1 (#7) stopped graspable after
+  15.0 s; pusher came 1.4 mm from pin #0 -> pin_update RESCAN.
+- BUG (b104328, mine): the LAST_AFTER assignment sat between the pin_update pipeline and `${PIPESTATUS[0]}`, so the
+  loop read the assignment's status (0) and planned / pushed on the untrusted tracked list; push 2 correctly REFUSED
+  it and the loop stopped. Fixed: PU_RC=${PIPESTATUS[0]} right after the pipeline.
+- Video: 2579 frames 1280x720 @ 15 fps, colour, synced (0-171.9 s). Seeking needed keyframes: libx264 default GOP 250
+  left the page black after a seek in Chrome -> conversion now -g 15 + faststart (1310's file re-encoded).
+  Tracker: relocate 1, no flips in this push.
+
 ### 2026-11-19 ~15:30 pinpush_1241 (first run with the run plan): 5 pushes OK, push 6 force abort from a tracker head flip (src-40132)
 - Plan: scan 1 -> 5 pushes planned (#4 #5 #1 #3 #6, 31 s); kept 4x (0.1-0.2 s), replanned once after push 3 ("target
   overlaps", 26.6 s). Pushes 1-5 all stopped "graspable" after 17.4 / 16.4 / 14.9 / 1.3 / 10.5 s; 5/7 graspable before
