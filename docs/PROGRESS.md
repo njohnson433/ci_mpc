@@ -5,6 +5,23 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-19 ~20:00 multi-object C3 (user: pursue Push Anything, more general): ADMM does not converge with a 2nd body (src-40132)
+Diagnostics (scripts/sim/multi_pin/, one C3 solve at the 1345 push-1 start, 8 ADMM rounds unless noted):
+- Single pin: violation 57 -> 1.2 at round 8 -> 0 by round 11, every QP status 1, plan +5.3 mm toward the goal.
+- + neighbour (16 mm): violation stalls 24-27; from round 12 OSQP "primal infeasible" (status 3). Violation sits on
+  the GROUND contacts (pin 27, neighbour 19) and pusher-neighbour (18); the pin-pin pair converges (0.8).
+- Not the LCS scale (fixed s = single value / x2 / x0.5: still 10-46). Not far contacts: a neighbour 17 cm away
+  makes it WORSE (264-388); switching off pairs > 2 cm changes nothing (the relevant pairs are closer).
+- lam >= 0 in the QP (new C3Options.lam_nonneg / lam_off_gap): single still fine (0.6), with a 2nd body OSQP reports
+  infeasible - but the frozen LCS has an exact physical solution (everything at rest, complementarity 1e-11) that
+  satisfies all QP rows: numerical. OSQP scaling 10 / eps_inf 1e-9 / 10k iter: QP solves (status 1) but ADMM still
+  diverges (27-137), pin planned backwards 4 mm, untouched neighbour "moves" 9-11 mm.
+=> Two problems: OSQP conditioning (fixable by settings) and ADMM convergence with a second free body (open). The
+   paper runs multi-object at ADMM 3 (Table I) = unconverged by our measure; their objects are 10-100x heavier.
+Next candidates: per-contact-type ADMM weights (G / U for object-ground vs pusher pairs), contact-force scaling per
+body, a debug of the projection on resting ground contacts (lam must equal the weight, eta = 0), and dairlib's
+multi-object settings for comparison.
+
 ### 2026-11-19 ~19:00 Push Anything multi-object C3 for pins: model OK, solve does NOT converge (src-40132)
 - User: try Push Anything's neighbour handling (all objects in one LCS, object-object contacts, 'stay' goals) inside
   our high-level plan; neighbour tracking needed for it. Offline steps (scripts/sim/multi_pin/):

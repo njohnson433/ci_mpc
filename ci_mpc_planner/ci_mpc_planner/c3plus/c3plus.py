@@ -52,6 +52,12 @@ class C3Options:
                                      # extent of the face its contact linearization was built on (2026-11-18, pinpush_1214:
                                      # the frozen contact plane let the plan push the 10-20 mm pin faces past their ends)
     face_slab_margin: float = 0.0    # shrink the face extent by this [m] at each end
+    # multi-object convergence (2026-11-19): the QP has no lam >= 0 (signs come only from the projection), so every
+    # contact pair is a free (even pulling / across-a-gap) force until ADMM removes it; a second pin 17 cm away
+    # raised the last-round violation 1.2 -> 388. lam_nonneg: lam >= 0 in the QP; lam_off_gap > 0: pairs whose gap
+    # phi exceeds it get lam = 0 in the QP (cannot become active within the plan)
+    lam_nonneg: bool = False
+    lam_off_gap: float = 0.0
     # workspace_limits x [0.23, 0.8], y [-0.507, 0.507], z [-0.04, 0.3] (dairlib frame, table at -0.029)
     # widened by workspace_margins 0.03, z shifted by +0.029 to our frame (table at 0); EE and object xyz
     ws_lo: np.ndarray = field(default_factory=lambda: np.array([0.20, -0.537, -0.041]))
@@ -88,6 +94,8 @@ class C3Plus:
         s = 1.0
         if o.scale_lcs:
             s = np.linalg.norm(A) / np.linalg.norm(D)
+            if getattr(o, "scale_fixed", 0.0) > 0:           # diagnostics / multi-object: a fixed LCS scale
+                s = o.scale_fixed
             D, E, c, H = D * s, E / s, c / s, H / s
         nb = nu + 2 * nl
         nX = (N + 1) * nx
@@ -141,6 +149,17 @@ class C3Plus:
         for k in range(N):
             bl[us(k)] = [-o.u_xy_max, -o.u_xy_max, -o.u_z_max]
             bh[us(k)] = [o.u_xy_max, o.u_xy_max, o.u_z_max]
+        if o.lam_nonneg or o.lam_off_gap > 0:
+            off = np.zeros(nl, bool)
+            if o.lam_off_gap > 0 and getattr(lcs, "phi", None) is not None and len(lcs.phi) > 0:
+                per = nl // len(lcs.phi)
+                off = np.repeat(np.asarray(lcs.phi) > o.lam_off_gap, per)[:nl]
+            for k in range(N):
+                ix = np.arange(ls(k).start, ls(k).stop)
+                if o.lam_nonneg:
+                    bl[ix] = 0.0
+                bl[ix[off]] = 0.0
+                bh[ix[off]] = 0.0
         for k in range(1, N):              # c3.cc AddLinearConstraint(STATE): knots 1 .. N-1 (x_N unconstrained)
             st = xs(k).start
             bl[st + 10:st + 13] = -o.ee_v_max
@@ -165,6 +184,7 @@ class C3Plus:
 
         solver = osqp.OSQP()
         state = {"setup": False}
+        self.qp_status = []                       # (OSQP status_val, iterations) per QP of this solve (diagnostics)
 
         def qp(Gv, target):
             Pd = np.zeros(n)
@@ -179,6 +199,7 @@ class C3Plus:
             else:
                 solver.update(Px=Pm.data, q=q)
             res = solver.solve(raise_error=False)
+            self.qp_status.append((int(res.info.status_val), int(res.info.iter)))
             if res.x is None or not np.all(np.isfinite(res.x)) or res.info.status_val not in (1, 2):
                 return None
             return res.x
@@ -208,6 +229,7 @@ class C3Plus:
             dec_k0.append(bool(on[0]))
             u_delta = np.stack([z[us(k)] for k in range(N)])    # delta_u = (w + z)_u, w_u stays 0 (G_u = 0)
             viol.append(float(np.abs(zc - delta).max()))
+            self.viol_by = np.abs(zc - delta).reshape(N, 2, nl).max(axis=(0, 1))   # per lam index (diagnostics)
             w = (w + zc - delta) / o.rho_scale
             G = G * o.rho_scale
         # final QP (c3_plus.cc AddAugmentedCost, is_final_solve)
