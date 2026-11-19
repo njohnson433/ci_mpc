@@ -98,6 +98,14 @@ def episode(cfg, seed):
     p0, goal, start, env = scenario(seed)
     rng = np.random.default_rng(seed + 7919)
     cp = dict(BASE_CP)
+    # per-config planner variant (the Isaac ladder's rungs): c3.admm, decl = declutter cost (DECLUTTER_CP + N 12)
+    admm = int(cfg.get("c3.admm", ADMM[0]))
+    decl = bool(cfg.get("decl", 0))
+    if decl:
+        sys.path.insert(0, os.path.join(ROOT, "scripts", "isaac"))
+        from push_c3plus import DECLUTTER_CP, DECLUTTER_N
+        cp.update(DECLUTTER_CP)
+    N = int(cfg.get("c3.N", DECLUTTER_N if decl else 7))
     for k, v in cfg.items():
         if k.startswith("cp."):
             cp[k[3:]] = int(round(v)) if k in INT_PARAMS else float(v)
@@ -106,7 +114,7 @@ def episode(cfg, seed):
     mass, r_tool = 0.0226, 0.0031
     pp = PlannerParams(m_obj=mass, inertia=None, mu_ee=0.2, mu_ground=0.46, ee_radius=r_tool)
     geom = ObjectGeometry(make_object("pin", mass), 3)
-    ctrl = SamplingC3(geom, pp, C3Options(N=7, admm_iter=ADMM[0], rho_scale=1.73), ControllerParams(**cp))
+    ctrl = SamplingC3(geom, pp, C3Options(N=N, admm_iter=admm, rho_scale=1.73), ControllerParams(**cp))
     ctrl.reset_goal(goal[:2], goal[2])
     plant = QSPin(r=r_tool + env["r_extra"], c_scale=env["c_scale"], mu_push=env["mu_push"])
     h = geom.h
@@ -160,7 +168,11 @@ def episode(cfg, seed):
     # failures are graded by how far they got (a flat 1.5 * T_MAX saturated the CVaR: gen 0 of the first run had every
     # config's worst 20 % = all timeouts -> no signal for CMA)
     score = t if reached else T_MAX + 2.0 * err * 1e3 + 0.5 * math.degrees(yerr)
-    return dict(score=score, reached=reached, t=t, err_mm=err * 1e3, yaw_err_deg=math.degrees(yerr), seed=int(seed))
+    d0 = float(np.linalg.norm(goal[:2] - p0[:2]))
+    # progress = share of the commanded distance covered (declutter needs the pin moved away, not an exact pose; the
+    # Isaac ladder's PDGc8 decluttered 17/22 scenes with only 12/70 pushes "reached")
+    return dict(score=score, reached=reached, t=t, err_mm=err * 1e3, yaw_err_deg=math.degrees(yerr), seed=int(seed),
+                progress=float(1.0 - err / max(d0, 1e-6)), moved_mm=float(np.linalg.norm(pin[:2] - p0[:2]) * 1e3))
 
 
 # ---------------------------------------------------------------------------------------------------- CMA-ES
