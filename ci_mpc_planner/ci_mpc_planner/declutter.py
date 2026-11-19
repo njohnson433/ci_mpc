@@ -256,22 +256,35 @@ class Push:
     n_left: int
 
 
-def access_ok(p, target, poses, i, access=0.025, tool_r=0.004):
+def access_ok(p, target, poses, i, access=0.025, tool_r=0.004, head_only=True, side=0.002):
     # tool_r: pusher tip radius from the tool calibration (tool_tip.yaml "radius"), not a fixed screwdriver value
     """The pusher must reach the side of pin i opposite the push direction: a strip of length `access` and width
-    2 * tool_r + 4 mm behind the pin's footprint must be free of other pins."""
+    2 * (tool_r + side) behind the pin must be free of other pins (side 2 mm; 4 mm = the sampler's clearance left
+    1-push plans with 4-5 pins blocked on 3 of 4 real scans although the robot did such pushes). head_only (default): behind the HEAD, with the pin's
+    own shank also an obstacle - C3 may only touch the head (sample_parts=(0,), pinpush_1134); the whole-outline
+    check let pinpush_1345 push 1 pick a push whose head side was blocked by a neighbour: C3 found no contact spot
+    and waited 120 s."""
     d = np.asarray(target[:2]) - np.asarray(p[:2])
     n = np.linalg.norm(d)
     if n < 1e-6:
         return True
     d /= n
     yaw = math.atan2(d[1], d[0])
-    # pin extent along -d: project the pin's corners
-    P = np.concatenate(pin_polys(p))
-    back = (P - p[:2]) @ (-d)
-    c = np.asarray(p[:2]) - d * (back.max() + access / 2)
-    strip = rect(c[0], c[1], access / 2, tool_r + 0.002, yaw)
+    if head_only:
+        H, S = pin_polys(p)
+        hc = H.mean(0)
+        back = ((H - hc) @ (-d)).max()
+        c = hc - d * (back + access / 2)
+        own = [S]
+    else:
+        P = np.concatenate(pin_polys(p))
+        back = (P - p[:2]) @ (-d)
+        c = np.asarray(p[:2]) - d * (back.max() + access / 2)
+        own = []
+    strip = rect(c[0], c[1], access / 2, tool_r + side, yaw)
     O = _pin_quads([pp for j, pp in enumerate(poses) if j != i and np.linalg.norm(np.asarray(pp[:2]) - c) < NEAR])
+    if own:
+        O = np.concatenate([O.reshape(-1, 4, 2), np.array(own)]) if len(O) else np.array(own)
     return len(O) == 0 or bool((poly_dist_matrix(strip[None], O) > 0).all())
 
 

@@ -5,6 +5,17 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-19 ~17:10 pinpush_1345 push 1 "stuck": plan / C3 mismatch on tool access -> head-only access check (src-40132)
+- Not a hang: push 1 (#2, 3 cm in -y) cycled push / reposition every 6 s for 48 s (pin moved ~4 mm), then the sampler
+  found no pusher spot at all (best = inf every solve) and the tool waited on the goal side of the pin until the 120 s
+  timeout. Cause: declutter.access_ok checked a free strip behind the WHOLE pin outline, but C3 may only touch the
+  HEAD (sample_parts=(0,)); behind the head the strip touched a neighbour (gap 0).
+- Fix: access_ok head_only (default): strip behind the head, own shank also an obstacle, half width tool_r + 2 mm.
+  With 4 mm (the sampler's clearance) 3 of 4 real scans planned only 1 push with 4-5 pins blocked although the robot
+  did such pushes -> 2 mm. Replans: 1345 6 pushes / 0 blocked (the stuck push rejected), 1321 4 / 0 (greedy now
+  solves it), 1310 5 / 0, 1241 5 / 0, 3.6-5.8 s each.
+- NOTE: changed while the 1345 run was going (pin_plan starts per plan, so its later plans use it).
+
 ### 2026-11-19 ~16:50 multi-push planning: search over push sequences, 'best' planner default (src-40132)
 - User: "why make it graspable in one move? the most optimal solution by our cost - perhaps 2 moves are better".
 - declutter: vectorised poly distances (poly_dist_matrix): identical results on 2100 pin checks, grasp_clearance
