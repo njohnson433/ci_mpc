@@ -5,6 +5,15 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-19 ~22:30 neighbour term e2e batch (nbr1): no measurable benefit yet (src-40132)
+- ~/ci_mpc_runs/declutter_e2e/nbr1, 4 clusters x w_neighbour 0 / 30k / 100k, 1 run each, <= 8 pushes:
+  w 0: 1310 4/8, 1321 7/8, 1345 5/8, rand3 4/7 = 20/31, neighbour stops 8/27 pushes
+  w 30k: 7/8, 3/8, 4/8, 7/7 = 21/31, 14/32 | w 100k: 6/8, 4/8, 3/8, 2/7 = 15/31, 9/28
+- 30k ties (+-3 pins per cluster both ways), does not cut neighbour stops; 100k clearly worse (avoids needed
+  pushes). One run per cluster is inside the sim's run-to-run spread -> repeats needed before any robot use.
+  Mechanism suspicion: the 0.9 s rollout predicts only ~1 mm of approach per solve, so the term mostly reshuffles
+  candidate ranking rather than steering away early; a neighbour-aware re-target (option 2) may be the better lever.
+
 ### 2026-11-19 ~22:00 back to option 1: neighbour term in C3's contact-spot ranking (src-40132)
 - Push Anything modes on the 1345 push (e2e, single push): baseline graspable 9.3 s; 2 neighbours "stay" / "step"
   (plan goals; identical here: no later step for those pins): neighbour stop 23.1 s, pin 39 mm from goal, solve 2.4 s;
