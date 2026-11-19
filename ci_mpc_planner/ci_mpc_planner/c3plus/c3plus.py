@@ -57,6 +57,8 @@ class C3Options:
     # raised the last-round violation 1.2 -> 388. lam_nonneg: lam >= 0 in the QP; lam_off_gap > 0: pairs whose gap
     # phi exceeds it get lam = 0 in the QP (cannot become active within the plan)
     lam_nonneg: bool = False
+    u_lam_oo: float = 0.0            # projection weight u_lam of object-object pairs (0 = u_lam); DAIRLab Push Anything
+                                     # multi-object: u_lambda 1 (x w_U 0.5) on object-object vs 1000 on pusher / ground
     lam_off_gap: float = 0.0
     # workspace_limits x [0.23, 0.8], y [-0.507, 0.507], z [-0.04, 0.3] (dairlib frame, table at -0.029)
     # widened by workspace_margins 0.03, z shifted by +0.029 to our frame (table at 0); EE and object xyz
@@ -204,6 +206,10 @@ class C3Plus:
                 return None
             return res.x
 
+        ul = np.full(nl, o.u_lam)                  # per-index projection weight (u_lam_oo on object-object pairs)
+        if o.u_lam_oo > 0 and getattr(lcs, "kinds", None):
+            per = nl // len(lcs.kinds)
+            ul[np.repeat(np.array([k_ == "oo" for k_ in lcs.kinds]), per)[:nl]] = o.u_lam_oo
         nc = len(cons)
         delta = np.zeros(nc)
         w = np.zeros(nc)
@@ -222,7 +228,7 @@ class C3Plus:
                     z[xs(k)] = x0
             zc = z[cons]
             a = (w + zc).reshape(N, 2, nl)
-            lam_p, eta_p = project(a[:, 0], a[:, 1], o.u_lam, o.u_eta)
+            lam_p, eta_p = project(a[:, 0], a[:, 1], ul, o.u_eta)
             delta = np.stack([lam_p, eta_p], axis=1).reshape(-1)
             on = (lam_p[:, pidx] > 0).any(axis=1)
             dec_contact.append(float(on.mean()))

@@ -5,6 +5,19 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-19 ~20:40 DAIRLab's multi-object settings in our port: still unconverged (src-40132)
+- Fetched DAIRLab/dairlib push_anything_dev examples/sampling_c3/anything/parameters (docs/research/
+  dairlib_anything_params/): multi-object = ADMM 3, rho_scale 3, N 7, u_lambda 1000 on pusher-object + object-ground
+  but 1 on object-object pairs (and walls), object-object contacts planar (2 friction directions), mu per pair type
+  (ee-object 0.42, object-ground 0.46, object-object 0.3), every object with a goal (same q).
+- Added: C3Options.u_lam_oo (per-type projection weight), PlannerParams.mu_oo, LCS.kinds. Result at the 1345 push
+  start (heavier mass also tested: worse): their object-object weight / friction / ADMM 16 / their full ADMM 3 rho 3
+  setting -> violation 17-37, pin -7..+1 mm, untouched neighbour 7-15 mm phantom motion (single object: viol 1.2,
+  +5.4 mm). Their own setting is unconverged in our port.
+- Open question: is THEIR solver also unconverged here (works on hardware with heavier objects + 10 Hz feedback), or
+  does our port have a multi-body bug? Decisive test: DAIRLab/c3 has Python bindings (bindings/pyc3, Bazel + Drake,
+  Ubuntu 22.04): feed their solver our exact LCS matrices for this case and compare.
+
 ### 2026-11-19 ~20:00 multi-object C3 (user: pursue Push Anything, more general): ADMM does not converge with a 2nd body (src-40132)
 Diagnostics (scripts/sim/multi_pin/, one C3 solve at the 1345 push-1 start, 8 ADMM rounds unless noted):
 - Single pin: violation 57 -> 1.2 at round 8 -> 0 by round 11, every QP status 1, plan +5.3 mm toward the goal.

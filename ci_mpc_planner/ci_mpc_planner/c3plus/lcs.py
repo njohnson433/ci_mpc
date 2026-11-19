@@ -77,6 +77,7 @@ class PlannerParams:
     # object, the primary first (2026-11-19: with a neighbour 16 mm from the pushed pin the nearest-only rule dropped
     # the pusher-pin contact whenever the neighbour was nearer -> the multi-object C3 could not push, e2e sweep)
     ee_contacts: str = "nearest"
+    mu_oo: float = 0.0               # object-object friction (0 = mu_ground); DAIRLab Push Anything multi-object: 0.3
 
 
 def obstacle_discs(spec: ObjectSpec, x: float, y: float, yaw: float, r_min: float = 0.012):
@@ -439,7 +440,7 @@ class LCSFactory:
         for i in range(len(gs)):                         # one pair per object pair
             for j in range(i + 1, len(gs)):
                 dist, pt, n = object_pair(gs[i], Rs[i], ps[i], gs[j], Rs[j], ps[j])
-                out.append((dist, pt, n, pp.mu_ground, "oo", i, j))
+                out.append((dist, pt, n, getattr(pp, "mu_oo", 0.0) or pp.mu_ground, "oo", i, j))
         return out
 
     def build(self, x0, u0=None):
@@ -555,7 +556,9 @@ class LCSFactory:
         F = J @ Vl
         H = J @ Vu
         c = np.repeat(phi, 4) / dt - Jpos @ x0[pi] / dt + J @ Vc
-        return LCS(A, B, D, d, E, F, H, c, dt, phi, pts, normals)
+        L_ = LCS(A, B, D, d, E, F, H, c, dt, phi, pts, normals)
+        L_.kinds = [ct[4] for ct in cts] if "cts" in locals() else None    # contact type per pair (C3 per-type weights)
+        return L_
 
 
 def _dxi_w_dq(w):
