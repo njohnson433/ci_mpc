@@ -165,10 +165,20 @@ def path_clear(i, p, t, poses, clear=0.002, step=0.005):
     return True
 
 
-def push_status(pin, others, g: Gripper = Gripper(), start_gap=None, stop_buffer=0.002, guard=0.0015):
+def freed_by(pin_start, target, others, g: Gripper = Gripper()):
+    """indices of `others` that are ungraspable with the pin at pin_start and graspable with it at target: what a
+    BLOCKER push is for (the pushed pin itself may already be graspable; pinpush_1217 pushes 3 / 6 / 8 stopped after
+    ~1 s because only the pushed pin was checked)."""
+    A = [np.asarray(pin_start, float)] + [np.asarray(o, float) for o in others]
+    B = [np.asarray(target, float)] + A[1:]
+    return [k - 1 for k in range(1, len(A)) if not is_graspable(k, A, g) and is_graspable(k, B, g)]
+
+
+def push_status(pin, others, g: Gripper = Gripper(), start_gap=None, stop_buffer=0.002, guard=0.0015, need=()):
     """Runtime check of a declutter push (pinpush_1152, 2026-11-19): the pushed pin at `pin` (x, y, yaw) against the
     other pins `others` [(x, y, yaw)]. Returns (status, gap):
-      "graspable" - the pin is graspable with margin + stop_buffer -> the push is done (the goal from plan_push only
+      "graspable" - the pin AND the pins it is meant to free (`need`, indices into others: freed_by) are graspable
+                    with margin + stop_buffer -> the push is done (the goal from plan_push only
                     sets the direction; pinpush_1152 kept correcting a 5 mm goal tolerance for 100 s, spun the pin
                     145 -> 276 deg and wandered into the neighbours)
       "neighbour" - the pin's footprint came within `guard` of another pin (or within start_gap - 1 mm if it started
@@ -184,7 +194,7 @@ def push_status(pin, others, g: Gripper = Gripper(), start_gap=None, stop_buffer
     if gap < lim:
         return "neighbour", gap
     gs = Gripper(**{**g.__dict__, "margin": g.margin + stop_buffer})
-    if is_graspable(0, poses, gs):
+    if is_graspable(0, poses, gs) and all(is_graspable(k + 1, poses, gs) for k in need):
         return "graspable", gap
     return None, gap
 

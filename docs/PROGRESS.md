@@ -5,6 +5,17 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-19 ~13:00 pinpush_1217: 8 pushes, stop rules work; blocker pushes stopped too early -> fixed (src-40132)
+- 8 pushes (PIN_LOOP cap), 2 scans (scan 1 classical 3.5 s; confirm scan 2 fell back to SAM, 45.9 s: one view had a
+  4-pin blob), no neighbour stop, no rescans needed by pin_update. Real pushes 1 / 2 / 4 / 5 stopped "graspable" after
+  8.9 / 9.8 / 4.7 / 59.0 s. After push 5 the tracked list said 7/7 -> confirm scan found pins short again.
+- Bug: pushes 3 / 6 / 8 (and probably 7) were BLOCKER pushes (pushed pin already graspable; the push frees a
+  neighbour) and stopped after 0.4-1.3 s because push_status only checked the pushed pin. Fix: declutter.freed_by
+  (pins ungraspable now, graspable with the pin at the target) -> push_status(need=...) waits for them too. Replay:
+  the old rule stopped pushes 3 / 6 / 8 at once, the new one does not.
+- End state: the final tracked list is 7/7 graspable but borderline (grasp clearance 13.0-16.2 mm vs 12 mm), NOT
+  confirmed by a scan (cap reached).
+
 ### 2026-11-19 ~12:30 pinpush_1152 analysis -> declutter stop rules + separation goal (src-40132)
 - pinpush_1152 (first run with --declutter-cost --admm 8, tool_1142, classical scan 7 pins in 3.2 s): push 1 TIMEOUT
   120 s, err 52 mm / 167 deg. Mechanisms: (1) the goal needs the pin centre within 5 mm (pos_tol); the pin was free at

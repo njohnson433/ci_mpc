@@ -1200,15 +1200,18 @@ def main():
                         log_path=os.path.join(a.out, "dash.jsonl"))
         dc_others = [np.asarray(o_, float) for o_ in zinfo.get("others", [])] if (a.object == "pin" and
                                                                                    zinfo.get("declutter")) else []
-        dc_grip, dc_gap0 = None, None
+        dc_grip, dc_gap0, dc_need = None, None, []
         if dc_others:
             from ci_mpc_planner import declutter as DC_
             dc_grip = DC_.Gripper(margin=a.grasp_margin)
             h0_ = [float(v) for v in a.pin_hint.split(",")]
-            dc_gap0 = DC_.min_pin_dist(0, [np.array([h0_[0], h0_[1], math.radians(h0_[2])])] + dc_others)
+            pin0_ = np.array([h0_[0], h0_[1], math.radians(h0_[2])])
+            dc_gap0 = DC_.min_pin_dist(0, [pin0_] + dc_others)
+            dc_need = DC_.freed_by(pin0_, np.asarray(zinfo["declutter"]["target"], float), dc_others, dc_grip)
             print(f"push_c3plus_real: declutter stop rules: graspable (margin {a.grasp_margin * 1e3:.0f} + "
                   f"{a.stop_buffer * 1e3:.0f} mm){' OFF' if a.no_stop_graspable else ''}; neighbour guard "
-                  f"{a.neighbour_guard * 1e3:.1f} mm (start gap {dc_gap0 * 1e3:.1f} mm)", flush=True)
+                  f"{a.neighbour_guard * 1e3:.1f} mm (start gap {dc_gap0 * 1e3:.1f} mm); also wait for "
+                  f"{len(dc_need)} pin(s) this push frees", flush=True)
         gi = 0
         pool.submit(w_reset_goal, *goals[0]).result()
         t_goal0 = time.monotonic()
@@ -1268,7 +1271,8 @@ def main():
                 if dc_others:                    # declutter push: graspable -> done; neighbour -> stop + rescan
                     pstat, pgap = DC_.push_status((x[IPO][0], x[IPO][1], float(yaw_of(x[IQ]))), dc_others, dc_grip,
                                                   start_gap=dc_gap0, stop_buffer=a.stop_buffer,
-                                                  guard=a.neighbour_guard if a.neighbour_guard > 0 else -1.0)
+                                                  guard=a.neighbour_guard if a.neighbour_guard > 0 else -1.0,
+                                                  need=dc_need)
                     if pstat == "graspable" and a.no_stop_graspable:
                         pstat = None
                     if pstat is not None:

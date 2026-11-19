@@ -755,6 +755,10 @@ def main():
                             w_sep=a.w_sep, r_cap=a.sep_cap)
         if plan is not None:
             dc["gap0"] = DC.min_pin_dist(plan.pin, list(P))
+            dc["need_idx"] = [j_ for j_ in range(len(P)) if j_ != plan.pin and j_ in
+                              [k_ if k_ < plan.pin else k_ + 1 for k_ in
+                               DC.freed_by(P[plan.pin], plan.target, [q_ for j2, q_ in enumerate(P) if j2 != plan.pin],
+                                           dgrip)]]
         ent = dict(n_graspable=int(sum(ok)), n=len(P), poses=P.tolist(), z=Z.tolist(), why=why)
         if plan is None:
             ent.update(stop="all graspable" if all(ok) else "no valid push")
@@ -1048,7 +1052,8 @@ def main():
                 k_ = TARGET[0]
                 pstat, pgap = DC.push_status(P_[k_], [q_ for j_, q_ in enumerate(P_) if j_ != k_], dgrip,
                                              start_gap=dc.get("gap0"), stop_buffer=a.stop_buffer,
-                                             guard=a.neighbour_guard if a.neighbour_guard > 0 else -1.0)
+                                             guard=a.neighbour_guard if a.neighbour_guard > 0 else -1.0,
+                                             need=[j_ if j_ < k_ else j_ - 1 for j_ in dc.get("need_idx", [])])
                 if pstat == "graspable" and not a.stop_graspable:
                     pstat = None
                 if pstat is not None:
