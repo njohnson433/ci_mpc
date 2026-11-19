@@ -5,6 +5,19 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-19 ~21:30 DAIRLab's own C3+ (pyc3) on our problem: SAME plans as our port -> not a port bug (src-40132)
+- Built DAIRLab/c3 (main = 5c08cb2, the commit our port is from) with pyc3 in ~/ext/c3 (Bazel 8.4 via bazelisk in
+  ~/bin, Drake v1.51.1 from source; needed: apt prereqs (user ran them), --define=WITH_GUROBI=OFF (their .bazelrc
+  forces ON), a local fix in core/c3_miqp_no_gurobi.cc (optional<double> -> int), the final_augmented_cost_* options
+  exposed in bindings/pyc3/c3_py.cc). Run: cd ~/ext/c3 && bazel run --define=WITH_GUROBI=OFF //compare:compare
+  (copy: scripts/sim/multi_pin/dair_compare.py; problems from export_case.py).
+- Same LCS / costs / weights / bounds / ADMM schedule: single pin +5.3 mm both; + neighbour ADMM 8: DAIR pin -4.2 mm,
+  neighbour 9.5 mm vs ours -4.1 / 9.5; ADMM 16: -6.9 / 7.0 vs -6.7 / 6.9; their setting (ADMM 3, rho 3): +0.4 / 13.8
+  vs +1.3 / 14.5. Only difference: our OSQP setup fails at 16 rounds where Drake's OSQP wrapper solves (numerical).
+=> The phantom neighbour motion / backwards plan is inherent to C3+ on this two-pin problem (light pins, resting
+   ground contacts), not a porting error. Push Anything at ADMM 3 is equally unconverged here; it presumably works on
+   their hardware with heavier objects + 10 Hz feedback. Using it for pins needs an ALGORITHMIC change, not a fix.
+
 ### 2026-11-19 ~20:40 DAIRLab's multi-object settings in our port: still unconverged (src-40132)
 - Fetched DAIRLab/dairlib push_anything_dev examples/sampling_c3/anything/parameters (docs/research/
   dairlib_anything_params/): multi-object = ADMM 3, rho_scale 3, N 7, u_lambda 1000 on pusher-object + object-ground
