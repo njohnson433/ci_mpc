@@ -1,0 +1,553 @@
+<title>C3+ Hyperparameter Reference</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@500;600&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap">
+<style>
+/* Layout: datasheet. Sticky stage index on the left (desktop), parameter rows grouped by pipeline stage on the right. */
+:root {
+  --bg: #f5f6f8;
+  --surface: #ffffff;
+  --fg: #18202a;
+  --muted: #5a6573;
+  --line: #dde1e7;
+  --accent: #2b55c6;
+  --accent-soft: #e6ecfb;
+  --t1: #a8401a; --t1-soft: #fbe9e1;
+  --t2: #7a5d00; --t2-soft: #f6efd6;
+  --t3: #56606c; --t3-soft: #eceef1;
+  --ok: #1d7a46; --ok-soft: #e1f3e8;
+  --warn: #9a5b00; --warn-soft: #fdf0dc;
+  --code-bg: #eef1f5;
+  --display: "IBM Plex Sans Condensed", "Arial Narrow", Arial, sans-serif;
+  --body: "IBM Plex Sans", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f141b; --surface: #161d27; --fg: #dfe5ee; --muted: #98a3b3; --line: #2a3442;
+    --accent: #8ba8ff; --accent-soft: #1d2a4a;
+    --t1: #ff9b72; --t1-soft: #3a2118; --t2: #e7c35a; --t2-soft: #33290f; --t3: #a9b3c0; --t3-soft: #232b36;
+    --ok: #6fd39b; --ok-soft: #14301f; --warn: #f2b45c; --warn-soft: #362710; --code-bg: #1e2733;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f141b; --surface: #161d27; --fg: #dfe5ee; --muted: #98a3b3; --line: #2a3442;
+  --accent: #8ba8ff; --accent-soft: #1d2a4a;
+  --t1: #ff9b72; --t1-soft: #3a2118; --t2: #e7c35a; --t2-soft: #33290f; --t3: #a9b3c0; --t3-soft: #232b36;
+  --ok: #6fd39b; --ok-soft: #14301f; --warn: #f2b45c; --warn-soft: #362710; --code-bg: #1e2733;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--fg); font-family: var(--body); font-size: 15px; line-height: 1.55; }
+.wrap { max-width: 1240px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 32px 64px; }
+h1, h2, h3 { font-family: var(--display); text-wrap: balance; margin: 0; line-height: 1.2; }
+h1 { font-size: 2.1rem; font-weight: 600; letter-spacing: -0.01em; }
+h2 { font-size: 1.35rem; font-weight: 600; }
+h3 { font-size: 1.05rem; font-weight: 600; }
+p { margin: 0; }
+code, .mono { font-family: var(--mono); font-size: 0.86em; }
+code { background: var(--code-bg); padding: 0.05em 0.35em; border-radius: 3px; }
+a { color: var(--accent); }
+.eyebrow { font-family: var(--mono); font-size: 0.74rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+
+header.top { display: grid; gap: 10px; padding-bottom: 22px; border-bottom: 1px solid var(--line); }
+header.top .lede { max-width: 72ch; color: var(--muted); }
+.meta { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 0.84rem; color: var(--muted); }
+.meta b { color: var(--fg); font-weight: 500; }
+
+.layout { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 36px; margin-top: 28px; }
+nav.toc { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 16px); align-self: start; display: grid; gap: 4px; font-size: 0.88rem; }
+nav.toc a { color: var(--muted); text-decoration: none; padding: 4px 8px; border-radius: 4px; display: flex; justify-content: space-between; gap: 8px; }
+nav.toc a:hover, nav.toc a:focus-visible { background: var(--accent-soft); color: var(--fg); outline: none; }
+nav.toc .n { font-family: var(--mono); font-size: 0.78rem; font-variant-numeric: tabular-nums; }
+nav.toc .sep { height: 1px; background: var(--line); margin: 8px 0; }
+main { display: grid; gap: 44px; min-width: 0; }
+
+/* pipeline */
+.pipe { display: grid; gap: 14px; }
+.flow { display: flex; flex-wrap: wrap; gap: 8px; align-items: stretch; }
+.flow .st { flex: 1 1 150px; min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; display: grid; gap: 4px; text-decoration: none; color: var(--fg); }
+.flow .st:hover, .flow .st:focus-visible { border-color: var(--accent); outline: none; }
+.flow .st .k { font-family: var(--mono); font-size: 0.72rem; color: var(--accent); }
+.flow .st .t { font-weight: 600; font-size: 0.92rem; }
+.flow .st .d { font-size: 0.8rem; color: var(--muted); }
+.flow .st.inner { background: var(--accent-soft); border-color: transparent; }
+.note { font-size: 0.85rem; color: var(--muted); max-width: 80ch; }
+
+/* key facts */
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.fact { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 14px 16px; display: grid; gap: 6px; align-content: start; }
+.fact h3 { font-size: 0.98rem; }
+.fact p { font-size: 0.88rem; color: var(--muted); }
+.fact p b { color: var(--fg); font-weight: 600; }
+
+/* filter */
+.filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--bg); padding-block: 10px; border-bottom: 1px solid var(--line); }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg); }
+.filters input { flex: 1 1 220px; min-width: 0; font: inherit; font-size: 0.9rem; padding: 7px 10px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface); color: var(--fg); }
+.filters input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { font: inherit; font-size: 0.8rem; padding: 5px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--muted); cursor: pointer; }
+.chip[aria-pressed="true"] { color: var(--fg); border-color: var(--fg); }
+.chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.count { font-family: var(--mono); font-size: 0.8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* parameter sections */
+section.stage { display: grid; gap: 12px; scroll-margin-top: 70px; }
+section.stage > header { display: grid; gap: 4px; }
+section.stage > header p { color: var(--muted); font-size: 0.9rem; max-width: 80ch; }
+.rows { border: 1px solid var(--line); border-radius: 6px; background: var(--surface); overflow: hidden; }
+.row { display: grid; grid-template-columns: 230px 130px minmax(0, 1fr); gap: 18px; padding: 14px 16px; border-top: 1px solid var(--line); }
+.row:first-child { border-top: 0; }
+.row .name { display: grid; gap: 5px; align-content: start; min-width: 0; }
+.row .name .id { font-family: var(--mono); font-weight: 500; font-size: 0.9rem; overflow-wrap: anywhere; }
+.row .name .loc { font-family: var(--mono); font-size: 0.74rem; color: var(--muted); overflow-wrap: anywhere; }
+.row .name .tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.row .def { font-family: var(--mono); font-size: 0.84rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; min-width: 0; }
+.row .def .alt { display: block; color: var(--muted); font-size: 0.76rem; margin-top: 3px; }
+.row .body { display: grid; gap: 6px; min-width: 0; font-size: 0.9rem; }
+.row .body .dir { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 8px; font-size: 0.86rem; }
+.row .body .dir span:nth-child(odd) { font-family: var(--mono); color: var(--muted); font-size: 0.78rem; padding-top: 2px; white-space: nowrap; }
+.row .body .ev { font-size: 0.84rem; color: var(--muted); display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.row .body .ev .txt { flex: 1 1 260px; min-width: 0; }
+.pill { font-family: var(--mono); font-size: 0.7rem; padding: 1px 7px; border-radius: 999px; white-space: nowrap; letter-spacing: 0.02em; }
+.pill.t1 { background: var(--t1-soft); color: var(--t1); }
+.pill.t2 { background: var(--t2-soft); color: var(--t2); }
+.pill.t3 { background: var(--t3-soft); color: var(--t3); }
+.pill.cli { background: var(--accent-soft); color: var(--accent); }
+.pill.measured { background: var(--ok-soft); color: var(--ok); }
+.pill.untested { background: var(--warn-soft); color: var(--warn); }
+.pill.pa { background: var(--t3-soft); color: var(--t3); }
+.pill.deviation { background: var(--t1-soft); color: var(--t1); }
+.empty { padding: 18px 16px; color: var(--muted); font-size: 0.9rem; }
+
+/* tuning results */
+.tbl { overflow-x: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+.tbl table { border-collapse: collapse; width: 100%; font-size: 0.86rem; font-variant-numeric: tabular-nums; }
+.tbl th, .tbl td { padding: 8px 12px; border-top: 1px solid var(--line); text-align: left; vertical-align: top; }
+.tbl thead th { border-top: 0; font-family: var(--mono); font-size: 0.72rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); font-weight: 500; white-space: nowrap; }
+.tbl td.num { font-family: var(--mono); text-align: right; white-space: nowrap; }
+.tbl td.id { font-family: var(--mono); white-space: nowrap; }
+.tbl tr.win td { background: var(--ok-soft); }
+.tbl tr.lose td { background: var(--t1-soft); }
+.tbl .sub { display: block; color: var(--muted); font-size: 0.76rem; }
+.pend { color: var(--warn); font-family: var(--mono); font-size: 0.8rem; }
+.bar { display: inline-block; height: 8px; border-radius: 2px; vertical-align: middle; }
+.bar.good { background: var(--ok); } .bar.bad { background: var(--t1); }
+.verdict { font-size: 0.84rem; }
+
+/* sweep */
+ol.sweep { margin: 0; padding-left: 1.3em; display: grid; gap: 10px; max-width: 85ch; }
+ol.sweep li { padding-left: 4px; }
+ol.sweep li p { color: var(--muted); font-size: 0.88rem; }
+footer { color: var(--muted); font-size: 0.82rem; border-top: 1px solid var(--line); padding-top: 16px; display: grid; gap: 4px; }
+
+@media (max-width: 900px) {
+  .layout { grid-template-columns: minmax(0, 1fr); }
+  nav.toc { position: static; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+  nav.toc .sep { display: none; }
+  .row { grid-template-columns: minmax(0, 1fr) auto; }
+  .row .body { grid-column: 1 / -1; }
+  .row .def { text-align: right; }
+}
+@media (max-width: 480px) {
+  h1 { font-size: 1.65rem; }
+  .row { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .row .def { text-align: left; }
+}
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+</style>
+
+<div class="wrap">
+  <header class="top">
+    <span class="eyebrow">ci_mpc · mujoco_push · Push Anything port</span>
+    <h1>C3+ Hyperparameter Reference</h1>
+    <p class="lede">Every knob of the sampling-based C3+ controller in <code>mujoco_push/</code>: where it is defined, its default, what it does inside the algorithm, and what we have measured about it so far. Parameters are grouped by the stage of the control loop they act on.</p>
+    <div class="meta">
+      <span>State as of <b>2026-11-04</b> · pin tuning added <b>2026-11-19</b></span>
+      <span>Solver <b>c3plus.py · C3Options</b></span>
+      <span>Controller <b>controller.py · ControllerParams</b></span>
+      <span>Model <b>lcs.py · PlannerParams</b></span>
+      <span>CLI <b>run.py</b></span>
+    </div>
+  </header>
+
+  <div class="layout">
+    <nav class="toc" aria-label="Sections">
+      <a href="#loop">Control loop</a>
+      <a href="#facts">Read this first</a>
+      <a href="#tuning">Pin tuning (CMA-ES)</a>
+      <a href="#sweep">Suggested sweeps</a>
+      <div class="sep"></div>
+      <div id="toc-stages"></div>
+    </nav>
+
+    <main>
+      <section class="pipe" id="loop">
+        <div><span class="eyebrow">Where each knob acts</span><h2>One control loop (replanned every 0.07 s)</h2></div>
+        <div class="flow" id="flow"></div>
+        <p class="note">Steps 4–6 run once per candidate pusher location. The C3+ solve inside step 5 is: 3 ADMM rounds (QP → projection onto complementarity → dual update, G × rho_scale) and then a final QP that pins the projected contact mode of the pusher contact.</p>
+      </section>
+
+      <section id="facts" style="display:grid;gap:14px">
+        <div><span class="eyebrow">Findings that change how to read the tables</span><h2>Read this first</h2></div>
+        <div class="facts">
+          <div class="fact"><h3>G is two knobs, not three</h3><p>The controller overwrites <code>C3Options.g_lam</code> / <code>g_eta</code> on every loop with <b>2·w</b> and <b>w</b>, where w = <code>w_G</code> (pose phase) or <code>w_G_pos</code> (position phase) × <code>g_scale</code> (<code>controller.py:212</code>). <code>g_scale</code> only multiplies both. The λ:η ratio of 2 is hard-coded.</p></div>
+          <div class="fact"><h3>Our run default deviates from Push Anything</h3><p><code>run.py --g-scale</code> defaults to <b>0.1</b>; <code>ControllerParams.g_scale</code> defaults to 1.0 (= PA). With PA's G the object stalls 1.2–5 cm short of the goal. T: <b>1/9 → 9/9</b> goals at G × 0.1.</p></div>
+          <div class="fact"><h3>The stall is a radius</h3><p>The benefit of pushing scales with the remaining error (quadratic goal cost), while the ADMM price of turning on a contact force is fixed. Inside some radius, "touch and stop" is optimal. A higher G makes that radius bigger. Their G still pushes far from the goal.</p></div>
+          <div class="fact"><h3>G is mass-invariant, R is not</h3><p><code>scale_lcs</code> rescales forces with mass: G·λ² for the table contacts is <b>1.91</b> at 0.05 kg and <b>2.03</b> at 1 kg. The input cost to push at μmg is <b>0.005</b> vs <b>2.04</b> per knot.</p></div>
+          <div class="fact"><h3>Why their G works for them is still open</h3><p>The solver port is cleared: DAIRLab's own C++ produces the same plans (max 0.02 mm). Tolerances, lookahead and the Push-T mass match. LCS matrices, sample rollout and the simulator are being compared (<code>diag/lcsref.py</code>, <code>rollout_cmp.py</code>, <code>simcmp.py</code>).</p></div>
+          <div class="fact"><h3>Only the pusher contact is pinned</h3><p>The final QP pins λ 0–3 (pusher ↔ object). The 12 table λ's (3 support points × 4 cone edges) stay relaxed. The plan can then use table "friction" that pushes the object forward: the propulsion artifact.</p></div>
+        </div>
+      </section>
+
+      <section id="tuning" style="display:grid;gap:16px;scroll-margin-top:16px">
+        <div><span class="eyebrow">Pin sorting · scripts/sim/pin_tune.py · 2026-11-18/19</span><h2>Pin tuning with CMA-ES</h2></div>
+        <p class="note">CMA-ES (a black-box optimiser) searched 9 settings in a cheap pin sim: the C3+ planner pushes one 22.6 g steel pin 2–6 cm on a quasi-static plant. Every episode draws new plant and sensor errors: limit-surface shape ×0.5–3, pusher friction, tracker latency 30–150 ms, noise, and a tool-tip offset of up to ±3 mm. Score = CVaR<sub>25</sub> (mean of the worst 25 % of episodes) + 0.2 × mean; time to goal in seconds, or 60 s plus a penalty for the remaining error. Lower is better. Held-out episodes use seeds the tuner never saw.</p>
+
+        <h3>Runs</h3>
+        <div class="tbl"><table>
+          <thead><tr><th>Run</th><th>Planner</th><th>Budget</th><th>Held-out config</th><th style="text-align:right">CVaR₂₅</th><th style="text-align:right">Reached</th><th>Verdict</th></tr></thead>
+          <tbody>
+            <tr><td rowspan="3">A</td><td rowspan="3">ADMM 3, old cost</td><td rowspan="3">30 rounds × 12 configs × 24 episodes</td><td class="id">V6 (real default)</td><td class="num">115.7</td><td class="num">39/96</td><td rowspan="3" class="verdict">Tuned config wins, but ADMM 3 is the unconverged solver that plans phantom pin motion (found 11-18). <b>Invalid.</b></td></tr>
+            <tr class="win"><td class="id">cma_mean</td><td class="num">89.5</td><td class="num">54/96</td></tr>
+            <tr><td class="id">cma_best</td><td class="num">93.4</td><td class="num">49/96</td></tr>
+            <tr><td rowspan="4">A → 8</td><td rowspan="4">Run A's configs rescored at ADMM 8</td><td rowspan="4">96 held-out episodes each</td><td class="id">V6</td><td class="num">244.5</td><td class="num">22/96</td><td rowspan="4" class="verdict">Everything drops. cma_mean keeps the lowest CVaR but reaches the goal least often. <b>Run A does not carry over.</b></td></tr>
+            <tr><td class="id">cma_mean</td><td class="num">162.1</td><td class="num">16/96</td></tr>
+            <tr><td class="id">cma_best</td><td class="num">171.2</td><td class="num">12/96</td></tr>
+            <tr><td class="id">V6 + real 11-18 (buffer 10, clearance 8, loops 32)</td><td class="num">239.9</td><td class="num">23/96</td></tr>
+            <tr><td rowspan="3">B</td><td rowspan="3">ADMM 8, old cost</td><td rowspan="3">15 rounds × 8 configs × 12 episodes</td><td class="id">V6</td><td class="num" id="hb-v6"><span class="pend">pending</span></td><td class="num" id="hb-v6r"><span class="pend">—</span></td><td rowspan="3" class="verdict" id="hb-verdict">Training rounds: best candidate beat V6 in 15/15, reached 31 % vs 18 %. Old cost = Isaac's losing PDG8 setup, so <b>direction only</b>, not a config to ship.</td></tr>
+            <tr><td class="id">cma_mean</td><td class="num" id="hb-mean"><span class="pend">pending</span></td><td class="num" id="hb-meanr"><span class="pend">—</span></td></tr>
+            <tr><td class="id">cma_best</td><td class="num" id="hb-best"><span class="pend">pending</span></td><td class="num" id="hb-bestr"><span class="pend">—</span></td></tr>
+          </tbody>
+        </table></div>
+
+        <h3>Which settings matter</h3>
+        <p class="note">Two signals per setting. <b>Sensitivity ρ</b>: rank correlation between the setting and the score inside each round, averaged over rounds (positive = higher value scores worse; |t| ≥ 2 is the only clear signal). <b>Top 25 %</b>: median value among the best quarter of all evaluated configs. A setting whose top-25 % value moves far from V6 in both runs is worth tuning; one with ρ ≈ 0 in both is not.</p>
+        <div class="tbl"><table>
+          <thead><tr><th>Setting</th><th style="text-align:right">V6</th><th>Range searched</th><th style="text-align:right">Top 25 % · A (ADMM 3)</th><th style="text-align:right">Top 25 % · B (ADMM 8)</th><th style="text-align:right">ρ (t) · A</th><th style="text-align:right">ρ (t) · B</th><th>Read</th></tr></thead>
+          <tbody>
+            <tr><td class="id">progress_loops</td><td class="num">48</td><td class="mono">8–96</td><td class="num">17</td><td class="num">13.5</td><td class="num">+0.05 (0.8)</td><td class="num">+0.20 (1.7)</td><td class="verdict"><b>Tune.</b> Both runs want about a third of V6: give up on a contact point sooner.</td></tr>
+            <tr><td class="id">c3_to_repos_frac_pos</td><td class="num">0.70</td><td class="mono">0.30–0.95</td><td class="num">0.44</td><td class="num">0.33</td><td class="num">−0.01 (0.1)</td><td class="num">+0.12 (1.2)</td><td class="verdict"><b>Tune.</b> Both lower: switch to repositioning when a sample is only somewhat better. B's 0.33 is near the floor.</td></tr>
+            <tr><td class="id">repos_height</td><td class="num">40 mm</td><td class="mono">20–80 mm</td><td class="num">31 mm</td><td class="num">50 mm</td><td class="num">+0.06 (0.9)</td><td class="num">−0.17 (1.9)</td><td class="verdict">Flips with the solver: lower at ADMM 3, higher at ADMM 8. Mechanism unknown (the sim has a single pin, no neighbours to clear).</td></tr>
+            <tr><td class="id">buffer_distance</td><td class="num">15 mm</td><td class="mono">6–35 mm</td><td class="num">19 mm</td><td class="num">35 mm</td><td class="num">−0.07 (0.9)</td><td class="num">−0.17 (1.4)</td><td class="verdict">At ADMM 8 the top configs sit <b>at the upper bound</b>; widen the range. Real runs went the other way (10 mm).</td></tr>
+            <tr><td class="id">sample_clearance</td><td class="num">12 mm</td><td class="mono">5–27 mm</td><td class="num">11.7 mm</td><td class="num">10.6 mm</td><td class="num">+0.15 (2.5)</td><td class="num">+0.07 (0.7)</td><td class="verdict">Slightly lower is better; the only |t| ≥ 2 signal (run A).</td></tr>
+            <tr><td class="id">w_Q</td><td class="num">8000</td><td class="mono">1k–40k</td><td class="num">40 000</td><td class="num">3011</td><td class="num">−0.12 (1.5)</td><td class="num">−0.04 (0.3)</td><td class="verdict">Opposite ends. Run A's bound-hitting 40k was an ADMM-3 artifact.</td></tr>
+            <tr><td class="id">w_Q_pos</td><td class="num">5000</td><td class="mono">1k–40k</td><td class="num">24 010</td><td class="num">9340</td><td class="num">−0.11 (1.5)</td><td class="num">−0.06 (0.6)</td><td class="verdict">Both above V6, weak signal. Superseded by the declutter cost's own weights.</td></tr>
+            <tr><td class="id">run.max_speed</td><td class="num">0.10 m/s</td><td class="mono">0.04–0.20</td><td class="num">0.17</td><td class="num">0.17</td><td class="num">0.00 (0.0)</td><td class="num">−0.04 (0.5)</td><td class="verdict">Both prefer faster, but ρ ≈ 0: it saves time, not success. Cap it on the robot.</td></tr>
+            <tr><td class="id">z_push</td><td class="num">8 mm</td><td class="mono">5–10 mm</td><td class="num">7.8 mm</td><td class="num">8.5 mm</td><td class="num">+0.01 (0.2)</td><td class="num">0.00 (0.0)</td><td class="verdict"><b>Leave.</b> No effect in either run.</td></tr>
+          </tbody>
+        </table></div>
+
+        <h3>Is the cheap sim a fair stand-in for Isaac?</h3>
+        <p class="note">Isaac's 11-scene declutter batch (other session, 11-19) ranks the planner setups <b>PDGc8</b> (ADMM 8 + declutter cost, N 12) 17/22 scenes &gt; <b>PDG</b> (ADMM 3, old cost) 11/22 &gt; <b>PDG8</b> (ADMM 8, old cost) 2/5. Runs A and B both tuned the old cost. The same three setups are being run in the cheap sim on 48 held-out episodes; tuning in the cheap sim only continues if it ranks them in the same order.</p>
+        <div class="tbl"><table>
+          <thead><tr><th>Setup</th><th style="text-align:right">Isaac: scenes sorted</th><th style="text-align:right">Cheap sim: CVaR₂₅</th><th style="text-align:right">Cheap sim: reached</th><th style="text-align:right">Cheap sim: distance covered (median)</th></tr></thead>
+          <tbody>
+            <tr><td class="id">PDGc8</td><td class="num">17/22</td><td class="num" id="lc-c8"><span class="pend">running</span></td><td class="num" id="lc-c8r">—</td><td class="num" id="lc-c8p">—</td></tr>
+            <tr><td class="id">PDG</td><td class="num">11/22</td><td class="num" id="lc-p"><span class="pend">running</span></td><td class="num" id="lc-pr">—</td><td class="num" id="lc-pp">—</td></tr>
+            <tr><td class="id">PDG8</td><td class="num">2/5</td><td class="num" id="lc-p8"><span class="pend">running</span></td><td class="num" id="lc-p8r">—</td><td class="num" id="lc-p8p">—</td></tr>
+          </tbody>
+        </table></div>
+      </section>
+
+      <div style="display:grid;gap:22px">
+        <div class="filters" role="search">
+          <label for="q" class="eyebrow" style="flex:0 0 auto">Filter</label>
+          <input id="q" type="search" placeholder="name, flag or keyword, e.g. admm, --N, stall" autocomplete="off">
+          <div class="chips" role="group" aria-label="Tier">
+            <button class="chip" id="tier-1" data-tier="1" aria-pressed="true">Tier 1 · decisive</button>
+            <button class="chip" id="tier-2" data-tier="2" aria-pressed="true">Tier 2 · shaping</button>
+            <button class="chip" id="tier-3" data-tier="3" aria-pressed="true">Tier 3 · safety / conditioning</button>
+          </div>
+          <span class="count" id="count"></span>
+        </div>
+        <div id="stages" style="display:grid;gap:44px"></div>
+      </div>
+
+      <section id="sweep" style="display:grid;gap:14px">
+        <div><span class="eyebrow">Next experiments · one lever at a time</span><h2>Suggested sweeps</h2></div>
+        <p class="note">Pin task (2026-11-19), in order:</p>
+        <ol class="sweep">
+          <li><b>Rank check first.</b><p>If the cheap sim orders PDGc8 &gt; PDG &gt; PDG8 like Isaac does, tune there; if not, build a multi-pin cheap sim scored on "all pins graspable" before tuning.</p></li>
+          <li><b>Retune around PDGc8 (ADMM 8 + declutter cost, N 12).</b><p>Keep <code>progress_loops</code>, <code>c3_to_repos_frac_pos</code>, <code>repos_height</code>, <code>buffer_distance</code>, <code>sample_clearance</code>; widen <code>buffer_distance</code> past 35 mm and <code>c3_to_repos_frac_pos</code> below 0.3; drop <code>z_push</code> (no effect); fix <code>max_speed</code> at a robot-safe value. Score distance covered, not exact arrival.</p></li>
+          <li><b>Isaac confirmation.</b><p>PDGc8 vs the top 2 tuned configs, 11 scenes × 2 runs. Count only differences of ≥ 3 scenes (identical runs flip 6/11 scenes).</p></li>
+        </ol>
+        <p class="note">Box / T task (2026-11-04):</p>
+        <ol class="sweep">
+          <li><b>λ:η ratio ∈ {1, 2, 4} at G × 0.1.</b><p>Needs a <code>g_ratio</code> field (one line at <code>controller.py:212</code>). Tests whether the "zero force" bias of round 1 comes from the λ weight specifically.</p></li>
+          <li><b><code>rho_scale</code> ∈ {1.5, 2} × <code>admm_iter</code> ∈ {5, 10} at PA's G.</b><p>Tests whether converging ADMM further removes the need for a low G, without the 3¹⁰ blow-up.</p></li>
+          <li><b><code>lookahead_step</code> ∈ {0.10, 0.15, 0.25} at PA's G.</b><p>A larger sub-goal error raises the push incentive and should shrink the stall radius.</p></li>
+          <li><b>Pin the table contacts</b> (<code>final_idx</code> = 0–15).<p>Attacks the propulsion artifact directly. The paper reports QP failures with this; check the failure rate.</p></li>
+        </ol>
+        <p class="note">Benchmark: box and T, 5 seeds × 3 goals, success 2 cm / 0.1 rad. Expect non-monotone optima; sweep ±1 step around the best.</p>
+      </section>
+
+      <footer>
+        <span>Sources: <code>mujoco_push/c3plus.py</code>, <code>controller.py</code>, <code>lcs.py</code>, <code>run.py</code>; results from <code>docs/PROGRESS.md</code> (MuJoCo C3+ entries, 2026-11-03/04; pin tuning 2026-11-18/19, <code>~/ci_mpc_runs/pin_tune*</code>) and <code>docs/MUJOCO_C3PLUS.md</code>. PA = Push Anything (Bui et al. 2026), dairlib <code>push_anything_dev</code>, DAIRLab/c3 @5c08cb2.</span>
+        <span>Line numbers refer to the working tree on 2026-11-04 and drift as the files change.</span>
+      </footer>
+    </main>
+  </div>
+</div>
+
+<script>
+const STAGES = [
+  { id: "goal", k: "1", t: "Goal & lookahead", d: "sub-goal ≤ 0.15 m / 2 rad ahead",
+    intro: "Each loop places an intermediate target between the object and the final goal. Its distance sets the error e that the goal cost sees, and with it how strongly the plan wants to push." },
+  { id: "cost", k: "2", t: "Cost & phases", d: "Q, R, G per phase",
+    intro: "The cost has two phases. Position phase (from the start of each goal): orientation weight 0, only the object position counts. Pose phase (once the object is within switch_dist of the goal, latched): the quaternion error enters through its Hessian. Q, R and G each have a value per phase." },
+  { id: "sampling", k: "3", t: "Candidate sampling", d: "current + 4 new + best buffered",
+    intro: "Candidate pusher locations: the current one, new samples on the object's side faces, and the best from a buffer of past samples." },
+  { id: "solver", k: "4–5", t: "LCS + C3+ solve", d: "3 ADMM rounds + final QP", inner: true,
+    intro: "Per candidate: linearize the contact model into an LCS, then solve C3+. The QP has no λ ≥ 0 / η ≥ 0 bounds; complementarity comes only from the projection. G pulls the QP toward the projection each round." },
+  { id: "rollout", k: "6", t: "Sample scoring", d: "PD rollout on true LCP, dt/4", inner: true,
+    intro: "Each plan is scored by rolling it out with a PD tracker on a finer LCS (exact LCP each step, no relaxation). Only object terms of the cost count. The best-scoring candidate wins." },
+  { id: "switching", k: "7", t: "Mode switching", d: "C3 ↔ reposition hysteresis",
+    intro: "Decides between pushing from the current location (C3 mode) and moving to a better contact point (reposition mode). Costs are compared with relative hysteresis, per phase." },
+  { id: "repos", k: "8", t: "Output, repositioning & timing", d: "knots to OSC / lift-move-lower",
+    intro: "What is sent to the low-level controller and how often. In reposition mode the pusher follows a piecewise-linear lift–move–lower path." },
+  { id: "model", k: "—", t: "Planner model", d: "not tuning knobs, but act like them",
+    intro: "Physical parameters of the LCS the planner uses. In principle these should equal reality; in practice model error behaves like a hyperparameter (PA plans every object as 1 kg)." },
+];
+
+// tier: 1 decisive, 2 shaping, 3 safety/conditioning. status: measured | untested | pa (PA value, not swept) | deviation (we deviate from PA)
+const P = [
+  // ---------------- goal
+  { s: "goal", id: "lookahead_step", loc: "controller.py:50", def: "0.15 m", tier: 1, status: "untested",
+    what: "Maximum distance of the sub-goal ahead of the object, toward the final goal.",
+    up: "Larger error in the cost, stronger push incentive. The plan may aim further than it can reach in N knots.",
+    down: "Weaker incentive near the goal; expected to enlarge the stall radius.",
+    ev: "Same as PA. Not swept. Candidate lever for the near-goal stall." },
+  { s: "goal", id: "lookahead_angle", loc: "controller.py:51", def: "2.0 rad", tier: 2, status: "pa",
+    what: "Maximum orientation step of the sub-goal (axis-angle).",
+    up: "Stronger turning incentive in the pose phase.", down: "Gentler rotation, more loops to finish yaw.",
+    ev: "PA value. Box: time correlates with initial heading error (r = 0.69)." },
+  { s: "goal", id: "angle_hysteresis", loc: "controller.py:64", def: "0.4 rad", tier: 3, status: "pa",
+    what: "Keeps the rotation axis of the sub-goal from flipping when the error is near π.",
+    up: "Fewer flips, may commit to the long way round.", down: "Axis can chatter near 180°.", ev: "PA value." },
+  { s: "goal", id: "pos_tol / ang_tol", loc: "controller.py:52–53", def: "0.02 m / 0.1 rad", tier: 3, status: "pa",
+    what: "Success criteria, checked every loop with no dwell time.",
+    up: "Easier success.", down: "Harder success; more time in the stall region.",
+    ev: "Task definition; equal to dairlib goal_params.yaml. Not a tuning knob." },
+  { s: "goal", id: "ee_goal_z_offset", loc: "controller.py:63", def: "0.06 m", tier: 3, status: "pa",
+    what: "Pusher target height above the object in the cost (pusher position weights are only 0.01).",
+    up: "—", down: "—", ev: "PA value; minor effect because the pusher weight is small." },
+  { s: "goal", id: "position_only / yaw_symmetry", loc: "controller.py:54–55", cli: "--yaw-symmetry", def: "False / 0", tier: 3, status: "pa",
+    what: "Task definition: ignore yaw entirely, or treat the object as rotationally symmetric (square box: 90°).",
+    up: "—", down: "—", ev: "Box: full 360° goals cost ~5 s per goal vs mod-90° goals and lose nothing at G × 0.1." },
+
+  // ---------------- cost
+  { s: "cost", id: "w_G_pos, w_G", loc: "controller.py:39–40", def: "0.2, 0.2", alt: "Push-T preset 0.18", tier: 1, status: "measured",
+    what: "ADMM penalty G, one value per phase. Becomes g_lam = 2·w, g_eta = w (controller.py:212). Pulls the QP's (λ, η) toward the complementary projection δ.",
+    up: "Stronger complementarity, but a bigger \"touch and stop\" radius near the goal. Round 1 starts at δ = 0, so high G biases it to zero contact force.",
+    down: "Pushes more readily; complementarity enforced less within 3 rounds, so the relaxed table contacts produce more propulsion.",
+    ev: "T: G × 1 → 1/9, × 0.3 → 9/9 (36.1 s), × 0.1 → 9/9 (22.9 s), × 0.03 → 9/9 (22.6 s). Box: 7/15 vs 14/15. Nearly mass-invariant thanks to scale_lcs." },
+  { s: "cost", id: "g_scale", loc: "controller.py:41", cli: "--g-scale", def: "1.0 (class)", alt: "0.1 via run.py", tier: 1, status: "deviation",
+    what: "Multiplies both w_G and w_G_pos. A convenience for sweeping, not a separate effect: g_scale 0.1 ≡ w_G = w_G_pos = 0.02.",
+    up: "See w_G.", down: "See w_G.",
+    ev: "Our deliberate deviation from PA (1.0). Plateau 0.03–0.1." },
+  { s: "cost", id: "λ:η ratio", loc: "controller.py:212 (hard-coded)", def: "2", tier: 1, status: "untested",
+    what: "How much harder a contact force (λ) is pulled toward the projection than the contact slack (η). dairlib g_lambda 2 / g_eta 1.",
+    up: "Stronger round-1 bias toward zero force.", down: "Force cheaper relative to slack; contact switches on more easily.",
+    ev: "Never swept; needs exposing as a parameter." },
+  { s: "cost", id: "w_Q_pos, q_position", loc: "controller.py:35–36", def: "50 · (xyz 200/200/120, quat 0)", tier: 2, status: "pa",
+    what: "Goal weights in the position phase. Orientation weight is 0, so yaw is ignored until switch_dist.",
+    up: "Stronger push incentive; shrinks the stall radius (acts like lowering G).", down: "Weaker incentive.",
+    ev: "PA value. Its ratio to G is what sets the stall radius." },
+  { s: "cost", id: "w_Q, q_pose", loc: "controller.py:33–34", def: "80 · (xyz 150/150/120, quat 0.1)", tier: 2, status: "pa",
+    what: "Goal weights in the pose phase. The quaternion block is replaced by the Hessian × quat_weight.",
+    up: "Stronger final approach.", down: "Weaker final approach.", ev: "PA value." },
+  { s: "cost", id: "quat_weight", loc: "controller.py:47", def: "1000", tier: 2, status: "pa",
+    what: "Scale of the squared-angle-error Hessian (made PSD) in the pose phase.",
+    up: "Prioritizes turning over position near the goal.", down: "Position dominates; yaw finishes last.", ev: "PA value." },
+  { s: "cost", id: "w_R_pos, w_R, r", loc: "controller.py:37–38, 46", def: "10, 10 · (0.01, 0.01, 1)", alt: "Push-T 6", tier: 2, status: "pa",
+    what: "Input cost on the pusher force u. The z force is penalized 100× more than xy.",
+    up: "Gentler, smaller pushes.", down: "More aggressive forces.",
+    ev: "Not mass-invariant: pushing at μmg costs 0.005/knot at 0.05 kg vs 2.04/knot at 1 kg. Still small vs ~25/knot goal cost at 5 cm." },
+  { s: "cost", id: "switch_dist", loc: "controller.py:48", def: "0.05 m", tier: 2, status: "pa",
+    what: "Distance to the final goal at which the cost switches from position phase to pose phase. Latched; clears the sample buffer and progress window.",
+    up: "Starts caring about orientation earlier, while still far away.", down: "Rotation is postponed to the last few cm.",
+    ev: "PA value (cost_switching_threshold_distance)." },
+
+  // ---------------- sampling
+  { s: "sampling", id: "n_samples_c3", loc: "controller.py:57", cli: "--samples", def: "4", alt: "Push-T 5", tier: 2, status: "pa",
+    what: "New candidate locations per loop in C3 mode (plus the current location and the best buffered one).",
+    up: "Finds better contact points; ~20 ms Python each.", down: "Faster loop, more myopic choice.", ev: "PA value." },
+  { s: "sampling", id: "n_samples_repos", loc: "controller.py:58", def: "3", alt: "Push-T 4", tier: 3, status: "pa",
+    what: "New candidates per loop in reposition mode (plus current target).", up: "—", down: "—", ev: "PA value." },
+  { s: "sampling", id: "sampling, grid_x, grid_y", loc: "controller.py:42–44", def: "mesh_normal", alt: "Push-T: perimeter", tier: 2, status: "pa",
+    what: "Sampling strategy: side-face point pushed out along the face normal (PA strategy 7), or random on the perimeter of a body-frame grid (strategy 4).",
+    up: "—", down: "—", ev: "Matches PA per preset." },
+  { s: "sampling", id: "buffer_distance", loc: "controller.py:59", def: "0.035 m", tier: 3, status: "pa",
+    what: "How far along the face normal a sample is placed.", up: "Samples further off the face.", down: "Closer to contact.", ev: "PA value." },
+  { s: "sampling", id: "sample_clearance", loc: "controller.py:60", def: "0.027 m", alt: "Push-T 0.02", tier: 3, status: "pa",
+    what: "Reject samples closer than this to the object.", up: "Fewer valid samples.", down: "Risk of starting in penetration.", ev: "PA value." },
+  { s: "sampling", id: "face_margin", loc: "controller.py:61", cli: "--face-margin", def: "0 m", tier: 3, status: "measured",
+    what: "Keep samples this far from the ends of a face (avoids corners).", up: "Fewer corner contacts.", down: "Whole face usable (PA).",
+    ev: "Barely helped against the pusher sliding off corners." },
+  { s: "sampling", id: "z_push", loc: "controller.py:62", def: "0.031 m", alt: "Push-T 0.025", tier: 2, status: "pa",
+    what: "Pusher-centre height while pushing. Sets where on the face the force acts.",
+    up: "Higher contact point, more tipping torque.", down: "Closer to the table; pusher may hit it.", ev: "PA value shifted to our table height." },
+  { s: "sampling", id: "buffer_size, buffer_pos_tol, buffer_ang_tol", loc: "controller.py:66–68", def: "200, 4 mm, 0.05 rad", tier: 3, status: "pa",
+    what: "Memory of good past samples; entries pruned when the object has moved more than the tolerances.", up: "—", down: "—", ev: "PA value." },
+  { s: "sampling", id: "unsucc_size, unsucc_radius", loc: "controller.py:69–70", def: "10, 0.01 m", alt: "Push-T 20, 0.02", tier: 3, status: "pa",
+    what: "Blacklist of reposition targets that did not lead to progress.", up: "Explores more locations.", down: "May retry failed spots.", ev: "PA value." },
+  { s: "sampling", id: "ee_z_close, c3_min_clearance", loc: "controller.py:45, 65", def: "True, 0.01 m", alt: "Push-T: off", tier: 3, status: "pa",
+    what: "Only enter C3 mode once the pusher is within z_push + clearance of pushing height.", up: "—", down: "—", ev: "PA value." },
+
+  // ---------------- solver
+  { s: "solver", id: "N", loc: "c3plus.py:38", cli: "--N", def: "7", alt: "Push-T 10", tier: 1, status: "untested",
+    what: "Number of knots. Horizon = N · dt = 0.53 s (0.75 s for Push-T).",
+    up: "Sees further past contact switches; bigger QP; more relaxed knots that can drift.", down: "Faster, more myopic.",
+    ev: "Not swept." },
+  { s: "solver", id: "admm_iter", loc: "c3plus.py:39", cli: "--admm", def: "3", tier: 1, status: "measured",
+    what: "ADMM rounds before the final QP. Each round: QP → projection → dual update → G × rho_scale.",
+    up: "Closer to a complementary plan, but G grows as rho_scale^k.", down: "0 = plain relaxed QP, no complementarity.",
+    ev: "10 rounds at × 3 made the QPs fail (ρ · 3¹⁰). Pins (11-18, rho_scale 1.73): at 3 rounds the table contacts stay unconverged and 98 % of real plans predict pin motion with no pusher contact; 6 / 8 / 10 rounds → 17 / 4 / 0 % such plans. Real runs use 8 since 11-18. Tunings done at 3 rounds do not carry over (see Pin tuning)." },
+  { s: "solver", id: "rho_scale", loc: "c3plus.py:40", def: "3.0", tier: 1, status: "untested",
+    what: "Factor by which G grows every ADMM round.",
+    up: "Faster enforcement, ill-conditioned QPs sooner.", down: "Allows more rounds before conditioning breaks.",
+    ev: "× 1.5 with 10 rounds is untested." },
+  { s: "solver", id: "final_idx", loc: "c3plus.py:47", def: "(0, 1, 2, 3)", tier: 1, status: "untested",
+    what: "λ indices pinned in the final QP: the 4 cone edges of the pusher–object contact. Table contacts (λ 4–15) stay relaxed.",
+    up: "Adding table contacts would forbid planned propulsion.", down: "—",
+    ev: "Relaxed table contacts are the source of the propulsion artifact (+2.2 N planned vs −4.5 N real friction, Push-T). PA paper: pinning all is \"too restrictive\"." },
+  { s: "solver", id: "final_scaling", loc: "c3plus.py:46", def: "1000", tier: 3, status: "pa",
+    what: "Multiplier in the final QP on the λ or η weight that the projection set to zero, for final_idx contacts.",
+    up: "Plan follows the projected mode strictly; risk of infeasible QPs.", down: "Final QP can leave the mode.", ev: "PA value." },
+  { s: "solver", id: "u_lam, u_eta", loc: "c3plus.py:44–45", def: "500, 0.5", tier: 3, status: "pa",
+    what: "Projection weights. η is kept (contact off) only if η·√u_eta > λ·√u_lam, i.e. η > ~32·λ.",
+    up: "Higher u_lam: projection keeps contact force more often.", down: "Projection prefers the gap.",
+    ev: "PA value (1000:1)." },
+  { s: "solver", id: "g_lam, g_eta", loc: "c3plus.py:42–43", def: "0.4, 0.2", tier: 3, status: "pa",
+    what: "Starting ADMM penalty. Overwritten by the controller on every loop; set w_G / w_G_pos / g_scale instead.",
+    up: "—", down: "—", ev: "Only effective when C3Plus is used directly (tests, diag scripts)." },
+  { s: "solver", id: "scale_lcs", loc: "c3plus.py:41", def: "True", tier: 3, status: "pa",
+    what: "Rescales λ, η by s = ‖A‖/‖D‖ (D·s, E/s, c/s, H/s). Conditioning; also makes G nearly mass-invariant.",
+    up: "—", down: "Off: G would penalize heavy objects far more.", ev: "s = 0.019 at 0.05 kg, 0.363 at 1 kg (T)." },
+  { s: "solver", id: "u_xy_max, u_z_max", loc: "c3plus.py:48–49", def: "10 N, 3 N", tier: 3, status: "pa",
+    what: "Bounds on the planned pusher force.", up: "—", down: "Can make heavy objects unpushable in the plan.", ev: "PA value." },
+  { s: "solver", id: "ee_v_max", loc: "c3plus.py:50", def: "0.14 m/s", tier: 3, status: "pa",
+    what: "Pusher velocity bound on knots 1..N−1; caps pusher motion at ~10.5 mm per knot.",
+    up: "Faster pushes, harder tracking.", down: "Slower progress.", ev: "PA value." },
+  { s: "solver", id: "ws_lo, ws_hi", loc: "c3plus.py:53–54", def: "x 0.20–0.83, y ±0.537", tier: 3, status: "pa",
+    what: "Workspace box on pusher and object xyz in the plan (knots 1..N−1).", up: "—", down: "—", ev: "Safety." },
+  { s: "solver", id: "osqp", loc: "c3plus.py:56", def: "ρ 0.1, ε 1e-5, 2000 it", tier: 3, status: "pa",
+    what: "QP solver settings from dairlib sampling_c3_qp_settings.yaml.",
+    up: "Tighter ε: slower, more exact.", down: "Looser ε: faster.",
+    ev: "time_limit must be > 0; with 0 every QP silently falls back to \"stand still\"." },
+
+  // ---------------- rollout
+  { s: "rollout", id: "kp_roll, kd_roll", loc: "controller.py:87–88", def: "(100, 100, 50), 0.5", tier: 2, status: "pa",
+    what: "PD gains of the simulated tracker that scores each plan. Should resemble the real low-level controller.",
+    up: "Rollout tracks the plan tightly.", down: "Rollout lags; ranking favours slow plans.", ev: "PA value." },
+  { s: "rollout", id: "roll_resolution", loc: "controller.py:89", def: "4", tier: 3, status: "pa",
+    what: "Fine LCS steps per plan knot (dt/4).", up: "More accurate scoring, slower.", down: "—", ev: "PA lcs_dt_resolution." },
+  { s: "rollout", id: "rollout contact set", loc: "lcs.py (1 pusher pair)", def: "1 pusher pair", alt: "PA Push-T: 2", tier: 2, status: "deviation",
+    what: "The rollout LCS uses one pusher–object pair. PA's Push-T cost LCS uses two (nearest pair per T bar).",
+    up: "—", down: "—", ev: "Known difference; diag/rollout_cmp.py compares both." },
+
+  // ---------------- switching
+  { s: "switching", id: "c3_to_repos_frac(_pos)", loc: "controller.py:72, 75", def: "0.6 / 0.7", tier: 2, status: "pa",
+    what: "Leave C3 for a reposition when best sample < (1 − f) × current cost: 0.4× (pose phase) / 0.3× (position phase).",
+    up: "Repositions less eagerly.", down: "Repositions more often.", ev: "PA values." },
+  { s: "switching", id: "repos_to_c3_frac(_pos)", loc: "controller.py:73, 76", def: "0.9 / 0.5", tier: 2, status: "pa",
+    what: "Go back to C3 during a reposition only if the current location becomes much better than the target.",
+    up: "Finishes repositions.", down: "Aborts repositions early.", ev: "PA values." },
+  { s: "switching", id: "repos_to_repos_frac(_pos)", loc: "controller.py:74, 77", def: "0.7 / 0.7", tier: 2, status: "pa",
+    what: "Switch reposition target only if a new one is < 0.3× the current target's cost.",
+    up: "Keeps the target.", down: "Dithers between targets.", ev: "PA values." },
+  { s: "switching", id: "progress_loops", loc: "controller.py:79", cli: "--progress-loops", def: "16", alt: "Push-T 35", tier: 2, status: "measured",
+    what: "Window over which C3 mode must make progress before it repositions.",
+    up: "Longer pushes from one location.", down: "Gives up on a contact sooner.",
+    ev: "Window 32 doubled corner losses on the T." },
+  { s: "switching", id: "progress_drop", loc: "controller.py:78", cli: "--progress-drop", def: "0.5", tier: 2, status: "pa",
+    what: "Required relative drop of the configuration cost over the window.", up: "Stricter; repositions more.", down: "More patient.", ev: "PA value." },
+  { s: "switching", id: "finished_repos_cost", loc: "controller.py:80", def: "1e9", tier: 3, status: "pa",
+    what: "Cost assigned to a reposition target once reached, forcing the switch back to C3.", up: "—", down: "—", ev: "PA value." },
+
+  // ---------------- repos / timing
+  { s: "repos", id: "repos_speed", loc: "controller.py:82", def: "0.18 m/s", tier: 2, status: "pa",
+    what: "Speed along the lift–move–lower path.", up: "Less time between pushes; worse tracking.", down: "Slower but cleaner.", ev: "PA value. A reposition takes ~2.1 s." },
+  { s: "repos", id: "repos_height, repos_zmin", loc: "controller.py:83–84", def: "0.1064 m, 0.019 m", alt: "Push-T 0.089", tier: 3, status: "pa",
+    what: "Lift height of the path and the lowest allowed pusher height.", up: "—", down: "—", ev: "PA values shifted to our table." },
+  { s: "repos", id: "repos_straight_xy", loc: "controller.py:85", def: "0.008 m", tier: 3, status: "pa",
+    what: "Below this xy distance the pusher moves straight instead of lift–move–lower.", up: "—", down: "—",
+    ev: "Crossing it back and forth caused the \"bouncing descent\" bug (fixed by anchoring plans at the previous plan)." },
+  { s: "repos", id: "period", loc: "run.py:102", cli: "--period", def: "0.07 s", tier: 2, status: "pa",
+    what: "Replanning period in sim time (PA ran ~14 Hz).", up: "Staler plans.", down: "More replans per second.", ev: "PA rate." },
+  { s: "repos", id: "nominal_solve_time, solve_time_alpha", loc: "controller.py:90–91", def: "0.07 s, 0.95", tier: 3, status: "pa",
+    what: "Solve-time estimate used to predict x₀ forward and to time-stamp knots.", up: "—", down: "—", ev: "Stands in for the measured solve time in lockstep runs." },
+  { s: "repos", id: "latency / async", loc: "run.py:103–104", cli: "--latency, --async", def: "0 / off", tier: 3, status: "measured",
+    what: "Apply plans late, or run in real time with the measured Python solve time (~110 ms).", up: "—", down: "—",
+    ev: "T --async: 6/9 vs 9/9 lockstep." },
+
+  // ---------------- model
+  { s: "model", id: "dt", loc: "lcs.py:56", def: "0.075 s", tier: 1, status: "pa",
+    what: "LCS time step. Together with N sets the horizon; also scales the gap term φ/dt in the complementarity.",
+    up: "Longer horizon, coarser contact.", down: "Finer, shorter horizon.", ev: "PA planning_dt. Not swept." },
+  { s: "model", id: "m_obj, inertia", loc: "lcs.py:51–52", cli: "--plan-mass, --pa-model", def: "sim truth", alt: "PA: 1 kg, diag(.003,.003,.006)", tier: 2, status: "measured",
+    what: "Object mass and inertia in the plan.", up: "—", down: "—",
+    ev: "PA's model on a 0.05 kg T: 1/9 vs 9/9 exact (mass and inertia changed together). PA's own anything sim runs this 20× mismatch." },
+  { s: "model", id: "mu_ee, mu_ground", loc: "lcs.py:53–54", cli: "--plan-mu-ee, --plan-mu-ground", def: "0.42, 0.46", tier: 2, status: "pa",
+    what: "Friction coefficients in the plan (pusher–object, object–table).",
+    up: "Plan expects more resistance.", down: "Plan expects the object to slide easily.", ev: "PA mu_per_pair_type." },
+  { s: "model", id: "n_ground, ground points", loc: "lcs.py:57, _support_points", cli: "--pa-ground", def: "3, max-margin", tier: 2, status: "measured",
+    what: "Number and placement of object–table contact points (we maximize the COM margin; dairlib hand-places 3 spheres).",
+    up: "—", down: "—", ev: "--pa-ground (Push-T, PA's points) did not fix the stall in the running sweep." },
+  { s: "model", id: "m_ee", loc: "lcs.py:49", def: "0.057 kg", tier: 3, status: "pa",
+    what: "Pusher point mass in the plan.", up: "—", down: "—", ev: "dairlib end_effector_simple_model.urdf." },
+];
+
+const TIER_LABEL = { 1: "tier 1", 2: "tier 2", 3: "tier 3" };
+const STATUS_LABEL = { measured: "measured", untested: "untested", pa: "PA value", deviation: "differs from PA" };
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+function rowHTML(p) {
+  const cli = p.cli ? p.cli.split(", ").map(c => `<span class="pill cli">${esc(c)}</span>`).join("") : "";
+  const dir = (p.up && p.up !== "—") || (p.down && p.down !== "—")
+    ? `<div class="dir"><span>raise ↑</span><span>${esc(p.up || "—")}</span><span>lower ↓</span><span>${esc(p.down || "—")}</span></div>` : "";
+  return `<div class="row" data-tier="${p.tier}" data-text="${esc((p.id + " " + (p.cli || "") + " " + p.what + " " + p.ev + " " + p.loc).toLowerCase())}">
+    <div class="name"><span class="id">${esc(p.id)}</span><span class="loc">${esc(p.loc)}</span>
+      <span class="tags"><span class="pill t${p.tier}">${TIER_LABEL[p.tier]}</span>${cli}</span></div>
+    <div class="def">${esc(p.def)}${p.alt ? `<span class="alt">${esc(p.alt)}</span>` : ""}</div>
+    <div class="body"><p>${esc(p.what)}</p>${dir}
+      <div class="ev"><span class="pill ${p.status}">${STATUS_LABEL[p.status]}</span><span class="txt">${esc(p.ev)}</span></div></div>
+  </div>`;
+}
+
+document.getElementById("flow").innerHTML = STAGES.map(s =>
+  `<a class="st${s.inner ? " inner" : ""}" href="#st-${s.id}"><span class="k">${s.k}</span><span class="t">${esc(s.t)}</span><span class="d">${esc(s.d)}</span></a>`).join("");
+
+document.getElementById("stages").innerHTML = STAGES.map(s => {
+  const rows = P.filter(p => p.s === s.id).sort((a, b) => a.tier - b.tier);
+  return `<section class="stage" id="st-${s.id}"><header><span class="eyebrow">Stage ${s.k}</span><h2>${esc(s.t)}</h2><p>${esc(s.intro)}</p></header>
+    <div class="rows">${rows.map(rowHTML).join("")}<div class="empty" hidden>No parameters match the filter in this stage.</div></div></section>`;
+}).join("");
+
+document.getElementById("toc-stages").innerHTML = STAGES.map(s =>
+  `<a href="#st-${s.id}"><span>${esc(s.t)}</span><span class="n">${P.filter(p => p.s === s.id).length}</span></a>`).join("");
+
+const q = document.getElementById("q");
+const chips = [...document.querySelectorAll(".chip")];
+function apply() {
+  const term = q.value.trim().toLowerCase();
+  const tiers = new Set(chips.filter(c => c.getAttribute("aria-pressed") === "true").map(c => c.dataset.tier));
+  let n = 0;
+  document.querySelectorAll("section.stage").forEach(sec => {
+    let vis = 0;
+    sec.querySelectorAll(".row").forEach(r => {
+      const show = tiers.has(r.dataset.tier) && (!term || r.dataset.text.includes(term));
+      r.hidden = !show; if (show) vis++;
+    });
+    sec.querySelector(".empty").hidden = vis > 0;
+    sec.hidden = vis === 0 && (term !== "" || tiers.size < 3);
+    n += vis;
+  });
+  document.getElementById("count").textContent = `${n} / ${P.length} parameters`;
+}
+q.addEventListener("input", apply);
+chips.forEach(c => c.addEventListener("click", () => { c.setAttribute("aria-pressed", c.getAttribute("aria-pressed") === "true" ? "false" : "true"); apply(); }));
+apply();
+</script>
