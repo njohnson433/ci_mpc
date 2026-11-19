@@ -29,6 +29,10 @@ Read this before starting work (and before re-investigating something "new").
   execution (plan_miss 2/82). Isaac C3+: 18 repositions per push, the pusher travels ~11 mm at push height per mm
   of pin travel and pushes run to the 90 s timeout -> C3+ keeps switching contact / re-sampling instead of committing
   to a push. Tuning target = C3+'s switching / repositioning (keep the contact-implicit MPC), not the planner.
+- Why C3+ repositions so often (Isaac PDGc8 log.jsonl): 1248 of 1262 switches = the progress rule (no 50 % config-cost
+  drop within progress_loops 32 solves ~2.2 s; with a quadratic position cost = ~29 % less distance per 2.2 s, too fast
+  for a pin pushed in Isaac, worst in the last mm), 14 = cheaper sample; 26 % of push time in repos. Queued after
+  exec1: Isaac PDGc8d2 (progress_drop 0.2), PDGc8p64 (progress_loops 64), PDGc8d1p64 -> ~/ci_mpc_runs/isaac_c3plus/prog1.
 - Overnight: `scripts/sim/exec_batch.sh ~/ci_mpc_runs/declutter_e2e/exec1 4` (ideal / line / c3 x cap 8 / 16, 3 real
   scans x 3 seeds + 9 random = 18 scenes each); Isaac PDGc8 vs PDGc8L on scenes 0-10 -> ~/ci_mpc_runs/isaac_c3plus/exec1.
 
