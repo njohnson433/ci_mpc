@@ -342,7 +342,18 @@ if [ "$PRESET" = c3push ] || [ "$PRESET" = pinpush ]; then
     # pins (pin_update.py: swept pin footprint + low pusher >= 3 mm from every other pin), the pushed pin's tracked pose
     # replaces its old one and the next push plans on that list; any possible contact / miss / abort / stale track -> scan.
     # "Done" on a tracked list is always confirmed by a scan.
-    ROI_ARGS=(); FAILS=0; i=0; NEED_SCAN=1; NSCAN=0; PJ=""
+    # Run PLAN (user 2026-11-19, pin_plan.py, PIN_PLAN=0 = off): numbered pins, the whole push sequence planned on each
+    # trusted list (scan); after a push the next step is re-checked on the updated (tracked) list and the rest is only
+    # re-planned when that step is no longer valid. plan.png (scan / push dirs) and final_graspable.png show what the
+    # planner believes; the last one is written whenever the loop ends.
+    ROI_ARGS=(); FAILS=0; i=0; NEED_SCAN=1; NSCAN=0; PJ=""; PLAN=""
+    PLAN_ARGS=(--tool-r "$(python3 -c "import yaml; print(yaml.safe_load(open('$(echo " $* " | grep -oE -- " --tool [^ ]+" | awk '{print $2}')'))['radius'])" 2>/dev/null || echo 0.0031)")
+    pin_plan() {   # pins.json, out plan.json, title, extra args
+      [ "${PIN_PLAN:-1}" = 1 ] || return 0
+      python3 -u "$HERE/pin_plan.py" --pins "$1" --out "$2" --img "${2%.json}.png" --title "$3" --zed-dir "$D/zed" \
+        ${PLAN:+--prev "$PLAN"} "${PLAN_ARGS[@]}" "${@:4}" 2>&1 | tee -i -a "$LOG/c3push.out"
+      [ -f "$2" ] && PLAN="$2"
+    }
     while [ $i -lt "${PIN_LOOP:-8}" ]; do
       SRC_ARGS=()
       if [ "${PIN_SCAN:-1}" = 1 ]; then
@@ -355,10 +366,12 @@ if [ "$PRESET" = c3push ] || [ "$PRESET" = pinpush ]; then
           if [ ! -f "$PJ" ] || ! python3 -c "import json,sys; sys.exit(0 if json.load(open('$PJ')).get('ok') else 1)"; then
             echo "=== stopped: scan $NSCAN not trusted or failed (see $D/scan_$NSCAN/pinsee)"; break
           fi
+          pin_plan "$PJ" "$D/scan_$NSCAN/plan.json" "$(basename "$D") scan $NSCAN"
         else
           echo "=== no rescan: planning on the tracked pin list $PJ"
         fi
         SRC_ARGS=(--pins-json "$PJ")
+        [ "${PIN_PLAN:-1}" = 1 ] && [ -n "$PLAN" ] && SRC_ARGS+=(--push-plan "$PLAN")
       fi
       i=$((i + 1))
       echo "=== declutter push $i (${PIN_LOOP:-8} max) -> $D/push_$i"
@@ -403,9 +416,15 @@ PYEOF
       if [ "${PIN_SCAN:-1}" = 1 ] && [ -n "$PJ" ]; then
         python3 -u "$HERE/pin_update.py" --pins "$PJ" --push "$D/push_$i" --out "$D/push_$i/pins_after.json" \
           2>&1 | tee -i -a "$LOG/c3push.out"
-        [ "${PIPESTATUS[0]}" = 0 ] && { NEED_SCAN=0; PJ="$D/push_$i/pins_after.json"; }
+        [ "${PIPESTATUS[0]}" = 0 ] && { NEED_SCAN=0; PJ="$D/push_$i/pins_after.json";
+          pin_plan "$PJ" "$D/push_$i/plan.json" "$(basename "$D") after push $i (tracked list)" --done; }
       fi
     done
+    if [ -n "$PJ" ] && [ -f "$PJ" ]; then
+      python3 -u "$HERE/pin_plan.py" --render-only --pins "$PJ" ${PLAN:+--prev "$PLAN"} --out "$D/final_graspable.png" \
+        --title "$(basename "$D") END: $(basename "$(dirname "$PJ")")/$(basename "$PJ")" --zed-dir "$D/zed" "${PLAN_ARGS[@]}" \
+        && echo "=== what the planner believes at the end: $D/final_graspable.png"
+    fi
     exit
   fi
   python3 -u "$HERE/push_c3plus_real.py" --out "$D" "${PIN_DEFAULTS[@]}" "$@" 2>&1 | tee -i "$LOG/c3push.out"

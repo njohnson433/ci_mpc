@@ -5,6 +5,18 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-19 ~13:40 run plan with numbered pins + "what the planner believes" images (src-40132)
+- User: number the pins, plan the push sequence, go pin to pin, take the handled pins' motion into account, show what
+  is graspable at the end. `scripts/real/pin_plan.py` (session loop, PIN_PLAN=0 = off): the full sequence (the
+  runner's own rule: near misses last + plan_push w_sep) is planned on every trusted scan; after a push the next step is
+  re-checked on the tracked list (pin still needs it or frees a pin, target free / graspable, tool access, path clear)
+  and only re-planned when invalid. Pin numbers stay over tracked lists (same order) and rescans (nearest <= 15 mm).
+  push_c3plus_real --push-plan executes step 1 (no 11 s plan_push per push). Images: <scan|push>/plan.png after each
+  plan, <run>/final_graspable.png at the end (top-down pins, finger pads + 12 mm margin, clearances, planned pushes in
+  order, newest ZED still beside it).
+- Replay on pinpush_1217's lists: full plan 41.6 s once; kept steps 0.1-0.2 s; replans 2.5-19 s with the reason
+  ("pin already graspable and frees nothing", "not graspable at target"). Not yet run live.
+
 ### 2026-11-19 ~13:00 pinpush_1217: 8 pushes, stop rules work; blocker pushes stopped too early -> fixed (src-40132)
 - 8 pushes (PIN_LOOP cap), 2 scans (scan 1 classical 3.5 s; confirm scan 2 fell back to SAM, 45.9 s: one view had a
   4-pin blob), no neighbour stop, no rescans needed by pin_update. Real pushes 1 / 2 / 4 / 5 stopped "graspable" after

@@ -1,0 +1,224 @@
+#!/usr/bin/env python3
+"""Declutter PLAN for a whole run (user, 2026-11-19): numbered pins, the full push sequence planned on a trusted pin list,
+executed step by step; after each push the next step is re-checked on the UPDATED list (pin_update: the pushed pin's
+tracked pose) and the remaining sequence is only re-planned when that step is no longer valid. Also renders what the
+planner believes (graspable / not, clearances, the planned pushes in order) - after every plan and at the end of a run.
+
+  pin_plan.py --pins <pins.json> --out <plan.json> [--prev <plan.json> [--done]] [--img plan.png] [--zed-dir <run>/zed]
+     --done: the previous plan's first step was executed (drop it before checking the next one)
+  Exit 0; plan.json: ids (stable pin numbers), pins, steps [{pin (index into pins), id, target, n_left}], graspable,
+  clearance_mm, replanned (why).
+Pin numbers: a new list (scan) is matched to the previous plan's pins (nearest, <= 15 mm) so a pin keeps its number over
+rescans; unmatched pins get new numbers.
+"""
+import argparse
+import json
+import math
+import os
+import sys
+import time
+
+import cv2
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "..", "ci_mpc_planner"))
+from ci_mpc_planner import declutter as DC  # noqa: E402
+
+REGION = (0.30, 0.70, -0.30, 0.30)          # push_c3plus_real --region default
+
+
+def plan_next(P, g, region, tool_r, near_miss, w_sep, r_cap, select="score", keep_free=False):
+    """the real runner's choice (push_c3plus_real auto): near misses last, then plan_push."""
+    inreg = [i for i, p in enumerate(P) if region[0] <= p[0] <= region[1] and region[2] <= p[1] <= region[3]]
+    clr = [DC.grasp_clearance(i, P, g)[0] for i in range(len(P))]
+    blocked = [i for i in inreg if clr[i] < g.margin - near_miss]
+    mov = [i for i in inreg if clr[i] >= g.margin or i in blocked] if blocked else inreg
+    kw = dict(reach=((region[0], region[1]), (region[2], region[3])), tool_r=tool_r, select=select, keep_free=keep_free,
+              w_sep=w_sep, r_cap=r_cap)
+    pl = DC.plan_push(P, g, movable=mov, **kw)
+    if pl is None and blocked and mov != inreg:
+        pl = DC.plan_push(P, g, movable=inreg, **kw)
+    return pl
+
+
+def step_valid(P, st, g, tool_r):
+    """is a planned step still worth doing and doable on the current list?"""
+    i, t = st["pin"], np.asarray(st["target"], float)
+    if i >= len(P):
+        return False, "pin missing"
+    others = [q for j, q in enumerate(P) if j != i]
+    if DC.is_graspable(i, P, g) and not DC.freed_by(P[i], t, others, g):
+        return False, "pin already graspable and frees nothing"
+    new = P[:i] + [t] + P[i + 1:]
+    if DC.min_pin_dist(i, new) < g.margin:
+        return False, "target overlaps"
+    if not DC.is_graspable(i, new, g):
+        return False, "not graspable at target"
+    if not DC.access_ok(P[i], t, P, i, tool_r=tool_r):
+        return False, "no tool access"
+    if not DC.path_clear(i, P[i], t, P):
+        return False, "path blocked"
+    return True, ""
+
+
+def plan_sequence(P, ids, g, a, max_steps=12):
+    Q, steps = [np.array(p) for p in P], []
+    for _ in range(max_steps):
+        pl = plan_next(Q, g, REGION, a.tool_r, a.near_miss, a.w_sep, a.sep_cap)
+        if pl is None:
+            break
+        steps.append(dict(pin=int(pl.pin), id=int(ids[pl.pin]), target=[float(v) for v in pl.target], n_left=int(pl.n_left)))
+        Q[pl.pin] = np.asarray(pl.target, float)
+    return steps, all(DC.graspable(Q, g))
+
+
+def match_ids(P, prev):
+    """stable numbers: nearest previous pin within 15 mm (greedy, closest pairs first)."""
+    if not prev:
+        return list(range(len(P)))
+    PP = [np.asarray(p) for p in prev["pins"]]
+    pairs = sorted((np.linalg.norm(P[i][:2] - PP[j][:2]), i, j) for i in range(len(P)) for j in range(len(PP)))
+    ids, used = [None] * len(P), set()
+    for d, i, j in pairs:
+        if d > 0.015:
+            break
+        if ids[i] is None and j not in used:
+            ids[i], used = prev["ids"][j], used | {j}
+    nxt = max(prev["ids"] + [-1]) + 1
+    for i in range(len(P)):
+        if ids[i] is None:
+            ids[i], nxt = nxt, nxt + 1
+    return ids
+
+
+def render(P, ids, steps, g, path, title="", zed_dir=None, table_z=0.0033):
+    """top-down: pins (grey), best grasp's finger pads (thick) + margin outline (thin), green = graspable, red = not;
+    planned pushes as arrows to the target outline, numbered in order. With zed_dir: the newest ZED still beside it."""
+    sc, W, H = 3500, 820, 820
+    c = np.mean([p[:2] for p in P], 0)
+    img = np.full((H, W, 3), 255, np.uint8)
+
+    def px(xy):                                  # robot view from the front: +x up, +y left
+        return int(W / 2 - (xy[1] - c[1]) * sc), int(H / 2 - (xy[0] - c[0]) * sc + 40)
+    for st in steps:                                       # planned targets first (under everything)
+        for poly in DC.pin_polys(st["target"]):
+            cv2.polylines(img, [np.array([px(v) for v in poly], np.int32)], True, (200, 140, 40), 1, cv2.LINE_AA)
+    for i, p in enumerate(P):
+        clr, (part, sl) = DC.grasp_clearance(i, P, g)
+        ok = clr >= g.margin
+        col = (40, 150, 40) if ok else (40, 40, 220)
+        for poly in DC.pin_polys(p):
+            cv2.fillPoly(img, [np.array([px(v) for v in poly], np.int32)], (110, 110, 110))
+        for f in DC.finger_polys(p, part, sl, g):
+            cv2.polylines(img, [np.array([px(v) for v in f], np.int32)], True, col, 2, cv2.LINE_AA)
+            m = np.zeros((H, W), np.uint8)
+            cv2.fillPoly(m, [np.array([px(v) for v in f], np.int32)], 1)
+            k = int(2 * g.margin * sc) + 1
+            m = cv2.dilate(m, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
+            cs, _ = cv2.findContours(m, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+            cv2.drawContours(img, cs, -1, col, 1, cv2.LINE_AA)
+        u, v = px(p[:2])
+        cv2.putText(img, f"#{ids[i]}", (u - 14, v + 5), 0, 0.6, (255, 255, 255), 2)
+        cv2.putText(img, f"{1e3 * clr:.1f}" if np.isfinite(clr) else "free", (u + 14, v - 12), 0, 0.5, col, 2)
+    for k, st in enumerate(steps):
+        a_, b_ = px(P[st["pin"]][:2]), px(st["target"][:2])
+        cv2.arrowedLine(img, a_, b_, (200, 120, 0), 2, cv2.LINE_AA, tipLength=0.15)
+        cv2.circle(img, b_, 13, (200, 120, 0), -1)
+        cv2.putText(img, str(k + 1), (b_[0] - 6, b_[1] + 6), 0, 0.55, (255, 255, 255), 2)
+    n_ok = sum(DC.graspable(P, g))
+    cv2.putText(img, title, (10, 24), 0, 0.6, (0, 0, 0), 2)
+    cv2.putText(img, f"{n_ok}/{len(P)} graspable (green), {len(steps)} planned pushes (blue, in order)", (10, 50), 0, 0.55,
+                (0, 0, 0), 1)
+    cv2.putText(img, f"small number = grasp clearance [mm], need >= {1e3 * g.margin:.0f}", (10, 72), 0, 0.45,
+                (60, 60, 60), 1)
+    cv2.putText(img, "thick = finger pads (best head grasp), thin = pads + margin; front view (+x up)",
+                (10, 92), 0, 0.45, (60, 60, 60), 1)
+    L = int(0.02 * sc)
+    cv2.line(img, (20, H - 25), (20 + L, H - 25), (0, 0, 0), 2)
+    cv2.putText(img, "2 cm", (20, H - 32), 0, 0.5, (0, 0, 0), 1)
+    if zed_dir and os.path.isdir(zed_dir):
+        try:
+            import pin_detect_zed as PD
+            f = sorted(x for x in os.listdir(zed_dir) if x.startswith("zed_") and x.endswith(".png"))[-1]
+            z = cv2.imread(os.path.join(zed_dir, f))
+            cam = PD.Cam(os.path.join(zed_dir, "zed_calib.json"))
+            for i, p in enumerate(P):
+                ok = DC.grasp_clearance(i, P, g)[0] >= g.margin
+                for part in (PD.HEAD, PD.SHANK):
+                    uv = cam.project(PD.box_corners(p, part, table_z))
+                    cv2.polylines(z, [cv2.convexHull(np.round(uv).astype(np.int32))], True,
+                                  (40, 200, 40) if ok else (40, 40, 230), 1)
+                uv = cam.project(np.array([[p[0], p[1], table_z + 0.01]]))[0]
+                cv2.putText(z, f"#{ids[i]}", (int(uv[0]) + 5, int(uv[1]) - 5), 0, 0.45, (0, 0, 255), 1)
+            uv = cam.project(np.array([[p[0], p[1], table_z] for p in P]))
+            x0, y0 = np.maximum(uv.min(0).astype(int) - 60, 0)
+            x1, y1 = uv.max(0).astype(int) + 60
+            crop = z[y0:y1, x0:x1]
+            crop = cv2.resize(crop, None, fx=H / crop.shape[0], fy=H / crop.shape[0], interpolation=cv2.INTER_CUBIC)
+            cv2.putText(crop, f"ZED {f} (check only, 0.7 px/mm)", (10, 24), 0, 0.6, (0, 0, 255), 2)
+            img = np.hstack([img, crop])
+        except Exception as e:                                 # noqa: BLE001 (the image must never stop the run)
+            print(f"pin_plan: ZED overlay skipped ({e})", flush=True)
+    cv2.imwrite(path, img)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--pins", required=True)
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--prev", default="")
+    ap.add_argument("--done", action="store_true")
+    ap.add_argument("--img", default="")
+    ap.add_argument("--title", default="")
+    ap.add_argument("--zed-dir", default="")
+    ap.add_argument("--render-only", action="store_true", help="only the image of --pins (+ --prev ids), no planning")
+    ap.add_argument("--grasp-margin", type=float, default=0.012)
+    ap.add_argument("--near-miss", type=float, default=0.0015)
+    ap.add_argument("--w-sep", type=float, default=1.0)
+    ap.add_argument("--sep-cap", type=float, default=0.03)
+    ap.add_argument("--tool-r", type=float, default=0.0031)
+    a = ap.parse_args()
+    pj = json.load(open(a.pins))
+    P = [np.asarray(p["pose"], float) for p in pj["pins"]]
+    prev = json.load(open(a.prev)) if a.prev and os.path.exists(a.prev) else None
+    g = DC.Gripper(margin=a.grasp_margin)
+    if prev and pj.get("from_pins") and os.path.abspath(pj["from_pins"]) == os.path.abspath(prev.get("source", "")) \
+            and len(prev["ids"]) == len(P):
+        ids = list(prev["ids"])          # tracked list (pin_update): same pins, same order -> same numbers
+    else:
+        ids = match_ids(P, prev)
+    if a.render_only:
+        render(P, ids, [], g, a.img or a.out, a.title, a.zed_dir)
+        return 0
+    t0 = time.time()
+    steps, why = None, "new list"
+    if prev and prev.get("steps"):
+        rest = prev["steps"][1:] if a.done else prev["steps"]
+        if rest:
+            # map the remaining steps onto the current list by pin number
+            idx = {pid: i for i, pid in enumerate(ids)}
+            rest = [dict(s, pin=idx[s["id"]]) for s in rest if s["id"] in idx]
+            ok, why_ = step_valid(P, rest[0], g, a.tool_r) if rest else (False, "no steps left")
+            if ok:
+                steps, why = rest, f"kept the plan ({len(rest)} steps left)"
+            else:
+                why = f"next step (pin #{prev['steps'][1 if a.done else 0]['id']}) invalid: {why_} -> replanned"
+        else:
+            why = "plan finished -> check / replan"
+    if steps is None:
+        steps, fin = plan_sequence(P, ids, g, a)
+    gr = DC.graspable(P, g)
+    out = dict(pins=[p.tolist() for p in P], ids=ids, steps=steps, graspable=gr,
+               clearance_mm=[float(1e3 * DC.grasp_clearance(i, P, g)[0]) for i in range(len(P))], replanned=why,
+               source=a.pins, plan_s=time.time() - t0)
+    json.dump(out, open(a.out, "w"), indent=1)
+    print(f"pin_plan: {sum(gr)}/{len(P)} graspable; {why}; {len(steps)} pushes planned: " +
+          ", ".join(f"#{s['id']}" for s in steps) + f" ({time.time() - t0:.1f} s) -> {a.out}", flush=True)
+    if a.img:
+        render(P, ids, steps, g, a.img, a.title or os.path.basename(os.path.dirname(a.out)), a.zed_dir)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

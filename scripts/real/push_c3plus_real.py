@@ -185,6 +185,8 @@ def parse_args():
     ap.add_argument("--neighbour-guard", type=float, default=0.0015, help="declutter: stop the push (-> rescan) when "
                     "the tracked pin's footprint is closer than this to another scanned pin (contact, or the tracker slid "
                     "onto that pin: pinpush_1152) [m]; <= 0 = off")
+    ap.add_argument("--push-plan", default="", help="declutter: execute the first step of this pin_plan.py plan (same pin "
+                    "list as --pins-json) instead of planning here; no steps = nothing to do")
     ap.add_argument("--keep-free", action="store_true", help="declutter: never pick a push that makes a graspable pin "
                     "ungraspable")
     ap.add_argument("--pin-hint", default="", help="--tracker pin: x,y[,yaw_deg] of the pin to track (e.g. from tool look / "
@@ -595,14 +597,28 @@ def main():
                 from ci_mpc_planner import declutter as DC
                 why = {}
                 g_ = DC.Gripper(margin=a.grasp_margin)
+                plan = None
+                if a.push_plan:                  # the run's plan (pin_plan.py): its next step, no planning here
+                    pp_ = json.load(open(a.push_plan))
+                    if not np.allclose(np.asarray(pp_["pins"], float), np.asarray(zp, float), atol=1e-6):
+                        sys.exit(f"REFUSED: {a.push_plan} was made for a different pin list than {a.pins_json}")
+                    if pp_["steps"]:
+                        st_ = pp_["steps"][0]
+                        plan = DC.Push(st_["pin"], np.asarray(st_["target"], float), 0.0, st_["n_left"])
+                        print(f"push_c3plus_real: plan step 1 of {len(pp_['steps'])}: pin #{st_['id']} "
+                              f"({pp_['replanned']})", flush=True)
+                    else:
+                        why = {"plan": "no steps"}
                 # near misses last (pinpush_1254: a pin 0.2 mm short of the 12 mm margin got a 3 cm push while 5
                 # pins were truly blocked): pins short by < --near-miss may only move once no clearly blocked pin is left
                 clr_ = [DC.grasp_clearance(i_, zp, g_)[0] for i_ in range(len(zp))]
                 blocked_ = [i_ for i_ in inreg if clr_[i_] < g_.margin - a.near_miss]
                 mov_ = [i_ for i_ in inreg if clr_[i_] >= g_.margin or i_ in blocked_] if blocked_ else inreg
-                plan = DC.plan_push(zp, g_, reach=((region[0], region[1]), (region[2], region[3])), why=why,
-                                    movable=mov_, tool_r=a.ee_radius, select=a.declutter_select, keep_free=a.keep_free, w_sep=a.w_sep, r_cap=a.sep_cap)
-                if plan is None and blocked_ and mov_ != inreg:
+                if not a.push_plan:
+                    plan = DC.plan_push(zp, g_, reach=((region[0], region[1]), (region[2], region[3])), why=why,
+                                        movable=mov_, tool_r=a.ee_radius, select=a.declutter_select,
+                                        keep_free=a.keep_free, w_sep=a.w_sep, r_cap=a.sep_cap)
+                if plan is None and blocked_ and mov_ != inreg and not a.push_plan:
                     plan = DC.plan_push(zp, g_, reach=((region[0], region[1]), (region[2], region[3])), why=why,
                                         movable=inreg, tool_r=a.ee_radius, select=a.declutter_select,
                                         keep_free=a.keep_free, w_sep=a.w_sep, r_cap=a.sep_cap)
