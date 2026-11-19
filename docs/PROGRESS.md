@@ -5,6 +5,29 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-19 ~01:55 Isaac declutter batch: declutter cost + converged ADMM (PDGc8) wins, 9/11 vs 5/11 (src-40132)
+- `~/ci_mpc_runs/isaac_c3plus/pin_learn`, 11 scenes (0-6 synthetic, 7-10 = the real 1134/1200/1214/1254 clusters
+  from pinsee), 1 run each, cap 8 pushes, grasp rule head-only + 12 mm margin. `declutter_report.py`:
+  | config | what | all graspable | real 7-10 | reached pushes | viol |
+  | PDG    | old cost, admm 3 (baseline) | 5/11 | 3/4 | 33/78 | 25.0 |
+  | PDG8   | old cost, admm 8 (5 scenes, dropped) | 2/5 | 2/4 | 2/33 | 1.4 |
+  | PDGs   | old cost + switch_frac 0.2, admm 3 | 5/11 | 3/4 | 27/69 | 17.3 |
+  | PDGc   | declutter cost, admm 3 | 1/11 | 0/4 | 7/86 | 31.7 |
+  | PDGcp  | phased declutter cost, admm 3 | 0/11 | 0/4 | 1/88 | 35.7 |
+  | **PDGc8** | **declutter cost, admm 8** | **9/11** | **4/4** | 18/70 | 1.4 |
+  | PDGcp8 | phased declutter cost, admm 8 | 8/11 | 4/4 | 9/64 | 1.5 |
+- Mechanism: the cost and the ADMM convergence only work together. With converged ADMM (no phantom propulsion) the old
+  cost made C3 passive (pushing loses to the spin/quat terms, offline +109 %); the declutter cost makes real pushes
+  win, so converged C3 now commits (PDG8 2/5 -> PDGc8 9/11). At admm 3 the new cost is WORSE (1/11, 0/11): the plans
+  are driven by phantom ground forces (viol ~30) and the old cost's successes there were accidental; with less
+  pose pull the phantom plans drift less into the pins (collateral moved 8-15 mm) but also push less.
+- Caveat: "reached" (a push reaching its own goal) stays low for PDGc8 (18/70) but it still declutters: pushes stop
+  short but move pins far enough to free them. Repositions per push did not drop (~18). Phased (switch_frac 0.2)
+  is no better than plain position cost on this task. n = 1 per scene, Isaac is non-deterministic ->
+  repeat PDGc8 vs PDG running (`pin_learn_rep2`, ~3 h, ends ~05:00).
+- **Next:** real robot with `--declutter-cost --admm 8` (+ eval_workers 2) if rep2 holds; then the push accuracy /
+  repositions (two-stage solve for the friction dead zone) and the heuristic ablations against PDGc8.
+
 ### 2026-11-18 ~16:40 pin_tune at admm 8: the admm-3 tuning does NOT carry over; retune started (src-e2)
 - Same 96 held-out seeds, planner admm 8 (code at ~13:45):
   | config      | CVaR25 | mean  | reached (admm 3 -> 8) |
