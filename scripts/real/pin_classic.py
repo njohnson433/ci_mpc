@@ -1,0 +1,214 @@
+#!/usr/bin/env python3
+"""Classical pin detection per view (no SAM): flat-field division -> binary pin mask -> CAD silhouette fit.
+
+User idea (2026-11-19): learn the table colour, divide it out, threshold, overlay the CAD pin. Steps per image:
+  1. V = max colour channel (steel pins are grey -> dark in every channel; blue marker ink stays bright in B).
+  2. Table background bg = normalised convolution of V over table-only pixels (a Gaussian of ~1.5 pin lengths that
+     skips pin pixels, so a dense cluster is not absorbed into the background); 2 passes.
+  3. r = V / bg; pin pixels = r < 1 - t; close + hole fill (shank highlights), components >= 0.35 pin areas.
+  4. n per component = round(area / rendered pin area); n = 1 -> pin_fit.fit_mask; n >= 2 -> k-means split in table
+     coordinates, per-part fit, then coordinate-descent refinement of all n poses against the component (XOR).
+Fusion / trust gate as pinsee (pin_fit.fuse, >= 2 wrist views).
+
+  pin_classic.py <pinsee dir> [...]  -> compares with the SAM result (pins.json) of the same scan, times both
+"""
+import argparse
+import json
+import math
+import os
+import sys
+import time
+
+import cv2
+import numpy as np
+from scipy.optimize import minimize
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import pin_detect_zed as PD  # noqa: E402
+import pin_fit as PF  # noqa: E402
+
+
+def pin_px(cam, xy, tz, shape, off):
+    """rendered pin area and length [px] at table point xy (mean over yaw 0 / 90 deg)."""
+    a, L = [], []
+    for yaw in (0.0, math.pi / 2):
+        h, s = PD.render(cam, [(xy[0], xy[1], yaw)], tz, shape, off)
+        a.append((h | s).sum())
+        e = cam.project(np.array([[xy[0] - 0.023 * math.cos(yaw), xy[1] - 0.023 * math.sin(yaw), tz],
+                                  [xy[0] + 0.016 * math.cos(yaw), xy[1] + 0.016 * math.sin(yaw), tz]]))
+        L.append(np.linalg.norm(e[1] - e[0]))
+    return float(np.mean(a)), float(np.mean(L))
+
+
+def pin_mask(V, Lpx, t=0.25):
+    sig = max(3.0, 1.5 * Lpx)
+    w = (V > 0.7 * np.median(V)).astype(np.float32)
+    for _ in range(2):
+        num = cv2.GaussianBlur(V * w, (0, 0), sig)
+        den = cv2.GaussianBlur(w, (0, 0), sig)
+        bg = num / np.maximum(den, 1e-3)
+        r = V / np.maximum(bg, 1.0)
+        w = (r > 1 - 0.5 * t).astype(np.float32)
+    m = (r < 1 - t).astype(np.uint8)
+    k = max(1, int(round(Lpx / 15)))
+    m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((2 * k + 1, 2 * k + 1), np.uint8))
+    m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    cs, _ = cv2.findContours(m, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)   # fill holes (highlights inside a pin)
+    cv2.drawContours(m, cs, -1, 1, -1)
+    return m.astype(bool), r
+
+
+def _xor_union(cam, poses, tz, M, off):
+    R = np.zeros(M.shape, bool)
+    for p in poses:
+        h, s = PD.render(cam, [p], tz, M.shape, off)
+        R |= h | s
+    return float((R & ~M).sum() + (M & ~R).sum()), R
+
+
+def fit_multi(cam, M, off, tz, n, gray):
+    vs, us = np.nonzero(M)
+    P = cam.ray_table(np.stack([us + off[0], vs + off[1]], 1).astype(float), tz + PD.H_AX)[:, :2]
+    crit = (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 50, 1e-5)
+    _, lab, _ = cv2.kmeans(P.astype(np.float32), n, None, crit, 5, cv2.KMEANS_PP_CENTERS)
+    poses = []
+    for k in range(n):
+        sub = np.zeros(M.shape, bool)
+        sub[vs[lab[:, 0] == k], us[lab[:, 0] == k]] = True
+        p, _, _ = PF.fit_mask(cam, sub, off, tz, gray)
+        if p is not None:
+            poses.append(np.array(p))
+    for _ in range(2):                                          # refine each pose with the others fixed
+        for i in range(len(poses)):
+            others = [q for j, q in enumerate(poses) if j != i]
+
+            def f(z, others=others):
+                return _xor_union(cam, others + [np.array([z[0] * 1e-3, z[1] * 1e-3, math.radians(z[2])])], tz, M, off)[0]
+            z0 = np.array([poses[i][0] * 1e3, poses[i][1] * 1e3, math.degrees(poses[i][2])])
+            res = minimize(f, z0, method="Nelder-Mead", options=dict(
+                maxiter=120, xatol=0.1, fatol=0.5,
+                initial_simplex=np.vstack([z0, z0 + [2, 0, 0], z0 + [0, 2, 0], z0 + [0, 0, 8]])))
+            poses[i] = np.array([res.x[0] * 1e-3, res.x[1] * 1e-3, math.radians(res.x[2])])
+    return poses
+
+
+def detect_classic(cam, img, roi, tz, t=0.25):
+    u0, v0, u1, v1 = roi
+    off = np.array([u0, v0], float)
+    crop = img[v0:v1, u0:u1]
+    V = crop.max(2).astype(np.float32)
+    gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY).astype(float)
+    c_xy = cam.ray_table(np.array([[(u0 + u1) / 2, (v0 + v1) / 2]]), tz)[0, :2]
+    A1, Lpx = pin_px(cam, c_xy, tz, V.shape, off)
+    M, _ = pin_mask(V, Lpx, t)
+    n_lab, lab, st, _ = cv2.connectedComponentsWithStats(M.astype(np.uint8), 8)
+    kept, multi = [], 0
+    for i in range(1, n_lab):
+        if st[i, cv2.CC_STAT_AREA] < 0.35 * A1:
+            continue
+        C = lab == i
+        n = max(1, int(round(st[i, cv2.CC_STAT_AREA] / A1)))
+        if n > 4:                                               # not a pin cluster (tool / shadow / image edge)
+            continue
+        if n == 1:
+            p, iou, _ = PF.fit_mask(cam, C, off, tz, gray)
+            if p is not None and iou >= PF.FIT_IOU_MIN:
+                kept.append(dict(pose=p, iou=iou))
+        else:
+            multi += 1
+            for p in fit_multi(cam, C, off, tz, n, gray):
+                h, s = PD.render(cam, [p], tz, C.shape, off)
+                r = h | s
+                kept.append(dict(pose=p, iou=float((r & C).sum() / max((r | C).sum(), 1))))
+    return kept, dict(mask=M, multi_blobs=multi, A1=A1, Lpx=Lpx)
+
+
+def axis_err(a, b):
+    d = abs((a - b + math.pi / 2) % math.pi - math.pi / 2)
+    return math.degrees(d)
+
+
+def compare(d, t=0.25, sam_fit=True):
+    meta = json.load(open(os.path.join(d, "shots.json")))
+    ref = json.load(open(os.path.join(d, "pins.json")))
+    bx = meta["cluster"]["bbox"]
+    tz = 0.0033
+    views, sviews, tc, ts = [], [], 0.0, 0.0
+    nmulti = 0
+    for sh in meta["shots"]:
+        tag = f"{sh['view']}_{sh['cam']}"
+        seg = dict(np.load(os.path.join(d, f"seg_{tag}.npz")))
+        cam = PD.Cam.from_KT(sh["K"], np.array(sh["T"]))
+        img = seg["img_ud"]
+        roi = PD.roi_from_region(cam, bx, tz, img.shape[:2], margin_px=30)
+        t0 = time.perf_counter()
+        kept, info = detect_classic(cam, img, roi, tz, t)
+        tc += time.perf_counter() - t0
+        nmulti += info["multi_blobs"]
+        inbox = lambda k: bx[0] - 0.02 <= k["pose"][0] <= bx[1] + 0.02 and bx[2] - 0.02 <= k["pose"][1] <= bx[3] + 0.02  # noqa: E731
+        views.append([k for k in kept if inbox(k)])
+        PF.overlay(img, cam, views[-1], tz, roi, os.path.join(OUT, f"{os.path.basename(os.path.dirname(os.path.dirname(d)))}_"
+                   f"{os.path.basename(os.path.dirname(d))}_{tag}.png"))
+        cv2.imwrite(os.path.join(OUT, f"mask_{os.path.basename(os.path.dirname(os.path.dirname(d)))}_"
+                    f"{os.path.basename(os.path.dirname(d))}_{tag}.png"), info["mask"].astype(np.uint8) * 255)
+        if sam_fit:
+            t0 = time.perf_counter()
+            k2, _ = PF.detect_view(cam, seg, tz)
+            ts += time.perf_counter() - t0
+    allf = PF.fuse(views)
+    fused = [f for f in allf if f["n_views"] >= 2]
+    singles = [f for f in allf if f["n_views"] < 2]
+    ok = bool(fused) and len(singles) <= max(1, len(fused) // 4)
+    R = [np.array(p["pose"]) for p in ref["pins"]]
+    used, pos, yaw, flips = set(), [], [], 0
+    for f in fused:
+        p = np.array(f["pose"])
+        dd = [np.linalg.norm(p[:2] - r[:2]) if j not in used else 9 for j, r in enumerate(R)]
+        j = int(np.argmin(dd)) if dd else -1
+        if j >= 0 and dd[j] < 0.008:
+            used.add(j)
+            pos.append(1e3 * dd[j])
+            yaw.append(axis_err(p[2], R[j][2]))
+            dh = abs((p[2] - R[j][2] + math.pi) % (2 * math.pi) - math.pi)
+            flips += dh > math.pi / 2
+    return dict(scan=d, n_sam=len(R), n_cls=len(fused), matched=len(used), extra=len(fused) - len(used),
+                singles=len(singles), ok=ok, pos_med=float(np.median(pos)) if pos else np.nan,
+                pos_max=float(np.max(pos)) if pos else np.nan, yaw_max=float(np.max(yaw)) if yaw else np.nan,
+                head_flips=int(flips), spread_med=float(np.median([f["spread_mm"] for f in fused])) if fused else np.nan,
+                views_med=float(np.median([f["n_views"] for f in fused])) if fused else 0,
+                multi_blobs=nmulti, t_cls=tc, t_samfit=ts)
+
+
+OUT = ""
+
+
+def main():
+    global OUT
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("dirs", nargs="+")
+    ap.add_argument("--t", type=float, default=0.25)
+    ap.add_argument("--out", default="/tmp/pin_classic")
+    ap.add_argument("--no-sam-fit", action="store_true")
+    ap.add_argument("--json", default="")
+    a = ap.parse_args()
+    OUT = a.out
+    os.makedirs(OUT, exist_ok=True)
+    cv2.setNumThreads(2)
+    rows = []
+    print(f"{'scan':32s} SAM cls match extra singles ok | pos med/max mm  axis max deg  flips spread views multi | "
+          f"t classic  t SAM-fit [s]")
+    for d in a.dirs:
+        r = compare(d, a.t, not a.no_sam_fit)
+        rows.append(r)
+        name = d.split("mpc_free/")[-1].replace("/pinsee", "")
+        print(f"{name:32s} {r['n_sam']:3d} {r['n_cls']:3d} {r['matched']:5d} {r['extra']:5d} {r['singles']:7d} "
+              f"{'Y' if r['ok'] else 'n':>2s} | {r['pos_med']:5.1f} / {r['pos_max']:4.1f}   {r['yaw_max']:6.1f}     "
+              f"{r['head_flips']:3d} {r['spread_med']:6.1f} {r['views_med']:5.1f} {r['multi_blobs']:5d} | "
+              f"{r['t_cls']:6.1f}     {r['t_samfit']:6.1f}", flush=True)
+    if a.json:
+        json.dump(rows, open(a.json, "w"), indent=1)
+
+
+if __name__ == "__main__":
+    main()

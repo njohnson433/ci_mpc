@@ -5,6 +5,21 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-19 ~09:30 classical pin detector (flat-field + threshold + CAD fit) matches SAM on all 11 real scans, ~25x faster (src-40132)
+- User idea: divide out the table, threshold, overlay the CAD pin. `scripts/real/pin_classic.py`: V = max colour
+  channel (blue marker ink stays bright), table background = normalised convolution over table-only pixels
+  (sigma 1.5 pin lengths, 2 passes), pin = V/bg < 0.75, close + contour hole fill; blob -> n = round(area / rendered
+  pin area); n = 1 -> pin_fit.fit_mask, n = 2-4 -> k-means split + joint XOR refinement; same fusion / gate as pinsee.
+- Offline on the 11 saved pinsee scans (8 wrist views each), reference = the SAM result (pins.json):
+  **11/11 same pin set (68/68 pins matched, 0 extra), median offset 0.7-1.1 mm, max 2.2 mm, axis max 7.2 deg, 0 head
+  flips, all trusted.** 2 single-view detections in each 8-pin scan come from the touching pair (2-pin blob split).
+  Time per scan: classical 0.8-1.4 s CPU vs SAM ~30 s GPU + 2-3 s fit.
+- Bug found on the way: a hole fill by flood fill from the crop corner filled the whole image when the corner was dark
+  (tool edge) -> contour fill.
+- Caveats: reference is SAM, not ground truth (both agree to ~1 mm, spread 1.3-2.4 mm); these scenes have at most
+  touching PAIRS; 3+ pins in one blob or crossing pins untested (SAM's real advantage). Proposal: classical by default,
+  SAM only for blobs with n >= 3, a low blob fit IoU, or a failed trust gate.
+
 ### 2026-11-19 ~01:55 Isaac declutter batch: declutter cost + converged ADMM (PDGc8) wins, 9/11 vs 5/11 (src-40132)
 - `~/ci_mpc_runs/isaac_c3plus/pin_learn`, 11 scenes (0-6 synthetic, 7-10 = the real 1134/1200/1214/1254 clusters
   from pinsee), 1 run each, cap 8 pushes, grasp rule head-only + 12 mm margin. `declutter_report.py`:
