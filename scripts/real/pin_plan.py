@@ -278,10 +278,14 @@ def main():
             rest = [dict(s, pin=idx[s["id"]]) for s in rest if s["id"] in idx]
             if not rest:
                 ok, why_ = False, "no steps left"
-            elif prev.get("planner") == "search" or prev.get("chosen") == "search":
-                ok, why_ = rest_valid(P, rest, g, a.tool_r, prev.get("final_left", 0))
             else:
-                ok, why_ = step_valid(P, rest[0], g, a.tool_r)
+                # every plan: the next step must still be worth doing (greedy plans) and the WHOLE rest must still be
+                # legal and end no worse than planned (declutter_e2e batch1: kept greedy plans ended with 2-4 pins
+                # blocked)
+                ok, why_ = (step_valid(P, rest[0], g, a.tool_r) if prev.get("chosen", prev.get("planner")) == "greedy"
+                            else (True, ""))
+                if ok:
+                    ok, why_ = rest_valid(P, rest, g, a.tool_r, prev.get("final_left", 0))
             if ok:
                 steps, why = rest, f"kept the plan ({len(rest)} steps left)"
             else:

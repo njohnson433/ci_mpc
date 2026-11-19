@@ -72,6 +72,53 @@ def cmd_pinsee(a):
           f"{a.out}/pinsee/pins.json", flush=True)
 
 
+def _mtv(A, B):
+    """minimum translation vector moving convex quad B out of A (None if separated)."""
+    best = None
+    for P in (A, B):
+        for k in range(4):
+            e = P[(k + 1) % 4] - P[k]
+            n = np.array([-e[1], e[0]]) / max(np.linalg.norm(e), 1e-12)
+            pa, pb = A @ n, B @ n
+            ov = min(pa.max() - pb.min(), pb.max() - pa.min())
+            if ov <= 0:
+                return None
+            if best is None or ov < best[0]:
+                sgn = 1.0 if (B.mean(0) - A.mean(0)) @ n >= 0 else -1.0
+                best = (ov, sgn * n)
+    return best[0] * best[1]
+
+
+def shove_pins(W, pusher=None, iters=4):
+    """crude pin-pin contact: an overlapping pin is translated out along the minimum translation vector (no rotation).
+    The pin the pusher drives (`pusher` index) is not moved back; otherwise both share the correction."""
+    for _ in range(iters):
+        moved = False
+        for a_ in range(len(W)):
+            for b_ in range(a_ + 1, len(W)):
+                if np.linalg.norm(W[a_][:2] - W[b_][:2]) > 0.045:
+                    continue
+                v = None
+                for A in DC.pin_polys(W[a_]):
+                    for B in DC.pin_polys(W[b_]):
+                        m = _mtv(A, B)
+                        if m is not None and (v is None or np.linalg.norm(m) > np.linalg.norm(v)):
+                            v = m
+                if v is None:
+                    continue
+                v = v * (1.0 + 0.0001 / max(np.linalg.norm(v), 1e-9))
+                if pusher == a_:
+                    W[b_][:2] += v
+                elif pusher == b_:
+                    W[a_][:2] -= v
+                else:
+                    W[b_][:2] += v / 2
+                    W[a_][:2] -= v / 2
+                moved = True
+        if not moved:
+            break
+
+
 def cmd_push(a, extra):
     from ci_mpc_planner.c3plus.c3plus import C3Options
     from ci_mpc_planner.c3plus.controller import ControllerParams, SamplingC3
@@ -189,6 +236,7 @@ def cmd_push(a, extra):
             pe[2] = max(pe[2], r_tool + 0.0005)
         for kk, pl in enumerate(plants):                      # the pusher can move ANY pin
             pl.step(W[kk], pe, 0.0)
+        shove_pins(W, pusher=k_true)
         if int(round(t / dt)) % 5 == 0:
             rec.append((t, W[k_true].copy(), pe.copy(), 0.0 if trk is None else t - (av[-1][0] if av else t)))
         t += dt

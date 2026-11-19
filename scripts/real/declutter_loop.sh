@@ -74,7 +74,9 @@ if P:
     xs, ys = [p[0] for p in P], [p[1] for p in P]
     roi = f"{max(0.30, min(xs) - 0.08):.3f},{min(0.70, max(xs) + 0.08):.3f},{max(-0.30, min(ys) - 0.08):.3f},{min(0.30, max(ys) + 0.08):.3f}"
 r = s.get("results") or []
-print(("aborted" if s.get("aborted") else "reached" if r and r[0].get("success") else "missed") + " " + roi)
+nb = (s.get("stop") or {}).get("reason") == "neighbour"
+print(("aborted" if s.get("aborted") else "reached" if r and r[0].get("success") else "neighbour" if nb else "missed")
+      + " " + roi)
 PYEOF
 )
       STATE=${RES%% *}; R=${RES#* }
@@ -98,6 +100,9 @@ PYEOF
       case "$STATE" in
         aborted|error) echo "=== stopped: push $i $STATE (see $D/push_$i)"; break ;;
         missed) FAILS=$((FAILS + 1)); [ $FAILS -ge 2 ] && { echo "=== stopped: 2 pushes missed their goal"; break; } ;;
+        # neighbour stop: the push was stopped on purpose (contact / track swap), not a failed push -> rescan + replan
+        # (declutter_e2e batch1: two neighbour stops in a row ended 2 of 4 runs as "2 pushes missed")
+        neighbour) ;;
         reached) FAILS=0 ;;
       esac
       NEED_SCAN=1
