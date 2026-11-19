@@ -5,6 +5,19 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-19 ~15:00 run replay: ZED colour video + replay.html per pinpush run (src-40132)
+- User: save a ZED RGB video to replay; a viewer with the plan, the trajectory to follow and the tracking.
+- zed_publisher.py --video X.avi (+ X.avi.frames.csv wall times): LEFT colour, MJPG 15 fps during the run (cheap);
+  session cleanup (robot stopped) converts it to H.264 zed_video.mp4 (nice 19, libx264 veryfast) and deletes the avi.
+  pinpush preset on by default (ZED_VIDEO=0 = off).
+- run_replay.py <run> -> <run>/replay.html (self-contained, file://): one timeline over the run (play / speed / scrub,
+  space / arrows, #t=SECONDS deep link), top-down: current pin_plan plan (numbered pins, graspable, clearances,
+  planned pushes), per push the goal, tracked pin + trail, pusher + trail, set-point, latest C3+ plan (object knots,
+  pusher knots, sent path; candidates optional); ZED video + a zoom on the pins (crop from the calibrated ZED pose)
+  synced by frame wall times; HUD + clickable event list (scans, plans, push start / stop / result).
+  Tested on pinpush_1241 with a stand-in video from its 1 Hz ZED stills (headless Chrome screenshots). The live
+  recording path is NOT yet run with the camera. The per-push dashboard replay (dashboard.py) is unchanged.
+
 ### 2026-11-19 ~14:10 classical splits: SAM fallback only when a pin is actually missing (src-40132)
 - Live fallbacks to SAM (pinpush_1217 scan 2: 45.9 s, 1241 scans 1-2) all came from the rule "any view has a blob of
   >= 3 pins". Forced classical on those scans = SAM within 1.6 mm / 1.9 deg, same 7 pins.

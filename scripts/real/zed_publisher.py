@@ -46,6 +46,10 @@ p.add_argument("--decimate", type=int, default=2, help="publish every n-th pixel
 p.add_argument("--best-effort", action="store_true", help="best-effort QoS (the tracker subscribes RELIABLE: then it gets "
                "nothing; only for looking with a best-effort viewer)")
 p.add_argument("--pidfile", default="")
+p.add_argument("--video", default="", help="also record the LEFT colour image to this MJPG .avi (cheap on the CPU; the "
+               "session converts it to H.264 .mp4 after the robot stops) + <video>.frames.csv (frame, wall time)")
+p.add_argument("--video-fps", type=float, default=15.0)
+p.add_argument("--video-scale", type=float, default=1.0, help="video size factor of the capture resolution")
 p.add_argument("--save-dir", default="", help="also save zed_capture.py-style grey PNGs + zed_calib.json + frames.json")
 p.add_argument("--save-period", type=float, default=0.5, help="[s] between saved PNGs")
 a = p.parse_args()
@@ -105,6 +109,14 @@ if a.save_dir:
              "writer": "zed_publisher.py --save-dir"}
     json.dump(calib, open(os.path.join(a.save_dir, "zed_calib.json"), "w"), indent=1)
     save = {"frames": [], "t_next": 0.0, "mat": sl.Mat()}
+vid = None
+if a.video:
+    import cv2
+    vw, vh = int(W0 * a.video_scale) // 2 * 2, int(H0 * a.video_scale) // 2 * 2
+    vid = {"w": cv2.VideoWriter(a.video, cv2.VideoWriter_fourcc(*"MJPG"), a.video_fps, (vw, vh)),
+           "csv": open(a.video + ".frames.csv", "w"), "n": 0, "t_next": 0.0, "mat": sl.Mat(), "size": (vw, vh)}
+    vid["csv"].write("frame,wall,stamp\n")
+    print(f"zed_publisher: recording {vw}x{vh} @ {a.video_fps:.0f} fps -> {a.video}", flush=True)
 stop = {"flag": False}
 signal.signal(signal.SIGINT, lambda *_: stop.__setitem__("flag", True))
 signal.signal(signal.SIGTERM, lambda *_: stop.__setitem__("flag", True))
@@ -125,6 +137,17 @@ while not stop["flag"]:
         cv2.imwrite(os.path.join(a.save_dir, fn), g)
         save["frames"].append({"img": fn, "stamp": zed.get_timestamp(sl.TIME_REFERENCE.IMAGE).get_nanoseconds() * 1e-9,
                                "wall": time.time()})
+    if vid is not None and now >= vid["t_next"]:                # run video (replay.html)
+        vid["t_next"] += 1.0 / a.video_fps
+        if vid["t_next"] < now:
+            vid["t_next"] = now + 1.0 / a.video_fps
+        zed.retrieve_image(vid["mat"], sl.VIEW.LEFT)
+        f_ = np.ascontiguousarray(vid["mat"].get_data()[:, :, :3])
+        if f_.shape[1] != vid["size"][0]:
+            f_ = cv2.resize(f_, vid["size"], interpolation=cv2.INTER_AREA)
+        vid["w"].write(f_)
+        vid["csv"].write(f"{vid['n']},{time.time():.4f},{zed.get_timestamp(sl.TIME_REFERENCE.IMAGE).get_nanoseconds() * 1e-9:.4f}\n")
+        vid["n"] += 1
     if now < t_next:
         continue
     t_next = now + 1.0 / a.rate
@@ -158,6 +181,10 @@ while not stop["flag"]:
         valid, t_rep = [], now + 10.0
 if save is not None:
     json.dump({"calib": calib, "frames": save["frames"]}, open(os.path.join(a.save_dir, "frames.json"), "w"), indent=1)
+if vid is not None:
+    vid["w"].release()
+    vid["csv"].close()
+    print(f"zed_publisher: video {vid['n']} frames -> {a.video}", flush=True)
 zed.close()
 node.destroy_node()
 rclpy.shutdown()

@@ -140,6 +140,21 @@ cleanup() {
   grep -h "aborted by reflex" "$LOG/launch.log" 2>/dev/null | head -2 | sed 's/^/REFLEX: /'
   n=$(grep -c "no MPC command" "$LOG/launch.log" 2>/dev/null)
   [ "${n:-0}" -gt 0 ] && echo "controller: $n x 'no MPC command' (> 50 ms gap: held the pose; 1 at the end is normal)"
+  # run replay (user 2026-11-19): the ZED video (MJPG while the robot runs: cheap) -> H.264 mp4 now that the robot is
+  # stopped, then <run>/replay.html (run_replay.py: plan, C3 plan, commanded / measured path, tracked pin, video)
+  if [ "$PRESET" = pinpush ] && [ -n "$D" ] && [ -d "$D" ]; then
+    for _ in $(seq 20); do [ -f "$ZED_PIDFILE" ] && kill -0 "$(cat "$ZED_PIDFILE")" 2>/dev/null || break; sleep 0.5; done
+    if [ -s "$D/zed_video.avi" ]; then
+      echo "--- converting the ZED video for the replay (nice 19)"
+      if nice -n 19 ffmpeg -hide_banner -loglevel error -y -i "$D/zed_video.avi" -c:v libx264 -preset veryfast -crf 26 \
+           -pix_fmt yuv420p -threads 2 "$D/zed_video.mp4"; then
+        rm -f "$D/zed_video.avi"
+      else
+        echo "video conversion failed: $D/zed_video.avi kept"
+      fi
+    fi
+    python3 "$HERE/run_replay.py" "$D" && echo "=== replay: file://$D/replay.html"
+  fi
   echo "logs: $LOG"
 }
 # Ctrl-C / TERM: clean up AND exit (2026-11-18: 'trap cleanup INT' alone returned into the script, which went on
@@ -311,7 +326,8 @@ if [ "$PRESET" = c3push ] || [ "$PRESET" = pinpush ]; then
   sg zed -c "bash -c 'unset PYTHONPATH; source /opt/ros/humble/setup.bash && source $HOME/franka_ros2_ws/install/setup.bash \
     && export ROS_DOMAIN_ID=$ROS_DOMAIN_ID RMW_IMPLEMENTATION=$RMW_IMPLEMENTATION \
     && exec python3 -u $HERE/zed_publisher.py --pidfile $ZED_PIDFILE $([ "${ZED_RGB:-0}" = 1 ] && echo --rgb) \
-       $([ "$PRESET" = pinpush ] && echo --save-dir $D/zed --save-period 1.0)'" > "$LOG/zed.log" 2>&1 &
+       $([ "$PRESET" = pinpush ] && echo --save-dir $D/zed --save-period 1.0) \
+       $([ "$PRESET" = pinpush ] && [ "${ZED_VIDEO:-1}" = 1 ] && echo --video $D/zed_video.avi)'" > "$LOG/zed.log" 2>&1 &
   for _ in $(seq 30); do grep -q "frames" "$LOG/zed.log" 2>/dev/null && break; sleep 0.5; done
   grep -q "zed_publisher: ZED" "$LOG/zed.log" || { echo "ZED publisher did not start:"; tail -5 "$LOG/zed.log"; exit 1; }
   if [ "$PRESET" = pinpush ]; then   # HD720 stills for the runner's pin detection (--pin-hint auto / hint snapping)
