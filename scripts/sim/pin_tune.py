@@ -316,7 +316,9 @@ def main():
     if a.space == "decl":
         PARAMS.clear()
         PARAMS.update(DECL_PARAMS)
-        FIXED.update({"c3.admm": 8, "decl": 1})
+        # the dropped knobs must stay at the V6 / ladder-PDGc8 values: without cp.z_push the ControllerParams default
+        # 0.031 m (box height) puts the pusher 18 mm above the 10 mm pin and nothing is ever touched (11-19 run, 0 mm moved)
+        FIXED.update({"c3.admm": 8, "decl": 1, "cp.z_push": 0.008, "cp.w_Q": 8000.0, "run.max_speed": 0.10})
     if a.report:
         return report(a.report)
     if a.fit:
@@ -364,6 +366,8 @@ def main():
         R[-1].update(tag="base_gen", gen=g)
         log.write(json.dumps(R[-1]) + "\n")
         log.flush()
+        if all(e.get("moved_mm", 1.0) == 0.0 for r in R for e in r["episodes"]):
+            raise RuntimeError(f"gen {g}: the pin never moved in any episode - planner/plant setup broken (z_push?)")
         es.tell(Z, np.array(f))
         b = int(np.argmin(f))
         print(f"gen {g:3d}: best cvar {R[b]['cvar']:6.1f} reached {R[b]['reached']}/{a.eps} | base cvar "

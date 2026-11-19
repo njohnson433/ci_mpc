@@ -5,6 +5,15 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-19 ~11:15 pin_tune decl retune restarted: first run never touched the pin (src-e2)
+- Bug: `--space decl` dropped `cp.z_push` from the search, so ControllerParams fell back to its default 0.031 m (box
+  height) and the pusher swept 18 mm above the 10 mm pin. Gen 0 (11 configs x 16 episodes, 64 min): 0 mm moved in all
+  176 episodes, every score = 60 s + 2 * start error. Archived as `~/ci_mpc_runs/pin_tune_decl_BROKEN_zpush`.
+- Fix: decl FIXED now also pins `cp.z_push 0.008`, `cp.w_Q 8000`, `run.max_speed 0.10` (V6 / ladder-PDGc8 values);
+  a guard raises if no pin moves in a whole generation. Sanity episode (seed 1, PDGc8): reached in 7.2 s, moved 27 mm.
+- Relaunched 11:10 with the same settings -> `~/ci_mpc_runs/pin_tune_decl` (new PIDs in ALL_PIDS), ~10 h.
+  **Robot session: pause it first** (`kill -STOP $(cat ~/ci_mpc_runs/pin_tune_decl/ALL_PIDS)`, resume with -CONT).
+
 ### 2026-11-19 ~09:30 classical pin detector (flat-field + threshold + CAD fit) matches SAM on all 11 real scans, ~25x faster (src-40132)
 - User idea: divide out the table, threshold, overlay the CAD pin. `scripts/real/pin_classic.py`: V = max colour
   channel (blue marker ink stays bright), table background = normalised convolution over table-only pixels
