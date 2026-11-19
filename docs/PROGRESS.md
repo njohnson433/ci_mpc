@@ -5,6 +5,17 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-19 ~16:10 replay: video playback fixed, wrist Gemini videos added (src-40132)
+- User: "the ZED video is not playing". Cause: while playing, every frame re-seeked the video when it was > 0.3 s off
+  the page clock; a seek takes longer, so the video kept seeking and never played. Now the playing video IS the clock
+  (frame wall times), the others follow (re-seek only > 0.6 s off and not mid-seek); play loop on a 40 ms timer
+  (rAF did not run in headless Chrome, which hid this in my tests). Headless check: t 150 -> 155 s in ~5 s at 1x with
+  3 videos.
+- ros_video_recorder.py: wrist Gemini colour topics -> cam_<name>.avi (+ frames.csv), 15 fps, RELIABLE depth 1 like
+  pin_tracker (best effort: 1 of ~120 1.3 MB frames arrived in the fake-topic test; reliable: 46 in ~3 s). Session
+  pinpush starts it (CAM_VIDEO=0 = off), cleanup converts every avi to mp4 (-g 15, faststart). replay.html shows all
+  videos in a grid + the ZED zoom.
+
 ### 2026-11-19 ~15:50 pinpush_1310: classical scan live, video + replay live; loop bug (mine) stopped it after 1 push (src-40132)
 - tool_1305 (re-grip): ZED tip 276.4 mm, wrist SAM +3.0 (same +3.0 as tool_1142: steady wrist bias), depth +7.6.
 - Scan: classical, coverage 1/8 views, 8 pins, trusted. Plan 4 pushes (33 s). Push 1 (#7) stopped graspable after

@@ -8,7 +8,7 @@ Open it in a browser (file://, no server). One timeline over the run (wall clock
                         knots violet, pusher knots magenta, sent path orange) and the candidate pusher spots
   ZED video             <run>/zed_video.mp4 (zed_publisher.py --video, converted after the run), synced by frame wall times
   HUD / events          push, mode, position error, force, track age; scans, plans, stops, goal results
-  run_replay.py <run dir> [--out replay.html]      (replay.html#t=120 opens at 120 s)
+  run_replay.py <run dir> [--out replay.html]      (replay.html#t=120 opens at 120 s, #t=120&play also starts playing)
 Data: push_N/dash.jsonl (states 20 Hz, plans per solve, events), scan_N/ and push_N/ plan.json (+ mtime as time),
 zed_video.avi.frames.csv. Everything except the video is embedded (~0.2 MB per push).
 """
@@ -41,7 +41,7 @@ def r4(v):
 
 
 def build(run):
-    data = dict(run=os.path.basename(os.path.normpath(run)), pushes=[], plans=[], scans=[], video=None)
+    data = dict(run=os.path.basename(os.path.normpath(run)), pushes=[], plans=[], scans=[], videos=[])
     for d in sorted((p for p in glob.glob(os.path.join(run, "push_*")) if re.search(r"push_\d+$", p)),
                     key=lambda p: int(re.findall(r"\d+$", p)[0])):
         D = jl(os.path.join(d, "dash.jsonl"))
@@ -82,13 +82,17 @@ def build(run):
             data["scans"].append(dict(name=os.path.basename(d), t0=min(fs), t1=max(fs), detector=det))
     data["plans"].sort(key=lambda p: p["ts"])
     data["scans"].sort(key=lambda s: s["t0"])
-    csv = os.path.join(run, "zed_video.avi.frames.csv")
-    for vid in ("zed_video.mp4", "zed_video.webm"):
-        if os.path.exists(os.path.join(run, vid)) and os.path.exists(csv):
+    data["videos"] = []
+    for name, base in [("ZED", "zed_video")] + [(os.path.basename(f)[4:-15], os.path.basename(f)[:-15])
+                                                 for f in sorted(glob.glob(os.path.join(run, "cam_*.avi.frames.csv")))]:
+        csv = os.path.join(run, base + ".avi.frames.csv")
+        src = next((base + e for e in (".mp4", ".webm") if os.path.exists(os.path.join(run, base + e))), None)
+        if src and os.path.exists(csv):
             rows = [ln.split(",") for ln in open(csv).read().splitlines()[1:] if ln.count(",") >= 1]
-            data["video"] = dict(src=vid, wall=[round(float(r[1]), 3) for r in rows])
-            break
-    if data["video"]:                    # zoom window: the pins' pixel box in the ZED image (calibrated ZED pose)
+            if len(rows) > 1:
+                data["videos"].append(dict(name=name, src=src, wall=[round(float(r[1]), 3) for r in rows]))
+    zv = next((v for v in data["videos"] if v["name"] == "ZED"), None)
+    if zv:                               # zoom window: the pins' pixel box in the ZED image (calibrated ZED pose)
         try:
             import sys
             sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -103,15 +107,15 @@ def build(run):
                 C = np.array([[x, y, 0.0033] for x in (lo[0], hi[0]) for y in (lo[1], hi[1])])
                 uv = cam.project(C)
                 calib = json.load(open(os.path.join(run, "zed", "zed_calib.json")))
-                data["video"]["zoom"] = [float(uv[:, 0].min() / calib["width"]), float(uv[:, 1].min() / calib["height"]),
-                                         float(uv[:, 0].max() / calib["width"]), float(uv[:, 1].max() / calib["height"])]
+                zv["zoom"] = [float(uv[:, 0].min() / calib["width"]), float(uv[:, 1].min() / calib["height"]),
+                              float(uv[:, 0].max() / calib["width"]), float(uv[:, 1].max() / calib["height"])]
         except Exception as e:                                 # noqa: BLE001
             print(f"run_replay: no video zoom ({e})")
     ts = [p["t0"] for p in data["pushes"]] + [s["t0"] for s in data["scans"]] + [p["ts"] for p in data["plans"]]
     te = [p["t1"] for p in data["pushes"]] + [s["t1"] for s in data["scans"]] + [p["ts"] for p in data["plans"]]
-    if data["video"]:
-        ts.append(data["video"]["wall"][0])
-        te.append(data["video"]["wall"][-1])
+    for v in data["videos"]:
+        ts.append(v["wall"][0])
+        te.append(v["wall"][-1])
     data["t0"], data["t1"] = (min(ts), max(te)) if ts else (0, 1)
     return r4(data)
 
@@ -129,6 +133,8 @@ video{max-width:100%;border:1px solid #ccc;background:#000}
 #ev{background:#fff;border:1px solid #ccc;padding:6px;height:180px;overflow:auto;font-size:12px}
 #ev div{cursor:pointer}#ev div.cur{background:#ffe9a8}
 button,select{font:inherit}
+.vb{position:relative}.vb span{position:absolute;left:4px;top:2px;color:#fff;font-size:11px;text-shadow:0 0 3px #000}
+.vb video{width:100%;display:block}
 .k{display:inline-block;width:10px;height:10px;margin:0 3px 0 8px;vertical-align:middle}
 </style></head><body>
 <div id="top"><div><canvas id="cv" width="640" height="640"></canvas>
@@ -138,18 +144,22 @@ button,select{font:inherit}
 <span class="k" style="background:#0a0"></span>goal <span class="k" style="background:#1b1"></span>pusher
 <span class="k" style="background:#f80"></span>set-point <span class="k" style="background:#a4e"></span>C3 object plan
 <span class="k" style="background:#e3c"></span>C3 pusher plan</div></div>
-<div id="side"><video id="vid" muted playsinline style="max-height:220px;object-fit:contain"></video>
-<div id="zoomw" style="display:none;position:relative;overflow:hidden;width:560px;height:320px;border:1px solid #ccc;background:#000">
-<video id="vz" muted playsinline style="position:absolute;left:0;top:0;transform-origin:0 0;max-width:none;border:0"></video>
+<div id="side"><div id="vids" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px"></div>
+<div id="zoomw" style="display:none;position:relative;overflow:hidden;width:560px;height:300px;border:1px solid #ccc;background:#000">
+<video id="vz" muted playsinline preload="auto" style="position:absolute;left:0;top:0;transform-origin:0 0;max-width:none;border:0"></video>
 <span style="position:absolute;left:6px;top:4px;color:#fff;font-size:12px">ZED, zoomed on the pins</span></div><div id="hud"></div><div id="ev"></div></div></div>
 <div id="bar"><button id="play">Play</button><select id="spd"><option>0.5</option><option selected>1</option><option>2</option>
 <option>4</option><option>8</option></select><input id="tl" type="range" min="0" max="1000" value="0" step="1">
 <span id="tt"></span><label><input type="checkbox" id="cands"> candidates</label></div>
 <script>
 const R=__DATA__;
-const cv=document.getElementById('cv'),cx=cv.getContext('2d'),vid=document.getElementById('vid');
+const cv=document.getElementById('cv'),cx=cv.getContext('2d');
 let t=R.t0,playing=false,spd=1,last=null;
-if(R.video){vid.src=R.video.src}else{vid.style.display='none'}
+// videos: each {name, src, wall[] (frame wall times)}; the first one playing in range is the replay clock
+const V=R.videos.map(v=>{const b=document.createElement('div');b.className='vb';const e=document.createElement('video');
+ e.muted=true;e.playsInline=true;e.preload='auto';e.src=v.src;const l=document.createElement('span');l.textContent=v.name;
+ b.appendChild(e);b.appendChild(l);document.getElementById('vids').appendChild(b);return Object.assign({el:e},v)});
+const ZV=V.find(v=>v.zoom);
 // view: centre on all pins of all plans (else on the pushes)
 let P=[];R.plans.forEach(p=>p.pins.forEach(q=>P.push(q)));R.pushes.forEach(p=>p.states.slice(0,1).forEach(s=>P.push(s.box)));
 let cxm=0,cym=0;P.forEach(q=>{cxm+=q[0];cym+=q[1]});cxm/=Math.max(P.length,1);cym/=Math.max(P.length,1);
@@ -205,30 +215,38 @@ function draw(){
  document.getElementById('tl').value=Math.round(1000*(t-R.t0)/(R.t1-R.t0));
  const ek=lastBefore(EV,t);[...evd.children].forEach((d,i)=>d.className=i===ek?'cur':'');
 }
-function vidTime(ts){if(!R.video)return null;const w=R.video.wall;if(ts<w[0]||ts>w[w.length-1])return null;
- let lo=0,hi=w.length-1;while(hi-lo>1){const m=(lo+hi)>>1;if(w[m]<=ts)lo=m;else hi=m}return lo/(w.length-1)*vid.duration}
-function syncVid(force){const vt=vidTime(t);if(vt==null||!isFinite(vt))return;if(force||Math.abs(vid.currentTime-vt)>0.3)vid.currentTime=vt}
-function seek(ts){t=Math.min(Math.max(ts,R.t0),R.t1);syncVid(true);draw()}
+function inRange(v,ts){return ts>=v.wall[0]&&ts<=v.wall[v.wall.length-1]}
+function vTime(v,ts){const w=v.wall,d=v.el.duration;if(!isFinite(d))return null;let lo=0,hi=w.length-1;
+ while(hi-lo>1){const m=(lo+hi)>>1;if(w[m]<=ts)lo=m;else hi=m}const f=lo+(ts-w[lo])/Math.max(w[hi]-w[lo],1e-6);return Math.min(f/(w.length-1)*d,d)}
+function vWall(v,ct){const w=v.wall,d=v.el.duration;const f=ct/d*(w.length-1),k=Math.min(Math.floor(f),w.length-2);return w[k]+(f-k)*(w[k+1]-w[k])}
+function syncAll(force){V.forEach(v=>{const e=v.el;if(!inRange(v,t)){if(!e.paused)e.pause();return}const vt=vTime(v,t);if(vt==null)return;
+  if(playing){e.playbackRate=Math.min(spd,16);if(e.paused)e.play().catch(()=>{})}else if(!e.paused)e.pause();
+  if(!e.seeking&&(force||Math.abs(e.currentTime-vt)>(playing?0.6:0.05)))e.currentTime=vt});syncZoom()}
+function seek(ts){t=Math.min(Math.max(ts,R.t0),R.t1);syncAll(true);draw()}
 const vz=document.getElementById('vz'),zw=document.getElementById('zoomw');
-if(R.video&&R.video.zoom){vz.src=R.video.src}
-function drawZoom(){if(!R.video||!R.video.zoom||!vid.videoWidth)return;zw.style.display='';const z=R.video.zoom,W=vid.videoWidth,H=vid.videoHeight;
- let x0=z[0]*W,y0=z[1]*H,w=(z[2]-z[0])*W,h=(z[3]-z[1])*H;const ar=560/320;if(w/h<ar){const w2=h*ar;x0-=(w2-w)/2;w=w2}else{const h2=w/ar;y0-=(h2-h)/2;h=h2}
- const k=560/w;vz.style.width=W+'px';vz.style.height=H+'px';vz.style.transform=`scale(${k}) translate(${-x0}px,${-y0}px)`;
- if(Math.abs(vz.currentTime-vid.currentTime)>0.15)vz.currentTime=vid.currentTime}
-vid.addEventListener('seeked',drawZoom);vid.addEventListener('loadeddata',()=>{syncVid(true);drawZoom()});
-vid.addEventListener('play',()=>{vz.playbackRate=vid.playbackRate;vz.play().catch(()=>{})});vid.addEventListener('pause',()=>vz.pause());
-vid.addEventListener('ratechange',()=>{vz.playbackRate=vid.playbackRate});
-function tick(now){if(!playing)return;if(last!=null)t+=(now-last)/1000*spd;last=now;if(t>=R.t1){t=R.t1;toggle()}syncVid(false);drawZoom();draw();requestAnimationFrame(tick)}
-function toggle(){playing=!playing;document.getElementById('play').textContent=playing?'Pause':'Play';last=null;
- if(playing){vid.playbackRate=spd;if(vidTime(t)!=null)vid.play().catch(()=>{});requestAnimationFrame(tick)}else vid.pause()}
+if(ZV){vz.src=ZV.src}
+function syncZoom(){if(!ZV||!ZV.el.videoWidth)return;zw.style.display='';const z=ZV.zoom,W=ZV.el.videoWidth,H=ZV.el.videoHeight;
+ let x0=z[0]*W,y0=z[1]*H,w=(z[2]-z[0])*W,h=(z[3]-z[1])*H;const ar=560/300;if(w/h<ar){const w2=h*ar;x0-=(w2-w)/2;w=w2}else{const h2=w/ar;y0-=(h2-h)/2;h=h2}
+ vz.style.width=W+'px';vz.style.height=H+'px';vz.style.transform=`scale(${560/w}) translate(${-x0}px,${-y0}px)`;
+ if(playing&&!ZV.el.paused){vz.playbackRate=ZV.el.playbackRate;if(vz.paused)vz.play().catch(()=>{})}else if(!vz.paused)vz.pause();
+ if(!vz.seeking&&Math.abs(vz.currentTime-ZV.el.currentTime)>(playing?0.6:0.05))vz.currentTime=ZV.el.currentTime}
+V.forEach(v=>{v.el.addEventListener('loadedmetadata',()=>syncAll(true));v.el.addEventListener('seeked',syncZoom)});
+let timer=null;
+function tick(){if(!playing)return;const now=performance.now();
+ const m=V.find(v=>inRange(v,t)&&!v.el.paused&&!v.el.seeking&&v.el.readyState>=3);   // master clock: a playing video
+ if(m){const tw=vWall(m,m.el.currentTime);if(isFinite(tw)&&Math.abs(tw-t)<2)t=tw;else if(last!=null)t+=(now-last)/1000*spd}
+ else if(last!=null)t+=(now-last)/1000*spd;
+ last=now;if(t>=R.t1){t=R.t1;toggle()}syncAll(false);draw()}
+function toggle(){playing=!playing;document.getElementById('play').textContent=playing?'Pause':'Play';last=null;syncAll(true);
+ clearInterval(timer);if(playing)timer=setInterval(tick,40)}
 document.getElementById('play').onclick=toggle;
-document.getElementById('spd').onchange=e=>{spd=+e.target.value;vid.playbackRate=Math.min(spd,16)};
+document.getElementById('spd').onchange=e=>{spd=+e.target.value;syncAll(false)};
 document.getElementById('tl').oninput=e=>seek(R.t0+(+e.target.value)/1000*(R.t1-R.t0));
 document.getElementById('cands').onchange=draw;
 document.addEventListener('keydown',e=>{if(e.code==='Space'){e.preventDefault();toggle()}if(e.code==='ArrowRight')seek(t+1);if(e.code==='ArrowLeft')seek(t-1)});
-vid.addEventListener('loadedmetadata',()=>syncVid(true));
 const hm=location.hash.match(/t=([\d.]+)/);if(hm)t=R.t0+(+hm[1]);
 draw();
+if(/play/.test(location.hash))setTimeout(toggle,500);
 </script></body></html>"""
 
 
@@ -241,7 +259,7 @@ def main():
     out = a.out or os.path.join(a.run, "replay.html")
     open(out, "w").write(PAGE.replace("__DATA__", json.dumps(data, separators=(",", ":"))))
     print(f"run_replay: {len(data['pushes'])} pushes, {len(data['scans'])} scans, {len(data['plans'])} plans, "
-          f"video {'yes' if data['video'] else 'no'} -> {out} ({os.path.getsize(out) / 1e6:.1f} MB)", flush=True)
+          f"videos {[v['name'] for v in data['videos']]} -> {out} ({os.path.getsize(out) / 1e6:.1f} MB)", flush=True)
 
 
 if __name__ == "__main__":

@@ -121,6 +121,7 @@ LAUNCH_PID=
 REC=
 CAM_PID=
 CAM2_PID=
+VREC_PID=
 ZED_PIDFILE=
 cleanup() {
   trap - EXIT INT TERM
@@ -143,16 +144,18 @@ cleanup() {
   # run replay (user 2026-11-19): the ZED video (MJPG while the robot runs: cheap) -> H.264 mp4 now that the robot is
   # stopped, then <run>/replay.html (run_replay.py: plan, C3 plan, commanded / measured path, tracked pin, video)
   if [ "$PRESET" = pinpush ] && [ -n "$D" ] && [ -d "$D" ]; then
+    [ -n "$VREC_PID" ] && kill -INT "$VREC_PID" 2>/dev/null && { for _ in $(seq 20); do kill -0 "$VREC_PID" 2>/dev/null || break; sleep 0.5; done; }
     for _ in $(seq 20); do [ -f "$ZED_PIDFILE" ] && kill -0 "$(cat "$ZED_PIDFILE")" 2>/dev/null || break; sleep 0.5; done
-    if [ -s "$D/zed_video.avi" ]; then
-      echo "--- converting the ZED video for the replay (nice 19)"
-      if nice -n 19 ffmpeg -hide_banner -loglevel error -y -i "$D/zed_video.avi" -c:v libx264 -preset veryfast -crf 26 -g 15 \
-           -pix_fmt yuv420p -movflags +faststart -threads 2 "$D/zed_video.mp4"; then
-        rm -f "$D/zed_video.avi"
+    for AV in "$D"/zed_video.avi "$D"/cam_*.avi; do
+      [ -s "$AV" ] || continue
+      echo "--- converting $(basename "$AV") for the replay (nice 19)"
+      if nice -n 19 ffmpeg -hide_banner -loglevel error -y -i "$AV" -c:v libx264 -preset veryfast -crf 26 -g 15 \
+           -pix_fmt yuv420p -movflags +faststart -threads 2 "${AV%.avi}.mp4"; then
+        rm -f "$AV"
       else
-        echo "video conversion failed: $D/zed_video.avi kept"
+        echo "video conversion failed: $AV kept"
       fi
-    fi
+    done
     python3 "$HERE/run_replay.py" "$D" && echo "=== replay: file://$D/replay.html"
   fi
   echo "logs: $LOG"
@@ -334,6 +337,15 @@ if [ "$PRESET" = c3push ] || [ "$PRESET" = pinpush ]; then
     for _ in $(seq 80); do [ -f "$D/zed/zed_0001.png" ] && break; sleep 0.5; done
     [ -f "$D/zed/zed_0001.png" ] || { echo "no ZED still after 40 s:"; tail -5 "$LOG/zed.log"; exit 1; }
     cp "$HERE/../../ci_mpc_perception/config/push_cams_real.yaml" "$D/push_cams_real_at_capture.yaml"
+    # wrist Gemini colour videos for the run replay (ros_video_recorder.py; CAM_VIDEO=0 = off)
+    VCAMS=$(awk '{print $1}' "$LOG/gemini_serials.txt" 2>/dev/null | tr '\n' ' ')
+    if [ "${CAM_VIDEO:-1}" = 1 ] && [ -n "$VCAMS" ]; then
+      VT=$(for c in $VCAMS; do printf "/%s/color/image_raw," "$c"; done); VN=$(echo $VCAMS | tr ' ' ',')
+      setsid nice -n 10 python3 -u "$HERE/ros_video_recorder.py" --topics "${VT%,}" --names "$VN" --out-dir "$D" \
+        > "$LOG/video_rec.log" 2>&1 &
+      VREC_PID=$!
+      echo "--- recording the wrist Gemini colour ($VN) for the replay, log $LOG/video_rec.log"
+    fi
   fi
   echo "--- 4. push_c3plus_real.py $* -> $D"
   PIN_DEFAULTS=()
