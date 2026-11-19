@@ -5,6 +5,16 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-19 ~23:00 option 2 (re-target during the push) e2e: tie, 47/91 vs 47/91 (src-40132)
+- declutter_e2e --retarget: plan_push for the pushed pin from its tracked pose when it drifts >= 8 mm off its line or
+  closes on a neighbour (< 12 mm, -2 mm), applied only if the direction turns > 20 deg (4 mm / any 5 mm move chased
+  normal pin rotation: 5 re-targets, push 9.3 -> 24.4 s).
+- ~/ci_mpc_runs/declutter_e2e/rt1, 4 clusters x 3 noise seeds, paired: graspable 47/91 both; neighbour stops 25 -> 20,
+  scans 51 -> 49, pushes 84 -> 87; pairs better 4 / worse 3 / equal 5 (per pair +-2-3 pins both ways).
+- Both neighbour-avoidance levers (ranking term, re-target) cut neighbour stops a little and change nothing in the
+  end state. The end state is limited elsewhere: 8-push cap (most runs hit it), the plan's choices in dense cores,
+  C3 push accuracy. Not ported to the robot.
+
 ### 2026-11-19 ~22:30 neighbour term e2e batch (nbr1): no measurable benefit yet (src-40132)
 - ~/ci_mpc_runs/declutter_e2e/nbr1, 4 clusters x w_neighbour 0 / 30k / 100k, 1 run each, <= 8 pushes:
   w 0: 1310 4/8, 1321 7/8, 1345 5/8, rand3 4/7 = 20/31, neighbour stops 8/27 pushes
