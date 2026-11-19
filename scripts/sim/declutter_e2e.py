@@ -172,6 +172,7 @@ def cmd_push(a, extra):
     k_true = int(np.argmin([np.linalg.norm(p[:2] - pick[:2]) for p in W]))
     need = DC.freed_by(pick, plan.target, others, g)
     gap0 = DC.min_pin_dist(0, [pick] + others)
+    rt = {"t": -9.0, "n": 0, "from": np.asarray(pick, float), "target": np.asarray(plan.target, float), "gap": gap0}
     print(f"push_c3plus_real[sim]: declutter push pin {plan.pin} -> ({plan.target[0]:.3f}, {plan.target[1]:.3f}), "
           f"{np.linalg.norm(plan.target[:2] - pick[:2]) * 100:.1f} cm{' (loosen)' if loosen else ''}; frees {len(need)}",
           flush=True)
@@ -223,6 +224,34 @@ def cmd_push(a, extra):
             x[IVE] = ve
             x[IQ] = quat_yaw(trk[2])
             x[IPO] = [trk[0], trk[1], h]
+            if a.retarget and not loosen and t - rt["t"] >= 1.0 and rt["n"] < 5:
+                # option 2 (2026-11-19): re-target from where the pin actually is when it drifted off its planned path
+                # or closes on a neighbour - the high-level rule (plan_push, separation reward) for this pin only
+                p0_, t0_ = rt["from"], rt["target"]
+                ax_ = t0_[:2] - p0_[:2]
+                L_ = np.linalg.norm(ax_)
+                lat = abs(np.cross(ax_ / max(L_, 1e-9), trk[:2] - p0_[:2])) if L_ > 1e-6 else 0.0
+                gnow = DC.min_pin_dist(0, [trk] + others)
+                if lat > a.retarget_lat or (gnow < 0.012 and rt["gap"] - gnow > 0.002):
+                    rt["t"] = t
+                    Q_ = [np.asarray(trk, float)] + [np.asarray(o, float) for o in others]
+                    np_ = DC.plan_push(Q_, g, reach=((0.30, 0.70), (-0.30, 0.30)), movable=[0], tool_r=a.ee_radius,
+                                       w_sep=1.0, r_cap=0.03)
+                    d_old = ax_ / max(L_, 1e-9)
+                    d_new = (np_.target[:2] - trk[:2]) if np_ is not None else None
+                    turn = (math.degrees(math.acos(np.clip(d_old @ (d_new / max(np.linalg.norm(d_new), 1e-9)), -1, 1)))
+                            if d_new is not None else 0.0)
+                    if np_ is None or turn <= 20.0:
+                        print(f"push_c3plus_real[sim]: retarget check at {t:.1f} s (drift {lat * 1e3:.1f} mm, gap "
+                              f"{gnow * 1e3:.1f} mm): {'no valid target' if np_ is None else f'turn {turn:.0f} deg, kept'}",
+                              flush=True)
+                    if np_ is not None and turn > 20.0:
+                        rt.update(n=rt["n"] + 1, target=np.asarray(np_.target, float), gap=gnow,
+                                  **{"from": np.asarray(trk, float)})
+                        ctrl.reset_goal(np_.target[:2], float(np_.target[2]))
+                        need = DC.freed_by(trk, np_.target, others, g)
+                        print(f"push_c3plus_real[sim]: RETARGET {rt['n']} at {t:.1f} s (drift {lat * 1e3:.1f} mm, gap "
+                              f"{gnow * 1e3:.1f} mm) -> ({np_.target[0]:.3f}, {np_.target[1]:.3f})", flush=True)
             st_, gap_ = DC.push_status(trk, others, g, start_gap=gap0, stop_buffer=a.stop_buffer,
                                        guard=a.neighbour_guard if a.neighbour_guard > 0 else -1.0, need=need)
             if st_ == "graspable" and loosen:
@@ -286,6 +315,7 @@ def cmd_push(a, extra):
     summ["results"] = [dict(goal=0, success=bool(okg), time=float(t), pos_err=err, ang_err=0.0,
                             target=plan.target.tolist())]
     summ["stop"] = stop
+    summ["retargets"] = rt["n"]
     summ["solve_ms_median"] = float(np.median(solve_ms)) if solve_ms else None
     T = np.array([r_[0] for r_ in rec])
     np.savez(os.path.join(a.out, "traj.npz"), t=T, obj=np.array([[r_[1][0], r_[1][1]] for r_ in rec]),
@@ -334,6 +364,9 @@ def main():
     p.add_argument("--admm", type=int, default=8)
     p.add_argument("--ee-radius", type=float, default=0.0029)
     p.add_argument("--N", type=int, default=0, help="C3 horizon (0 = the declutter preset, 12)")
+    p.add_argument("--retarget", type=int, default=0, help="option 2: re-target the push from the pin's tracked pose "
+                   "(plan_push for this pin) when it drifts off its path or closes on a neighbour")
+    p.add_argument("--retarget-lat", type=float, default=0.008, help="sideways drift that triggers a re-target [m]")
     p.add_argument("--w-neighbour", type=float, default=0.0, help="neighbour term in C3's contact-spot ranking "
                    "(ControllerParams.w_neighbour; 0 = off)")
     p.add_argument("--multi", type=int, default=0, help="Push Anything: the K nearest neighbour pins as free objects in "
