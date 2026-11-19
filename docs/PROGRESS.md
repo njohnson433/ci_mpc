@@ -11,8 +11,11 @@ Read this before starting work (and before re-investigating something "new").
   176 episodes, every score = 60 s + 2 * start error. Archived as `~/ci_mpc_runs/pin_tune_decl_BROKEN_zpush`.
 - Fix: decl FIXED now also pins `cp.z_push 0.008`, `cp.w_Q 8000`, `run.max_speed 0.10` (V6 / ladder-PDGc8 values);
   a guard raises if no pin moves in a whole generation. Sanity episode (seed 1, PDGc8): reached in 7.2 s, moved 27 mm.
-- Relaunched 11:10 with the same settings -> `~/ci_mpc_runs/pin_tune_decl` (new PIDs in ALL_PIDS), ~10 h.
-  **Robot session: pause it first** (`kill -STOP $(cat ~/ci_mpc_runs/pin_tune_decl/ALL_PIDS)`, resume with -CONT).
+- Relaunched 11:10, then **killed 11:20 (user decision)**: tuning was worth ~+4/48 goals vs ~+14 from the declutter
+  cost, and the cheap sim cannot rank PDGc8 vs PDG, so its pick would need Isaac anyway.
+- **Next (after the user's robot runs; they say when):** Isaac one-lever A/Bs on the declutter batch, 11 scenes x 2 runs
+  each: PDGc8 vs PDGc8 + `progress_loops` 12 (vs 32); PDGc8 vs PDGc8 + `buffer_distance` 0.035 (vs 0.015). Both
+  directions agreed across the admm-3 and admm-8 cheap-sim tunes. Count only differences >= 3 scenes (6/11 flip noise).
 
 ### 2026-11-19 ~09:30 classical pin detector (flat-field + threshold + CAD fit) matches SAM on all 11 real scans, ~25x faster (src-40132)
 - User idea: divide out the table, threshold, overlay the CAD pin. `scripts/real/pin_classic.py`: V = max colour
@@ -52,7 +55,7 @@ Read this before starting work (and before re-investigating something "new").
   PDGc8 from PDG (more goals, worse tail). -> use it as a filter, Isaac as the judge.
 - Running: `pin_tune.py --space decl --gens 15 --lam 10 --eps 16 --heldout 48 --workers 24` (around PDGc8: admm 8 +
   declutter cost + N 12, 6 settings, position-only score) -> ~/ci_mpc_runs/pin_tune_decl, ~8 h, nice 19.
-  **Robot session: pause it first** (`kill -STOP $(cat ~/ci_mpc_runs/pin_tune_decl/ALL_PIDS)`, resume with -CONT).
+  (retune later killed, see the 11:15 entry)
 
 ### 2026-11-19 ~01:55 Isaac declutter batch: declutter cost + converged ADMM (PDGc8) wins, 9/11 vs 5/11 (src-40132)
 - `~/ci_mpc_runs/isaac_c3plus/pin_learn`, 11 scenes (0-6 synthetic, 7-10 = the real 1134/1200/1214/1254 clusters
