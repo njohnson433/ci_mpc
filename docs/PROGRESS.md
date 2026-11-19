@@ -19,6 +19,16 @@ Read this before starting work (and before re-investigating something "new").
 - New: `declutter_e2e push --executor c3|line|ideal` (line = push through the centre along pin -> target, steer back
   onto the line, lift / come down 3 cm behind when beside or past the pin, give up after 6); Isaac
   `push_c3plus.py --executor line`, batch config PDGc8L (= PDGc8 + line).
+- Push audit (scripts/sim/push_audit.py, scripts/isaac/push_audit_isaac.py), per push:
+  | where | pushes | landed/reached | repos/push | progress | end err | pin/pusher path | t |
+  | e2e C3+ (rt1 rt0) | 82 | 41 (27 exec_miss, 2 plan_miss, 12 no effect) | 2.2 | 0.14 | 28 mm | 0.18 | 5.0 s |
+  | e2e ideal (exec1) | 92 | 92 | 0 | 1.00 | 0 | - | - |
+  | Isaac C3+ PDGc8 (pin_learn) | 70 | 18 | 18.0 | 0.71 | 12 mm | 0.09 | 90 s (timeout) |
+  | Isaac line (smoke, scene 7) | 7 | 7 | 1.7 | 0.85 | 5 mm | 0.27 | 7.7 s |
+  e2e: plans predicted +110 graspable, C3+ delivered +50; ideal delivered 115/115 -> planner consistent, the miss is
+  execution (plan_miss 2/82). Isaac C3+: 18 repositions per push, the pusher travels ~11 mm at push height per mm
+  of pin travel and pushes run to the 90 s timeout -> C3+ keeps switching contact / re-sampling instead of committing
+  to a push. Tuning target = C3+'s switching / repositioning (keep the contact-implicit MPC), not the planner.
 - Overnight: `scripts/sim/exec_batch.sh ~/ci_mpc_runs/declutter_e2e/exec1 4` (ideal / line / c3 x cap 8 / 16, 3 real
   scans x 3 seeds + 9 random = 18 scenes each); Isaac PDGc8 vs PDGc8L on scenes 0-10 -> ~/ci_mpc_runs/isaac_c3plus/exec1.
 
