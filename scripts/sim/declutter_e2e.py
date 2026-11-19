@@ -151,6 +151,9 @@ def cmd_push(a, extra):
             st = pp_["steps"][0]
             plan = DC.Push(st["pin"], np.asarray(st["target"], float), 0.0, st["n_left"])
             loosen = st.get("kind") == "loosen"
+            if not loosen and DC.is_graspable(int(st["pin"]), zp, DC.Gripper(margin=a.grasp_margin)):
+                loosen = True                        # blocker step: runs to its target (as push_c3plus_real)
+                print("push_c3plus_real[sim]: blocker step (pin already graspable): runs to its target", flush=True)
             print(f"push_c3plus_real[sim]: plan step 1 of {len(pp_['steps'])}: pin #{st['id']} (list index {st['pin']}) "
                   f"({pp_['replanned']})", flush=True)
     else:
@@ -211,7 +214,18 @@ def cmd_push(a, extra):
     hist, trk, next_track = [], None, 0.0
     rec, stop, okg = [], None, False
     vmax = 0.10
-    while t < a.timeout:
+    ln = dict(mode="push", v=np.zeros(3))                   # --executor line state
+    if a.executor == "line":
+        pe = np.r_[pick[:2] - 0.04 * d_, 0.033]             # start 4 cm behind, 33 mm up, then come down
+        sp = pe.copy()
+        ln.update(mode="down", bk=pe[:2].copy())
+    if a.executor == "ideal":                               # upper bound: the pin lands exactly on its target
+        rec.append((0.0, W[k_true].copy(), pe.copy(), 0.0))
+        W[k_true] = np.asarray(plan.target, float).copy()
+        trk, okg, t = W[k_true].copy(), True, 1.0
+        rec.append((t, W[k_true].copy(), pe.copy(), 0.0))
+        shove_pins(W, pusher=k_true)
+    while t < a.timeout and a.executor != "ideal":
         if t >= next_track:
             hist.append((t, W[k_true] + np.r_[rng.normal(0, 0.0007, 2), rng.normal(0, math.radians(1.0))]))
             next_track = t + 1.0 / 10.0
@@ -261,7 +275,48 @@ def cmd_push(a, extra):
                 okg = st_ == "graspable"
                 print(f"push_c3plus_real[sim]: STOP push: {st_} (gap {gap_ * 1e3:.1f} mm) after {t:.1f} s", flush=True)
                 break
-            if ctrl.at_goal(x):
+            if a.executor == "line":
+                # classical push-through-the-centre: drive along the line pin -> target, steer the pusher back onto
+                # that line through the tracked pin; if the pusher ends up beside / ahead of the pin, lift and
+                # come back down behind it
+                tg_ = rt["target"][:2]
+                c_ = trk[:2]
+                if np.linalg.norm(tg_ - c_) < cp["pos_tol"]:
+                    okg = True
+                    break
+                g_ = (tg_ - c_) / max(np.linalg.norm(tg_ - c_), 1e-9)
+                n_ = np.r_[-g_[1], g_[0]]
+                rel = pe[:2] - c_
+                e_, a_ = float(n_ @ rel), float(g_ @ rel)
+                if ln.get("n_repos", 0) >= 6:
+                    print(f"push_c3plus_real[sim]: line: gave up after 6 repositions at {t:.1f} s", flush=True)
+                    break
+                if ln["mode"] == "push" and (abs(e_) > a.line_lat or a_ > 0.0):
+                    ln["mode"] = "repos"
+                    print(f"push_c3plus_real[sim]: line: reposition at {t:.1f} s (lateral {e_ * 1e3:.1f} mm)", flush=True)
+                if ln["mode"] == "repos":                 # up -> over (behind the pin, fixed point) -> down
+                    ln["bk"] = c_ - 0.03 * g_
+                    ln["mode"] = "up"
+                if ln["mode"] == "up":
+                    v_ = np.r_[0.0, 0.0, 0.05]
+                    if sp[2] >= 0.033:
+                        ln["mode"] = "over"
+                if ln["mode"] == "over":
+                    dv = ln["bk"] - sp[:2]
+                    v_ = np.r_[min(0.08, np.linalg.norm(dv) / 0.07) * dv / max(np.linalg.norm(dv), 1e-9), 0.0]
+                    if np.linalg.norm(dv) < 0.001 and np.linalg.norm(pe[:2] - ln["bk"]) < 0.002:
+                        ln["mode"] = "down"
+                if ln["mode"] == "down":
+                    v_ = np.r_[0.0, 0.0, -0.05]
+                    if sp[2] <= a.line_z + 0.0005 and pe[2] <= a.line_z + 0.002:
+                        ln["mode"], v_ = "push", np.zeros(3)
+                        ln["n_repos"] = ln.get("n_repos", 0) + 1
+                if ln["mode"] == "push":
+                    v_ = np.r_[a.line_v * g_ - a.line_k * e_ * n_, 0.0]
+                ln["v"] = v_
+                next_plan = t + 0.07
+                cmd = None
+            elif ctrl.at_goal(x):
                 okg = True
                 break
             if a.multi > 0:
@@ -279,11 +334,19 @@ def cmd_push(a, extra):
                 zi = lambda j_: j_ if j_ < plan.pin else j_ + 1          # noqa: E731
                 ctrl.extra_goals = [later.get(zi(j)) if a.multi_mode in ("step", "end") else None for j in near_]
                 x = xs
-            t_s = time.perf_counter()
-            cmd = ctrl.step(x, t)
-            solve_ms.append(1e3 * (time.perf_counter() - t_s))
-            next_plan = t + 0.07
-        if cmd is not None:
+            if a.executor == "c3":
+                t_s = time.perf_counter()
+                cmd = ctrl.step(x, t)
+                solve_ms.append(1e3 * (time.perf_counter() - t_s))
+                next_plan = t + 0.07
+        if a.executor == "line":
+            sp = sp + ln["v"] * dt
+            sp[2] = min(max(sp[2], r_tool + 0.0005), 0.033)
+            ac = K * (sp - pe) - D_ * ve
+            ve = ve + ac * dt
+            pe = pe + ve * dt
+            pe[2] = max(pe[2], r_tool + 0.0005)
+        elif cmd is not None:
             pd, _ = interp(cmd, t)
             step = pd - sp
             n_ = float(np.linalg.norm(step[:2]))
@@ -364,6 +427,13 @@ def main():
     p.add_argument("--admm", type=int, default=8)
     p.add_argument("--ee-radius", type=float, default=0.0029)
     p.add_argument("--N", type=int, default=0, help="C3 horizon (0 = the declutter preset, 12)")
+    p.add_argument("--executor", choices=["c3", "line", "ideal"], default="c3", help="who executes the planned push: "
+                   "c3 = SamplingC3; line = classical push-through-the-centre line pusher; ideal = the pin is placed on "
+                   "its target (planner upper bound)")
+    p.add_argument("--line-z", type=float, default=0.006, help="line pusher height [m]")
+    p.add_argument("--line-v", type=float, default=0.04, help="line pusher speed [m/s]")
+    p.add_argument("--line-k", type=float, default=3.0, help="line pusher lateral gain [1/s]")
+    p.add_argument("--line-lat", type=float, default=0.006, help="lateral offset that triggers a reposition [m]")
     p.add_argument("--retarget", type=int, default=0, help="option 2: re-target the push from the pin's tracked pose "
                    "(plan_push for this pin) when it drifts off its path or closes on a neighbour")
     p.add_argument("--retarget-lat", type=float, default=0.008, help="sideways drift that triggers a re-target [m]")

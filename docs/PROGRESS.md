@@ -5,6 +5,23 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-20 ~00:00 step back: the planner is fine, the pushes don't land; blocker-step bug; overnight executor ablation (src-40132)
+- Evidence (rt1 C3+ batch): the first plan of 1310 s1 was "5 pushes, 0 blocked" and the run ended 2/8 graspable.
+  Perfect executor (pin placed on its target, `declutter_e2e push --executor ideal`) on the same scene: 8/8 in 5 pushes.
+  -> the gap between plan and outcome is the push execution; every rule added today (stop buffers, guard, freed_by,
+  rescans, neighbour term, re-target) patched that gap without closing it.
+- Bug, robot runner too: BLOCKER steps (the pushed pin is already graspable, it moves out of the way for a later step)
+  ended "graspable" at once (freed_by empty in a multi-move plan, or a freed pin at the threshold tipped by noise),
+  pushed nothing, and the next plan picked them again: 12 of 82 C3+ pushes in rt1 (27/85 with re-target).
+  Fix (push_c3plus_real + e2e): a blocker step runs to its target (+-loosen_tol 8 mm), like a loosen step.
+- User 2026-11-19: C3+ stays (contact-implicit MPC, contact forces in the plan). The line pusher is a REFERENCE only:
+  does a simple executor miss as much (task / physics) or less (C3+'s use to fix)?
+- New: `declutter_e2e push --executor c3|line|ideal` (line = push through the centre along pin -> target, steer back
+  onto the line, lift / come down 3 cm behind when beside or past the pin, give up after 6); Isaac
+  `push_c3plus.py --executor line`, batch config PDGc8L (= PDGc8 + line).
+- Overnight: `scripts/sim/exec_batch.sh ~/ci_mpc_runs/declutter_e2e/exec1 4` (ideal / line / c3 x cap 8 / 16, 3 real
+  scans x 3 seeds + 9 random = 18 scenes each); Isaac PDGc8 vs PDGc8L on scenes 0-10 -> ~/ci_mpc_runs/isaac_c3plus/exec1.
+
 ### 2026-11-19 ~23:00 option 2 (re-target during the push) e2e: tie, 47/91 vs 47/91 (src-40132)
 - declutter_e2e --retarget: plan_push for the pushed pin from its tracked pose when it drifts >= 8 mm off its line or
   closes on a neighbour (< 12 mm, -2 mm), applied only if the direction turns > 20 deg (4 mm / any 5 mm move chased

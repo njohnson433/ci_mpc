@@ -92,6 +92,10 @@ def w_init(cfg):
     _C["table_z"] = cfg.get("table_z", 0.2)
     _C["obs_r_min"] = cfg.get("obs_r_min", 0.012)   # obstacle disc inflation; real pins: 0.004 (true half-widths)
     _C["route_mode"] = cfg.get("route_mode", "pose")
+    _C["executor"] = cfg.get("executor", "c3")
+    if _C["executor"] == "line":
+        _C["line"] = dict(sp=None, mode="up", n=0, bk=None, v=cfg.get("line_v", 0.04), k=cfg.get("line_k", 3.0),
+                          lat=cfg.get("line_lat", 0.006), dt=cfg.get("period", 0.07))
     if _C["route_on"]:
         from ci_mpc_planner.c3plus.router import Router
         cpd = ControllerParams(**cfg["over"]["cp"])
@@ -105,6 +109,8 @@ def w_reset_goal(g, yaw):
     _C["final"] = (np.asarray(g, float), float(yaw))
     _C["route"], _C["route_items"], _C["n_route"] = None, None, 0
     _C["ctrl"].reset_goal(np.asarray(g, float), float(yaw))
+    if "line" in _C:
+        _C["line"].update(sp=None, mode="up", n=0, bk=None)
 
 
 def _final_err(x):
@@ -206,6 +212,8 @@ def w_cycle(x, t, last_solve, x_gt=None, clutter=None):
     ep, ea, done = _final_err(xg)
     if done:
         return dict(at_goal=True, pos_err=ep, ang_err=ea)
+    if _C.get("executor") == "line":
+        return _line_step(x, t, ep, ea)
     if clutter and (_C["aware"] or _C["route_on"]):
         _clutter_update(x, [(k["kind"], k["pos"][0], k["pos"][1], 2 * np.arctan2(k["quat_wxyz"][3], k["quat_wxyz"][0]))
                             for k in clutter])
@@ -224,6 +232,58 @@ def w_cycle(x, t, last_solve, x_gt=None, clutter=None):
                 reason=inf.get("reason", ""), curr=float(inf.get("curr", np.nan)), best=float(inf.get("best", np.nan)),
                 route_left=None if _C.get("route") is None else len(_C["route"]), n_route=_C.get("n_route", 0),
                 viz=_viz_fields(inf, pl))
+
+
+def _line_step(x, t, ep, ea):
+    """--executor line (2026-11-19 executor ablation): classical push-through-the-centre pusher instead of C3+. Drives
+    along the line pin -> goal at push height, steers back onto the line through the observed pin centre; when the
+    pusher ends up beside / past the pin it lifts, moves 3 cm behind the pin and comes back down. Same command format
+    as C3+ (mode, t, p, f); the set-point is integrated (not the measured pusher) so contact force builds up as on the
+    impedance-controlled robot."""
+    L = _C["line"]
+    cp = _C["ctrl"].cp
+    zp, zr = cp.z_push, max(cp.repos_height, cp.z_push + 0.025)
+    pe = np.asarray(x[IPE], float)
+    if L.get("sp") is None or np.linalg.norm(L["sp"] - pe) > 0.03:
+        L["sp"], L["mode"], L["n"] = pe.copy(), "up", 0
+        L["bk"] = None
+    dt_ = L.get("dt", 0.07)
+    c_ = np.asarray(x[IPO][:2], float)
+    g_ = _C["final"][0] - c_
+    g_ = g_ / max(np.linalg.norm(g_), 1e-9)
+    n_ = np.r_[-g_[1], g_[0]]
+    rel = pe[:2] - c_
+    e_, a_ = float(n_ @ rel), float(g_ @ rel)
+    if L["mode"] == "push" and (abs(e_) > L["lat"] or a_ > 0.0):
+        L["mode"] = "up"
+        L["n"] += 1
+    if L["mode"] == "up":
+        L["bk"] = c_ - 0.035 * g_
+        v_ = np.r_[0.0, 0.0, 0.05]
+        if L["sp"][2] >= zr - 1e-4:
+            L["mode"] = "over"
+    if L["mode"] == "over":
+        L["bk"] = c_ - 0.035 * g_                        # follow the pin while above it
+        dv = L["bk"] - L["sp"][:2]
+        v_ = np.r_[min(0.08, np.linalg.norm(dv) / dt_) * dv / max(np.linalg.norm(dv), 1e-9), 0.0]
+        if np.linalg.norm(dv) < 0.001 and np.linalg.norm(pe[:2] - L["bk"]) < 0.003:
+            L["mode"] = "down"
+    if L["mode"] == "down":
+        v_ = np.r_[0.0, 0.0, -0.05]
+        if L["sp"][2] <= zp + 1e-4 and pe[2] <= zp + 0.004:
+            L["mode"] = "push"
+    if L["mode"] == "push":
+        v_ = np.r_[L["v"] * g_ - L["k"] * e_ * n_, 0.0]
+    sp0 = L["sp"].copy()
+    L["sp"] = L["sp"] + v_ * dt_
+    L["sp"][2] = min(max(L["sp"][2], zp), zr)
+    sp1 = L["sp"] + v_ * dt_
+    sp1[2] = min(max(sp1[2], zp), zr)
+    mode = "c3" if L["mode"] == "push" else "repos"
+    return dict(at_goal=False, pos_err=ep, ang_err=ea, mode=mode, t=np.array([t, t + dt_, t + 2 * dt_]),
+                p=np.stack([sp0, L["sp"], sp1]), f=np.zeros((3, 3)), dec_contact=None, dec_k0=None, viol=None,
+                lam_ee0=None, repos_target=None, wall_ms=0.0, crossed=False, reason=f"line:{L['mode']}:{L['n']}",
+                curr=float("nan"), best=float("nan"), route_left=None, n_route=0, viz=None)
 
 
 def _viz_fields(inf, pl):
@@ -612,6 +672,11 @@ def main():
     ap.add_argument("--neighbour-guard", type=float, default=0.0, help="declutter: end a push (failed) when the pushed pin "
                     "comes closer than this to another pin [m] (real default 0.0015); 0 = off")
     ap.add_argument("--declutter-budget", type=float, default=900.0, help="[sim s] total")
+    ap.add_argument("--executor", choices=["c3", "line"], default="c3", help="who executes a push: c3 = SamplingC3, "
+                    "line = classical push-through-the-centre line pusher (2026-11-19 executor ablation)")
+    ap.add_argument("--line-v", type=float, default=0.04, help="--executor line: push speed [m/s]")
+    ap.add_argument("--line-k", type=float, default=3.0, help="--executor line: lateral gain [1/s]")
+    ap.add_argument("--line-lat", type=float, default=0.006, help="--executor line: lateral offset -> reposition [m]")
     ap.add_argument("--period", type=float, default=0.07, help="replanning period [sim s]")
     ap.add_argument("--cmd-rate", type=float, default=200.0, help="command rate [Hz sim]")
     ap.add_argument("--traj-dt", type=float, default=0.05)
@@ -657,7 +722,8 @@ def main():
     OBJ_PARTS = [(tuple(p.pos[:2]), tuple(p.size[:2]) if p.kind == "box" else (p.size[0], p.size[0])) for p in spec.parts]
     cfg = dict(object=a.object, mass=a.mass, mu_ee=a.mu_ee, mu_ground=a.mu_ground, ee_radius=a.ee_radius, N=a.N, admm=a.admm,
                samples=a.samples, seed=a.seed, g_scale=a.g_scale, over=over, aware=a.clutter_aware, route=a.route,
-               route_mode=a.route_mode, multi=a.multi, table_z=a.table_z, obs_r_min=a.obs_r_min)
+               route_mode=a.route_mode, multi=a.multi, table_z=a.table_z, obs_r_min=a.obs_r_min,
+               executor=a.executor, line_v=a.line_v, line_k=a.line_k, line_lat=a.line_lat, period=a.period)
     z_push = ControllerParams(**over["cp"]).z_push
     pool = cf.ProcessPoolExecutor(max_workers=1, mp_context=mp.get_context("spawn"), initializer=w_init,
                                   initargs=(cfg,))

@@ -614,6 +614,14 @@ def main():
                             over["cp"]["pos_tol"] = a.loosen_tol
                             print(f"push_c3plus_real: loosening step: runs to its target (+-{a.loosen_tol * 1e3:.0f} mm)",
                                   flush=True)
+                        elif DC.is_graspable(int(st_["pin"]), zp, g_):
+                            # a BLOCKER step (its pin is already graspable; it moves out of the way for a later step):
+                            # runs to its target like a loosening step - with the graspable stop it ended at once,
+                            # pushed nothing and the next plan picked it again (e2e rt1: 12 of 82 pushes, 2026-11-19)
+                            zinfo["loosen"] = True
+                            over["cp"]["pos_tol"] = a.loosen_tol
+                            print(f"push_c3plus_real: blocker step (pin already graspable): runs to its target "
+                                  f"(+-{a.loosen_tol * 1e3:.0f} mm)", flush=True)
                         print(f"push_c3plus_real: plan step 1 of {len(pp_['steps'])}: pin #{st_['id']} (list index "
                               f"{st_['pin']}) "
                               f"({pp_['replanned']})", flush=True)

@@ -314,6 +314,9 @@ CONFIGS["PDG5"], CONFIG_ENV["PDG5"] = PDG + ["--admm", "5", "--set", "cp.eval_wo
 # q 3, N 12 - offline real pushes now beat no push by 11-19 % (pose cost: they lost by +109 %)
 CONFIGS["PDGc"], CONFIG_ENV["PDGc"] = PDG + ["--declutter-cost"], PIN_ENV
 CONFIGS["PDGc8"], CONFIG_ENV["PDGc8"] = PDG + ["--declutter-cost", "--admm", "8", "--set", "cp.eval_workers=2"], PIN_ENV
+# executor ablation (2026-11-19): PDGc8's loop + planner, the push executed by a classical line pusher instead of C3+
+# (reference: is the miss C3+'s or the task's?)
+CONFIGS["PDGc8L"], CONFIG_ENV["PDGc8L"] = CONFIGS["PDGc8"] + ["--executor", "line"], PIN_ENV
 # phased (user: position cost first, pose cost at the end, as Push Anything): switch at 8 mm instead of 5 cm
 CONFIGS["PDGcp"], CONFIG_ENV["PDGcp"] = PDG + ["--declutter-cost", "phased", "--set", "cp.ang_tol=0.35"], PIN_ENV
 # the old cost with only the object-relative switch (user: same cost, adapted switch): offline a real push still loses
