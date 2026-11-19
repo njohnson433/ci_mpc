@@ -243,7 +243,9 @@ def push_status(pin, others, g: Gripper = Gripper(), start_gap=None, stop_buffer
     if gap < lim:
         return "neighbour", gap
     gs = Gripper(**{**g.__dict__, "margin": g.margin + stop_buffer})
-    if is_graspable(0, poses, gs) and all(is_graspable(k + 1, poses, gs) for k in need):
+    # the freed pins need the plain margin: with + stop_buffer a freed pin parked at 13.7 mm (graspable, < 14) and
+    # pinpush_1345 push 2 drove the pushed pin ~100 mm on (it had been free since 8.5 s)
+    if is_graspable(0, poses, gs) and all(is_graspable(k + 1, poses, g) for k in need):
         return "graspable", gap
     return None, gap
 
