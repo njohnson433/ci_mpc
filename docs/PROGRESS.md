@@ -5,6 +5,16 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-19 ~11:30 ZED had moved 2.5 deg overnight -> zedcal_1121 installed; tool_1112 tip from the ZED (src-40132)
+- tool_1112 (`tool grip tipcal zedtip`): zedsolve failed on all 6 pairs ("no tool/background contrast along the axis").
+  Cause: not contrast, the ZED pose. The predicted shaft was 35-40 px beside the real one; static scene vs 11-18
+  shifted 35-38 px (phase correlation on robot base / table edge). zedcal_1121 (1 placement, 0.256 px): 2.48 deg,
+  (-15, -10, -2) mm vs the 11-18 10:35 pose -> push_cams_real.yaml. The ZED did not move between tool_1112 and
+  zedcal_1121 (0.1 / 0.5 px), so zedsolve was re-run OFFLINE on the tool_1112 images: 6/6 pairs, spread 0.65 mm.
+- Tip (flange z): ZED 276.1 mm, wrist SAM two-ray 277.7 (+1.5), wrist depth end 287.8 (+11.7, wrong today); 11-18
+  tool_1037 was 269.5 -> the new grip holds the screwdriver ~6.6 mm lower. tool_tip.yaml = ZED axial (backup
+  tool_tip.pre_zedsolve.yaml). Lesson: a zedtip FAIL "no contrast" = check the ZED pose first (project the axis).
+
 ### 2026-11-19 ~11:15 pin_tune decl retune restarted: first run never touched the pin (src-e2)
 - Bug: `--space decl` dropped `cp.z_push` from the search, so ControllerParams fell back to its default 0.031 m (box
   height) and the pusher swept 18 mm above the 10 mm pin. Gen 0 (11 configs x 16 episodes, 64 min): 0 mm moved in all
