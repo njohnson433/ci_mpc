@@ -19,6 +19,7 @@ Pose convention = objects.make_object("pin"): (x, y, yaw), +x towards the head, 
 from __future__ import annotations
 
 import math
+import time
 from dataclasses import dataclass
 
 import numpy as np
@@ -81,6 +82,52 @@ def poly_dist(A, B):
     return d
 
 
+def poly_dist_matrix(A, B):
+    """Vectorised poly_dist for convex quads: A (M, 4, 2), B (K, 4, 2) -> (M, K) distances (0 where they overlap).
+    Same result as poly_dist pairwise (SAT overlap test + min vertex-to-edge distance), ~100x faster in batches."""
+    A, B = np.asarray(A, float), np.asarray(B, float)
+    if len(A) == 0 or len(B) == 0:
+        return np.full((len(A), len(B)), np.inf)
+
+    def normals(P):                                            # (N, 4, 2) edge normals
+        e = np.roll(P, -1, axis=1) - P
+        return np.stack([-e[..., 1], e[..., 0]], -1)
+    # SAT: axes of A and of B; projections of both polygons on each axis
+    sep = np.zeros((len(A), len(B)), bool)
+    for P_, own in ((A, 0), (B, 1)):
+        N = normals(P_)                                        # (n, 4, 2)
+        for k in range(4):
+            ax = N[:, k, :]                                    # (n, 2)
+            if own == 0:
+                pa = np.einsum("mvd,md->mv", A, ax)            # (M, 4)
+                pb = np.einsum("kvd,md->mkv", B, ax)           # (M, K, 4)
+                amin, amax = pa.min(-1)[:, None], pa.max(-1)[:, None]
+                bmin, bmax = pb.min(-1), pb.max(-1)
+            else:
+                pb = np.einsum("kvd,kd->kv", B, ax)            # (K, 4)
+                pa = np.einsum("mvd,kd->mkv", A, ax)           # (M, K, 4)
+                bmin, bmax = pb.min(-1)[None, :], pb.max(-1)[None, :]
+                amin, amax = pa.min(-1), pa.max(-1)
+            sep |= (amax < bmin) | (bmax < amin)
+
+    def vert_seg(P, Q):                                        # min distance vertices of P to edges of Q: (|P|, |Q|)
+        a = Q[None, :, :, :]                                   # (1, K, 4, 2) segment starts
+        b = np.roll(Q, -1, axis=1)[None]                       # (1, K, 4, 2) segment ends
+        ab = b - a
+        pv = P[:, None, :, None, :]                            # (M, 1, 4, 1, 2)
+        t = np.clip(((pv - a[:, :, None]) * ab[:, :, None]).sum(-1) / np.maximum((ab * ab).sum(-1)[:, :, None], 1e-18),
+                    0, 1)                                      # (M, K, 4v, 4e)
+        proj = a[:, :, None] + t[..., None] * ab[:, :, None]
+        return np.linalg.norm(pv - proj, axis=-1).min(axis=(2, 3))
+    d = np.minimum(vert_seg(A, B), vert_seg(B, A).T)
+    return np.where(sep, d, 0.0)
+
+
+def _pin_quads(poses):
+    """(2 n, 4, 2) head + shank quads of the poses (head first per pin)."""
+    return np.array([q for p in poses for q in pin_polys(p)]) if len(poses) else np.zeros((0, 4, 2))
+
+
 def finger_polys(p, part="head", slide=0.0, g: Gripper = Gripper()):
     """The two finger footprints of a grasp across `part`, centre shifted by `slide` along the pin axis."""
     x, y, yaw = p
@@ -94,39 +141,40 @@ def finger_polys(p, part="head", slide=0.0, g: Gripper = Gripper()):
     return out
 
 
-def grasp_clearance(i, poses, g: Gripper = Gripper()):
-    """Best (largest) clearance over grasp candidates of pin i to all other pins; returns (clearance, grasp)."""
-    # only pins whose centre is within NEAR can touch a finger footprint (pin half-length 25 mm + finger reach ~30 mm)
+def _near_quads(i, poses):
     pi = np.asarray(poses[i][:2])
-    others = [q for j, p in enumerate(poses) if j != i and np.linalg.norm(np.asarray(p[:2]) - pi) < NEAR
-              for q in pin_polys(p)]
-    best = (-np.inf, None)
+    return _pin_quads([p for j, p in enumerate(poses) if j != i and np.linalg.norm(np.asarray(p[:2]) - pi) < NEAR])
+
+
+def _grasp_candidates(p, g):
+    out = []
     for part, sl_max in (("head", g.slide),) + ((("shank", 0.0),) if g.shank_grasp else ()):
         hy = HEAD_H[1] if part == "head" else SHANK_H[1]
         if 2 * (hy + g.gap) > g.max_open:
             continue
         for sl in np.linspace(-sl_max, sl_max, 5) if sl_max > 0 else [0.0]:
-            F = finger_polys(poses[i], part, sl, g)
-            c = min((poly_dist(f, o) for f in F for o in others), default=np.inf)
-            if c > best[0]:
-                best = (c, (part, float(sl)))
-    return best
+            out.append(((part, float(sl)), finger_polys(p, part, sl, g)))
+    return out
+
+
+def grasp_clearance(i, poses, g: Gripper = Gripper()):
+    """Best (largest) clearance over grasp candidates of pin i to all other pins; returns (clearance, grasp)."""
+    # only pins whose centre is within NEAR can touch a finger footprint (pin half-length 25 mm + finger reach ~30 mm)
+    O = _near_quads(i, poses)
+    cands = _grasp_candidates(poses[i], g)
+    if not cands:
+        return (-np.inf, None)
+    if len(O) == 0:
+        return (np.inf, cands[0][0])
+    F = np.array([f for _, fs in cands for f in fs])           # (2 c, 4, 2)
+    D = poly_dist_matrix(F, O).min(1).reshape(len(cands), -1).min(1)
+    k = int(np.argmax(D))
+    return (float(D[k]), cands[k][0])
 
 
 def is_graspable(i, poses, g: Gripper = Gripper()):
-    """Boolean version of grasp_clearance >= margin with early exits (planner hot path)."""
-    pi = np.asarray(poses[i][:2])
-    others = [q for j, p in enumerate(poses) if j != i and np.linalg.norm(np.asarray(p[:2]) - pi) < NEAR
-              for q in pin_polys(p)]
-    for part, sl_max in (("head", g.slide),) + ((("shank", 0.0),) if g.shank_grasp else ()):
-        hy = HEAD_H[1] if part == "head" else SHANK_H[1]
-        if 2 * (hy + g.gap) > g.max_open:
-            continue
-        for sl in ((0.0, -sl_max, sl_max, -sl_max / 2, sl_max / 2) if sl_max > 0 else (0.0,)):
-            F = finger_polys(poses[i], part, sl, g)
-            if all(poly_dist(f, o) >= g.margin for f in F for o in others):
-                return True
-    return False
+    """grasp_clearance >= margin (planner hot path)."""
+    return grasp_clearance(i, poses, g)[0] >= g.margin
 
 
 def graspable(poses, g: Gripper = Gripper(), only=None, prev=None):
@@ -145,10 +193,11 @@ def near(poses, xy_list, r=None):
 
 
 def min_pin_dist(i, poses):
-    A = pin_polys(poses[i])
     pi = np.asarray(poses[i][:2])
-    return min((poly_dist(a, b) for j, p in enumerate(poses) if j != i and np.linalg.norm(np.asarray(p[:2]) - pi) < NEAR
-                for a in A for b in pin_polys(p)), default=np.inf)
+    O = _near_quads(i, poses)
+    if len(O) == 0:
+        return np.inf
+    return float(poly_dist_matrix(_pin_quads([poses[i]]), O).min())
 
 
 def path_clear(i, p, t, poses, clear=0.002, step=0.005):
@@ -222,8 +271,8 @@ def access_ok(p, target, poses, i, access=0.025, tool_r=0.004):
     back = (P - p[:2]) @ (-d)
     c = np.asarray(p[:2]) - d * (back.max() + access / 2)
     strip = rect(c[0], c[1], access / 2, tool_r + 0.002, yaw)
-    return all(poly_dist(strip, q) > 0 for j, pp in enumerate(poses)
-               if j != i and np.linalg.norm(np.asarray(pp[:2]) - c) < NEAR for q in pin_polys(pp))
+    O = _pin_quads([pp for j, pp in enumerate(poses) if j != i and np.linalg.norm(np.asarray(pp[:2]) - c) < NEAR])
+    return len(O) == 0 or bool((poly_dist_matrix(strip[None], O) > 0).all())
 
 
 def plan_push(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35)), radii=(0.03, 0.05, 0.07, 0.10),
@@ -321,6 +370,133 @@ def plan_push(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35))
                         if best is None or score < best.score:
                             best = Push(i, t, score, n_left)
     return best
+
+
+@dataclass
+class SearchState:
+    poses: list
+    clr: np.ndarray                  # grasp clearance per pin [m]
+    steps: list                      # [(pin, target, step cost)]
+    g_cost: float                    # accumulated push cost
+
+
+def _state_terms(clr, g):
+    n_left = int((clr < g.margin).sum())
+    deficit = float(np.clip(g.margin - clr, 0, g.margin).sum())
+    return n_left, deficit
+
+
+def plan_search(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35)), movable=None, tool_r=0.004,
+                radii=(0.015, 0.03, 0.05, 0.07), n_dir=16, yaw_opts=(0.0, math.radians(30), -math.radians(30)),
+                c_push=40.0, w_len=1e3, w_yaw=10.0, w_left=100.0, w_sep=1.0, r_cap=0.03, w_def=2.0,
+                depth=6, beam=6, keep=40, loose_clear=0.002, time_budget=60.0, why=None):
+    """Multi-push declutter plan (user, 2026-11-19: "make it graspable with the most optimal solution according to our
+    cost - perhaps 2 moves are better"). Beam search over push SEQUENCES; an intermediate push only has to be legal
+    (target >= loose_clear from every pin or no closer than it already was, tool access, path clear), it does not have
+    to make a pin graspable by itself (plan_push's one-move rule fails on dense cores, pinpush_1321: 4 pins blocked, 0
+    valid single pushes).
+      cost = sum over pushes (c_push + w_len * length [m] + w_yaw * |rotation| - w_sep * sum_j min(gap_j, r_cap) [mm])
+             + w_left * pins not graspable at the end
+    The beam is ranked by cost + w_def * clearance deficit [mm] (sum over pins of how far each is short of the margin):
+    the deficit is the gradient that makes loosening pushes look like progress. Returns (steps [Push], cost, info)
+    for the best sequence found (possibly empty), or ([], None, info) if nothing improves on doing nothing."""
+    t_start = time.time()
+    why = {} if why is None else why
+    P0 = [np.asarray(p, float) for p in poses]
+    n = len(P0)
+    clr0 = np.array([grasp_clearance(i, P0, g)[0] for i in range(n)])
+    n_left0, def0 = _state_terms(clr0, g)
+    if n_left0 == 0:
+        return [], 0.0, dict(n_left=0, expanded=0, t=0.0)
+
+    def final_cost(st):
+        return st.g_cost + w_left * _state_terms(st.clr, g)[0]
+
+    def rank(st):
+        nl, de = _state_terms(st.clr, g)
+        return st.g_cost + w_left * nl + w_def * 1e3 * de
+
+    root = SearchState(P0, clr0, [], 0.0)
+    best, best_cost = root, final_cost(root)
+    frontier, expanded = [root], 0
+    for _ in range(depth):
+        children = []
+        for st in frontier:
+            if time.time() - t_start > time_budget:
+                why["time budget"] = why.get("time budget", 0) + 1
+                break
+            expanded += 1
+            P, clr = st.poses, st.clr
+            bad = [i for i in range(n) if clr[i] < g.margin]
+            if not bad:
+                continue
+            cand_pins = sorted({i for i in range(n) if (movable is None or i in movable) and
+                                (i in bad or any(np.linalg.norm(P[i][:2] - P[b][:2]) < NEAR for b in bad))})
+            # stage 1: cheap checks + the pushed pin's own clearance as a quick score
+            quick = []
+            for i in cand_pins:
+                gap0 = min_pin_dist(i, P)
+                for r in radii:
+                    for th in np.linspace(0, 2 * math.pi, n_dir, endpoint=False):
+                        for dy in yaw_opts:
+                            t = np.array([P[i][0] + r * math.cos(th), P[i][1] + r * math.sin(th), P[i][2] + dy])
+                            if not (reach[0][0] <= t[0] <= reach[0][1] and reach[1][0] <= t[1] <= reach[1][1]):
+                                why["reach"] = why.get("reach", 0) + 1
+                                continue
+                            new = P[:i] + [t] + P[i + 1:]
+                            if min_pin_dist(i, new) < min(loose_clear, gap0 - 0.0005):
+                                why["overlap"] = why.get("overlap", 0) + 1
+                                continue
+                            quick.append((-grasp_clearance(i, new, g)[0] + 1e-3 * r, i, t, r, dy))
+            quick.sort(key=lambda q: q[0])
+            # stage 2: the best `keep` (plus every candidate that frees its pin) get the full checks + all clearances
+            for q_, i, t, r, dy in [q for k, q in enumerate(quick) if k < keep or -q[0] >= g.margin][:3 * keep]:
+                if not access_ok(P[i], t, P, i, tool_r=tool_r):
+                    why["no tool access"] = why.get("no tool access", 0) + 1
+                    continue
+                if not path_clear(i, P[i], t, P):
+                    why["path blocked"] = why.get("path blocked", 0) + 1
+                    continue
+                new = P[:i] + [t] + P[i + 1:]
+                clr_n = clr.copy()
+                for j in near(new, [P[i][:2], t[:2]]):
+                    clr_n[j] = grasp_clearance(j, new, g)[0]
+                sep = 0.0
+                if w_sep > 0:
+                    A_ = _pin_quads([t])
+                    O_ = [q for j, q in enumerate(new) if j != i]
+                    if O_:
+                        d_ = poly_dist_matrix(A_, _pin_quads(O_)).reshape(2, len(O_), 2).min(axis=(0, 2))
+                        sep = float(np.minimum(d_, r_cap).sum())
+                c = c_push + w_len * r + w_yaw * abs(dy) - w_sep * 1e3 * sep
+                ch = SearchState(new, clr_n, st.steps + [(i, t, c)], st.g_cost + c)
+                children.append(ch)
+                fc = final_cost(ch)
+                if fc < best_cost - 1e-9:
+                    best, best_cost = ch, fc
+        if not children:
+            break
+        children.sort(key=rank)
+        # diversity: at most 2 children per (first pin, pin of this step) so the beam is not one idea 6 times
+        frontier, seen = [], {}
+        for ch in children:
+            key = (ch.steps[0][0], ch.steps[-1][0])
+            if seen.get(key, 0) < 2:
+                frontier.append(ch)
+                seen[key] = seen.get(key, 0) + 1
+            if len(frontier) >= beam:
+                break
+        if all(_state_terms(ch.clr, g)[0] == 0 for ch in frontier[:1]):
+            break                                              # the best-ranked sequence already frees every pin
+    nl, de = _state_terms(best.clr, g)
+    steps = [Push(i, t, c, 0) for i, t, c in best.steps]
+    # n_left after each step (for the logs / plan.json)
+    Q = list(P0)
+    for k, (i, t, c) in enumerate(best.steps):
+        Q[i] = t
+        steps[k].n_left = int(sum(not x for x in graspable(Q, g)))
+    return steps, best_cost, dict(n_left=nl, deficit_mm=1e3 * de, expanded=expanded, t=time.time() - t_start,
+                                  n_left0=n_left0)
 
 
 def plan_sequence(poses, g: Gripper = Gripper(), max_pushes=20, **kw):
