@@ -948,15 +948,21 @@ def main():
             # the tip bottom at 8.6 mm (< 10 mm top, guard off) while still closing the last 3 mm -> landed on the edge
             tip_above = ee()[0][2] > table_z + z_push + 0.0015
             g_new = min(_poly_gap(s["sp"][:2] + step[:2], P_) for P_ in polys_t)
-            if tip_above and g_new < a.ee_radius + 0.002:
+            # clearance r + 3.5 mm (was 2): tracking / scan error is 1-3 mm; pinpush_1425 push 3 came down 2.6 mm from
+            # the estimated outline and pressed on the pin, 11.7 N
+            if tip_above and g_new < a.ee_radius + 0.0035:
                 g_cur = min(_poly_gap(s["sp"][:2], P_) for P_ in polys_t)
-                if g_cur >= a.ee_radius + 0.002:
+                if g_cur >= a.ee_radius + 0.0035:
                     step[:2] = 0.0             # beside the pin: come down here first, the push waits
                 else:
                     step[2] = max(step[2], 0.0)   # over the pin: move out, no descent
-                    if g_new < g_cur:              # ... and never further in (pinpush_1241 push 6: after a stale-track
-                        step[:2] = 0.0             # lift the plan moved the tip 3 mm deeper over the head at 11 mm,
-                        step[2] = max(step[2], 0.0005)   # tip bottom below the 10 mm top -> 8.4 N): rise instead
+                    if g_new < g_cur - 1e-4:       # ... and never further in (pinpush_1241 push 6: after a stale-track
+                        step[:2] = 0.0             # lift the plan moved the tip 3 mm deeper over the head at 11 mm)
+                        # rise ONLY while the tool's lower edge is below the pin top (the 1241 case), never above it:
+                        # with tracking noise "deeper" fired 3304 times on a normal approach and ratcheted the arm up
+                        # 0.5 mm each time, 6 -> 16 cm (pinpush_1425 push 3)
+                        if ee()[0][2] - a.ee_radius < table_z + H + 0.001:
+                            step[2] = max(step[2], 0.0005)
                 s["descend_first"] = s.get("descend_first", 0) + 1
 
         n = float(np.linalg.norm(step))

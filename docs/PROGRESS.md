@@ -5,6 +5,16 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-19 ~18:10 pinpush_1425: re-approach after the rescan broken by my 1241 guard (src-40132)
+- Scans 1 + 2 classical, hover end pose + background solve / plan worked (hover 4.5-6.9 s). Push 1 graspable 9.7 s;
+  push 2 neighbour stop 16.1 s -> rescan -> replanned (whole-rest check: "rest now ends with 2 blocked, planned 0").
+- Push 3: "at start" 15.9 cm instead of 3.3 cm: the 1241 guard branch "over the target pin, step deeper -> rise 0.5 mm"
+  fired 3304 times on the move from the look pose (tracking noise made steps look deeper) and ratcheted the arm up.
+  Then a repositioning descent landed 2.6 mm from the estimated outline (inside the 1-3 mm tracking / scan error)
+  and pressed on a pin: 11.7 N vertical -> abort.
+- Fixes: the guard rises only while the tool's lower edge is below the pin top (else it only blocks xy); descent
+  clearance next to the target r + 2 -> r + 3.5 mm.
+
 ### 2026-11-19 ~17:40 offline end-to-end loop test; loop fixes; scan ends hovering, solve + plan during the move (src-40132)
 - pinpush_1345 push 2 drove a pin ~100 mm: the freed pin sat at 13.7 mm (graspable) but the stop wanted margin + 2 mm
   for freed pins too -> freed pins use the plain margin (replay: stop at 7.7 s).
