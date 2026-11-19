@@ -34,6 +34,11 @@ Read this before starting work (and before re-investigating something "new").
   median when >= 3 views. Rerun vs SAM re-fused the same way: **axis max 2.9 deg (was 7.2), pos max 1.7 mm**, still
   11/11. The SAM side had the same kind of outlier (1200 pin 2: one view at 116 vs ~102 deg). Remaining 1-3 deg is
   per-view noise: a pin is ~45 px long at 848x530, 1 px at the end ~1.3 deg.
+- **Wired into the robot scan (tool_session_real.py `--pin-detector auto|classic|sam`, default auto):** classical
+  first (raw wrist image undistorted like the SAM job); SAM only if the classical gate fails or a blob holds >= 3
+  pins. Writes cfit_/cmask_ overlays, pins.json gets `detector`. Offline pinsee_solve on copies of 3 scans:
+  classical 1.0-1.4 s total, same pins as the saved SAM result (pos max 1.6 mm, yaw max 2.0 deg), all OK;
+  `--pin-detector sam` path still works (39 s, 8/8 OK). Not yet run live.
 
 ### 2026-11-19 ~09:30 pin_tune: admm-8 retune held-out, cheap-sim vs Isaac rank check, retune around PDGc8 started (src-e2)
 - admm-8 retune (old cost, 15 x 8 x 12), 48 held-out: V6 CVaR 237.1 / 11 reached | cma_mean 171.0 / 15 | cma_best

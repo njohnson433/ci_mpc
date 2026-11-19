@@ -74,6 +74,8 @@ p.add_argument("--tip-h", type=float, default=0.06, help="zedtip: tip height abo
 p.add_argument("--raise", dest="raise_h", type=float, default=0.08, help="zedtip: raise for the background image [m]")
 p.add_argument("--sites", default="0.45,-0.05;0.50,0.05;0.42,0.10", help="zedtip tip xy sites [m]")
 p.add_argument("--yaws", default="0,60", help="hand yaw offsets from home [deg]")
+p.add_argument("--pin-detector", default="auto", choices=["auto", "classic", "sam"],
+               help="pinsee: auto = classical (pin_classic, CPU ~1 s), SAM only if not trusted / a blob of >= 3 pins")
 p.add_argument("--sam-python", default=os.path.expanduser("~/venvs/sam/bin/python"),
                help="python with SAM 2 for tool_tip_sam.py (missing: colour edge fallback tool_tip_color.py)")
 p.add_argument("--check-xy", default="0.50,0.0", help="tipcheck: hover spot x,y [m] (put the ruler there)")
@@ -1351,8 +1353,8 @@ def step_pinsee():
     print(f"pinsee: solve took {time.monotonic() - t0:.1f} s", flush=True)
 
 
-def pinsee_solve(d):
-    """Offline half of pinsee (also: tool_session_real.py pinsee_solve --out <run>): SAM + fit + fusion."""
+def _pinsee_sam(d):
+    """SAM 2 masks (GPU, one process per scan) + CAD fit per view, then _pinsee_finish."""
     import subprocess
     import cv2
     import pin_detect_zed as PD
@@ -1409,11 +1411,17 @@ def pinsee_solve(d):
     # pins = clusters seen by >= 2 WRIST views (the ZED, 0.7 px/mm and pins smeared by their height, only confirms);
     # single-view detections are dropped as noise but counted (many of them = the views disagree -> not trusted)
     wv = [v["kept"] for v in views if not v["zed"]]
+    zed = [k_ for v in views if v["zed"] for k_ in v["kept"]]
+    return _pinsee_finish(d, cl, wv, zed, used, "sam")
+
+
+def _pinsee_finish(d, cl, wv, zed, used, method):
+    """fusion (>= 2 wrist views, robust) + trust gate -> pins.json; returns ok."""
+    import pin_fit as PF
     n_wrist = len(wv)
     allf = PF.fuse(wv)
     fused = [f for f in allf if f["n_views"] >= 2]
     singles = [f for f in allf if f["n_views"] < 2]
-    zed = [k_ for v in views if v["zed"] for k_ in v["kept"]]
     for i, f in enumerate(fused):
         p = f["pose"]
         f["zed_confirmed"] = any(np.linalg.norm(np.subtract(z["pose"][:2], p[:2])) < 0.015 for z in zed)
@@ -1425,12 +1433,54 @@ def pinsee_solve(d):
         p = f["pose"]
         print(f"  dropped: single-view detection at ({p[0]:.4f}, {p[1]:.4f})", flush=True)
     ok = bool(fused) and n_wrist >= 2 and len(singles) <= max(1, len(fused) // 4)
-    json.dump(dict(cluster=cl, views=used, pins=fused, dropped=singles, ok=ok),
+    json.dump(dict(cluster=cl, views=used, pins=fused, dropped=singles, ok=ok, detector=method),
               open(os.path.join(d, "pins.json"), "w"), indent=1)
-    print(f"pinsee: {len(fused)} pins ({sum(f['uncertain'] for f in fused)} uncertain), {len(singles)} single-view "
+    print(f"pinsee [{method}]: {len(fused)} pins ({sum(f['uncertain'] for f in fused)} uncertain), {len(singles)} single-view "
           f"detections dropped, {n_wrist} wrist views -> {'OK' if ok else 'NOT TRUSTED (planner must not declare done)'}"
           f" -> {d}/pins.json", flush=True)
-    log["pinsee"] = dict(n=len(fused), ok=ok)
+    log["pinsee"] = dict(n=len(fused), ok=ok, detector=method)
+    return ok
+
+
+def _pinsee_classic(d):
+    """pin_classic (user, 2026-11-19): flat-field division + threshold + CAD fit, CPU ~1 s per scan.
+    Returns (ok, max pins in one blob); ok False also when the gate fails."""
+    import cv2
+    import pin_detect_zed as PD
+    import pin_classic as PCL
+    import pin_fit as PF
+    cv2.setNumThreads(2)
+    meta = json.load(open(os.path.join(d, "shots.json")))
+    cl, tz, bx = meta["cluster"], a.pin_table_z, meta["cluster"]["bbox"]
+    wv, used, max_n = [], [], 0
+    for sh in meta["shots"]:
+        cam = PD.Cam.from_KT(sh["K"], np.array(sh["T"]))
+        img = PCL.undistort(cv2.imread(sh["img"]), sh["K"], sh["D"])
+        roi = PD.roi_from_region(cam, bx, tz, img.shape[:2], margin_px=30)
+        tag = f"{sh['view']}_{sh['cam']}"
+        kept, info = PCL.detect_classic(cam, img, roi, tz)
+        max_n = max(max_n, info["max_n"])
+        kept = [k_ for k_ in kept if bx[0] - 0.02 <= k_["pose"][0] <= bx[1] + 0.02 and bx[2] - 0.02 <= k_["pose"][1] <= bx[3] + 0.02]
+        PF.overlay(img, cam, kept, tz, roi, os.path.join(d, f"cfit_{tag}.png"))
+        cv2.imwrite(os.path.join(d, f"cmask_{tag}.png"), info["mask"].astype(np.uint8) * 255)
+        print(f"  {tag}: {len(kept)} pins (classic), largest blob {info['max_n']} pin(s)", flush=True)
+        wv.append(kept)
+        used.append(dict(tag=tag, stats=dict(n_pins=len(kept), max_n=info["max_n"]),
+                         pins=[dict(pose=[float(t) for t in k_["pose"]], iou=k_["iou"]) for k_ in kept]))
+    if max_n >= 3 and a.pin_detector == "auto":
+        print(f"pinsee: a blob holds {max_n} pins (classic splits only pairs reliably) -> SAM", flush=True)
+        return False
+    return _pinsee_finish(d, cl, wv, [], used, "classic")
+
+
+def pinsee_solve(d):
+    """Offline half of pinsee (also: tool_session_real.py pinsee_solve --out <run>): --pin-detector auto = classical
+    (~1 s CPU), SAM (~30 s GPU) only when the classical result is not trusted or a blob holds >= 3 pins."""
+    if a.pin_detector in ("classic", "auto"):
+        if _pinsee_classic(d) or a.pin_detector == "classic":
+            return
+        print("pinsee: classical result not used -> SAM", flush=True)
+    _pinsee_sam(d)
 
 
 # -------------------------------------------------------------------------------------------------------------- main

@@ -103,7 +103,7 @@ def detect_classic(cam, img, roi, tz, t=0.25):
     A1, Lpx = pin_px(cam, c_xy, tz, V.shape, off)
     M, _ = pin_mask(V, Lpx, t)
     n_lab, lab, st, _ = cv2.connectedComponentsWithStats(M.astype(np.uint8), 8)
-    kept, multi = [], 0
+    kept, multi, max_n = [], 0, 0
     H, W = img.shape[:2]
 
     def clipped(p):                                             # pin partly outside the image: the fit is unreliable
@@ -116,6 +116,7 @@ def detect_classic(cam, img, roi, tz, t=0.25):
         n = max(1, int(round(st[i, cv2.CC_STAT_AREA] / A1)))
         if n > 4:                                               # not a pin cluster (tool / shadow / image edge)
             continue
+        max_n = max(max_n, n)
         if n == 1:
             p, iou, _ = PF.fit_mask(cam, C, off, tz, gray)
             if p is not None and iou >= PF.FIT_IOU_MIN and not clipped(p):
@@ -128,7 +129,16 @@ def detect_classic(cam, img, roi, tz, t=0.25):
                 h, s = PD.render(cam, [p], tz, C.shape, off)
                 r = h | s
                 kept.append(dict(pose=p, iou=float((r & C).sum() / max((r | C).sum(), 1))))
-    return kept, dict(mask=M, multi_blobs=multi, A1=A1, Lpx=Lpx)
+    return kept, dict(mask=M, multi_blobs=multi, max_n=max_n, A1=A1, Lpx=Lpx)
+
+
+def undistort(img, K, D):
+    """same undistortion as pin_sam_segment.py (wrist Gemini colour: raw, rational-polynomial D)."""
+    if not D or not any(abs(v) > 0 for v in D):
+        return img
+    fx, fy, cx, cy = K
+    Km = np.array([[fx, 0, cx], [0, fy, cy], [0, 0, 1]], float)
+    return cv2.undistort(img, Km, np.asarray(D, float), None, Km)
 
 
 def axis_err(a, b):
