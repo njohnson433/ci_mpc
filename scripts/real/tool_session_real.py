@@ -1452,7 +1452,7 @@ def _pinsee_classic(d):
     cv2.setNumThreads(2)
     meta = json.load(open(os.path.join(d, "shots.json")))
     cl, tz, bx = meta["cluster"], a.pin_table_z, meta["cluster"]["bbox"]
-    wv, used, max_n = [], [], 0
+    wv, used, max_n, vinfo = [], [], 0, []
     for sh in meta["shots"]:
         cam = PD.Cam.from_KT(sh["K"], np.array(sh["T"]))
         img = PCL.undistort(cv2.imread(sh["img"]), sh["K"], sh["D"])
@@ -1460,15 +1460,25 @@ def _pinsee_classic(d):
         tag = f"{sh['view']}_{sh['cam']}"
         kept, info = PCL.detect_classic(cam, img, roi, tz)
         max_n = max(max_n, info["max_n"])
+        vinfo.append((cam, info))
         kept = [k_ for k_ in kept if bx[0] - 0.02 <= k_["pose"][0] <= bx[1] + 0.02 and bx[2] - 0.02 <= k_["pose"][1] <= bx[3] + 0.02]
         PF.overlay(img, cam, kept, tz, roi, os.path.join(d, f"cfit_{tag}.png"))
         cv2.imwrite(os.path.join(d, f"cmask_{tag}.png"), info["mask"].astype(np.uint8) * 255)
-        print(f"  {tag}: {len(kept)} pins (classic), largest blob {info['max_n']} pin(s)", flush=True)
+        rej_ = f", {info['rejected']} multi-pin blob(s) unresolved here" if info["rejected"] else ""
+        print(f"  {tag}: {len(kept)} pins (classic), largest blob {info['max_n']} pin(s){rej_}", flush=True)
         wv.append(kept)
         used.append(dict(tag=tag, stats=dict(n_pins=len(kept), max_n=info["max_n"]),
                          pins=[dict(pose=[float(t) for t in k_["pose"]], iou=k_["iou"]) for k_ in kept]))
-    if max_n >= 3 and a.pin_detector == "auto":
-        print(f"pinsee: a blob holds {max_n} pins (classic splits only pairs reliably) -> SAM", flush=True)
+    # a pin the classical result misses leaves unexplained pin pixels in (nearly) every view: 7-8 / 8 views >= 0.5 pin
+    # area when one fused pin is dropped, vs <= 2 / 8 on all 17 saved scans (glare, tool edge) -> SAM only then
+    # (was: any blob of >= 3 pins -> SAM; pinpush_1217 scan 2 / 1241: classical = SAM within 1.6 mm anyway)
+    fused_ = [np.array(f["pose"]) for f in PF.fuse(wv) if f["n_views"] >= 2]
+    unc_ = [PCL.uncovered(c_, i_, fused_, tz) for c_, i_ in vinfo]
+    n_unc = sum(u_ >= 0.5 for u_ in unc_)
+    print(f"pinsee: classical coverage: {n_unc}/{len(unc_)} views with >= 0.5 pin of unexplained pin pixels "
+          f"(max {max(unc_, default=0):.2f})", flush=True)
+    if n_unc >= 4 and a.pin_detector == "auto":
+        print("pinsee: the classical pins do not explain the images (a pin missing?) -> SAM", flush=True)
         return False
     return _pinsee_finish(d, cl, wv, [], used, "classic")
 

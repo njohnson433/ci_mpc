@@ -5,6 +5,18 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-19 ~14:10 classical splits: SAM fallback only when a pin is actually missing (src-40132)
+- Live fallbacks to SAM (pinpush_1217 scan 2: 45.9 s, 1241 scans 1-2) all came from the rule "any view has a blob of
+  >= 3 pins". Forced classical on those scans = SAM within 1.6 mm / 1.9 deg, same 7 pins.
+- pin_classic.fit_multi: k-means splits with 3 seeds and n / n + 1 pins, joint XOR refinement, best by XOR + 0.5 pin
+  area per pin; a split is kept only if the pins explain the blob (union IoU >= 0.70) and no pin hides > 20 % under
+  the others; otherwise that blob is dropped in that view (other views cover it). 50 multi-pin blobs on 17 saved
+  scans: 49 kept (IoU 0.82-0.96, incl. 3- and 4-pin blobs), 1 rejected (overlap 0.53).
+- New fallback rule (tool_session_real auto): pin_classic.uncovered = largest pin-pixel blob not explained by the fused
+  pins, per view. Normal scans: <= 2 / 8 views >= 0.5 pin; one fused pin removed: 7-8 / 8 views -> SAM when >= 4 views.
+- All 17 saved scans classical, trusted, same pins as SAM (13 with a SAM reference: max 1.7 mm, 0 missing), 0.7-5.3 s.
+  1217 scan 2 / 1241 scan 1 in auto mode now: classical, 2.6 / 4.3 s (SAM was 45.9 s).
+
 ### 2026-11-19 ~13:40 run plan with numbered pins + "what the planner believes" images (src-40132)
 - User: number the pins, plan the push sequence, go pin to pin, take the handled pins' motion into account, show what
   is graspable at the end. `scripts/real/pin_plan.py` (session loop, PIN_PLAN=0 = off): the full sequence (the

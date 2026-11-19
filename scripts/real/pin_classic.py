@@ -67,11 +67,12 @@ def _xor_union(cam, poses, tz, M, off):
     return float((R & ~M).sum() + (M & ~R).sum()), R
 
 
-def fit_multi(cam, M, off, tz, n, gray):
+def _split_init(cam, M, off, tz, n, gray, seed):
     vs, us = np.nonzero(M)
     P = cam.ray_table(np.stack([us + off[0], vs + off[1]], 1).astype(float), tz + PD.H_AX)[:, :2]
+    cv2.setRNGSeed(seed)
     crit = (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 50, 1e-5)
-    _, lab, _ = cv2.kmeans(P.astype(np.float32), n, None, crit, 5, cv2.KMEANS_PP_CENTERS)
+    _, lab, _ = cv2.kmeans(P.astype(np.float32), n, None, crit, 3, cv2.KMEANS_PP_CENTERS)
     poses = []
     for k in range(n):
         sub = np.zeros(M.shape, bool)
@@ -79,7 +80,11 @@ def fit_multi(cam, M, off, tz, n, gray):
         p, _, _ = PF.fit_mask(cam, sub, off, tz, gray)
         if p is not None:
             poses.append(np.array(p))
-    for _ in range(2):                                          # refine each pose with the others fixed
+    return poses
+
+
+def _refine(cam, M, off, tz, poses, sweeps=2):
+    for _ in range(sweeps):                                     # each pose with the others fixed
         for i in range(len(poses)):
             others = [q for j, q in enumerate(poses) if j != i]
 
@@ -93,6 +98,37 @@ def fit_multi(cam, M, off, tz, n, gray):
     return poses
 
 
+def _overlap_frac(cam, poses, tz, shape, off):
+    """largest share of one pin's silhouette covered by the others (pins lie flat: little overlap is physical)."""
+    R = [np.logical_or(*PD.render(cam, [p], tz, shape, off)) for p in poses]
+    return max((float((R[i] & np.logical_or.reduce([R[j] for j in range(len(R)) if j != i])).sum() / max(R[i].sum(), 1))
+                for i in range(len(R))), default=0.0) if len(R) > 1 else 0.0
+
+
+def fit_multi(cam, M, off, tz, n, gray, seeds=(0, 1, 2)):
+    """n touching pins in one blob: k-means splits (several seeds, n and n + 1 pins) -> per-part fits -> joint XOR
+    refinement; the best by XOR + a pin-count penalty (half a pin area per pin). Returns (poses, union IoU, overlap)."""
+    A1 = M.sum() / max(n, 1)
+    best = None
+    for nn in sorted({n, n + 1} if n >= 2 else {n}):
+        for sd in seeds:
+            poses = _split_init(cam, M, off, tz, nn, gray, sd)
+            if len(poses) < nn:
+                continue
+            poses = _refine(cam, M, off, tz, poses)
+            x, R = _xor_union(cam, poses, tz, M, off)
+            cost = x + 0.5 * A1 * nn
+            if best is None or cost < best[0]:
+                best = (cost, poses, float((R & M).sum() / max((R | M).sum(), 1)))
+    if best is None:
+        return [], 0.0, 1.0
+    return best[1], best[2], _overlap_frac(cam, best[1], tz, M.shape, off)
+
+
+MULTI_IOU_MIN = 0.70        # a multi-pin blob split is kept only if the pins explain the blob this well
+MULTI_OVERLAP_MAX = 0.20    # ... and no pin hides more than this share under the others
+
+
 def detect_classic(cam, img, roi, tz, t=0.25):
     u0, v0, u1, v1 = roi
     off = np.array([u0, v0], float)
@@ -103,7 +139,7 @@ def detect_classic(cam, img, roi, tz, t=0.25):
     A1, Lpx = pin_px(cam, c_xy, tz, V.shape, off)
     M, _ = pin_mask(V, Lpx, t)
     n_lab, lab, st, _ = cv2.connectedComponentsWithStats(M.astype(np.uint8), 8)
-    kept, multi, max_n = [], 0, 0
+    kept, multi, max_n, blobs, rejected = [], 0, 0, [], 0
     H, W = img.shape[:2]
 
     def clipped(p):                                             # pin partly outside the image: the fit is unreliable
@@ -123,13 +159,35 @@ def detect_classic(cam, img, roi, tz, t=0.25):
                 kept.append(dict(pose=p, iou=iou))
         else:
             multi += 1
-            for p in fit_multi(cam, C, off, tz, n, gray):
+            poses, uiou, ovl = fit_multi(cam, C, off, tz, n, gray)
+            ok_ = uiou >= MULTI_IOU_MIN and ovl <= MULTI_OVERLAP_MAX
+            blobs.append(dict(n=n, n_fit=len(poses), iou=uiou, overlap=ovl, kept=ok_))
+            if not ok_:                                         # unresolved here: other views must cover these pins
+                rejected += 1
+                continue
+            for p in poses:
                 if clipped(p):
                     continue
                 h, s = PD.render(cam, [p], tz, C.shape, off)
                 r = h | s
                 kept.append(dict(pose=p, iou=float((r & C).sum() / max((r | C).sum(), 1))))
-    return kept, dict(mask=M, multi_blobs=multi, max_n=max_n, A1=A1, Lpx=Lpx)
+    return kept, dict(mask=M, multi_blobs=multi, max_n=max_n, A1=A1, Lpx=Lpx, blobs=blobs, rejected=rejected,
+                      off=off)
+
+
+def uncovered(cam, info, poses, tz):
+    """pin pixels of this view NOT explained by the (fused) pins, as the largest leftover blob in pin areas: a pin the
+    fusion missed shows up here (the auto fallback to SAM uses it instead of 'a blob holds >= 3 pins')."""
+    M = info["mask"]
+    R = np.zeros(M.shape, np.uint8)
+    for p in poses:
+        h, s = PD.render(cam, [p], tz, M.shape, info["off"])
+        R |= (h | s).astype(np.uint8)
+    R = cv2.dilate(R, np.ones((5, 5), np.uint8)).astype(bool)
+    left = (M & ~R).astype(np.uint8)
+    left = cv2.morphologyEx(left, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    n, _, st, _ = cv2.connectedComponentsWithStats(left, 8)
+    return float(st[1:, cv2.CC_STAT_AREA].max() / info["A1"]) if n > 1 else 0.0
 
 
 def undistort(img, K, D):
