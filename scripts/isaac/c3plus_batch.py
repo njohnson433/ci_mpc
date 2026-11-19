@@ -317,6 +317,12 @@ CONFIGS["PDGc8"], CONFIG_ENV["PDGc8"] = PDG + ["--declutter-cost", "--admm", "8"
 # executor ablation (2026-11-19): PDGc8's loop + planner, the push executed by a classical line pusher instead of C3+
 # (reference: is the miss C3+'s or the task's?)
 CONFIGS["PDGc8L"], CONFIG_ENV["PDGc8L"] = CONFIGS["PDGc8"] + ["--executor", "line"], PIN_ENV
+# progress-rule sweep (2026-11-19): 99 % of PDGc8's repositions (1248/1262, 18 per push) came from the progress rule
+# (no 50 % cost drop in 32 solves ~2.2 s) -> commit longer / ask less
+CONFIGS["PDGc8d2"], CONFIG_ENV["PDGc8d2"] = CONFIGS["PDGc8"] + ["--set", "cp.progress_drop=0.2"], PIN_ENV
+CONFIGS["PDGc8p64"], CONFIG_ENV["PDGc8p64"] = CONFIGS["PDGc8"] + ["--set", "cp.progress_loops=64"], PIN_ENV
+CONFIGS["PDGc8d1p64"], CONFIG_ENV["PDGc8d1p64"] = CONFIGS["PDGc8"] + ["--set", "cp.progress_drop=0.1",
+                                                                    "--set", "cp.progress_loops=64"], PIN_ENV
 # phased (user: position cost first, pose cost at the end, as Push Anything): switch at 8 mm instead of 5 cm
 CONFIGS["PDGcp"], CONFIG_ENV["PDGcp"] = PDG + ["--declutter-cost", "phased", "--set", "cp.ang_tol=0.35"], PIN_ENV
 # the old cost with only the object-relative switch (user: same cost, adapted switch): offline a real push still loses
