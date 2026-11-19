@@ -1,0 +1,264 @@
+#!/usr/bin/env python3
+"""Offline end-to-end test of the pin declutter loop (user, 2026-11-19): the REAL loop (scripts/real/declutter_loop.sh,
+pin_plan.py, pin_update.py, declutter.push_status) against a simulated pin world; only the robot / camera steps are
+stand-ins with the same command-line interface and output files:
+
+  scan stand-in   (SCAN_CMD):  declutter_e2e.py pinsee --out DIR ...   -> DIR/pinsee/pins.json = true poses + scan noise
+  push stand-in   (PUSH_CMD):  declutter_e2e.py push --out DIR <the runner's args>
+                  the runner's declutter part: plan step from --push-plan (or plan_push), stop rules (graspable / freed
+                  pins / neighbour guard / loosen tol / timeout); C3 = SamplingC3 with the real runner's planner settings
+                  (declutter cost, admm 8, N 12, head-only sampling, neighbours as sampler obstacles); plant = QSPin for
+                  EVERY pin (pin_qs_plant, fitted to real pushes), pusher = impedance point mass with the real speed
+                  limit, tracker = latency + noise; writes summary.json / traj.npz / dash.jsonl like push_c3plus_real.
+  world           $DECLUTTER_WORLD (json: true pin poses, rng state, collisions); `init` creates it.
+
+Not modelled: pin-pin contact forces (overlaps are COUNTED as collisions, pins are not pushed apart), the set-point
+guards of push_c3plus_real (descend-first / keep-out / table), ROS timing. Run the whole thing with declutter_e2e.sh.
+"""
+import argparse
+import json
+import math
+import os
+import sys
+import time
+
+for _v in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
+    os.environ.setdefault(_v, "1")
+import numpy as np  # noqa: E402
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.join(HERE, "..", "..")
+sys.path.insert(0, os.path.join(ROOT, "ci_mpc_planner"))
+sys.path.insert(0, os.path.join(ROOT, "scripts", "real"))
+sys.path.insert(0, os.path.join(ROOT, "scripts", "isaac"))
+from ci_mpc_planner import declutter as DC  # noqa: E402
+
+TABLE_Z = 0.0033
+
+
+def wload():
+    return json.load(open(os.environ["DECLUTTER_WORLD"]))
+
+
+def wsave(w):
+    json.dump(w, open(os.environ["DECLUTTER_WORLD"], "w"), indent=1)
+
+
+def cmd_init(a):
+    if a.from_pins:
+        P = [p["pose"] for p in json.load(open(a.from_pins))["pins"]]
+    else:
+        sys.path.insert(0, HERE)
+        import declutter_bench as B
+        P = [p.tolist() for p in B.cluster(a.seed, centre=(0.47, -0.03))]
+    w = dict(pins=[[float(v) for v in p] for p in P], seed=a.seed, n_scan=0, n_push=0, collisions=[])
+    os.environ["DECLUTTER_WORLD"] = a.world
+    wsave(w)
+    print(f"declutter_e2e: world {a.world}: {len(P)} pins, {sum(DC.graspable([np.array(p) for p in P]))} graspable")
+
+
+def cmd_pinsee(a):
+    w = wload()
+    r = np.random.default_rng(1000 + w["seed"] * 100 + w["n_scan"])
+    w["n_scan"] += 1
+    wsave(w)
+    pins = [dict(pose=[p[0] + r.normal(0, a.noise_pos), p[1] + r.normal(0, a.noise_pos),
+                       p[2] + r.normal(0, math.radians(a.noise_yaw_deg))], n_views=8, spread_mm=1.5, iou=0.85)
+            for p in w["pins"]]
+    os.makedirs(os.path.join(a.out, "pinsee"), exist_ok=True)
+    json.dump(dict(cluster={}, views=[], pins=pins, dropped=[], ok=True, detector="sim"),
+              open(os.path.join(a.out, "pinsee", "pins.json"), "w"), indent=1)
+    print(f"pinsee [sim]: {len(pins)} pins (0 uncertain), 0 single-view detections dropped, 8 wrist views -> OK -> "
+          f"{a.out}/pinsee/pins.json", flush=True)
+
+
+def cmd_push(a, extra):
+    from ci_mpc_planner.c3plus.c3plus import C3Options
+    from ci_mpc_planner.c3plus.controller import ControllerParams, SamplingC3
+    from ci_mpc_planner.c3plus.lcs import IPE, IPO, IQ, IVE, NX, ObjectGeometry, PlannerParams, quat_yaw, yaw_of
+    from ci_mpc_planner.c3plus.lcs import obstacle_discs
+    from ci_mpc_planner.c3plus.objects import make_object
+    from pin_qs_plant import QSPin
+    from push_c3plus import DECLUTTER_CP, DECLUTTER_N
+    sys.path.insert(0, os.path.join(ROOT, "mujoco_push", "diag"))
+    from multi_lcs_test import interp
+
+    os.makedirs(a.out, exist_ok=True)
+    w = wload()
+    w["n_push"] += 1
+    rng = np.random.default_rng(5000 + w["seed"] * 100 + w["n_push"])
+    g = DC.Gripper(margin=a.grasp_margin)
+    zp = [np.asarray(p["pose"], float) for p in json.load(open(a.pins_json))["pins"]]
+    summ = dict(args=dict(vars(a), extra=extra), zed_pins=[p.tolist() for p in zp], pin_source=a.pins_json, results=[],
+                aborted=None)
+    plan, loosen = None, False
+    if a.push_plan:
+        pp_ = json.load(open(a.push_plan))
+        if pp_["steps"]:
+            st = pp_["steps"][0]
+            plan = DC.Push(st["pin"], np.asarray(st["target"], float), 0.0, st["n_left"])
+            loosen = st.get("kind") == "loosen"
+            print(f"push_c3plus_real[sim]: plan step 1 of {len(pp_['steps'])}: pin #{st['id']} (list index {st['pin']}) "
+                  f"({pp_['replanned']})", flush=True)
+    else:
+        plan = DC.plan_push(zp, g, reach=((0.30, 0.70), (-0.30, 0.30)), tool_r=a.ee_radius)
+    if plan is None:
+        n_ok = sum(DC.graspable(zp, g))
+        print(f"push_c3plus_real[sim]: auto: nothing to push ({n_ok}/{len(zp)} pins graspable)", flush=True)
+        json.dump(dict(summ, nothing_to_do=True, n_graspable=int(n_ok), n_pins=len(zp)),
+                  open(os.path.join(a.out, "summary.json"), "w"), indent=1)
+        wsave(w)
+        return
+    pick = zp[plan.pin]
+    others = [p for j, p in enumerate(zp) if j != plan.pin]
+    summ.update(declutter=dict(pin=plan.pin, target=plan.target.tolist(), n_left=plan.n_left),
+                others=[p.tolist() for p in others])
+    summ["args"]["pin_hint"] = f"{pick[0]:.4f},{pick[1]:.4f},{math.degrees(pick[2]):.1f}"
+    # the TRUE pin this scan entry is (nearest; the scan noise is ~1 mm)
+    W = [np.asarray(p, float) for p in w["pins"]]
+    k_true = int(np.argmin([np.linalg.norm(p[:2] - pick[:2]) for p in W]))
+    need = DC.freed_by(pick, plan.target, others, g)
+    gap0 = DC.min_pin_dist(0, [pick] + others)
+    print(f"push_c3plus_real[sim]: declutter push pin {plan.pin} -> ({plan.target[0]:.3f}, {plan.target[1]:.3f}), "
+          f"{np.linalg.norm(plan.target[:2] - pick[:2]) * 100:.1f} cm{' (loosen)' if loosen else ''}; frees {len(need)}",
+          flush=True)
+
+    # ---- planner as on the real runner (declutter cost, admm 8, N 12, head-only samples, neighbours = sampler discs)
+    cp = dict(n_samples_c3=4, g_scale=0.1, radius_lim=(0.28, 0.78), pos_tol=a.loosen_tol if loosen else 0.005,
+              ang_tol=0.2, repos_speed=0.1, yaw_symmetry=2 * math.pi, w_Q=8000.0, w_Q_pos=5000.0, repos_height=0.04,
+              progress_loops=32, buffer_distance=0.010, sample_clearance=0.008, obstacle_clearance=0.004,
+              sample_parts=(0,), z_push=0.008, seed=w["n_push"])
+    cp.update(DECLUTTER_CP)
+    r_tool = a.ee_radius
+    pp = PlannerParams(m_obj=0.0226, inertia=None, mu_ee=0.2, mu_ground=0.46, ee_radius=r_tool)
+    pp.n_obstacle = 0
+    geom = ObjectGeometry(make_object("pin", 0.0226), pp.n_ground)
+    ctrl = SamplingC3(geom, pp, C3Options(N=DECLUTTER_N, admm_iter=a.admm, rho_scale=1.73), ControllerParams(**cp))
+    ctrl.set_obstacles([d for o in others for d in obstacle_discs(make_object("pin"), o[0], o[1], o[2], r_min=0.004)])
+    ctrl.reset_goal(plan.target[:2], float(plan.target[2]))
+    plants = [QSPin(r=r_tool) for _ in W]
+    h = geom.h
+    d_ = plan.target[:2] - pick[:2]
+    d_ /= max(np.linalg.norm(d_), 1e-9)
+    pe = np.r_[pick[:2] - 0.04 * d_, 0.033]                 # the runner's start pose: 4 cm back, 30 mm up
+    ve, sp = np.zeros(3), pe.copy()
+    K = 300.0
+    D_ = 2 * math.sqrt(K * pp.m_ee)
+    dt, t, next_plan, cmd = 0.01, 0.0, 0.0, None
+    hist, trk, next_track = [], None, 0.0
+    rec, stop, okg = [], None, False
+    vmax = 0.10
+    while t < a.timeout:
+        if t >= next_track:
+            hist.append((t, W[k_true] + np.r_[rng.normal(0, 0.0007, 2), rng.normal(0, math.radians(1.0))]))
+            next_track = t + 1.0 / 10.0
+        av = [s for s in hist if s[0] <= t - 0.08]
+        if av:
+            trk = av[-1][1]
+        if t >= next_plan and trk is not None:
+            x = np.zeros(NX)
+            x[IPE] = pe
+            x[IVE] = ve
+            x[IQ] = quat_yaw(trk[2])
+            x[IPO] = [trk[0], trk[1], h]
+            st_, gap_ = DC.push_status(trk, others, g, start_gap=gap0, stop_buffer=a.stop_buffer,
+                                       guard=a.neighbour_guard if a.neighbour_guard > 0 else -1.0, need=need)
+            if st_ == "graspable" and loosen:
+                st_ = None
+            if st_ is not None:
+                stop = dict(reason=st_, gap_mm=float(1e3 * gap_), t=float(t))
+                okg = st_ == "graspable"
+                print(f"push_c3plus_real[sim]: STOP push: {st_} (gap {gap_ * 1e3:.1f} mm) after {t:.1f} s", flush=True)
+                break
+            if ctrl.at_goal(x):
+                okg = True
+                break
+            cmd = ctrl.step(x, t)
+            next_plan = t + 0.07
+        if cmd is not None:
+            pd, _ = interp(cmd, t)
+            step = pd - sp
+            n_ = float(np.linalg.norm(step[:2]))
+            if n_ > vmax * dt:
+                step[:2] *= vmax * dt / n_
+            step[2] = float(np.clip(step[2], -0.05 * dt, 0.05 * dt))
+            sp = sp + step
+            ac = K * (sp - pe) - D_ * ve
+            ve = ve + ac * dt
+            pe = pe + ve * dt
+            pe[2] = max(pe[2], r_tool + 0.0005)
+        for kk, pl in enumerate(plants):                      # the pusher can move ANY pin
+            pl.step(W[kk], pe, 0.0)
+        if int(round(t / dt)) % 5 == 0:
+            rec.append((t, W[k_true].copy(), pe.copy(), 0.0 if trk is None else t - (av[-1][0] if av else t)))
+        t += dt
+    # collisions: pin outlines overlapping after the push (pin-pin contact is not simulated)
+    coll = []
+    for i in range(len(W)):
+        for j in range(i + 1, len(W)):
+            if DC.poly_dist_matrix(DC._pin_quads([W[i]]), DC._pin_quads([W[j]])).min() <= 0.0:
+                coll.append([i, j])
+    if coll:
+        w["collisions"].append(dict(push=w["n_push"], pairs=coll))
+    w["pins"] = [p.tolist() for p in W]
+    wsave(w)
+    err = float(np.linalg.norm(trk[:2] - plan.target[:2])) if trk is not None else float("nan")
+    summ["results"] = [dict(goal=0, success=bool(okg), time=float(t), pos_err=err, ang_err=0.0,
+                            target=plan.target.tolist())]
+    summ["stop"] = stop
+    T = np.array([r_[0] for r_ in rec])
+    np.savez(os.path.join(a.out, "traj.npz"), t=T, obj=np.array([[r_[1][0], r_[1][1]] for r_ in rec]),
+             yaw=np.array([r_[1][2] for r_ in rec]), ee=np.array([r_[2] for r_ in rec]),
+             track_age=np.array([r_[3] for r_ in rec]))
+    with open(os.path.join(a.out, "dash.jsonl"), "w") as fh:
+        t_wall = time.time() - (rec[-1][0] if rec else 0)
+        for r_ in rec:
+            fh.write(json.dumps(dict(ts=t_wall + r_[0], type="state", data=dict(
+                box=r_[1].tolist(), ee=(r_[2] + [0, 0, TABLE_Z]).tolist(), goal=plan.target.tolist(), half=[0.0195, 0.005, 0.005],
+                fn=0.0, pos_err=0.0, track_age=r_[3], held=False, cmd_mode="c3", table_z=TABLE_Z))) + "\n")
+    json.dump(summ, open(os.path.join(a.out, "summary.json"), "w"), indent=1, default=float)
+    print(f"push_c3plus_real[sim]: goal 0 {'reached' if okg else 'TIMEOUT'} in {t:.1f} s, err {err * 1e3:.1f} mm"
+          f"{'; COLLISION pins ' + str(coll) if coll else ''}", flush=True)
+
+
+def cmd_report(a):
+    w = json.load(open(a.world))
+    P = [np.array(p) for p in w["pins"]]
+    ok = DC.graspable(P, DC.Gripper(margin=a.grasp_margin))
+    print(f"declutter_e2e TRUTH: {sum(ok)}/{len(P)} graspable, {w['n_push']} pushes, {w['n_scan']} scans, "
+          f"collisions {w['collisions'] or 'none'}")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("init")
+    p.add_argument("--world", required=True)
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--from-pins", default="")
+    p = sub.add_parser("pinsee")
+    p.add_argument("--out", required=True)
+    p.add_argument("--noise-pos", type=float, default=0.001)
+    p.add_argument("--noise-yaw-deg", type=float, default=1.5)
+    p = sub.add_parser("push")
+    p.add_argument("--out", required=True)
+    p.add_argument("--pins-json", required=True)
+    p.add_argument("--push-plan", default="")
+    p.add_argument("--grasp-margin", type=float, default=0.012)
+    p.add_argument("--stop-buffer", type=float, default=0.002)
+    p.add_argument("--neighbour-guard", type=float, default=0.0015)
+    p.add_argument("--loosen-tol", type=float, default=0.008)
+    p.add_argument("--timeout", type=float, default=60.0)
+    p.add_argument("--admm", type=int, default=8)
+    p.add_argument("--ee-radius", type=float, default=0.0029)
+    p = sub.add_parser("report")
+    p.add_argument("--world", required=True)
+    p.add_argument("--grasp-margin", type=float, default=0.012)
+    a, extra = ap.parse_known_args()
+    if a.cmd == "pinsee":
+        a = ap.parse_known_args()[0]
+    {"init": cmd_init, "pinsee": cmd_pinsee, "report": cmd_report}.get(a.cmd, lambda a_: cmd_push(a_, extra))(a)
+
+
+if __name__ == "__main__":
+    main()
