@@ -172,6 +172,9 @@ def main():
     ap.add_argument("--img", default="")
     ap.add_argument("--title", default="")
     ap.add_argument("--zed-dir", default="")
+    ap.add_argument("--ref-pins", default="", help="pin list (pin_update pins_after.json, same order as --prev's pins) "
+                    "that numbers a NEW list (scan) instead of --prev's pins: the pushed pin's tracked end pose keeps its "
+                    "number over a rescan (pinpush_1241: pin #4 moved > 15 mm and came back as #7)")
     ap.add_argument("--render-only", action="store_true", help="only the image of --pins (+ --prev ids), no planning")
     ap.add_argument("--grasp-margin", type=float, default=0.012)
     ap.add_argument("--near-miss", type=float, default=0.0015)
@@ -187,7 +190,12 @@ def main():
             and len(prev["ids"]) == len(P):
         ids = list(prev["ids"])          # tracked list (pin_update): same pins, same order -> same numbers
     else:
-        ids = match_ids(P, prev)
+        ref = prev
+        if prev and a.ref_pins and os.path.exists(a.ref_pins):
+            rp = json.load(open(a.ref_pins))
+            if len(rp.get("pins", [])) == len(prev["ids"]):
+                ref = dict(prev, pins=[q["pose"] for q in rp["pins"]])
+        ids = match_ids(P, ref)
     if a.render_only:
         render(P, ids, [], g, a.img or a.out, a.title, a.zed_dir)
         return 0

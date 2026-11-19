@@ -5,6 +5,21 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-19 ~15:30 pinpush_1241 (first run with the run plan): 5 pushes OK, push 6 force abort from a tracker head flip (src-40132)
+- Plan: scan 1 -> 5 pushes planned (#4 #5 #1 #3 #6, 31 s); kept 4x (0.1-0.2 s), replanned once after push 3 ("target
+  overlaps", 26.6 s). Pushes 1-5 all stopped "graspable" after 17.4 / 16.4 / 14.9 / 1.3 / 10.5 s; 5/7 graspable before
+  push 6. Push 1: pusher came -1.3 mm into pin 6's outline -> rescan (scan 2, as designed). Both scans still used SAM
+  (old 3-pin-blob rule; fixed in 0d6f560 after the run started).
+- Push 6 ABORT, external force 8.4 N (vertical): the wrist pin tracker's relocation (track lost > 1 s, tool occluding)
+  accepted a detection with head and shank swapped twice (yaw -30 -> -200 deg at 5.9 s and 16.9 s); the estimate
+  jumped ~7 mm, C3 saw the tip 3 mm inside the pin and, after a stale-track lift to 11 mm (tip bottom below the 10 mm
+  top), moved further in over the head -> pressed on it.
+- Fixes: pin_tracker relocation keeps the head direction (seed the hypothesis nearest the estimate's yaw, refine,
+  drop if > 60 deg off); push_c3plus_real guard: over the target pin above push height, xy moves deeper in are blocked
+  and the tip rises; pin_plan --ref-pins (tracked list numbers a rescan: pin #4 had come back as #7) and --done on
+  a post-push rescan (the executed step is dropped; in 1241 that only happened by the renumbering accident); plan
+  step logs show "#id (list index i)".
+
 ### 2026-11-19 ~15:00 run replay: ZED colour video + replay.html per pinpush run (src-40132)
 - User: save a ZED RGB video to replay; a viewer with the plan, the trajectory to follow and the tracking.
 - zed_publisher.py --video X.avi (+ X.avi.frames.csv wall times): LEFT colour, MJPG 15 fps during the run (cheap);

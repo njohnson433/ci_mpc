@@ -605,7 +605,8 @@ def main():
                     if pp_["steps"]:
                         st_ = pp_["steps"][0]
                         plan = DC.Push(st_["pin"], np.asarray(st_["target"], float), 0.0, st_["n_left"])
-                        print(f"push_c3plus_real: plan step 1 of {len(pp_['steps'])}: pin #{st_['id']} "
+                        print(f"push_c3plus_real: plan step 1 of {len(pp_['steps'])}: pin #{st_['id']} (list index "
+                              f"{st_['pin']}) "
                               f"({pp_['replanned']})", flush=True)
                     else:
                         why = {"plan": "no steps"}
@@ -943,6 +944,9 @@ def main():
                     step[:2] = 0.0             # beside the pin: come down here first, the push waits
                 else:
                     step[2] = max(step[2], 0.0)   # over the pin: move out, no descent
+                    if g_new < g_cur:              # ... and never further in (pinpush_1241 push 6: after a stale-track
+                        step[:2] = 0.0             # lift the plan moved the tip 3 mm deeper over the head at 11 mm,
+                        step[2] = max(step[2], 0.0005)   # tip bottom below the 10 mm top -> 8.4 N): rise instead
                 s["descend_first"] = s.get("descend_first", 0) + 1
 
         n = float(np.linalg.norm(step))

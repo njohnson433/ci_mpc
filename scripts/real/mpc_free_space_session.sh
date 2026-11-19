@@ -362,7 +362,7 @@ if [ "$PRESET" = c3push ] || [ "$PRESET" = pinpush ]; then
     # trusted list (scan); after a push the next step is re-checked on the updated (tracked) list and the rest is only
     # re-planned when that step is no longer valid. plan.png (scan / push dirs) and final_graspable.png show what the
     # planner believes; the last one is written whenever the loop ends.
-    ROI_ARGS=(); FAILS=0; i=0; NEED_SCAN=1; NSCAN=0; PJ=""; PLAN=""
+    ROI_ARGS=(); FAILS=0; i=0; NEED_SCAN=1; NSCAN=0; PJ=""; PLAN=""; LAST_AFTER=""; PLAN_DONE=0
     PLAN_ARGS=(--tool-r "$(python3 -c "import yaml; print(yaml.safe_load(open('$(echo " $* " | grep -oE -- " --tool [^ ]+" | awk '{print $2}')'))['radius'])" 2>/dev/null || echo 0.0031)")
     pin_plan() {   # pins.json, out plan.json, title, extra args
       [ "${PIN_PLAN:-1}" = 1 ] || return 0
@@ -382,7 +382,9 @@ if [ "$PRESET" = c3push ] || [ "$PRESET" = pinpush ]; then
           if [ ! -f "$PJ" ] || ! python3 -c "import json,sys; sys.exit(0 if json.load(open('$PJ')).get('ok') else 1)"; then
             echo "=== stopped: scan $NSCAN not trusted or failed (see $D/scan_$NSCAN/pinsee)"; break
           fi
-          pin_plan "$PJ" "$D/scan_$NSCAN/plan.json" "$(basename "$D") scan $NSCAN"
+          pin_plan "$PJ" "$D/scan_$NSCAN/plan.json" "$(basename "$D") scan $NSCAN" \
+            $([ -n "$LAST_AFTER" ] && [ -f "$LAST_AFTER" ] && echo --ref-pins "$LAST_AFTER") \
+            $([ "$PLAN_DONE" = 1 ] && echo --done); PLAN_DONE=0
         else
           echo "=== no rescan: planning on the tracked pin list $PJ"
         fi
@@ -414,6 +416,7 @@ print(("aborted" if s.get("aborted") else "reached" if r and r[0].get("success")
 PYEOF
 )
       STATE=${RES%% *}; R=${RES#* }
+      [ "$STATE" != done ] && PLAN_DONE=1      # the plan's first step was executed (or tried): drop it at the next plan
       echo "=== push $i: $STATE"
       [ "$R" != none ] && ROI_ARGS=(--zed-roi "$R")
       if [ "$STATE" = done ]; then
@@ -432,8 +435,9 @@ PYEOF
       if [ "${PIN_SCAN:-1}" = 1 ] && [ -n "$PJ" ]; then
         python3 -u "$HERE/pin_update.py" --pins "$PJ" --push "$D/push_$i" --out "$D/push_$i/pins_after.json" \
           2>&1 | tee -i -a "$LOG/c3push.out"
+        LAST_AFTER="$D/push_$i/pins_after.json"
         [ "${PIPESTATUS[0]}" = 0 ] && { NEED_SCAN=0; PJ="$D/push_$i/pins_after.json";
-          pin_plan "$PJ" "$D/push_$i/plan.json" "$(basename "$D") after push $i (tracked list)" --done; }
+          pin_plan "$PJ" "$D/push_$i/plan.json" "$(basename "$D") after push $i (tracked list)" --done; PLAN_DONE=0; }
       fi
     done
     if [ -n "$PJ" ] && [ -f "$PJ" ]; then

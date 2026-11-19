@@ -163,7 +163,21 @@ def main():
                 det = [d for d in det if np.linalg.norm(d[:2] - p_[:2]) < r_ok and
                        all(np.linalg.norm(d[:2] - p_[:2]) < np.linalg.norm(d[:2] - o[:2]) for o in others)]
                 if det:
-                    fits.append((k, min(det, key=lambda d: np.linalg.norm(d[:2] - p_[:2])), stamp))
+                    d_ = np.array(min(det, key=lambda d: np.linalg.norm(d[:2] - p_[:2])), float)
+                    if est["yaw_known"]:
+                        # keep the head direction across a relocation (pinpush_1241 push 6: the detection put the head
+                        # on the other end twice, yaw -30 -> -200 deg, the estimate jumped ~7 mm, C3 saw the tool inside
+                        # the pin and pressed on it, 8.4 N abort). Seed with the hypothesis closest to the estimate's
+                        # yaw (flipped: origin moves 7.5 mm along the axis), refine, keep only a consistent result.
+                        if abs((d_[2] - p_[2] + math.pi) % (2 * math.pi) - math.pi) > math.pi / 2:
+                            d_ = np.array([d_[0] - 0.0075 * math.cos(d_[2]), d_[1] - 0.0075 * math.sin(d_[2]),
+                                           d_[2] + math.pi])
+                            stats["flip_fixed"] = stats.get("flip_fixed", 0) + 1
+                        d2_, inf_ = PD.refine(img, cam, d_, a.table_z, ignore=ign)
+                        if not inf_["ok"] or abs((d2_[2] - p_[2] + math.pi) % (2 * math.pi) - math.pi) > math.radians(60):
+                            continue
+                        d_ = np.asarray(d2_, float)
+                    fits.append((k, d_, stamp))
                 continue
             pose, info = PD.refine(img, cam, est["pose"], a.table_z, ignore=ign)
             if not info["ok"]:
