@@ -31,15 +31,32 @@ declutter_loop() {
         if [ $NEED_SCAN = 1 ]; then
           NSCAN=$((NSCAN + 1))
           echo "=== declutter scan $NSCAN -> $D/scan_$NSCAN"
+          # the plan runs inside the scan, right after its solve, while the arm goes home (PINSEE_THEN); if no plan.json
+          # comes back the loop plans here as before
+          PLN="$D/scan_$NSCAN/plan.json"; rm -f "$PLN"
+          if [ "${PIN_PLAN:-1}" = 1 ]; then
+            PT=(python3 -u "$HERE/pin_plan.py" --pins "$D/scan_$NSCAN/pinsee/pins.json" --out "$PLN" --img "${PLN%.json}.png"
+                --title "$(basename "$D") scan $NSCAN" --zed-dir "$D/zed" ${PLAN:+--prev "$PLAN"} "${PLAN_ARGS[@]}")
+            [ -n "$LAST_AFTER" ] && [ -f "$LAST_AFTER" ] && PT+=(--ref-pins "$LAST_AFTER")
+            [ "$PLAN_DONE" = 1 ] && PT+=(--done)
+            export PINSEE_THEN="$(printf '%q ' "${PT[@]}")"
+          fi
+          export PINSEE_END=${PIN_SCAN_END:-hover}       # scan ends hovering over the cluster, not at home (PIN_SCAN_END=home)
           "${SCAN_CMD[@]}" pinsee --out "$D/scan_$NSCAN" --tool "$TOOL_ARG" --zed-dir "$D/zed" \
             --zed-fresh 15 2>&1 | tee -i -a "$LOG/scan.out"
           PJ="$D/scan_$NSCAN/pinsee/pins.json"
           if [ ! -f "$PJ" ] || ! python3 -c "import json,sys; sys.exit(0 if json.load(open('$PJ')).get('ok') else 1)"; then
             echo "=== stopped: scan $NSCAN not trusted or failed (see $D/scan_$NSCAN/pinsee)"; break
           fi
-          pin_plan "$PJ" "$D/scan_$NSCAN/plan.json" "$(basename "$D") scan $NSCAN" \
-            $([ -n "$LAST_AFTER" ] && [ -f "$LAST_AFTER" ] && echo --ref-pins "$LAST_AFTER") \
-            $([ "$PLAN_DONE" = 1 ] && echo --done); PLAN_DONE=0
+          unset PINSEE_THEN
+          if [ "${PIN_PLAN:-1}" = 1 ] && [ -f "$PLN" ]; then
+            PLAN="$PLN"                                      # planned inside the scan (arm going home)
+          else
+            pin_plan "$PJ" "$PLN" "$(basename "$D") scan $NSCAN" \
+              $([ -n "$LAST_AFTER" ] && [ -f "$LAST_AFTER" ] && echo --ref-pins "$LAST_AFTER") \
+              $([ "$PLAN_DONE" = 1 ] && echo --done)
+          fi
+          PLAN_DONE=0
         else
           echo "=== no rescan: planning on the tracked pin list $PJ"
         fi

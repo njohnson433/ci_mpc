@@ -1341,16 +1341,51 @@ def step_pinsee():
             shots.append(dict(view=n, cam=k, img=f, K=Ks[k], D=list(ci.d), T=(T_bf @ he[k]).tolist(), q=q.tolist(),
                               T_bf=T_bf.tolist()))
         print(f"  {n}: captured", flush=True)
-    retreat_home()
     json.dump(dict(cluster=cl, zed_img=zimg_path, shots=shots), open(os.path.join(d, "shots.json"), "w"), indent=1)
-    # solve ON the robot session (user: the algorithm has to run on the robot), but only with the arm holding still at
-    # home, SAM on the GPU at nice 10 with 2 CPU threads, the fit with 2 threads: the reflexes of 10-27 / 11-16 came from
-    # CPU load ~15 (Isaac + MPC), not from a GPU job. robot_state.npz shows whether the link stayed clean meanwhile.
-    print(f"pinsee: {len(shots)} wrist images + ZED {os.path.basename(zimg_path)}; solving with the arm at home",
-          flush=True)
+    # solve (+ the declutter loop's plan, $PINSEE_THEN) WHILE the arm moves home (user 2026-11-19: hide the 3-6 s plan
+    # and the solve behind the move). One niced process, 2 threads: the reflexes of 10-27 / 11-16 came from CPU load ~15
+    # (Isaac + MPC), not from one solver. Inline solve at home as the fallback if the background one fails.
+    import shlex
+    pj_ = os.path.join(d, "pins.json")
+    if os.path.exists(pj_):
+        os.remove(pj_)
+    solve_cmd = [sys.executable, "-u", os.path.abspath(__file__)] + \
+        ["pinsee_solve" if x_ == "pinsee" else x_ for x_ in sys.argv[1:]]
+    chain = "nice -n 10 " + " ".join(shlex.quote(x_) for x_ in solve_cmd)
+    if os.environ.get("PINSEE_THEN"):
+        chain += " && " + os.environ["PINSEE_THEN"]
+    env_ = dict(os.environ, OMP_NUM_THREADS="2", OPENBLAS_NUM_THREADS="2", MKL_NUM_THREADS="2")
+    print(f"pinsee: {len(shots)} wrist images + ZED {os.path.basename(zimg_path)}; solving"
+          f"{' + planning' if os.environ.get('PINSEE_THEN') else ''} while the arm goes home", flush=True)
     t0 = time.monotonic()
-    pinsee_solve(d)
-    print(f"pinsee: solve took {time.monotonic() - t0:.1f} s", flush=True)
+    bg = subprocess.Popen(["bash", "-c", chain], env=env_)
+    if os.environ.get("PINSEE_END", "home") == "hover":
+        # declutter loop (user 2026-11-19: "do we even need to move back home?"): no lift + home; one IK-checked
+        # joint-space move to the home height and orientation over the cluster, the next push starts from there
+        # (its approach is a Cartesian line + orientation blend: from a scan pose, hand yaw up to +-120 deg = joint 7
+        # near its limit, that blend is not limit-checked -> the hand turns back in the checked move here)
+        c_ = np.asarray(cl["centre"], float)
+        hov = [("hover", np.array([c_[0] - 0.05, c_[1], P_HOME[2]]), R_HOME)]
+        if plan_check(hov, st["q"] + Q_OFF, True, None, None)[0]:
+            list(go(hov, relaxed=True))
+        else:                                                # hover not IK-feasible from here: the old way
+            print("pinsee: hover pose fails the plan check -> home", flush=True)
+            retreat_home()
+    else:
+        retreat_home()
+    t_home = time.monotonic() - t0
+    rc_ = bg.wait()
+    print(f"pinsee: {os.environ.get('PINSEE_END', 'home')} after {t_home:.1f} s, solve{' + plan' if os.environ.get('PINSEE_THEN') else ''} done after "
+          f"{time.monotonic() - t0:.1f} s (rc {rc_})", flush=True)
+    if not os.path.exists(pj_):
+        print("pinsee: background solve failed -> solving here", flush=True)
+        pinsee_solve(d)
+    else:
+        try:
+            pj = json.load(open(pj_))
+            log["pinsee"] = dict(n=len(pj["pins"]), ok=pj["ok"], detector=pj.get("detector"))
+        except (OSError, ValueError):
+            pass
 
 
 def _pinsee_sam(d):

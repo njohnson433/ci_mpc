@@ -70,6 +70,9 @@ def cmd_pinsee(a):
               open(os.path.join(a.out, "pinsee", "pins.json"), "w"), indent=1)
     print(f"pinsee [sim]: {len(pins)} pins (0 uncertain), 0 single-view detections dropped, 8 wrist views -> OK -> "
           f"{a.out}/pinsee/pins.json", flush=True)
+    if os.environ.get("PINSEE_THEN"):                          # as tool_session_real pinsee: plan right after the solve
+        import subprocess
+        subprocess.run(["bash", "-c", os.environ["PINSEE_THEN"]])
 
 
 def _mtv(A, B):

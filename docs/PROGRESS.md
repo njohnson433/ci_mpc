@@ -5,6 +5,21 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-19 ~17:40 offline end-to-end loop test; loop fixes; scan ends hovering, solve + plan during the move (src-40132)
+- pinpush_1345 push 2 drove a pin ~100 mm: the freed pin sat at 13.7 mm (graspable) but the stop wanted margin + 2 mm
+  for freed pins too -> freed pins use the plain margin (replay: stop at 7.7 s).
+- declutter_loop.sh: the loop moved out of the session (scan / push hooks). scripts/sim/declutter_e2e.sh runs the SAME
+  loop + pin_plan + pin_update offline; scan / push stand-ins: true poses + noise, SamplingC3 (real runner settings) +
+  QSPin for every pin, pin-pin contact as minimum-translation push-out.
+- Batch 1 (real scans 1345 / 1321 / 1310 + random seed 3): true graspable 2/8, 4/8, 4/8, 5/7. Found: neighbour stops
+  counted as misses (2 in a row ended 2 runs), kept greedy plans ending with 2-4 pins blocked, sim without pin-pin
+  contact. Fixed: neighbour stop -> rescan, whole-rest check for every plan, sim push-out.
+  Batch 2: 5/8, 7/8, 4/8, 4/7 (20/31 vs 15/31 pins; 3 of 4 runs now end at the 8-push cap, no false "done").
+- Scan: solve + the loop's plan run in the background right after the last image (PINSEE_THEN); the scan ends at an
+  IK-checked hover pose over the cluster (home height + orientation) instead of lift + home (PIN_SCAN_END=home = old):
+  ~8-9 s per scan saved (lift 3.6 + home 5.2 + home->look ~5.5 vs hover ~3 + ~2). Chain test on the 1345 scan: solve +
+  plan 8.3 s. The hover path is NOT yet run on the robot.
+
 ### 2026-11-19 ~17:10 pinpush_1345 push 1 "stuck": plan / C3 mismatch on tool access -> head-only access check (src-40132)
 - Not a hang: push 1 (#2, 3 cm in -y) cycled push / reposition every 6 s for 48 s (pin moved ~4 mm), then the sampler
   found no pusher spot at all (best = inf every solve) and the tool waited on the goal side of the pin until the 120 s
