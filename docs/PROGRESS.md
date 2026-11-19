@@ -5,6 +5,25 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-19 ~12:30 pinpush_1152 analysis -> declutter stop rules + separation goal (src-40132)
+- pinpush_1152 (first run with --declutter-cost --admm 8, tool_1142, classical scan 7 pins in 3.2 s): push 1 TIMEOUT
+  120 s, err 52 mm / 167 deg. Mechanisms: (1) the goal needs the pin centre within 5 mm (pos_tol); the pin was free at
+  35.5 s but C3 kept correcting, overshot and SPUN it 60 -> 276 deg (declutter cost: yaw nearly free); tool came within
+  1.8 mm of pin 6; (2) t ~106 s the wrist tracker slid from pin 3 onto pin 6 (four ~7 mm steps), C3 then steered pin 6;
+  (3) nothing kept the PUSHED pin away from the others (keep-out covers the tool only: held up 1926 times).
+  Scan_2 then aborted at see_2: move_monitor exit 4 (controller switch not confirmed), no reflex; retreated home.
+- User design: the HIGH-LEVEL planner owns the distance to the other pins (goal pose); C3 has no neighbour term.
+  Implemented (real defaults, Isaac flags):
+  * goal: plan_push w_sep 1.0 / r_cap 3 cm (the 11-17 separation term; it lost then because C3 could not finish the
+    longer pushes - now the push stops once graspable). Saved scans: same pin + 3 cm length, gap at the goal 1200
+    14 -> 34 mm, others unchanged.
+  * declutter.push_status: stop when the tracked pin is graspable (margin + 2 mm) -> success; stop + rescan when its
+    footprint is < 1.5 mm from another pin (below path_clear's 2 mm, so only deviations trip it; catches contact and
+    track swaps). Replay of 1152: graspable at 35.5 s (instead of 120 s wandering), neighbour at 91.2 s.
+  * real: --w-sep --sep-cap --no-stop-graspable --stop-buffer --neighbour-guard; Isaac: --w-sep --stop-graspable
+    --stop-buffer --neighbour-guard (off by default). NOT yet run in Isaac (robot session) -> next batch: PDGc8 vs
+    PDGc8 + stop + guard + w_sep.
+
 ### 2026-11-19 ~11:30 ZED had moved 2.5 deg overnight -> zedcal_1121 installed; tool_1112 tip from the ZED (src-40132)
 - tool_1112 (`tool grip tipcal zedtip`): zedsolve failed on all 6 pairs ("no tool/background contrast along the axis").
   Cause: not contrast, the ZED pose. The predicted shaft was 35-40 px beside the real one; static scene vs 11-18

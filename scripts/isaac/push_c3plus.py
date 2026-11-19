@@ -603,6 +603,14 @@ def main():
     ap.add_argument("--grasp-margin", type=float, default=0.004)
     ap.add_argument("--declutter-region", default="0.30,0.70,-0.30,0.30", help="x0,x1,y0,y1 pins that may be pushed / "
                     "targets (the real runner's region)")
+    ap.add_argument("--w-sep", type=float, default=0.0, help="declutter goal: separation reward per mm of (capped) gap "
+                    "between the target and every other pin (plan_push w_sep; real default 1.0, 2026-11-19)")
+    ap.add_argument("--sep-cap", type=float, default=0.03, help="declutter: per-pin cap of the separation reward [m]")
+    ap.add_argument("--stop-graspable", action="store_true", help="declutter: end a push as soon as the pushed pin is "
+                    "graspable (margin + --stop-buffer) - the real runner's default (pinpush_1152)")
+    ap.add_argument("--stop-buffer", type=float, default=0.002)
+    ap.add_argument("--neighbour-guard", type=float, default=0.0, help="declutter: end a push (failed) when the pushed pin "
+                    "comes closer than this to another pin [m] (real default 0.0015); 0 = off")
     ap.add_argument("--declutter-budget", type=float, default=900.0, help="[sim s] total")
     ap.add_argument("--period", type=float, default=0.07, help="replanning period [sim s]")
     ap.add_argument("--cmd-rate", type=float, default=200.0, help="command rate [Hz sim]")
@@ -743,7 +751,10 @@ def main():
         why = {}
         plan = DC.plan_push(list(P), dgrip, reach=((dreg[0], dreg[1]), (dreg[2], dreg[3])), why=why, movable=movable,
                             tool_r=a.ee_radius, select=a.declutter_select, keep_free=a.keep_free,
-                            avoid=[(e["pin"], e["target"][:2]) for e in dc["log"] if not e.get("success")])
+                            avoid=[(e["pin"], e["target"][:2]) for e in dc["log"] if not e.get("success")],
+                            w_sep=a.w_sep, r_cap=a.sep_cap)
+        if plan is not None:
+            dc["gap0"] = DC.min_pin_dist(plan.pin, list(P))
         ent = dict(n_graspable=int(sum(ok)), n=len(P), poses=P.tolist(), z=Z.tolist(), why=why)
         if plan is None:
             ent.update(stop="all graspable" if all(ok) else "no valid push")
@@ -1031,9 +1042,23 @@ def main():
             r = fut.result()
             last_solve = t - fut_t
             fut = None
-            if r["at_goal"] or t - t_goal0 > a.timeout:
-                ok = bool(r["at_goal"])
-                res = dict(goal=gi, success=ok, time=t - t_goal0, pos_err=r["pos_err"], ang_err=r["ang_err"])
+            pstat = None
+            if a.declutter and (a.stop_graspable or a.neighbour_guard > 0) and dc["log"]:
+                P_, _ = all_poses()
+                k_ = TARGET[0]
+                pstat, pgap = DC.push_status(P_[k_], [q_ for j_, q_ in enumerate(P_) if j_ != k_], dgrip,
+                                             start_gap=dc.get("gap0"), stop_buffer=a.stop_buffer,
+                                             guard=a.neighbour_guard if a.neighbour_guard > 0 else -1.0)
+                if pstat == "graspable" and not a.stop_graspable:
+                    pstat = None
+                if pstat is not None:
+                    dc["log"][-1]["stop"] = dict(reason=pstat, gap_mm=float(1e3 * pgap))
+                    print(f"push_c3plus: STOP push ({pstat}, gap {pgap * 1e3:.1f} mm) after {t - t_goal0:.1f} s sim",
+                          flush=True)
+            if r["at_goal"] or pstat is not None or t - t_goal0 > a.timeout:
+                ok = bool(r["at_goal"]) or pstat == "graspable"
+                res = dict(goal=gi, success=ok, time=t - t_goal0, pos_err=r["pos_err"], ang_err=r["ang_err"],
+                           stop=pstat)
                 cd = clutter_disp(clutter0)
                 if cd is not None:
                     res["clutter"] = cd

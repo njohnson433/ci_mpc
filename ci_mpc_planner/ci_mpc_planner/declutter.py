@@ -165,6 +165,30 @@ def path_clear(i, p, t, poses, clear=0.002, step=0.005):
     return True
 
 
+def push_status(pin, others, g: Gripper = Gripper(), start_gap=None, stop_buffer=0.002, guard=0.0015):
+    """Runtime check of a declutter push (pinpush_1152, 2026-11-19): the pushed pin at `pin` (x, y, yaw) against the
+    other pins `others` [(x, y, yaw)]. Returns (status, gap):
+      "graspable" - the pin is graspable with margin + stop_buffer -> the push is done (the goal from plan_push only
+                    sets the direction; pinpush_1152 kept correcting a 5 mm goal tolerance for 100 s, spun the pin
+                    145 -> 276 deg and wandered into the neighbours)
+      "neighbour" - the pin's footprint came within `guard` of another pin (or within start_gap - 1 mm if it started
+                    closer): contact with a neighbour, or the tracker slid onto that neighbour (pinpush_1152 t 106 s:
+                    four 7 mm steps from pin 3 onto pin 6) -> stop, rescan. guard < path_clear's 2 mm so a planned
+                    path never trips it.
+      None        - keep pushing."""
+    others = [np.asarray(o, float) for o in others]
+    pin = np.asarray(pin, float)
+    poses = [pin] + others
+    gap = min_pin_dist(0, poses)
+    lim = guard if start_gap is None else min(guard, start_gap - 0.001)
+    if gap < lim:
+        return "neighbour", gap
+    gs = Gripper(**{**g.__dict__, "margin": g.margin + stop_buffer})
+    if is_graspable(0, poses, gs):
+        return "graspable", gap
+    return None, gap
+
+
 @dataclass
 class Push:
     pin: int

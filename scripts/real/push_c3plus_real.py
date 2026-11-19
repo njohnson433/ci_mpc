@@ -174,6 +174,17 @@ def parse_args():
                     "touch-down landed on a neighbour pin, 11 N down -> abort)")
     ap.add_argument("--declutter-select", choices=["score", "centroid", "hybrid"], default="score", help="declutter: next pin = "
                     "best-scoring push over all pins, or the ungraspable pin furthest from the cluster centroid")
+    ap.add_argument("--w-sep", type=float, default=1.0, help="declutter goal: reward per mm of gap between the target "
+                    "pose and every other pin, capped at --sep-cap (user 2026-11-19: the high-level planner maximises the "
+                    "distance to the other pins; the push itself stops once graspable, --no-stop-graspable). 0 = shortest "
+                    "valid push (old)")
+    ap.add_argument("--sep-cap", type=float, default=0.03, help="declutter: per-pin cap of the separation reward [m]")
+    ap.add_argument("--no-stop-graspable", action="store_true", help="declutter: do NOT end the push as soon as the "
+                    "tracked pin is graspable (margin + --stop-buffer) vs the other scanned pins; run to the goal instead")
+    ap.add_argument("--stop-buffer", type=float, default=0.002, help="declutter stop: extra grasp margin [m]")
+    ap.add_argument("--neighbour-guard", type=float, default=0.0015, help="declutter: stop the push (-> rescan) when "
+                    "the tracked pin's footprint is closer than this to another scanned pin (contact, or the tracker slid "
+                    "onto that pin: pinpush_1152) [m]; <= 0 = off")
     ap.add_argument("--keep-free", action="store_true", help="declutter: never pick a push that makes a graspable pin "
                     "ungraspable")
     ap.add_argument("--pin-hint", default="", help="--tracker pin: x,y[,yaw_deg] of the pin to track (e.g. from tool look / "
@@ -590,11 +601,11 @@ def main():
                 blocked_ = [i_ for i_ in inreg if clr_[i_] < g_.margin - a.near_miss]
                 mov_ = [i_ for i_ in inreg if clr_[i_] >= g_.margin or i_ in blocked_] if blocked_ else inreg
                 plan = DC.plan_push(zp, g_, reach=((region[0], region[1]), (region[2], region[3])), why=why,
-                                    movable=mov_, tool_r=a.ee_radius, select=a.declutter_select, keep_free=a.keep_free)
+                                    movable=mov_, tool_r=a.ee_radius, select=a.declutter_select, keep_free=a.keep_free, w_sep=a.w_sep, r_cap=a.sep_cap)
                 if plan is None and blocked_ and mov_ != inreg:
                     plan = DC.plan_push(zp, g_, reach=((region[0], region[1]), (region[2], region[3])), why=why,
                                         movable=inreg, tool_r=a.ee_radius, select=a.declutter_select,
-                                        keep_free=a.keep_free)
+                                        keep_free=a.keep_free, w_sep=a.w_sep, r_cap=a.sep_cap)
                 if plan is None:
                     n_ok = sum(DC.graspable(zp, g_))
                     print(f"push_c3plus_real: auto: nothing to push ({n_ok}/{len(zp)} pins graspable; rejections {why})",
@@ -1187,6 +1198,17 @@ def main():
             from c3_viz import C3Viz
             viz = C3Viz(node, table_z, (p0.size[0], p0.size[1], H / 2), region, a.ee_radius, a.perc_hold,
                         log_path=os.path.join(a.out, "dash.jsonl"))
+        dc_others = [np.asarray(o_, float) for o_ in zinfo.get("others", [])] if (a.object == "pin" and
+                                                                                   zinfo.get("declutter")) else []
+        dc_grip, dc_gap0 = None, None
+        if dc_others:
+            from ci_mpc_planner import declutter as DC_
+            dc_grip = DC_.Gripper(margin=a.grasp_margin)
+            h0_ = [float(v) for v in a.pin_hint.split(",")]
+            dc_gap0 = DC_.min_pin_dist(0, [np.array([h0_[0], h0_[1], math.radians(h0_[2])])] + dc_others)
+            print(f"push_c3plus_real: declutter stop rules: graspable (margin {a.grasp_margin * 1e3:.0f} + "
+                  f"{a.stop_buffer * 1e3:.0f} mm){' OFF' if a.no_stop_graspable else ''}; neighbour guard "
+                  f"{a.neighbour_guard * 1e3:.1f} mm (start gap {dc_gap0 * 1e3:.1f} mm)", flush=True)
         gi = 0
         pool.submit(w_reset_goal, *goals[0]).result()
         t_goal0 = time.monotonic()
@@ -1242,8 +1264,20 @@ def main():
             if fut is not None and fut.done():
                 r = fut.result()
                 last_solve, fut = t - fut_t, None
-                if r["at_goal"] or t - t_goal0 > a.timeout:
-                    okg = bool(r["at_goal"])
+                pstat = None
+                if dc_others:                    # declutter push: graspable -> done; neighbour -> stop + rescan
+                    pstat, pgap = DC_.push_status((x[IPO][0], x[IPO][1], float(yaw_of(x[IQ]))), dc_others, dc_grip,
+                                                  start_gap=dc_gap0, stop_buffer=a.stop_buffer,
+                                                  guard=a.neighbour_guard if a.neighbour_guard > 0 else -1.0)
+                    if pstat == "graspable" and a.no_stop_graspable:
+                        pstat = None
+                    if pstat is not None:
+                        out["stop"] = dict(reason=pstat, gap_mm=float(1e3 * pgap), t=float(t - t_goal0))
+                        print(f"push_c3plus_real: STOP push: pin {'graspable' if pstat == 'graspable' else 'within '}"
+                              f"{'' if pstat == 'graspable' else f'{pgap * 1e3:.1f} mm of another pin (contact or track swap)'} "
+                              f"after {t - t_goal0:.1f} s", flush=True)
+                if r["at_goal"] or pstat is not None or t - t_goal0 > a.timeout:
+                    okg = bool(r["at_goal"]) or pstat == "graspable"
                     out["results"].append(dict(goal=gi, success=okg, time=t - t_goal0, pos_err=r["pos_err"],
                                                ang_err=r["ang_err"], target=[*goals[gi][0].tolist(), goals[gi][1]]))
                     print(f"push_c3plus_real: goal {gi} {'reached' if okg else 'TIMEOUT'} in {t - t_goal0:.1f} s, err "
