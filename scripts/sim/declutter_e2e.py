@@ -142,8 +142,11 @@ def cmd_push(a, extra):
     summ = dict(args=dict(vars(a), extra=extra), zed_pins=[p.tolist() for p in zp], pin_source=a.pins_json, results=[],
                 aborted=None)
     plan, loosen = None, False
+    later = {}                                   # scan index -> the plan's LAST target for that pin (later steps)
     if a.push_plan:
         pp_ = json.load(open(a.push_plan))
+        for st_l in pp_["steps"][1:]:
+            later[int(st_l["pin"])] = np.asarray(st_l["target"], float)
         if pp_["steps"]:
             st = pp_["steps"][0]
             plan = DC.Push(st["pin"], np.asarray(st["target"], float), 0.0, st["n_left"])
@@ -179,8 +182,9 @@ def cmd_push(a, extra):
               progress_loops=32, buffer_distance=0.010, sample_clearance=0.008, obstacle_clearance=0.004,
               sample_parts=(0,), z_push=0.008, seed=w["n_push"])
     cp.update(DECLUTTER_CP)
+    cp["w_neighbour"] = a.w_neighbour
     if a.multi > 0:
-        cp.update(sample_objects="primary", w_extra=1.0,
+        cp.update(sample_objects="uniform" if a.multi_mode == "end" else "primary", w_extra=1.0,
                   q_extra=(0.0,) * 4 + (a.extra_pos_w, a.extra_pos_w, 0.0) + (0.05,) * 6)
     r_tool = a.ee_radius
     pp = PlannerParams(m_obj=0.0226, inertia=None, mu_ee=0.2, mu_ground=0.46, ee_radius=r_tool)
@@ -242,6 +246,9 @@ def cmd_push(a, extra):
                     xs[o_:o_ + 4] = quat_yaw(src[j][2])
                     xs[o_ + 4:o_ + 7] = [src[j][0], src[j][1], h]
                 ctrl.set_extras([pin_geom] * len(near_))
+                # goals for the extra pins: the plan's pose for them (scan index of others[j] = j or j + 1)
+                zi = lambda j_: j_ if j_ < plan.pin else j_ + 1          # noqa: E731
+                ctrl.extra_goals = [later.get(zi(j)) if a.multi_mode in ("step", "end") else None for j in near_]
                 x = xs
             t_s = time.perf_counter()
             cmd = ctrl.step(x, t)
@@ -327,12 +334,18 @@ def main():
     p.add_argument("--admm", type=int, default=8)
     p.add_argument("--ee-radius", type=float, default=0.0029)
     p.add_argument("--N", type=int, default=0, help="C3 horizon (0 = the declutter preset, 12)")
+    p.add_argument("--w-neighbour", type=float, default=0.0, help="neighbour term in C3's contact-spot ranking "
+                   "(ControllerParams.w_neighbour; 0 = off)")
     p.add_argument("--multi", type=int, default=0, help="Push Anything: the K nearest neighbour pins as free objects in "
                    "the LCS (object-object contacts) with a 'stay' cost towards their pose")
     p.add_argument("--multi-source", choices=["true", "scan"], default="true", help="neighbour poses fed to the model: "
                    "true (= perfect neighbour tracking) or the scan poses (what the robot has today: not tracked)")
     p.add_argument("--ee-contacts", choices=["nearest", "all"], default="all", help="--multi: pusher contact with the "
                    "nearest object only (Push Anything) or with every object")
+    p.add_argument("--multi-mode", choices=["stay", "step", "end"], default="stay", help="neighbour goals: stay = current "
+                   "pose; step = the high-level plan's pose for that pin (its later target if the plan moves it, else "
+                   "stay), sampler on the pushed pin only; end = plan-end goals AND the sampler may push any pin in the "
+                   "model (Push Anything as is, our plan as the goal configuration)")
     p.add_argument("--extra-pos-w", type=float, default=200.0, help="'stay' weight on a neighbour's position (the "
                    "pushed pin's own position weight is 200 / 200 / 120)")
     p = sub.add_parser("report")

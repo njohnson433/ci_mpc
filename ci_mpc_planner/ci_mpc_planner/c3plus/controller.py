@@ -98,6 +98,13 @@ class ControllerParams:
     repos_zmin: float = 0.019            # zmin + margin = -0.01 + 0.029
     repos_straight_xy: float = 0.008
     # rollout
+    # neighbour term in the contact-spot ranking (2026-11-19, option 1 after pinpush_1425 push 2: a face that drives the
+    # pushed object into a neighbour only cost something once the hard neighbour guard stopped it). The rollout of
+    # every candidate predicts the object path; each coarse knot whose footprint gap to a neighbour (self.obstacles
+    # discs) falls below min(neighbour_safe, the gap at the rollout start) adds w_neighbour x (shortfall / safe)^2.
+    # 0 = off. Pure ranking term: the C3 QP is unchanged.
+    w_neighbour: float = 0.0
+    neighbour_safe: float = 0.006
     kp_roll: tuple = (100.0, 100.0, 50.0)
     kd_roll: tuple = (0.5, 0.5, 0.5)
     roll_resolution: int = 4
@@ -182,6 +189,7 @@ class SamplingC3:
         self.switch_dist = self.cp.switch_frac * self.obj_size if self.cp.switch_frac > 0 else self.cp.switch_dist
         self.obstacles = []
         self.extras = []                  # [ObjectGeometry] (multi-object state)
+        self.extra_goals = []             # per extra: (x, y, yaw) goal from the high-level plan, or None = stay
         self.extra_faces = []
         self.pool = None
         if self.cp.eval_workers > 0:
@@ -221,7 +229,12 @@ class SamplingC3:
         self.extras = list(geoms)
         self.fac.extras = self.extras
         self.fac_fine.extras = self.extras
-        self.extra_faces = [self._faces_of(g) for g in self.extras]
+        # same object kind as the primary + sample_parts set: the extras get the primary's (filtered) faces too
+        # (pins: head only, also when the sampler may touch a neighbour pin)
+        self.extra_faces = [((self.faces, self.face_w) if (self.cp.sample_parts and g.obj is self.geom.obj or
+                                                            (self.cp.sample_parts and getattr(g.obj, "name", 1) ==
+                                                             getattr(self.geom.obj, "name", 2)))
+                             else self._faces_of(g)) for g in self.extras]
 
     def set_obstacles(self, discs):
         """Static obstacle discs [(centre_xy, r)] (clutter items, lcs.obstacle_discs) for the LCS contacts and the
@@ -276,6 +289,10 @@ class SamplingC3:
         for b in range(1, 1 + len(self.extras)):      # extra objects: their current pose, at rest
             sq, sp_, _, _ = body_slices(b)
             xg[sq], xg[sp_] = x[sq], x[sp_]
+            eg = self.extra_goals[b - 1] if b - 1 < len(self.extra_goals) else None
+            if eg is not None:                          # high-level plan goal for this object (x, y, yaw)
+                xg[sq] = quat_yaw(float(eg[2]))
+                xg[sp_] = [float(eg[0]), float(eg[1]), x[sp_][2]]
         return xg
 
     def _costs(self, x, xg):
@@ -491,12 +508,34 @@ class SamplingC3:
         kp, kd = np.array(cp.kp_roll), np.array(cp.kd_roll)
         x = Xp[0].copy()
         cost = (x - xg) @ Qo @ (x - xg)
+        nb = cp.w_neighbour > 0 and len(self.obstacles) > 0
+        if nb:
+            if getattr(self, "_own_discs", None) is None:     # the object's own disc cover in its body frame
+                from .lcs import obstacle_discs
+                self._own_discs = [(np.asarray(c_), r_) for c_, r_ in obstacle_discs(self.geom.obj, 0.0, 0.0, 0.0,
+                                                                                     r_min=0.004)]
+            OC = np.array([c_ for c_, _ in self.obstacles])
+            OR = np.array([r_ for _, r_ in self.obstacles])
+
+            def nb_gap(xx):
+                yw = yaw_of(xx[IQ])
+                cy_, sy_ = np.cos(yw), np.sin(yw)
+                g_ = np.inf
+                for c_, r_ in self._own_discs:
+                    w_ = xx[IPO][:2] + np.array([cy_ * c_[0] - sy_ * c_[1], sy_ * c_[0] + cy_ * c_[1]])
+                    g_ = min(g_, float((np.linalg.norm(OC - w_, axis=1) - OR - r_).min()))
+                return g_
+            lim = min(cp.neighbour_safe, nb_gap(x))
         for i in range(N):
             for _ in range(res):
                 u = kp * (Xp[i][IPE] - x[IPE]) + kd * (Xp[i][IVE] - x[IVE]) + Up[i]
                 lam = solve_lcp(L.F, L.E @ x + L.H @ u + L.c)
                 x = L.A @ x + L.B @ u + L.D @ lam + L.d
             cost += (x - xg) @ Qo @ (x - xg)
+            if nb:
+                short = lim - nb_gap(x)
+                if short > 0:
+                    cost += cp.w_neighbour * (short / cp.neighbour_safe) ** 2
         return float(cost)
 
     def _config_cost(self, x, xg, Q):
@@ -732,5 +771,6 @@ def _worker_eval(c3o, obstacles, extras, xs, Q, R, xg):
     ev = _W["ev"]
     ev.c3.o = c3o
     ev.fac.obstacles = ev.fac_fine.obstacles = obstacles
+    ev.obstacles = obstacles                         # the rollout's neighbour term (w_neighbour) reads these
     ev.fac.extras = ev.fac_fine.extras = extras
     return ev._evaluate(xs, Q, R, xg)
