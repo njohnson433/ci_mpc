@@ -1356,7 +1356,8 @@ def step_pinsee():
         chain += " && " + os.environ["PINSEE_THEN"]
     env_ = dict(os.environ, OMP_NUM_THREADS="2", OPENBLAS_NUM_THREADS="2", MKL_NUM_THREADS="2")
     print(f"pinsee: {len(shots)} wrist images + ZED {os.path.basename(zimg_path)}; solving"
-          f"{' + planning' if os.environ.get('PINSEE_THEN') else ''} while the arm goes home", flush=True)
+          f"{' + planning' if os.environ.get('PINSEE_THEN') else ''} while the arm moves "
+          f"({os.environ.get('PINSEE_END', 'home')})", flush=True)
     t0 = time.monotonic()
     bg = subprocess.Popen(["bash", "-c", chain], env=env_)
     if os.environ.get("PINSEE_END", "home") == "hover":
@@ -1365,7 +1366,10 @@ def step_pinsee():
         # (its approach is a Cartesian line + orientation blend: from a scan pose, hand yaw up to +-120 deg = joint 7
         # near its limit, that blend is not limit-checked -> the hand turns back in the checked move here)
         c_ = np.asarray(cl["centre"], float)
-        hov = [("hover", np.array([c_[0] - 0.05, c_[1], P_HOME[2]]), R_HOME)]
+        # at the LAST SCAN POSE's height (tool tip ~10-16 cm over the table), not the home height: at home height
+        # (tip 31 cm) the hover looked like going home and the push still came down from 31 cm (pinpush_1420)
+        z_h = float(T_flange(st["q"])[2, 3])
+        hov = [("hover", np.array([c_[0] - 0.05, c_[1], z_h]), R_HOME)]
         if plan_check(hov, st["q"] + Q_OFF, True, None, None)[0]:
             list(go(hov, relaxed=True))
         else:                                                # hover not IK-feasible from here: the old way
