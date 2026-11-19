@@ -172,6 +172,7 @@ def cmd_push(a, extra):
     summ["args"]["pin_hint"] = f"{pick[0]:.4f},{pick[1]:.4f},{math.degrees(pick[2]):.1f}"
     # the TRUE pin this scan entry is (nearest; the scan noise is ~1 mm)
     W = [np.asarray(p, float) for p in w["pins"]]
+    summ["true_before"] = [p.tolist() for p in W]
     k_true = int(np.argmin([np.linalg.norm(p[:2] - pick[:2]) for p in W]))
     need = DC.freed_by(pick, plan.target, others, g)
     gap0 = DC.min_pin_dist(0, [pick] + others)
@@ -378,6 +379,9 @@ def cmd_push(a, extra):
     summ["results"] = [dict(goal=0, success=bool(okg), time=float(t), pos_err=err, ang_err=0.0,
                             target=plan.target.tolist())]
     summ["stop"] = stop
+    summ["true_after"] = [p.tolist() for p in W]
+    summ["k_true"] = k_true
+    summ["executor"] = a.executor
     summ["retargets"] = rt["n"]
     summ["solve_ms_median"] = float(np.median(solve_ms)) if solve_ms else None
     T = np.array([r_[0] for r_ in rec])
