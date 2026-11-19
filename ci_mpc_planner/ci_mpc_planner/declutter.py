@@ -499,6 +499,27 @@ def plan_search(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35
                                   n_left0=n_left0)
 
 
+def sequence_cost(poses, steps, g: Gripper = Gripper(), c_push=40.0, w_len=1e3, w_yaw=10.0, w_left=100.0, w_sep=0.1,
+                  r_cap=0.03):
+    """plan_search's total cost of a push sequence [(pin, target)] applied to poses (any planner's plan, so greedy and
+    search plans compare on the same scale)."""
+    Q = [np.asarray(p, float) for p in poses]
+    c = 0.0
+    for i, t in steps:
+        t = np.asarray(t, float)
+        r = float(np.linalg.norm(t[:2] - Q[i][:2]))
+        dy = abs(math.atan2(math.sin(t[2] - Q[i][2]), math.cos(t[2] - Q[i][2])))
+        Q[i] = t
+        sep = 0.0
+        if w_sep > 0:
+            O_ = [q for j, q in enumerate(Q) if j != i]
+            if O_:
+                d_ = poly_dist_matrix(_pin_quads([t]), _pin_quads(O_)).reshape(2, len(O_), 2).min(axis=(0, 2))
+                sep = float(np.minimum(d_, r_cap).sum())
+        c += c_push + w_len * r + w_yaw * dy - w_sep * 1e3 * sep
+    return c + w_left * (len(Q) - sum(graspable(Q, g)))
+
+
 def plan_sequence(poses, g: Gripper = Gripper(), max_pushes=20, **kw):
     """Greedy sequence assuming each push lands exactly (for planning / visualisation; the robot replans each time)."""
     poses = [np.asarray(p, float) for p in poses]

@@ -5,6 +5,25 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-19 ~16:50 multi-push planning: search over push sequences, 'best' planner default (src-40132)
+- User: "why make it graspable in one move? the most optimal solution by our cost - perhaps 2 moves are better".
+- declutter: vectorised poly distances (poly_dist_matrix): identical results on 2100 pin checks, grasp_clearance
+  16 -> 0.44 ms, path_clear 11 -> 0.75 ms, plan_push 15.8 -> 3.0 s (same plan).
+- declutter.plan_search: beam search (6 wide, <= 8 deep) over push SEQUENCES; intermediate pushes only need to be
+  legal (target >= 2 mm from pins or no closer than before, tool access, path clear). Cost = per push (40 + 1000 x
+  length [m] + 10 x |rotation| - w_sep x separation [mm]) + 100 per pin blocked at the end; beam ranked by cost +
+  2 x clearance deficit [mm]. w_sep must stay < the push cost: at 1.0 every push "earned" up to -200 and the search
+  pushed for its own sake; 0.1 works. declutter.sequence_cost scores any plan on that scale.
+- Benchmark (~/ci_mpc_runs/plan_search, 20 random held-out clusters + 14 real scans, exact landing):
+  greedy 32/34 sorted, 8 pins left, 111 pushes, 5 s | search alone 29-33/34 (worse with more candidates: 24 dirs /
+  10 cm), 119-124 pushes, 9-12 s | best (greedy, + search only if greedy leaves pins blocked, cheaper cost wins)
+  33/34, 4 pins left, 112 pushes. Search was cheaper only where greedy got stuck (pinpush_1321: greedy 2 pushes / 4
+  left, search 4-7 pushes / 0 left); rand513 neither (search found no legal first move with 16 dirs / 7 cm).
+- pin_plan --planner best (default): kept-plan check for search plans simulates the rest on the tracked list (legal +
+  ends no worse than planned); 'loosen' steps (no pin freed by the step) run to their target (--loosen-tol 8 mm, no
+  graspable stop). Session retries a push once when /joint_states is missing at start (1321 push 3, 1313).
+- pinpush_1321 (live): wrist Gemini videos recorded (~4900 frames each) and in the replay.
+
 ### 2026-11-19 ~16:30 pinpush_1321: why only 2 pushes were planned (src-40132)
 - Scan 1: 8 pins, 2/8 graspable; pin_plan planned only #7, #4. With both pushes landing as planned, 4 pins stay blocked
   (#1 / #3 / #6 touching: clearance 0; #5 7.9 mm) and plan_push finds NO valid single push: every candidate (24 dirs

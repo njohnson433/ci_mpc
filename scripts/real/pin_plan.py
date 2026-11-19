@@ -97,6 +97,25 @@ def step_kind(P, st, g):
 
 
 def plan_sequence(P, ids, g, a, max_steps=12):
+    if a.planner == "best":
+        # greedy first; only if it leaves pins blocked also plan_search, and the cheaper plan by the same total cost
+        # (declutter.sequence_cost) wins. Benchmark 2026-11-19 (20 random + 14 real clusters): greedy 32/34 sorted,
+        # 8 pins left; search alone 29-33/34; best 33/34, 4 pins left, 112 vs 111 pushes (pinpush_1321: greedy 2
+        # pushes / 4 left, search 4 pushes / 0 left)
+        a.planner = "greedy"
+        sg, fg = plan_sequence(P, ids, g, a, max_steps)
+        if fg:                           # greedy frees every pin: search never had a cheaper plan there (34 clusters)
+            a.planner, a.chosen = "best", "greedy"
+            return sg, fg
+        a.planner = "search"
+        ss, fs = plan_sequence(P, ids, g, a, max_steps)
+        a.planner = "best"
+        cg = DC.sequence_cost(P, [(s_["pin"], s_["target"]) for s_ in sg], g, w_sep=a.search_w_sep)
+        cs = DC.sequence_cost(P, [(s_["pin"], s_["target"]) for s_ in ss], g, w_sep=a.search_w_sep)
+        a.chosen = "search" if cs < cg else "greedy"
+        print(f"pin_plan: greedy {len(sg)} pushes cost {cg:.0f}, search {len(ss)} pushes cost {cs:.0f} -> {a.chosen}",
+              flush=True)
+        return (ss, fs) if cs < cg else (sg, fg)
     if a.planner == "search":
         st_, cost, info = DC.plan_search(P, g, reach=((REGION[0], REGION[1]), (REGION[2], REGION[3])), tool_r=a.tool_r,
                                         w_sep=a.search_w_sep, depth=a.search_depth, time_budget=a.search_budget)
@@ -226,7 +245,7 @@ def main():
     ap.add_argument("--w-sep", type=float, default=1.0)
     ap.add_argument("--sep-cap", type=float, default=0.03)
     ap.add_argument("--tool-r", type=float, default=0.0031)
-    ap.add_argument("--planner", choices=["search", "greedy"], default="greedy", help="search = declutter.plan_search "
+    ap.add_argument("--planner", choices=["best", "search", "greedy"], default="best", help="best = greedy, + plan_search when greedy leaves pins blocked (cheaper total cost wins); search = declutter.plan_search "
                     "(push sequences, total cost; steps may only loosen a core), greedy = one-move rule (plan_push)")
     ap.add_argument("--search-w-sep", type=float, default=0.1)
     ap.add_argument("--search-depth", type=int, default=8)
@@ -259,7 +278,7 @@ def main():
             rest = [dict(s, pin=idx[s["id"]]) for s in rest if s["id"] in idx]
             if not rest:
                 ok, why_ = False, "no steps left"
-            elif prev.get("planner") == "search":
+            elif prev.get("planner") == "search" or prev.get("chosen") == "search":
                 ok, why_ = rest_valid(P, rest, g, a.tool_r, prev.get("final_left", 0))
             else:
                 ok, why_ = step_valid(P, rest[0], g, a.tool_r)
@@ -277,6 +296,7 @@ def main():
         Qf[st["pin"]] = np.asarray(st["target"], float)
     final_left = len(P) - sum(DC.graspable(Qf, g)) if steps else len(P) - sum(gr)
     out = dict(pins=[p.tolist() for p in P], ids=ids, steps=steps, graspable=gr, planner=a.planner, final_left=final_left,
+               chosen=getattr(a, "chosen", a.planner),
                clearance_mm=[float(1e3 * DC.grasp_clearance(i, P, g)[0]) for i in range(len(P))], replanned=why,
                source=a.pins, plan_s=time.time() - t0)
     json.dump(out, open(a.out, "w"), indent=1)
