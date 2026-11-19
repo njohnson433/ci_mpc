@@ -26,6 +26,20 @@ Read this before starting work (and before re-investigating something "new").
   11/11. The SAM side had the same kind of outlier (1200 pin 2: one view at 116 vs ~102 deg). Remaining 1-3 deg is
   per-view noise: a pin is ~45 px long at 848x530, 1 px at the end ~1.3 deg.
 
+### 2026-11-19 ~09:30 pin_tune: admm-8 retune held-out, cheap-sim vs Isaac rank check, retune around PDGc8 started (src-e2)
+- admm-8 retune (old cost, 15 x 8 x 12), 48 held-out: V6 CVaR 237.1 / 11 reached | cma_mean 171.0 / 15 | cma_best
+  201.1 / 16. Small gain, old cost = Isaac's losing PDG8 setup -> direction only. Consistent directions over both runs:
+  progress_loops ~1/3 of V6 (9-18), c3_to_repos_frac_pos down (0.30-0.41, bound), buffer_distance 35 mm (bound);
+  z_push no effect, max_speed time-only, w_Q flips with admm. Details: docs/c3plus_hyperparameters.html#tuning.
+- Rank check, cheap sim on the Isaac rungs (48 held-out, same seeds): PDGc8 CVaR 172.7 / 26 reached / distance covered
+  median 75 % (worst 25 %: 27 %) | PDG 112.9 / 22 / 77 % (66 %) | PDG8 227.3 / 12 / 27 % (-25 %).
+  Isaac: PDGc8 17/22 > PDG 11/22 > PDG8 2/5. PARTIAL agreement: PDG8 worst in both and the declutter cost rescues admm 8
+  (12 -> 26/48, vs +4 from tuning: the cost change is worth ~3x the parameter tuning), but the cheap sim cannot separate
+  PDGc8 from PDG (more goals, worse tail). -> use it as a filter, Isaac as the judge.
+- Running: `pin_tune.py --space decl --gens 15 --lam 10 --eps 16 --heldout 48 --workers 24` (around PDGc8: admm 8 +
+  declutter cost + N 12, 6 settings, position-only score) -> ~/ci_mpc_runs/pin_tune_decl, ~8 h, nice 19.
+  **Robot session: pause it first** (`kill -STOP $(cat ~/ci_mpc_runs/pin_tune_decl/ALL_PIDS)`, resume with -CONT).
+
 ### 2026-11-19 ~01:55 Isaac declutter batch: declutter cost + converged ADMM (PDGc8) wins, 9/11 vs 5/11 (src-40132)
 - `~/ci_mpc_runs/isaac_c3plus/pin_learn`, 11 scenes (0-6 synthetic, 7-10 = the real 1134/1200/1214/1254 clusters
   from pinsee), 1 run each, cap 8 pushes, grasp rule head-only + 12 mm margin. `declutter_report.py`:

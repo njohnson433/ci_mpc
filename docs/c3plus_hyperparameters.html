@@ -213,12 +213,12 @@ footer { color: var(--muted); font-size: 0.82rem; border-top: 1px solid var(--li
             <tr class="win"><td class="id">cma_mean</td><td class="num">89.5</td><td class="num">54/96</td></tr>
             <tr><td class="id">cma_best</td><td class="num">93.4</td><td class="num">49/96</td></tr>
             <tr><td rowspan="4">A → 8</td><td rowspan="4">Run A's configs rescored at ADMM 8</td><td rowspan="4">96 held-out episodes each</td><td class="id">V6</td><td class="num">244.5</td><td class="num">22/96</td><td rowspan="4" class="verdict">Everything drops. cma_mean keeps the lowest CVaR but reaches the goal least often. <b>Run A does not carry over.</b></td></tr>
-            <tr><td class="id">cma_mean</td><td class="num">162.1</td><td class="num">16/96</td></tr>
+            <tr class="lose"><td class="id">cma_mean</td><td class="num">162.1</td><td class="num">16/96</td></tr>
             <tr><td class="id">cma_best</td><td class="num">171.2</td><td class="num">12/96</td></tr>
             <tr><td class="id">V6 + real 11-18 (buffer 10, clearance 8, loops 32)</td><td class="num">239.9</td><td class="num">23/96</td></tr>
-            <tr><td rowspan="3">B</td><td rowspan="3">ADMM 8, old cost</td><td rowspan="3">15 rounds × 8 configs × 12 episodes</td><td class="id">V6</td><td class="num" id="hb-v6"><span class="pend">pending</span></td><td class="num" id="hb-v6r"><span class="pend">—</span></td><td rowspan="3" class="verdict" id="hb-verdict">Training rounds: best candidate beat V6 in 15/15, reached 31 % vs 18 %. Old cost = Isaac's losing PDG8 setup, so <b>direction only</b>, not a config to ship.</td></tr>
-            <tr><td class="id">cma_mean</td><td class="num" id="hb-mean"><span class="pend">pending</span></td><td class="num" id="hb-meanr"><span class="pend">—</span></td></tr>
-            <tr><td class="id">cma_best</td><td class="num" id="hb-best"><span class="pend">pending</span></td><td class="num" id="hb-bestr"><span class="pend">—</span></td></tr>
+            <tr><td rowspan="3">B</td><td rowspan="3">ADMM 8, old cost</td><td rowspan="3">15 rounds × 8 configs × 12 episodes</td><td class="id">V6</td><td class="num" id="hb-v6">237.1</td><td class="num" id="hb-v6r">11/48</td><td rowspan="3" class="verdict" id="hb-verdict">Small real gain: CVaR −66, +4 goals of 48 (within noise for goals). Old cost = Isaac's losing PDG8 setup, so <b>direction only</b>. On the same seeds the declutter cost alone (PDGc8, below) reaches 26/48: <b>the cost change is worth about 3× the tuning.</b></td></tr>
+            <tr><td class="id">cma_mean</td><td class="num" id="hb-mean">171.0</td><td class="num" id="hb-meanr">15/48</td></tr>
+            <tr><td class="id">cma_best</td><td class="num" id="hb-best">201.1</td><td class="num" id="hb-bestr">16/48</td></tr>
           </tbody>
         </table></div>
 
@@ -241,12 +241,13 @@ footer { color: var(--muted); font-size: 0.82rem; border-top: 1px solid var(--li
 
         <h3>Is the cheap sim a fair stand-in for Isaac?</h3>
         <p class="note">Isaac's 11-scene declutter batch (other session, 11-19) ranks the planner setups <b>PDGc8</b> (ADMM 8 + declutter cost, N 12) 17/22 scenes &gt; <b>PDG</b> (ADMM 3, old cost) 11/22 &gt; <b>PDG8</b> (ADMM 8, old cost) 2/5. Runs A and B both tuned the old cost. The same three setups are being run in the cheap sim on 48 held-out episodes; tuning in the cheap sim only continues if it ranks them in the same order.</p>
+        <p class="note"><b>Result: partial agreement.</b> The cheap sim gets the big effect right: PDG8 is clearly worst in both, and the declutter cost rescues ADMM 8 (12 → 26 goals of 48). It cannot separate PDGc8 from PDG: PDGc8 reaches more goals (26 vs 22, within noise) and a smaller median error (6.9 vs 8.0 mm), but PDG has the better worst case (CVaR 113 vs 173). So it is a usable filter for bad configs, not a judge between good ones. Retune around PDGc8 started (6 settings, z_push and w_Q dropped, max_speed fixed 0.10, buffer and switch ranges widened); every winner still needs Isaac.</p>
         <div class="tbl"><table>
-          <thead><tr><th>Setup</th><th style="text-align:right">Isaac: scenes sorted</th><th style="text-align:right">Cheap sim: CVaR₂₅</th><th style="text-align:right">Cheap sim: reached</th><th style="text-align:right">Cheap sim: distance covered (median)</th></tr></thead>
+          <thead><tr><th>Setup</th><th style="text-align:right">Isaac: scenes sorted</th><th style="text-align:right">Cheap sim: CVaR₂₅</th><th style="text-align:right">Cheap sim: reached</th><th style="text-align:right">Cheap sim: distance covered (median / worst 25 %)</th></tr></thead>
           <tbody>
-            <tr><td class="id">PDGc8</td><td class="num">17/22</td><td class="num" id="lc-c8"><span class="pend">running</span></td><td class="num" id="lc-c8r">—</td><td class="num" id="lc-c8p">—</td></tr>
-            <tr><td class="id">PDG</td><td class="num">11/22</td><td class="num" id="lc-p"><span class="pend">running</span></td><td class="num" id="lc-pr">—</td><td class="num" id="lc-pp">—</td></tr>
-            <tr><td class="id">PDG8</td><td class="num">2/5</td><td class="num" id="lc-p8"><span class="pend">running</span></td><td class="num" id="lc-p8r">—</td><td class="num" id="lc-p8p">—</td></tr>
+            <tr class="win"><td class="id">PDGc8</td><td class="num">17/22</td><td class="num" id="lc-c8">172.7</td><td class="num" id="lc-c8r">26/48</td><td class="num" id="lc-c8p">75 % / 27 %</td></tr>
+            <tr><td class="id">PDG</td><td class="num">11/22</td><td class="num" id="lc-p">112.9</td><td class="num" id="lc-pr">22/48</td><td class="num" id="lc-pp">77 % / 66 %</td></tr>
+            <tr class="lose"><td class="id">PDG8</td><td class="num">2/5</td><td class="num" id="lc-p8">227.3</td><td class="num" id="lc-p8r">12/48</td><td class="num" id="lc-p8p">27 % / −25 %</td></tr>
           </tbody>
         </table></div>
       </section>

@@ -49,6 +49,18 @@ PARAMS = {
     "run.max_speed": (0.10, 0.04, 0.20, "log"),
 }
 INT_PARAMS = {"cp.progress_loops"}
+# --space decl (2026-11-19): around Isaac's winner PDGc8 (admm 8 + declutter cost, N 12, loops 32). From the admm-3 / -8
+# runs: z_push no effect (dropped), max_speed time-only (fixed 0.10, robot-safe), w_Q unused (position-only cost);
+# buffer_distance hit its 35 mm bound and c3_to_repos_frac_pos its 0.3 bound -> widened.
+DECL_PARAMS = {
+    "cp.w_Q_pos": (5000.0, 1000.0, 40000.0, "log"),
+    "cp.progress_loops": (32, 6, 96, "log"),
+    "cp.buffer_distance": (0.015, 0.006, 0.050, "lin"),
+    "cp.sample_clearance": (0.012, 0.005, 0.027, "lin"),
+    "cp.repos_height": (0.04, 0.02, 0.08, "lin"),
+    "cp.c3_to_repos_frac_pos": (0.7, 0.15, 0.95, "lin"),
+}
+FIXED = {}   # merged into every evaluated config (--space decl: c3.admm 8, decl 1)
 BASE_CP = dict(n_samples_c3=4, g_scale=0.1, radius_lim=(0.28, 0.78), pos_tol=0.005, ang_tol=0.2, repos_speed=0.1,
                yaw_symmetry=2 * math.pi)
 
@@ -110,7 +122,7 @@ def episode(cfg, seed):
         if k.startswith("cp."):
             cp[k[3:]] = int(round(v)) if k in INT_PARAMS else float(v)
     cp["seed"] = int(seed)
-    vmax = float(cfg.get("run.max_speed", PARAMS["run.max_speed"][0]))
+    vmax = float(cfg.get("run.max_speed", 0.10))
     mass, r_tool = 0.0226, 0.0031
     pp = PlannerParams(m_obj=mass, inertia=None, mu_ee=0.2, mu_ground=0.46, ee_radius=r_tool)
     geom = ObjectGeometry(make_object("pin", mass), 3)
@@ -167,7 +179,8 @@ def episode(cfg, seed):
     yerr = abs((pin[2] - goal[2] + math.pi) % (2 * math.pi) - math.pi)
     # failures are graded by how far they got (a flat 1.5 * T_MAX saturated the CVaR: gen 0 of the first run had every
     # config's worst 20 % = all timeouts -> no signal for CMA)
-    score = t if reached else T_MAX + 2.0 * err * 1e3 + 0.5 * math.degrees(yerr)
+    # declutter cost = position-only goal (yaw is not part of the task): no yaw penalty
+    score = t if reached else T_MAX + 2.0 * err * 1e3 + (0.0 if decl else 0.5 * math.degrees(yerr))
     d0 = float(np.linalg.norm(goal[:2] - p0[:2]))
     # progress = share of the commanded distance covered (declutter needs the pin moved away, not an exact pose; the
     # Isaac ladder's PDGc8 decluttered 17/22 scenes with only 12/70 pushes "reached")
@@ -240,6 +253,7 @@ def cvar(scores, q=0.25):
 
 def _job(args):
     cfg, seed = args
+    cfg = {**FIXED, **cfg}
     t0 = time.time()
     try:
         r = episode(cfg, seed)
@@ -294,10 +308,15 @@ def main():
     ap.add_argument("--fit", default="", help="pin_qs_plant fit json (centres the plant randomisation)")
     ap.add_argument("--eval-only", default="", help="score only the base config on --eps episodes")
     ap.add_argument("--report", default="")
+    ap.add_argument("--space", default="v6", choices=["v6", "decl"], help="search space (decl = around PDGc8)")
     ap.add_argument("--admm", type=int, default=3, help="C3 admm_iter of the planner (real runs use 8 since 11-18)")
     ap.add_argument("--eval-cfgs", default="", help='json {name: cfg} scored on the held-out seeds (--heldout), no tuning')
     a = ap.parse_args()
     ADMM[0] = a.admm
+    if a.space == "decl":
+        PARAMS.clear()
+        PARAMS.update(DECL_PARAMS)
+        FIXED.update({"c3.admm": 8, "decl": 1})
     if a.report:
         return report(a.report)
     if a.fit:
@@ -353,7 +372,7 @@ def main():
     # held-out: base vs the mean of the final distribution vs the best single evaluated config
     E = [json.loads(l) for l in open(os.path.join(a.out, "evals.jsonl"))]
     best = min((e for e in E if e.get("tag") == "cma"), key=lambda e: e["cvar"])["cfg"]
-    cands = {"V6": base, "cma_mean": from_z(es.m), "cma_best": best}
+    cands = {("PDGc8" if FIXED else "V6"): base, "cma_mean": from_z(es.m), "cma_best": best}
     R = evaluate(pool, list(cands.values()), HELD)
     for (name, c), r in zip(cands.items(), R):
         r.update(tag="heldout", name=name)
