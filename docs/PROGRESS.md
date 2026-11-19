@@ -5,6 +5,17 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-19 ~22:00 back to option 1: neighbour term in C3's contact-spot ranking (src-40132)
+- Push Anything modes on the 1345 push (e2e, single push): baseline graspable 9.3 s; 2 neighbours "stay" / "step"
+  (plan goals; identical here: no later step for those pins): neighbour stop 23.1 s, pin 39 mm from goal, solve 2.4 s;
+  "end" (3 pins, sampler any) stopped by the user after 24 min for the robot session. Multi-object stays parked.
+- ControllerParams.w_neighbour / neighbour_band 25 mm / neighbour_scale 5 mm: in every candidate's rollout, each
+  coarse knot where the predicted object footprint closes on a neighbour disc (self.obstacles) below min(band, start
+  gap) adds w x (closing / 5 mm)^2. Workers now get self.obstacles (the term would have been silently off with
+  eval_workers). Unit check at the 1345 push start: pushing toward the nearest neighbour +320 at w 10000 (5 mm planned
+  motion, ~1 mm of it toward the neighbour), pushing away +0 -> right direction, weight to be tuned (likely 30k-100k)
+  in the e2e 4-cluster batch. Default 0 (robot unchanged); e2e --w-neighbour, robot / Isaac --set cp.w_neighbour=.
+
 ### 2026-11-19 ~21:30 DAIRLab's own C3+ (pyc3) on our problem: SAME plans as our port -> not a port bug (src-40132)
 - Built DAIRLab/c3 (main = 5c08cb2, the commit our port is from) with pyc3 in ~/ext/c3 (Bazel 8.4 via bazelisk in
   ~/bin, Drake v1.51.1 from source; needed: apt prereqs (user ran them), --define=WITH_GUROBI=OFF (their .bazelrc

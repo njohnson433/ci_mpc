@@ -101,10 +101,12 @@ class ControllerParams:
     # neighbour term in the contact-spot ranking (2026-11-19, option 1 after pinpush_1425 push 2: a face that drives the
     # pushed object into a neighbour only cost something once the hard neighbour guard stopped it). The rollout of
     # every candidate predicts the object path; each coarse knot whose footprint gap to a neighbour (self.obstacles
-    # discs) falls below min(neighbour_safe, the gap at the rollout start) adds w_neighbour x (shortfall / safe)^2.
-    # 0 = off. Pure ranking term: the C3 QP is unchanged.
+    # discs) closes below min(neighbour_band, the gap at the rollout start) adds w_neighbour x (closing / scale)^2, i.e.
+    # within the band every mm the predicted path moves TOWARD a neighbour costs (a 0.9 s horizon only predicts a few mm,
+    # a fixed 6 mm safety distance never triggered from a 16 mm start). 0 = off. Pure ranking term: the QP is unchanged.
     w_neighbour: float = 0.0
-    neighbour_safe: float = 0.006
+    neighbour_band: float = 0.025
+    neighbour_scale: float = 0.005
     kp_roll: tuple = (100.0, 100.0, 50.0)
     kd_roll: tuple = (0.5, 0.5, 0.5)
     roll_resolution: int = 4
@@ -525,7 +527,7 @@ class SamplingC3:
                     w_ = xx[IPO][:2] + np.array([cy_ * c_[0] - sy_ * c_[1], sy_ * c_[0] + cy_ * c_[1]])
                     g_ = min(g_, float((np.linalg.norm(OC - w_, axis=1) - OR - r_).min()))
                 return g_
-            lim = min(cp.neighbour_safe, nb_gap(x))
+            lim = min(cp.neighbour_band, nb_gap(x))
         for i in range(N):
             for _ in range(res):
                 u = kp * (Xp[i][IPE] - x[IPE]) + kd * (Xp[i][IVE] - x[IVE]) + Up[i]
@@ -535,7 +537,7 @@ class SamplingC3:
             if nb:
                 short = lim - nb_gap(x)
                 if short > 0:
-                    cost += cp.w_neighbour * (short / cp.neighbour_safe) ** 2
+                    cost += cp.w_neighbour * (short / cp.neighbour_scale) ** 2
         return float(cost)
 
     def _config_cost(self, x, xg, Q):
