@@ -73,6 +73,10 @@ class PlannerParams:
     # the rounded ends reach 8.8 mm further sideways than the real block). Pad axis: LCSFactory.pad_axis if set (fixed
     # hand yaw), else along the nearest face (the runner's hand-yaw rule). 0 = one sphere (point contact, the original).
     pusher_half_width: float = 0.0
+    # multi-object: "nearest" = one pusher pair with the nearest object (Push Anything); "all" = one pusher pair per
+    # object, the primary first (2026-11-19: with a neighbour 16 mm from the pushed pin the nearest-only rule dropped
+    # the pusher-pin contact whenever the neighbour was nearer -> the multi-object C3 could not push, e2e sweep)
+    ee_contacts: str = "nearest"
 
 
 def obstacle_discs(spec: ObjectSpec, x: float, y: float, yaw: float, r_min: float = 0.012):
@@ -409,6 +413,10 @@ class LCSFactory:
             for sgn in (-1.0, 1.0):
                 c_ = x[IPE] + sgn * pp.pusher_half_width * ax
                 d_, pt_, n_ = gs[b].nearest_to_sphere(c_, Rs[b], ps[b])
+                out.append((d_ - pp.ee_radius, pt_, n_, pp.mu_ee, "ee", "ee", b))
+        elif pp.ee_contacts == "all" and len(gs) > 1:
+            for b, g in enumerate(gs):
+                d_, pt_, n_ = g.nearest_to_sphere(x[IPE], Rs[b], ps[b])
                 out.append((d_ - pp.ee_radius, pt_, n_, pp.mu_ee, "ee", "ee", b))
         else:
             out.append((best[0] - pp.ee_radius, best[1], best[2], pp.mu_ee, "ee", "ee", best[3]))

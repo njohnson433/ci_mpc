@@ -179,14 +179,22 @@ def cmd_push(a, extra):
               progress_loops=32, buffer_distance=0.010, sample_clearance=0.008, obstacle_clearance=0.004,
               sample_parts=(0,), z_push=0.008, seed=w["n_push"])
     cp.update(DECLUTTER_CP)
+    if a.multi > 0:
+        cp.update(sample_objects="primary", w_extra=1.0,
+                  q_extra=(0.0,) * 4 + (a.extra_pos_w, a.extra_pos_w, 0.0) + (0.05,) * 6)
     r_tool = a.ee_radius
     pp = PlannerParams(m_obj=0.0226, inertia=None, mu_ee=0.2, mu_ground=0.46, ee_radius=r_tool)
     pp.n_obstacle = 0
+    pp.ee_contacts = a.ee_contacts
     geom = ObjectGeometry(make_object("pin", 0.0226), pp.n_ground)
-    ctrl = SamplingC3(geom, pp, C3Options(N=DECLUTTER_N, admm_iter=a.admm, rho_scale=1.73), ControllerParams(**cp))
+    ctrl = SamplingC3(geom, pp, C3Options(N=a.N or DECLUTTER_N, admm_iter=a.admm, rho_scale=1.73), ControllerParams(**cp))
     ctrl.set_obstacles([d for o in others for d in obstacle_discs(make_object("pin"), o[0], o[1], o[2], r_min=0.004)])
     ctrl.reset_goal(plan.target[:2], float(plan.target[2]))
     plants = [QSPin(r=r_tool) for _ in W]
+    pin_geom = ObjectGeometry(make_object("pin", 0.0226), pp.n_ground)
+    # neighbour bookkeeping for --multi: true-world indices of the scan's others (nearest true pin to each scan pose)
+    oth_true = [int(np.argmin([np.linalg.norm(np.asarray(q)[:2] - o[:2]) for q in W])) for o in others]
+    solve_ms = []
     h = geom.h
     d_ = plan.target[:2] - pick[:2]
     d_ /= max(np.linalg.norm(d_), 1e-9)
@@ -223,7 +231,21 @@ def cmd_push(a, extra):
             if ctrl.at_goal(x):
                 okg = True
                 break
+            if a.multi > 0:
+                # Push Anything: the K neighbours nearest the pushed pin appended to the state (13 each: q, p, w, v)
+                src = [W[j] for j in oth_true] if a.multi_source == "true" else others
+                near_ = sorted(range(len(src)), key=lambda j: np.linalg.norm(src[j][:2] - trk[:2]))[:a.multi]
+                xs = np.zeros(NX + 13 * len(near_))
+                xs[:NX] = x
+                for m_, j in enumerate(near_):
+                    o_ = NX + 13 * m_
+                    xs[o_:o_ + 4] = quat_yaw(src[j][2])
+                    xs[o_ + 4:o_ + 7] = [src[j][0], src[j][1], h]
+                ctrl.set_extras([pin_geom] * len(near_))
+                x = xs
+            t_s = time.perf_counter()
             cmd = ctrl.step(x, t)
+            solve_ms.append(1e3 * (time.perf_counter() - t_s))
             next_plan = t + 0.07
         if cmd is not None:
             pd, _ = interp(cmd, t)
@@ -257,6 +279,7 @@ def cmd_push(a, extra):
     summ["results"] = [dict(goal=0, success=bool(okg), time=float(t), pos_err=err, ang_err=0.0,
                             target=plan.target.tolist())]
     summ["stop"] = stop
+    summ["solve_ms_median"] = float(np.median(solve_ms)) if solve_ms else None
     T = np.array([r_[0] for r_ in rec])
     np.savez(os.path.join(a.out, "traj.npz"), t=T, obj=np.array([[r_[1][0], r_[1][1]] for r_ in rec]),
              yaw=np.array([r_[1][2] for r_ in rec]), ee=np.array([r_[2] for r_ in rec]),
@@ -268,7 +291,8 @@ def cmd_push(a, extra):
                 box=r_[1].tolist(), ee=(r_[2] + [0, 0, TABLE_Z]).tolist(), goal=plan.target.tolist(), half=[0.0195, 0.005, 0.005],
                 fn=0.0, pos_err=0.0, track_age=r_[3], held=False, cmd_mode="c3", table_z=TABLE_Z))) + "\n")
     json.dump(summ, open(os.path.join(a.out, "summary.json"), "w"), indent=1, default=float)
-    print(f"push_c3plus_real[sim]: goal 0 {'reached' if okg else 'TIMEOUT'} in {t:.1f} s, err {err * 1e3:.1f} mm"
+    print(f"push_c3plus_real[sim]: goal 0 {'reached' if okg else 'TIMEOUT'} in {t:.1f} s, err {err * 1e3:.1f} mm, "
+          f"solve {np.median(solve_ms) if solve_ms else float('nan'):.0f} ms median"
           f"{'; COLLISION pins ' + str(coll) if coll else ''}", flush=True)
 
 
@@ -302,6 +326,15 @@ def main():
     p.add_argument("--timeout", type=float, default=60.0)
     p.add_argument("--admm", type=int, default=8)
     p.add_argument("--ee-radius", type=float, default=0.0029)
+    p.add_argument("--N", type=int, default=0, help="C3 horizon (0 = the declutter preset, 12)")
+    p.add_argument("--multi", type=int, default=0, help="Push Anything: the K nearest neighbour pins as free objects in "
+                   "the LCS (object-object contacts) with a 'stay' cost towards their pose")
+    p.add_argument("--multi-source", choices=["true", "scan"], default="true", help="neighbour poses fed to the model: "
+                   "true (= perfect neighbour tracking) or the scan poses (what the robot has today: not tracked)")
+    p.add_argument("--ee-contacts", choices=["nearest", "all"], default="all", help="--multi: pusher contact with the "
+                   "nearest object only (Push Anything) or with every object")
+    p.add_argument("--extra-pos-w", type=float, default=200.0, help="'stay' weight on a neighbour's position (the "
+                   "pushed pin's own position weight is 200 / 200 / 120)")
     p = sub.add_parser("report")
     p.add_argument("--world", required=True)
     p.add_argument("--grasp-margin", type=float, default=0.012)

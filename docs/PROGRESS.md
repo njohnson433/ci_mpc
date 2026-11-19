@@ -5,6 +5,25 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-19 ~19:00 Push Anything multi-object C3 for pins: model OK, solve does NOT converge (src-40132)
+- User: try Push Anything's neighbour handling (all objects in one LCS, object-object contacts, 'stay' goals) inside
+  our high-level plan; neighbour tracking needed for it. Offline steps (scripts/sim/multi_pin/):
+- Step 1, model (pair_test4.py: fine LCS as in C3's rollouts, pusher tracks a 5 cm/s set-point, gravity comp.): no
+  pin-pin force before contact (gaps 30 / 16 / 5 mm: 0 N), contact carries B by A's travel minus the gap (30 -> 19 mm,
+  16 -> 33, 0 -> 48-51), in line and across. The pin-pair LCS is right. (3 broken test set-ups on the way: constant
+  2 N force, velocity override, missing pusher gravity compensation - not model errors.)
+- Step 2a, e2e single push (1345 push 1; single-object baseline: graspable after 9.3 s): --multi 1 with stay weight
+  0 / 20 / 200 x N 7 / 12: all worse (timeouts, neighbour stops, pin ends 40-45 mm from goal vs 30 at start), the
+  weight had NO effect. Found: the pusher contact is with the NEAREST object only (paper rule) -> lcs ee_contacts="all"
+  option (pusher pair per object, primary first) - still worse.
+- Root cause (plan_compare.py / admm_sweep.py, one C3 solve at the push start): ADMM violation single 1.2 vs multi
+  22-27 at 8 rounds; the multi plan has the pin moving BACKWARDS 4 mm and the untouched neighbour (16 mm away) moving
+  9 mm = phantom forces again. 16 / 32 / 64 rounds: the QP fails (cost inf); rho 1.2 at 16: viol 11, neighbour 14 mm.
+  Solve 83 ms single vs 180-1350 ms multi.
+- Not taken to Isaac (would only measure a broken solve). Next if pursued: why the multi-object QP goes infeasible
+  with more ADMM rounds (LCS scaling with the extra body, its ground contacts, rho schedule) - numerical work in
+  c3plus before any physics comparison. Meanwhile the robot keeps the single-object C3 + high-level plan.
+
 ### 2026-11-19 ~18:10 pinpush_1425: re-approach after the rescan broken by my 1241 guard (src-40132)
 - Scans 1 + 2 classical, hover end pose + background solve / plan worked (hover 4.5-6.9 s). Push 1 graspable 9.7 s;
   push 2 neighbour stop 16.1 s -> rescan -> replanned (whole-rest check: "rest now ends with 2 blocked, planned 0").
