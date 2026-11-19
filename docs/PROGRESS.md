@@ -25,6 +25,11 @@ Read this before starting work (and before re-investigating something "new").
   short but move pins far enough to free them. Repositions per push did not drop (~18). Phased (switch_frac 0.2)
   is no better than plain position cost on this task. n = 1 per scene, Isaac is non-deterministic ->
   repeat PDGc8 vs PDG running (`pin_learn_rep2`, ~3 h, ends ~05:00).
+- **Repeat (`pin_learn_rep2`, 04:50): holds, smaller margin.** PDGc8 8/11 (real 3/4), PDG 6/11 (real 2/4). Both runs
+  pooled: **PDGc8 17/22 vs PDG 11/22; real clusters 7/8 vs 5/8.** Per scene (successes of 2): PDGc8 better on 5 scenes
+  (0,1,4,6,7), worse on 1 (scene 2: PDGc8 0/2, PDG 1/2), equal on 5. PDG flips on 6/11 scenes between identical
+  runs, so single-run deltas of 1-2 scenes are noise. PDGc8 is consistently weak on push accuracy (reached 12/70)
+  and repositions (19/push); sim time slightly longer (630 vs 513 s median).
 - **Next:** real robot with `--declutter-cost --admm 8` (+ eval_workers 2) if rep2 holds; then the push accuracy /
   repositions (two-stage solve for the friction dead zone) and the heuristic ablations against PDGc8.
 
