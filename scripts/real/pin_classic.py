@@ -104,6 +104,11 @@ def detect_classic(cam, img, roi, tz, t=0.25):
     M, _ = pin_mask(V, Lpx, t)
     n_lab, lab, st, _ = cv2.connectedComponentsWithStats(M.astype(np.uint8), 8)
     kept, multi = [], 0
+    H, W = img.shape[:2]
+
+    def clipped(p):                                             # pin partly outside the image: the fit is unreliable
+        uv = np.vstack([cam.project(PD.box_corners(p, part, tz)) for part in (PD.HEAD, PD.SHANK)])
+        return bool((uv[:, 0] < 2).any() or (uv[:, 1] < 2).any() or (uv[:, 0] > W - 3).any() or (uv[:, 1] > H - 3).any())
     for i in range(1, n_lab):
         if st[i, cv2.CC_STAT_AREA] < 0.35 * A1:
             continue
@@ -113,11 +118,13 @@ def detect_classic(cam, img, roi, tz, t=0.25):
             continue
         if n == 1:
             p, iou, _ = PF.fit_mask(cam, C, off, tz, gray)
-            if p is not None and iou >= PF.FIT_IOU_MIN:
+            if p is not None and iou >= PF.FIT_IOU_MIN and not clipped(p):
                 kept.append(dict(pose=p, iou=iou))
         else:
             multi += 1
             for p in fit_multi(cam, C, off, tz, n, gray):
+                if clipped(p):
+                    continue
                 h, s = PD.render(cam, [p], tz, C.shape, off)
                 r = h | s
                 kept.append(dict(pose=p, iou=float((r & C).sum() / max((r | C).sum(), 1))))
@@ -156,11 +163,14 @@ def compare(d, t=0.25, sam_fit=True):
             t0 = time.perf_counter()
             k2, _ = PF.detect_view(cam, seg, tz)
             ts += time.perf_counter() - t0
+            sviews.append([k for k in k2 if inbox(k)])
     allf = PF.fuse(views)
     fused = [f for f in allf if f["n_views"] >= 2]
     singles = [f for f in allf if f["n_views"] < 2]
     ok = bool(fused) and len(singles) <= max(1, len(fused) // 4)
     R = [np.array(p["pose"]) for p in ref["pins"]]
+    if sviews:                                                  # reference = SAM re-fused with the same (robust) fusion
+        R = [np.array(f["pose"]) for f in PF.fuse(sviews) if f["n_views"] >= 2]
     used, pos, yaw, flips = set(), [], [], 0
     for f in fused:
         p = np.array(f["pose"])
@@ -177,7 +187,7 @@ def compare(d, t=0.25, sam_fit=True):
                 pos_max=float(np.max(pos)) if pos else np.nan, yaw_max=float(np.max(yaw)) if yaw else np.nan,
                 head_flips=int(flips), spread_med=float(np.median([f["spread_mm"] for f in fused])) if fused else np.nan,
                 views_med=float(np.median([f["n_views"] for f in fused])) if fused else 0,
-                multi_blobs=nmulti, t_cls=tc, t_samfit=ts)
+                multi_blobs=nmulti, t_cls=tc, t_samfit=ts, outliers=sum(f.get("outliers", 0) for f in fused))
 
 
 OUT = ""
@@ -205,7 +215,7 @@ def main():
         print(f"{name:32s} {r['n_sam']:3d} {r['n_cls']:3d} {r['matched']:5d} {r['extra']:5d} {r['singles']:7d} "
               f"{'Y' if r['ok'] else 'n':>2s} | {r['pos_med']:5.1f} / {r['pos_max']:4.1f}   {r['yaw_max']:6.1f}     "
               f"{r['head_flips']:3d} {r['spread_med']:6.1f} {r['views_med']:5.1f} {r['multi_blobs']:5d} | "
-              f"{r['t_cls']:6.1f}     {r['t_samfit']:6.1f}", flush=True)
+              f"{r['t_cls']:6.1f}     {r['t_samfit']:6.1f}  outliers {r['outliers']}", flush=True)
     if a.json:
         json.dump(rows, open(a.json, "w"), indent=1)
 

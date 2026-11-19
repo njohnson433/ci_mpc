@@ -19,6 +19,12 @@ Read this before starting work (and before re-investigating something "new").
 - Caveats: reference is SAM, not ground truth (both agree to ~1 mm, spread 1.3-2.4 mm); these scenes have at most
   touching PAIRS; 3+ pins in one blob or crossing pins untested (SAM's real advantage). Proposal: classical by default,
   SAM only for blobs with n >= 3, a low blob fit IoU, or a failed trust gate.
+- Orientation: the 7.2 deg max came from ONE view (1200 see_3_camera_2) where a pin was cut by the image edge -> fit
+  10 mm / 55 deg off, pulled the 8-view mean. Fixes: pin_classic skips fits whose silhouette leaves the image;
+  pin_fit.fuse (shared with the SAM path, live pipeline) drops members > 5 mm / > 12 deg (axis) from the cluster
+  median when >= 3 views. Rerun vs SAM re-fused the same way: **axis max 2.9 deg (was 7.2), pos max 1.7 mm**, still
+  11/11. The SAM side had the same kind of outlier (1200 pin 2: one view at 116 vs ~102 deg). Remaining 1-3 deg is
+  per-view noise: a pin is ~45 px long at 848x530, 1 px at the end ~1.3 deg.
 
 ### 2026-11-19 ~01:55 Isaac declutter batch: declutter cost + converged ADMM (PDGc8) wins, 9/11 vs 5/11 (src-40132)
 - `~/ci_mpc_runs/isaac_c3plus/pin_learn`, 11 scenes (0-6 synthetic, 7-10 = the real 1134/1200/1214/1254 clusters

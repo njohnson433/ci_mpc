@@ -27,6 +27,8 @@ sys.path.insert(0, HERE)
 import pin_detect_zed as PD  # noqa: E402
 
 FIT_IOU_MIN = 0.55          # a candidate below this is not one pin
+OUTLIER_POS = 0.005        # fuse: a view's detection > 5 mm or > 12 deg (axis) from the cluster median is dropped
+OUTLIER_DEG = 12.0
 OVERLAP_MAX = 0.15          # a kept pin may share at most this fraction of its silhouette with earlier ones
 
 
@@ -148,6 +150,17 @@ def fuse(views, r=0.012):
             clusters.append(dict(ref=np.array(p), members=[d], views={vi}))
     out = []
     for c in clusters:
+        if len(c["members"]) >= 3:                            # robust: drop members far from the cluster median
+            P0 = np.array([m["pose"] for m in c["members"]])
+            med = np.median(P0[:, :2], 0)
+            ax = 2 * P0[:, 2]                                 # axis (mod pi): doubled-angle median direction
+            amed = 0.5 * math.atan2(np.median(np.sin(ax)), np.median(np.cos(ax)))
+            dax = np.degrees(np.abs((P0[:, 2] - amed + math.pi / 2) % math.pi - math.pi / 2))
+            good = (np.linalg.norm(P0[:, :2] - med, axis=1) < OUTLIER_POS) & (dax < OUTLIER_DEG)
+            if good.sum() >= 2:
+                c["outliers"] = int((~good).sum())
+                c["members"] = [m for m, g in zip(c["members"], good) if g]
+                c["ref"] = np.array(max(c["members"], key=lambda m: m["iou"])["pose"])
         ref = c["ref"]
         w = np.array([m["iou"] for m in c["members"]])
         P = np.array([m["pose"] for m in c["members"]])
@@ -161,7 +174,8 @@ def fuse(views, r=0.012):
         xy = (w[:, None] * P[:, :2]).sum(0) / w.sum()
         spread = float(np.max(np.linalg.norm(P[:, :2] - xy, axis=1))) if len(P) > 1 else 0.0
         out.append(dict(pose=[float(xy[0]), float(xy[1]), float(yaw)], n_views=len(c["views"]),
-                        spread_mm=spread * 1e3, head_flips=int(flips), iou=float(w.mean())))
+                        spread_mm=spread * 1e3, head_flips=int(flips), iou=float(w.mean()),
+                        outliers=c.get("outliers", 0)))
     return out
 
 
