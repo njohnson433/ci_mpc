@@ -187,6 +187,8 @@ def parse_args():
                     "onto that pin: pinpush_1152) [m]; <= 0 = off")
     ap.add_argument("--push-plan", default="", help="declutter: execute the first step of this pin_plan.py plan (same pin "
                     "list as --pins-json) instead of planning here; no steps = nothing to do")
+    ap.add_argument("--loosen-tol", type=float, default=0.008, help="declutter plan: goal tolerance of a loosening step "
+                    "(it has no graspable stop) [m]")
     ap.add_argument("--keep-free", action="store_true", help="declutter: never pick a push that makes a graspable pin "
                     "ungraspable")
     ap.add_argument("--pin-hint", default="", help="--tracker pin: x,y[,yaw_deg] of the pin to track (e.g. from tool look / "
@@ -605,6 +607,13 @@ def main():
                     if pp_["steps"]:
                         st_ = pp_["steps"][0]
                         plan = DC.Push(st_["pin"], np.asarray(st_["target"], float), 0.0, st_["n_left"])
+                        if st_.get("kind") == "loosen":
+                            # a loosening step (plan_search) never makes its pin graspable: no graspable stop, the
+                            # push ends at its target within --loosen-tol (neighbour guard still on)
+                            zinfo["loosen"] = True
+                            over["cp"]["pos_tol"] = a.loosen_tol
+                            print(f"push_c3plus_real: loosening step: runs to its target (+-{a.loosen_tol * 1e3:.0f} mm)",
+                                  flush=True)
                         print(f"push_c3plus_real: plan step 1 of {len(pp_['steps'])}: pin #{st_['id']} (list index "
                               f"{st_['pin']}) "
                               f"({pp_['replanned']})", flush=True)
@@ -1294,7 +1303,7 @@ def main():
                                                   start_gap=dc_gap0, stop_buffer=a.stop_buffer,
                                                   guard=a.neighbour_guard if a.neighbour_guard > 0 else -1.0,
                                                   need=dc_need)
-                    if pstat == "graspable" and a.no_stop_graspable:
+                    if pstat == "graspable" and (a.no_stop_graspable or zinfo.get("loosen")):
                         pstat = None
                     if pstat is not None:
                         out["stop"] = dict(reason=pstat, gap_mm=float(1e3 * pgap), t=float(t - t_goal0))

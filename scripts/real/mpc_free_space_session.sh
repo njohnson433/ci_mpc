@@ -410,6 +410,12 @@ if [ "$PRESET" = c3push ] || [ "$PRESET" = pinpush ]; then
       CLR=(); [ "${PIN_SCAN:-1}" = 1 ] || CLR=(--clear-pose 0.31,0.0,0.30)
       python3 -u "$HERE/push_c3plus_real.py" --out "$D/push_$i" "${PIN_DEFAULTS[@]}" --zed-fresh 15 \
         "${CLR[@]}" "${ROI_ARGS[@]}" "${SRC_ARGS[@]}" "$@" 2>&1 | tee -i -a "$LOG/c3push.out"
+      # the runner sometimes does not see /joint_states within 20 s at start (DDS discovery; pinpush_1321 push 3, 1313):
+      # it exits before any motion -> retry the same push once
+      if [ ! -f "$D/push_$i/summary.json" ] && tail -3 "$LOG/c3push.out" | grep -q "no /joint_states" && [ "${JS_RETRY:-0}" = 0 ]; then
+        JS_RETRY=1; echo "=== push $i: no /joint_states at start (nothing moved) -> retrying once"; i=$((i - 1)); sleep 3; continue
+      fi
+      JS_RETRY=0
       RES=$(python3 - "$D/push_$i/summary.json" <<'PYEOF'
 import json, sys
 try:

@@ -62,13 +62,58 @@ def step_valid(P, st, g, tool_r):
     return True, ""
 
 
+def rest_valid(P, rest, g, tool_r, final_left):
+    """search plans (2026-11-19): intermediate steps need not free a pin, so the check is: every remaining step still
+    legal on the simulated list (target no closer than 2 mm to a pin unless it already was, tool access, path clear)
+    and the plan still ends with no more blocked pins than it was planned for."""
+    Q = [np.asarray(p, float) for p in P]
+    for k, st in enumerate(rest):
+        i, t = st["pin"], np.asarray(st["target"], float)
+        if i >= len(Q):
+            return False, "pin missing"
+        gap0 = DC.min_pin_dist(i, Q)
+        new = Q[:i] + [t] + Q[i + 1:]
+        if DC.min_pin_dist(i, new) < min(0.002, gap0 - 0.0005):
+            return False, f"step {k + 1} (pin #{st['id']}): target overlaps"
+        if not DC.access_ok(Q[i], t, Q, i, tool_r=tool_r):
+            return False, f"step {k + 1} (pin #{st['id']}): no tool access"
+        if not DC.path_clear(i, Q[i], t, Q):
+            return False, f"step {k + 1} (pin #{st['id']}): path blocked"
+        Q = new
+    left = len(Q) - sum(DC.graspable(Q, g))
+    if left > final_left:
+        return False, f"the rest now ends with {left} blocked pins (planned {final_left})"
+    return True, ""
+
+
+def step_kind(P, st, g):
+    """'free': the step makes its pin graspable or frees another (the push stops once that holds); 'loosen': it only
+    opens gaps (the push runs to its target, --loosen-tol)."""
+    i, t = st["pin"], np.asarray(st["target"], float)
+    new = P[:i] + [t] + P[i + 1:]
+    if DC.is_graspable(i, new, g) or DC.freed_by(P[i], t, [q for j, q in enumerate(P) if j != i], g):
+        return "free"
+    return "loosen"
+
+
 def plan_sequence(P, ids, g, a, max_steps=12):
+    if a.planner == "search":
+        st_, cost, info = DC.plan_search(P, g, reach=((REGION[0], REGION[1]), (REGION[2], REGION[3])), tool_r=a.tool_r,
+                                        w_sep=a.search_w_sep, depth=a.search_depth, time_budget=a.search_budget)
+        Q, steps = [np.array(p) for p in P], []
+        for s_ in st_:
+            d = dict(pin=int(s_.pin), id=int(ids[s_.pin]), target=[float(v) for v in s_.target], n_left=int(s_.n_left))
+            d["kind"] = step_kind(Q, d, g)
+            steps.append(d)
+            Q[s_.pin] = np.asarray(s_.target, float)
+        return steps, all(DC.graspable(Q, g))
     Q, steps = [np.array(p) for p in P], []
     for _ in range(max_steps):
         pl = plan_next(Q, g, REGION, a.tool_r, a.near_miss, a.w_sep, a.sep_cap)
         if pl is None:
             break
-        steps.append(dict(pin=int(pl.pin), id=int(ids[pl.pin]), target=[float(v) for v in pl.target], n_left=int(pl.n_left)))
+        steps.append(dict(pin=int(pl.pin), id=int(ids[pl.pin]), target=[float(v) for v in pl.target], n_left=int(pl.n_left),
+                          kind="free"))
         Q[pl.pin] = np.asarray(pl.target, float)
     return steps, all(DC.graspable(Q, g))
 
@@ -181,6 +226,11 @@ def main():
     ap.add_argument("--w-sep", type=float, default=1.0)
     ap.add_argument("--sep-cap", type=float, default=0.03)
     ap.add_argument("--tool-r", type=float, default=0.0031)
+    ap.add_argument("--planner", choices=["search", "greedy"], default="greedy", help="search = declutter.plan_search "
+                    "(push sequences, total cost; steps may only loosen a core), greedy = one-move rule (plan_push)")
+    ap.add_argument("--search-w-sep", type=float, default=0.1)
+    ap.add_argument("--search-depth", type=int, default=8)
+    ap.add_argument("--search-budget", type=float, default=90.0, help="[s] planning time limit")
     a = ap.parse_args()
     pj = json.load(open(a.pins))
     P = [np.asarray(p["pose"], float) for p in pj["pins"]]
@@ -207,7 +257,12 @@ def main():
             # map the remaining steps onto the current list by pin number
             idx = {pid: i for i, pid in enumerate(ids)}
             rest = [dict(s, pin=idx[s["id"]]) for s in rest if s["id"] in idx]
-            ok, why_ = step_valid(P, rest[0], g, a.tool_r) if rest else (False, "no steps left")
+            if not rest:
+                ok, why_ = False, "no steps left"
+            elif prev.get("planner") == "search":
+                ok, why_ = rest_valid(P, rest, g, a.tool_r, prev.get("final_left", 0))
+            else:
+                ok, why_ = step_valid(P, rest[0], g, a.tool_r)
             if ok:
                 steps, why = rest, f"kept the plan ({len(rest)} steps left)"
             else:
@@ -217,12 +272,17 @@ def main():
     if steps is None:
         steps, fin = plan_sequence(P, ids, g, a)
     gr = DC.graspable(P, g)
-    out = dict(pins=[p.tolist() for p in P], ids=ids, steps=steps, graspable=gr,
+    Qf = list(P)
+    for st in steps:
+        Qf[st["pin"]] = np.asarray(st["target"], float)
+    final_left = len(P) - sum(DC.graspable(Qf, g)) if steps else len(P) - sum(gr)
+    out = dict(pins=[p.tolist() for p in P], ids=ids, steps=steps, graspable=gr, planner=a.planner, final_left=final_left,
                clearance_mm=[float(1e3 * DC.grasp_clearance(i, P, g)[0]) for i in range(len(P))], replanned=why,
                source=a.pins, plan_s=time.time() - t0)
     json.dump(out, open(a.out, "w"), indent=1)
     print(f"pin_plan: {sum(gr)}/{len(P)} graspable; {why}; {len(steps)} pushes planned: " +
-          ", ".join(f"#{s['id']}" for s in steps) + f" ({time.time() - t0:.1f} s) -> {a.out}", flush=True)
+          ", ".join(f"#{s['id']}{'' if s.get('kind', 'free') == 'free' else '(loosen)'}" for s in steps) +
+          f" -> {final_left} blocked at the end ({time.time() - t0:.1f} s) -> {a.out}", flush=True)
     if a.img:
         render(P, ids, steps, g, a.img, a.title or os.path.basename(os.path.dirname(a.out)), a.zed_dir)
     return 0
