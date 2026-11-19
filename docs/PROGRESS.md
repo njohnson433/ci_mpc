@@ -5,6 +5,20 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-19 ~16:30 pinpush_1321: why only 2 pushes were planned (src-40132)
+- Scan 1: 8 pins, 2/8 graspable; pin_plan planned only #7, #4. With both pushes landing as planned, 4 pins stay blocked
+  (#1 / #3 / #6 touching: clearance 0; #5 7.9 mm) and plan_push finds NO valid single push: every candidate (24 dirs
+  x 3-10 cm x 3 yaws per pin) fails - target overlaps a pin 713, no tool access 304, not graspable at target 86, path
+  blocked 49. plan_push only accepts pushes that make the pushed pin graspable (or free another) in one go, with a free
+  25 mm strip behind the pin: a dense core has none. The run would replan on the real state after #4.
+- The rescan after push 2 was the neighbour guard (pin #4 within 0.6 mm of another pin: contact or track swap), not
+  the plan length.
+- Fix: the loop reported "DECLUTTER DONE: every pin graspable" whenever the planner returned nothing, also with pins
+  still blocked. Now: summary n_graspable / n_pins; "stuck" -> confirm scan -> "DECLUTTER STOPPED: no valid push
+  left, k/n graspable".
+- Open: "loosening" pushes for dense cores (a push that only increases the gaps, pushed pin not yet graspable),
+  to be tested planner-only on the held-out clusters before the robot.
+
 ### 2026-11-19 ~16:10 replay: video playback fixed, wrist Gemini videos added (src-40132)
 - User: "the ZED video is not playing". Cause: while playing, every frame re-seeked the video when it was > 0.3 s off
   the page clock; a seek takes longer, so the video kept seeking and never played. Now the playing video IS the clock

@@ -627,7 +627,8 @@ def main():
                     n_ok = sum(DC.graspable(zp, g_))
                     print(f"push_c3plus_real: auto: nothing to push ({n_ok}/{len(zp)} pins graspable; rejections {why})",
                           flush=True)
-                    json.dump(dict(args=vars(a), **zinfo, results=[], aborted=None, nothing_to_do=True),
+                    json.dump(dict(args=vars(a), **zinfo, results=[], aborted=None, nothing_to_do=True,
+                                   n_graspable=int(n_ok), n_pins=len(zp), why_none=why),
                               open(os.path.join(a.out, "summary.json"), "w"), indent=1, default=float)
                     return 0
                 pick = zp[plan.pin]

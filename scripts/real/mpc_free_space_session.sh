@@ -417,7 +417,8 @@ try:
 except Exception:
     print("error none"); sys.exit()
 if s.get("nothing_to_do"):
-    print("done none"); sys.exit()
+    print("done none" if s.get("n_graspable", 0) >= s.get("n_pins", 0) else
+          f"stuck none {s.get('n_graspable')}/{s.get('n_pins')}"); sys.exit()
 P = s.get("zed_pins") or []
 roi = "none"
 if P:
@@ -428,6 +429,13 @@ print(("aborted" if s.get("aborted") else "reached" if r and r[0].get("success")
 PYEOF
 )
       STATE=${RES%% *}; R=${RES#* }
+      if [ "$STATE" = stuck ]; then            # no valid push although pins are blocked: confirm with a scan, then stop
+        NG=${R#* }; R=none; i=$((i - 1))
+        if [ "${PIN_SCAN:-1}" = 1 ] && [ $NEED_SCAN = 0 ]; then
+          echo "=== planner: no valid push on the TRACKED list ($NG graspable) -> confirming with a scan"; NEED_SCAN=1; continue
+        fi
+        echo "=== DECLUTTER STOPPED: no valid push left, $NG pins graspable after $i pushes ($NSCAN scans)"; break
+      fi
       [ "$STATE" != done ] && PLAN_DONE=1      # the plan's first step was executed (or tried): drop it at the next plan
       echo "=== push $i: $STATE"
       [ "$R" != none ] && ROI_ARGS=(--zed-roi "$R")
