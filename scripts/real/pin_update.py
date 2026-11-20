@@ -101,6 +101,29 @@ def check_done(a):
     sys.exit(1 if need else 0)
 
 
+def check_robust(a):
+    """Final 'all graspable' decision under the pins' uncertainty (2026-11-20, e2e 1106 seed 1: the confirming scan said
+    all graspable while one pin was truly blocked - scan noise ~1 mm right at the 12 mm limit): P(pin graspable) per
+    pin with every pin drawn within its sigma; exit 1 if any pin is below --p-done (the loop then plans with a margin of
+    margin + z sigma so the borderline pins get one more push)."""
+    pj = json.load(open(a.pins))
+    P = [np.asarray(p["pose"], float) for p in pj["pins"]]
+    sig = np.array([sigma_of(p) for p in pj["pins"]]) * 1e-3
+    g = DC.Gripper(margin=a.grasp_margin)
+    rng = np.random.default_rng(0)
+    ok = np.zeros(len(P))
+    for _ in range(a.n):
+        Q = [p + np.r_[rng.normal(0, sig[k], 2), rng.normal(0, sig[k] / HALF_LEN)] for k, p in enumerate(P)]
+        ok += np.array(DC.graspable(Q, g))
+    ok /= a.n
+    clr = [DC.grasp_clearance(i, P, g)[0] for i in range(len(P))]
+    weak = [i for i in range(len(P)) if ok[i] < a.p_done]
+    print("pin_update: final check, P(graspable) per pin: " + ", ".join(
+        f"{i}: {ok[i]:.2f} ({1e3 * clr[i]:.1f} mm)" if np.isfinite(clr[i]) else f"{i}: {ok[i]:.2f}" for i in range(len(P)))
+        + (f" -> pins {weak} below {a.p_done}: one more push each" if weak else " -> robust"), flush=True)
+    sys.exit(1 if weak else 0)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--pins", required=True)
@@ -114,7 +137,12 @@ def main():
     ap.add_argument("--max-risk", type=float, default=0.25, help="re-scan when a scan would change a decision (one pin's "
                     "graspable flag or the next step's validity) with probability more than this")
     ap.add_argument("--n", type=int, default=64)
+    ap.add_argument("--check-robust", action="store_true", help="final check: every pin graspable with p >= --p-done")
+    ap.add_argument("--p-done", type=float, default=0.9)
     a = ap.parse_args()
+    if a.check_robust:
+        a.n = max(a.n, 200)
+        return check_robust(a)
     if a.check_done:
         return check_done(a)
     hard = []

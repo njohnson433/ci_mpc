@@ -17,7 +17,7 @@ declutter_loop() {
     # trusted list (scan); after a push the next step is re-checked on the updated (tracked) list and the rest is only
     # re-planned when that step is no longer valid. plan.png (scan / push dirs) and final_graspable.png show what the
     # planner believes; the last one is written whenever the loop ends.
-    ROI_ARGS=(); FAILS=0; i=0; NEED_SCAN=1; NSCAN=0; PJ=""; PLAN=""; LAST_AFTER=""; PLAN_DONE=0
+    GM_ARGS=(); STRICT_DONE=""; ROI_ARGS=(); FAILS=0; i=0; NEED_SCAN=1; NSCAN=0; PJ=""; PLAN=""; LAST_AFTER=""; PLAN_DONE=0
     PLAN_ARGS=(${PLANNER:+--planner "$PLANNER"} --tool-r "$(python3 -c "import yaml; print(yaml.safe_load(open('$(echo " $* " | grep -oE -- " --tool [^ ]+" | awk '{print $2}')'))['radius'])" 2>/dev/null || echo 0.0031)")
     pin_plan() {   # pins.json, out plan.json, title, extra args
       [ "${PIN_PLAN:-1}" = 1 ] || return 0
@@ -69,7 +69,7 @@ declutter_loop() {
       # see the table); the next push starts from the lifted end pose, a scan goes home itself (user, pinpush_1254)
       CLR=(); [ "${PIN_SCAN:-1}" = 1 ] || CLR=(--clear-pose 0.31,0.0,0.30)
       "${PUSH_CMD[@]}" --out "$D/push_$i" "${PIN_DEFAULTS[@]}" --zed-fresh 15 \
-        "${CLR[@]}" "${ROI_ARGS[@]}" "${SRC_ARGS[@]}" "$@" 2>&1 | tee -i -a "$LOG/c3push.out"
+        "${CLR[@]}" "${ROI_ARGS[@]}" "${SRC_ARGS[@]}" "$@" "${GM_ARGS[@]}" 2>&1 | tee -i -a "$LOG/c3push.out"
       # the runner sometimes does not see /joint_states within 20 s at start (DDS discovery; pinpush_1321 push 3, 1313):
       # it exits before any motion -> retry the same push once
       if [ ! -f "$D/push_$i/summary.json" ] && tail -3 "$LOG/c3push.out" | grep -q "no /joint_states" && [ "${JS_RETRY:-0}" = 0 ]; then
@@ -113,6 +113,17 @@ PYEOF
           # ending decisions always on a scan (e2e rescan_ab, 2026-11-20: trusting the tracked list for "done" ended 2
           # of 12 runs with a pin truly blocked); mid-run rescans are uncertainty-based (pin_update.py)
           echo "=== planner: all graspable on the TRACKED list -> confirming with a scan"; NEED_SCAN=1; continue
+        fi
+        # final check under the scan's uncertainty (2026-11-20): a pin right at the 12 mm limit can be blocked in truth
+        # (e2e 1106 seed 1) -> once, plan on with margin + 1.3 sigma_scan so the borderline pins get one more push
+        if [ "${PIN_SCAN:-1}" = 1 ] && [ -z "${STRICT_DONE:-}" ] && [ -n "$PJ" ]; then
+          python3 -u "$HERE/pin_update.py" --check-robust --pins "$PJ" 2>&1 | tee -i -a "$LOG/c3push.out"
+          if [ "${PIPESTATUS[0]}" != 0 ]; then
+            STRICT_DONE=1; GM_ARGS=(--grasp-margin "${STRICT_MARGIN:-0.0133}"); PLAN_ARGS+=("${GM_ARGS[@]}")
+            echo "=== final check: borderline pins -> planning on with grasp margin ${STRICT_MARGIN:-0.0133}"
+            pin_plan "$PJ" "$D/plan_strict.json" "$(basename "$D") strict margin" && PLAN="$D/plan_strict.json"; NEED_SCAN=0
+            continue
+          fi
         fi
         echo "=== DECLUTTER DONE: every pin graspable after $i pushes ($NSCAN scans)"; break
       fi

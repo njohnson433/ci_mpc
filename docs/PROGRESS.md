@@ -5,6 +5,23 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-20 ~13:30 pinpush_1106 (9/9 graspable, 4 pushes, 3 scans) -> head-face start, yaw streaming, robust final check (src-40132)
+- 1106: 1 mid-run rescan (pusher -3.2 mm into pin 1), start + end scans. Final list: centres 48-77 mm apart, clearances
+  #3 12.0 / #4 12.9 / #1 13.0 mm (borderline). Grasp overlay on the ZED still: scratchpad grasp_overlay_1106_zoom.png.
+- Push 2: tip 13 s at pin frame (-28, +6) mm = 5 mm past the shank end, flat 8.4 mm, no contact (guards off -> not the
+  guard): start on the shank side while C3+ touches the head only. Fix: --start-head 0.025 (start behind the head face
+  opposing the push; start_clear + approach line clear of other pins by r + 2 mm). Fake (1106 push 2): old start timed
+  out, pin unmoved; head start reached 5 mm in 44.6 s (first pin motion after 26 s: C3+ still slow to commit).
+- Push 1: tip overlapped pin 1 for 0.5 s in C3 mode (C3+ drove it to the shank side; src-f1: planned path cleared by
+  > 15 mm) -> neighbours inside C3+ still open.
+- 12 x controller "no MPC command > 50 ms": the hand-yaw choice (~60 ms) blocked the stream -> hold set-point streamed
+  during the choice (7e62f25).
+- src-f1 planner A/B (14 runs): base 106/107; w_sep 0.3 / no-vacated / tool-path options all lower -> stay off. Its
+  one miss: 1106 seed 1 confirming scan said all graspable, truth one blocked (scan noise at the 12 mm limit).
+- Robust final check (pin_update.py --check-robust, declutter_loop.sh): P(graspable) per pin under its sigma (MC 200);
+  any pin < 0.9 -> once, plan on with grasp margin 13.3 mm (12 + 1.3 sigma_scan). e2e 14 runs: **107/107, 14/14**,
+  149 pushes, 54 scans, strict mode used in 4 runs (1106 s1: pins at 12.1-13.1 mm, p 0.56-0.68 -> pushed).
+
 ### 2026-11-20 ~12:30 planner robustness options A/B: all three lose or tie -> stay OFF (src-f1)
 - Trigger (user): pinpush_1106 scan_1 greedy plan #0 -> #8 -> #7 -> #4 -> #5, #0 and #5 paths cross. Mechanism: #5's
   7 cm push into the hole #0 vacates wins on the separation reward (w_sep 1.0: -108 vs +47 for a valid 5 cm push; at
