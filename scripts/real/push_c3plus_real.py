@@ -170,6 +170,13 @@ def parse_args():
                     "than this are pushed only after every clearly blocked pin [m]")
     ap.add_argument("--grasp-margin", type=float, default=0.012, help="declutter: free space required around the "
                     "finger footprints for a pin to count as graspable [m] (perception error margin)")
+    ap.add_argument("--sp-guards", choices=["auto", "on", "off"], default="auto", help="set-point editing guards (never "
+                    "descend onto the box, descend-first, pin keep-out, height-first): auto = off for --object pin (user "
+                    "2026-11-20: too many heuristics; pinpush_1016 descend-first held C3+ back 100-700 times per push), on "
+                    "for boxes. The safety aborts (force, table, lag, joint limit, watchdog) are not affected")
+    ap.add_argument("--flat-push", choices=["auto", "on", "off"], default="auto", help="hold the tip at z_push while C3+ "
+                    "is in contact mode (planar pushing; lift / descend only in C3+'s reposition path, which lands at "
+                    "sample points that clear every pin outline): auto = on for --object pin")
     ap.add_argument("--no-descend-first", action="store_true", help="pin mode: turn off the descend-first guard (tip above "
                     "the pin top never moves over the target pin's outline + r + 2 mm)")
     ap.add_argument("--no-pin-keepout", action="store_true", help="pin mode: do NOT treat the other (scanned / ZED) "
@@ -304,6 +311,12 @@ def _descendants(pid):
 
 def main():
     a = parse_args()
+    if a.sp_guards == "auto":
+        a.sp_guards = "off" if a.object == "pin" else "on"
+    if a.flat_push == "auto":
+        a.flat_push = "on" if a.object == "pin" else "off"
+    if a.sp_guards == "off":
+        a.no_descend_first, a.no_pin_keepout, a.z_first = True, True, 0.0
     if a.hand_yaw == "auto":
         a.hand_yaw = "cost" if a.tool else "face"
     FIXED_K, FIXED_D = [0.0] * 6, [0.0] * 6
@@ -862,12 +875,14 @@ def main():
     # ---- set-point stream with clipping, rate limit, model-frame mapping; watchdog
     s = {"sp": p_now.copy(), "t_pub": time.monotonic(), "lag_t": None, "watch": False, "aborting": False, "keepout": 0}
     outer["s"] = s
-    keep_polys, keep_tgt = [], None
+    keep_polys, keep_tgt, other_polys = [], None, []
     if a.object == "pin":
         from ci_mpc_planner import declutter as DC_
         keep_tgt = DC_.pin_polys
-        if not a.no_pin_keepout and zinfo.get("others"):
-            keep_polys = [poly for o_ in zinfo["others"] for poly in DC_.pin_polys(o_)]
+        if zinfo.get("others"):           # the other pins' outlines: planning checks (start pose) always
+            other_polys = [poly for o_ in zinfo["others"] for poly in DC_.pin_polys(o_)]
+        if not a.no_pin_keepout:          # ... and the set-point keep-out only with --sp-guards on
+            keep_polys = other_polys
 
     def _poly_gap(pt, P):
         """distance from point pt (xy) to convex polygon P (4 x 2); 0 inside."""
@@ -952,7 +967,7 @@ def main():
         # dilated footprint and it stopped ~4 mm short of the 10 mm pin forever (0/3 fake pushes, pin never touched).
         # Boxes: unchanged (real-robot tested).
         above_ok = a.object != "pin" or s["sp"][2] - a.ee_radius > table_z + H
-        if tgt[2] < s["sp"][2] - 1e-4 and s.get("box") is not None and above_ok:
+        if tgt[2] < s["sp"][2] - 1e-4 and s.get("box") is not None and above_ok and a.sp_guards == "on":
             bxy_, byaw_ = s["box"]
             c_, sn_ = np.cos(byaw_), np.sin(byaw_)
             d_ = s["sp"][:2] - bxy_
@@ -1200,7 +1215,7 @@ def main():
                 a.start_z = 0.03
 
         def start_clear(xy):
-            return not keep_polys or min(_poly_gap(np.asarray(xy), P_) for P_ in keep_polys) > 0.015
+            return not other_polys or min(_poly_gap(np.asarray(xy), P_) for P_ in other_polys) > 0.015
         if a.start_side == "push" and goals and np.linalg.norm(goals[0][0] - box_xy) > 0.01:
             # behind the box relative to the goal; closer (down to 5 cm) or turned (up to 90 deg) until the start pose is in
             # the workspace and reach (c3push_1314: cube at y -0.255, the 12 cm start at -0.374 was outside -> base side)
@@ -1250,6 +1265,10 @@ def main():
         p_, *_ = ee()
         move_to(np.r_[p_[:2], max(p_[2], start[2])], R_yaw(psi))
         move_to(start, R_yaw(psi))
+        if a.flat_push == "on" and start[2] > table_z + z_push + 0.001:
+            # planned vertical descent at the start point (clear of every pin: start_clear) instead of the descend-first
+            # guard: C3+ then starts at push height and only moves in x, y
+            move_to(np.r_[start[:2], table_z + z_push], R_yaw(psi), speed=0.03)
         p_, *_ = ee()
         print(f"push_c3plus_real: at start {np.round(p_, 4).tolist()} (target {np.round(start, 4).tolist()}), hand yaw "
               f"{np.degrees(psi):.0f} deg", flush=True)
@@ -1268,20 +1287,20 @@ def main():
 
         # ---- planner (solver in a spawned process, as in Isaac)
         cfg = dict(object=a.object, mass=a.mass, mu_ee=a.mu_ee, mu_ground=a.mu_ground, ee_radius=a.ee_radius, N=a.N,
-                   admm=a.admm, samples=a.samples, seed=a.seed, g_scale=a.g_scale, over=over, aware=bool(keep_polys),
+                   admm=a.admm, samples=a.samples, seed=a.seed, g_scale=a.g_scale, over=over, aware=bool(other_polys),
                    route=False, route_mode="pose", multi=0, table_z=table_z, obs_r_min=0.004)
         # the other pins (static, from the scan / ZED) as planner obstacles: sampler rejects touch-downs on them, the LCS
         # sees them as fixed discs
-        if keep_polys and not any(v.startswith("cp.obstacle_clearance") for v in a.set):
+        if other_polys and not any(v.startswith("cp.obstacle_clearance") for v in a.set):
             over["cp"]["obstacle_clearance"] = 0.004     # 12 mm (+ disc inflation) blocked every side in a cluster
         if a.object == "pin" and not any(v.startswith("cp.sample_parts") for v in a.set):
             over["cp"]["sample_parts"] = (0,)            # touch-downs on the square head only (pinpush_1134 analysis)
-        if keep_polys and not any(v.startswith("pp.n_obstacle") for v in a.set):
+        if other_polys and not any(v.startswith("pp.n_obstacle") for v in a.set):
             # neighbours only as a sampler keep-out (+ the set-point guard), NOT as fixed walls in the LCS: fake robot on
             # the pinpush_1114 scan, pin 1: LCS walls -> TIMEOUT (27-34 repositions), sampler-only -> reached 23 s, 5 repos
             over["pp"]["n_obstacle"] = 0
         clutter = [dict(kind="pin", pos=[o_[0], o_[1], 0.0], quat_wxyz=[math.cos(o_[2] / 2), 0.0, 0.0, math.sin(o_[2] / 2)])
-                   for o_ in zinfo.get("others", [])] if keep_polys else None
+                   for o_ in zinfo.get("others", [])] if other_polys else None
         pool = cf.ProcessPoolExecutor(max_workers=1, mp_context=mp.get_context("spawn"), initializer=w_init,
                                       initargs=(cfg,))
         # the probe has been subscribed since start (a new PerceptionSource has no tracks yet: track age inf -> abort)
@@ -1461,6 +1480,11 @@ def main():
                 if psi_pending is not None and x[IPE][2] > z_push + a.yaw_air:
                     psi, psi_pending = psi_pending, None
                 mc = {"c3": 0, "repos": 1}.get(cmd["mode"], -1)
+                if a.flat_push == "on" and cmd["mode"] == "c3" and not held:
+                    # planar pushing: C3+'s contact plan in x, y; the tip stays at push height (its plan's z bobbed
+                    # 4-25 mm and fought the descend-first guard, pinpush_1016 push 1: 15 s next to the pin)
+                    p = np.r_[np.asarray(p, float)[:2], z_push]
+                    v = np.r_[np.asarray(v, float)[:2], 0.0]
                 publish(np.asarray(p) + [0, 0, table_z], v, R_yaw(psi), cmd["mode"] == "hold", mc)
                 next_pub = max(next_pub + 1.0 / a.cmd_rate, t)
                 if t >= next_tj:

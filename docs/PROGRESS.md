@@ -5,6 +5,30 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-20 ~12:30 pinpush_1016 analysis -> uncertainty rescans, inner-pin cost + W_LEFT fix, set-point guards off (src-40132)
+- pinpush_1016 (7/7 graspable, 8 pushes, 7 scans): 4 mid-run rescans, only 2 found a real change (pin moved 6.5 mm after
+  a -3.1 mm pusher contact; pushed pin's track 9 mm / 39 deg off after ending against a neighbour); 2 found every pin
+  within 1-1.3 mm. Tracked end pose vs rescan: 3.5 / 1.0 / 0.2 / 1.7 / 4.0 / 2.1 mm (RMS 2.2), 9.1 when touching.
+- Push 1: tip 3-9 mm past the shank end for 15 s, no contact; the descend-first guard held C3+ back 546 times
+  (98-679 per push in the run). Push 3/4: the planner pushed the CENTRE pin 10 cm through the pile, failed twice.
+  Cameras: both stream fine, agree 1.3 mm median when both see the pin; 4 of 8 pushes tracked by one camera only.
+- Rescans (pin_update.py): per-pin sigma (scan max(1, spread/2); tracked 2.2; touching / neighbour stop 6; stale 6;
+  contact within 2 mm: sqrt(s^2 + (1 + penetration)^2)); Monte Carlo: rescan if a scan would change one pin's graspable
+  flag or the next step's validity with p > 0.25 more than with fresh-scan sigmas. Ending decisions (done / stuck)
+  always on a scan (trusting the tracked list for "done" ended 2 of 12 e2e runs with a pin blocked).
+  e2e (line executor, 12 scenes): old rules 85/89, 95 scans; new 83/89, 47 scans (-51 %).
+- Planner (declutter.py): W_LEFT 1000 (bug: at 100 per pin "do nothing" 400 beat a 4-push plan freeing all 4 pins,
+  635, planner stopped with pins blocked) + inner-pin cost W_IN 120 * (1 - r_i / r_max) on every push (user: high
+  cost on pushing inner pins first, soft). e2e: best 83/89 | outin hard order 85/89 (v1 with own checks 60/89) |
+  best + inner cost (W_LEFT 100) 78/89 | best + W_LEFT 85/89 (11/12) | **best + W_LEFT + inner 89/89 (12/12)**.
+  1016 scan_2: centre pin first 10 cm -> #4, #5, then the centre pin last 3 cm. Default planner = best.
+- Runner: --sp-guards auto = off for pins (no "never descend onto the box", descend-first, pin keep-out, height-first
+  set-point edits; safety aborts unchanged); --flat-push auto = on for pins (tip held at z_push in C3+ contact mode,
+  planned vertical descent at the start pose); the other pins' outlines stay in the C3+ sampler + start check.
+  Fake robot (1016 push 1): guard holds 119 -> 0, pin moved 18 vs 17 mm, both timed out (no regression). Not on the robot.
+- src-f1 (other session) replay: the pin's graspable shortfall stays flat in the opening C3 phase and drops to 0 within
+  1-4 s after the first reposition (4/4) -> test the guard removal before any progress-rule change.
+
 ### 2026-11-20 ~11:15 C3+ progress on the graspable shortfall (cp.progress_metric "task"); replay: opening C3 phase does nothing
 - `cp.progress_metric = "task"`: the progress rule runs on `SamplingC3.progress_fn(x)` (metres, cleared by reset_goal;
   none -> goal distance). `push_c3plus.grasp_shortfall_fn` / worker `w_set_progress(spec)`: shortfall = max(margin +
