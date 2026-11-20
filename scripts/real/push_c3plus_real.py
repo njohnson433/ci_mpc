@@ -211,6 +211,8 @@ def parse_args():
                     "(out of the ZED view for the next detection; the pinpush loop passes the home position)")
     ap.add_argument("--max-pin-offset", type=float, default=0.015, help="--object pin: abort before contact when the wrist "
                     "track is farther than this from the chosen (ZED) pin [m] (pinpush_1646: wrong pin, 42 mm)")
+    ap.add_argument("--look-back", type=float, default=0.03, help="--object pin: the look pose this far behind the pin "
+                    "(opposite the push), then beside it if no track; 0 = straight over it (shaft can hide it) [m]")
     ap.add_argument("--look-z", type=float, default=0.06, help="--object pin: before tracking, the pusher goes this high "
                     "[m] above the table over the pin so both wrist cameras see it (tool session look / pinscan: 5-6 cm "
                     "worked); 0 = track from the current pose")
@@ -1091,12 +1093,20 @@ def main():
         if look:
             # pin (2026-11-17, any position): over the pin (ZED / hint) so both wrist cameras see it, then the tracker
             hxy = np.array([float(v) for v in a.pin_hint.split(",")[:2]])
-            p_look = np.r_[hxy, table_z + a.look_z]
+            # NOT straight over the pin (pinpush_0944 push 2: the shaft covered the pin in BOTH wrist views, the tool
+            # mask hid it, no track in 30 s): --look-back behind it (opposite the push = the start side), then
+            # --look-back to the side if that fails
+            tg_ = (zinfo.get("declutter") or {}).get("target")
+            d_ = (np.asarray(tg_[:2], float) - hxy) if tg_ is not None else np.zeros(2)
+            d_ = d_ / np.linalg.norm(d_) if np.linalg.norm(d_) > 1e-6 else np.array([1.0, 0.0])
+            looks = [hxy - a.look_back * d_, hxy + a.look_back * np.r_[-d_[1], d_[0]]] if a.look_back > 0 else [hxy]
+            p_look = np.r_[looks[0], table_z + a.look_z]
             s["box"] = (hxy, 0.0)
             p_, *_ = ee()
             move_to(np.r_[p_[:2], max(p_[2], p_look[2])], R_yaw(psi0))
             move_to(p_look, R_yaw(psi0))
-            print(f"push_c3plus_real: look pose over the pin {np.round(p_look, 3).tolist()}", flush=True)
+            print(f"push_c3plus_real: look pose {a.look_back * 1e3:.0f} mm behind the pin {np.round(p_look, 3).tolist()}",
+                  flush=True)
             # keep streaming the look pose while acquire() waits for the track (the watchdog needs fresh set-points)
             t_acq = time.monotonic()
             _orig_spin = spin
@@ -1112,6 +1122,11 @@ def main():
                     time.sleep(0.004)
             spin_box["fn"] = spin_hold
             rc_ = acquire()
+            if rc_ == 3 and len(looks) > 1:
+                p_look = np.r_[looks[1], table_z + a.look_z]
+                move_to(p_look, R_yaw(psi0))
+                print(f"push_c3plus_real: no track -> look pose beside the pin {np.round(p_look, 3).tolist()}", flush=True)
+                rc_ = acquire()
             spin_box["fn"] = _orig_spin
             if rc_ == 0:                       # --mode perceive: done
                 lift_and_hold("end")
