@@ -228,6 +228,8 @@ def parse_args():
                     "the pad to the contacted face (flat pad); auto = cost with --tool, else face")
     ap.add_argument("--joint-margin", type=float, default=0.12, help="watchdog: abort (lift) when a joint gets this close "
                     "to its FR3 position limit [rad] (pinpush_0950: joint 7 past its limit -> reflex)")
+    ap.add_argument("--start-head", type=float, default=0.025, help="--object pin: start this far from the head face "
+                    "that best opposes the push (C3+ touches the head only); 0 = the old start behind the pin centre [m]")
     ap.add_argument("--look-back", type=float, default=0.03, help="--object pin: the look pose this far behind the pin "
                     "(opposite the push), then beside it if no track; 0 = straight over it (shaft can hide it) [m]")
     ap.add_argument("--look-z", type=float, default=0.06, help="--object pin: before tracking, the pusher goes this high "
@@ -1251,6 +1253,38 @@ def main():
                     u_ = u_t
                     break
         start = np.r_[box_xy - back * u_, table_z + (a.start_z if a.start_z >= 0 else z_push + 0.01)]
+        if a.object == "pin" and a.start_head > 0 and goals:
+            # start behind a HEAD face (pinpush_1106 push 2: the start 4 cm behind the pin along the push lay on the shank
+            # side, C3+ may only touch the head (sample_parts head) -> the tip waited 13 s 5 mm past the shank end, no
+            # contact, until a progress reposition). Faces of the square head (body frame, head centre (6, 0) mm, half
+            # 10 x 5): end face +x and the two sides +-y (the -x side joins the shank). The face whose outward normal
+            # opposes the push direction best (pushing on it moves the pin towards the goal); start --start-head from
+            # the face centre along its normal; the start must be >= 15 mm from every other pin (start_clear) and the
+            # approach line start -> face must clear every other pin by the tip radius + 2 mm (the pusher's swept path,
+            # same check the planner gets for its push paths).
+            d_ = np.asarray(goals[0][0], float) - box_xy
+            d_ = d_ / max(np.linalg.norm(d_), 1e-9)
+            cy_, sy_ = np.cos(box_yaw), np.sin(box_yaw)
+            Rb_ = np.array([[cy_, -sy_], [sy_, cy_]])
+            faces_ = [((0.016, 0.0), (1.0, 0.0)), ((0.006, 0.005), (0.0, 1.0)), ((0.006, -0.005), (0.0, -1.0))]
+            best_ = None
+            for (fc_, fn_) in faces_:
+                c_w = box_xy + Rb_ @ np.asarray(fc_)
+                n_w = Rb_ @ np.asarray(fn_)
+                score_ = -float(n_w @ d_)                      # 1 = pushing straight towards the goal
+                if score_ < 0.3:
+                    continue
+                sp_ = c_w + a.start_head * n_w
+                path_ok = all(min(_poly_gap(c_w + (a.ee_radius + k_ * (a.start_head - a.ee_radius) / 8) * n_w, P_)
+                                  for P_ in other_polys) > a.ee_radius + 0.002 for k_ in range(9)) if other_polys else True
+                if start_clear(sp_) and path_ok and (best_ is None or score_ > best_[0]):
+                    best_ = (score_, sp_, n_w)
+            if best_ is not None:
+                start = np.r_[best_[1], start[2]]
+                print(f"push_c3plus_real: start behind the head face (push alignment {best_[0]:.2f}), "
+                      f"{a.start_head * 1e3:.0f} mm from the face", flush=True)
+            else:
+                print("push_c3plus_real: no clear start behind a head face -> start behind the pin", flush=True)
         # round tool tip (--tool): the hand yaw does not change the contact -> keep the start yaw (pinpush_0950 push 4:
         # face_yaw turned the hand to -115 deg, joint 7 went 0.01 rad past its limit -> joint_velocity_violation reflex)
         if a.hand_yaw == "cost" and yawc is not None:
