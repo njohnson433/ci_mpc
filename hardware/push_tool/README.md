@@ -3,10 +3,15 @@
 A pusher the robot picks up from a stand, pushes with, and puts back, so the gripper is free to grasp afterwards.
 It replaces the screwdriver for pin sorting and is meant for "push anything" in general.
 
-`push_tool.py` is the parametric source. It writes `push_tool.stl`, `push_tool_stand.stl` and `push_tool_render.png`:
+`push_tool.py` is the parametric source (all dimensions at the top). It writes the meshes `push_tool.stl`,
+`push_tool_stand.stl` and `push_tool_render.png`. `push_tool_step.py` builds the same parts as B-rep solids
+(OpenCascade, build123d) with the same parameters and writes **`push_tool.step`, `push_tool_stand.step`** and
+`dowel_6x55.step` (reference). These open as real solids in Fusion / SolidWorks / Onshape / FreeCAD. Re-run both after
+changing a parameter:
 
 ```
-python push_tool.py . --finger <franka_description>/meshes/collision/finger.stl   # needs manifold3d, trimesh, matplotlib
+python push_tool.py . --finger <franka_description>/meshes/collision/finger.stl   # manifold3d, trimesh, matplotlib
+python push_tool_step.py .                                                         # build123d (+ the above)
 ```
 
 ## Why a round rod (decided 2026-11-20)
