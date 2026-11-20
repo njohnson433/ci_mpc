@@ -5,6 +5,15 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-20 ~13:15 pinpush_1244 (--neighbour-guard 0): track swap swept a pin through the pile -> guard back ON (src-40132)
+- Push 6 (pin #2 -> (0.474, -0.111)): the wrist track jumped 12.7 mm at 3.4 s (onto a neighbour), C3+ chased it +y
+  across the pile for 20 s (track -0.075 -> +0.080, end error 199 mm), the tip went 6.5-7.1 mm INTO pins 0, 2, 5.
+  With the neighbour guard the push would have stopped at the first contact of the tracked "pin" with another pin.
+  This is the pinpush_1152 track-swap case the e2e sim cannot show (its tracker never swaps) -> my "switch it off"
+  recommendation was wrong; keep --neighbour-guard at its default 1.5 mm.
+- Push 5 (pin #3 64 -> 24 mm from the centroid) = the planner's inward push (fixed 8e66716 after that push).
+- Pushes 1 / 3 / 5: the tip overlapped neighbours by 3-4.6 mm during C3 (C3+ steering into neighbours, open).
+
 ### 2026-11-20 ~13:00 runs 1142 / 1216 / 1232 -> scan coverage fixes, neighbour stop neutral, kinematic reach map (src-40132)
 - 1142: pin 8 pushed > 5 cm away became a 2nd ZED cluster, pinsee scanned clusters[0] only -> scans 2-4 found 8/9 and
   fell back to SAM (leftover blobs up to 13 pins = beyond the table edge). Fixes (c2feab8): nearby ZED clusters get 2
