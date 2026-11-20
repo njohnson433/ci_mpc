@@ -5,6 +5,22 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-20 ~13:00 fixed push-target x_min: LOSES (partial sweep) -> dropped; kinematic reach check instead (src-f1)
+- pinpush_1216 (session_20261120_121623): pushes 1-3 clean (plan kept, no rescans, head-face start 2/3). Then all
+  trouble at the robot-side edge (x 0.30-0.34): pin #5 (0.337, 0.010) tracked stale 53 % / 39 % of push 4 / 6 -> pushed
+  into #2 (neighbour stop at 0.0 mm), then pushing the touching pair hit 11.8 N (force abort); push 4's target was
+  (0.302, -0.026), toward the robot. Pin #8 (0.315, 0.045) seen in one view only -> dropped -> 8/9 (src-e1: fixed in
+  a52fed3, known pins get >= 2 views). Push 5 (blocker) drifted (11 mm at 1.9 s -> 41 mm, 120 s timeout); blockers are
+  already position_only (declutter cost) -> position drift, not yaw (my yaw guess was wrong).
+- e2e sweep of a planner target reach x_min (temporary scripts/real_xmin copy via E2E_REAL; 18 runs per value incl.
+  1216): 0.30 **143/143 (18/18)** | 0.33 134/143 (15/18) | 0.36 stopped after 1 run. Fixed x_min costs pins in the sim
+  (which cannot show its benefit) -> dropped, no knob ported. On 1216's pre-push-4 list, x_min 0.35 leaves #5 (x 0.337)
+  with no legal target.
+- pinpush_1232: joint watchdog abort at push 1 (q4 0.12 rad from its lower limit, pushing pin 2 from x 0.365 toward
+  (0.336, -0.005)) -> the robot-side problem is kinematic. src-e1 builds a reach filter in declutter (push poses at z_push
+  reachable with joint margins >= 0.25 rad, hand_yaw IK ~2 ms per pose).
+- Process: the sweep overlapped the 12:32 robot run (load ~9.5; killed by PID at 12:36). Ask before heavy runs.
+
 ### 2026-11-20 ~12:45 plan-aware graspable stop (89f13ba) A/B: LOSES -> default OFF (src-f1)
 - Question (user, pinpush_1142): why does the plan change after almost every push? 4 of 9 post-push checks replanned,
   each "the rest now ends with 1-2 blocked pins": the pushed pin ended 33-39 mm (push 9: 5 mm) from its target, by the
