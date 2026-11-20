@@ -1226,9 +1226,19 @@ def main():
             if a.start_z < 0:
                 a.start_z = 0.03
 
+        own_polys = keep_tgt((box_xy[0], box_xy[1], box_yaw)) if keep_tgt is not None else []
+
         def start_clear(xy):
+            # >= 15 mm from every other pin, and (pins) clear of the pushed pin itself by the tip radius + the sampler
+            # clearance: the vertical descent at the start must not land on the pin (closer starts are tried for pins)
+            if own_polys and min(_poly_gap(np.asarray(xy), P_) for P_ in own_polys) <= a.ee_radius + float(
+                    over["cp"].get("sample_clearance", 0.008)):
+                return False
             return not other_polys or min(_poly_gap(np.asarray(xy), P_) for P_ in other_polys) > 0.015
-        if a.start_side == "push" and goals and np.linalg.norm(goals[0][0] - box_xy) > 0.01:
+        # pins: the fallback start (no clear head face) goes behind the pin RELATIVE TO THE PUSH, base side last (the base-side
+        # default put 8 of 12 fallback starts on the wrong side today, pinpush_1257 push 6 pushed its pin 9 mm into pin 7)
+        side_push = a.start_side == "push" or a.object == "pin"
+        if side_push and goals and np.linalg.norm(goals[0][0] - box_xy) > 0.01:
             # behind the box relative to the goal; closer (down to 5 cm) or turned (up to 90 deg) until the start pose is in
             # the workspace and reach (c3push_1314: cube at y -0.255, the 12 cm start at -0.374 was outside -> base side)
             u_p = (goals[0][0] - box_xy) / np.linalg.norm(goals[0][0] - box_xy)
@@ -1237,7 +1247,9 @@ def main():
             for dang in (0, 20, -20, 45, -45, 70, -70, 90, -90):
                 c_, s_ = np.cos(np.radians(dang)), np.sin(np.radians(dang))
                 u_t = np.array([c_ * u_p[0] - s_ * u_p[1], s_ * u_p[0] + c_ * u_p[1]])
-                for b_ in np.arange(a.start_back, 0.0499, -0.01):
+                # start_back down to 5 cm (boxes, 12 cm start) or down to 2.5 cm (pins: 4 cm start; the old 5 cm floor made
+                # this range EMPTY for pins, so every pin fell through to the base side)
+                for b_ in np.arange(a.start_back, min(a.start_back, 0.05) - 0.0249 if a.object == "pin" else 0.0499, -0.005):
                     s_p = box_xy - b_ * u_t
                     r_p = float(np.linalg.norm(s_p))
                     if np.all(s_p > ws_lo + 0.01) and np.all(s_p < ws_hi - 0.01) and reach[0] + 0.01 < r_p < reach[1] - 0.01 \
