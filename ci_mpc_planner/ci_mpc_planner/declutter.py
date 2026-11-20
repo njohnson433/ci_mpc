@@ -330,6 +330,7 @@ def reach_ok(p, t):
 # a pin left blocked must cost more than the pushes that free it (2026-11-20: at 100 per pin "do nothing" (400) beat a
 # 4-push greedy plan freeing all 4 pins (635): the planner stopped with pins blocked, e2e 3 of 12 runs)
 W_LEFT = 1000.0
+W_INWARD = float(os.environ.get("DECLUTTER_W_INWARD", "0"))   # push-direction cost (towards the centroid), 0 = off
 W_IN = float(os.environ.get("DECLUTTER_W_IN", "120"))
 # plan robustness options (src-f1, 2026-11-20, pinpush_1106 scan_1: #5 pushed 7 cm into the hole #0 was to leave in
 # step 1; the plan broke after push 1, and push 1's sideways pusher overlapped pin 1 -> contact rescan). Default off.
@@ -351,12 +352,21 @@ def inner_cost(poses, i, w_in=W_IN, target=None):
     c = np.mean([np.asarray(p, float)[:2] for p in poses], 0)
     r = [float(np.linalg.norm(np.asarray(p, float)[:2] - c)) for p in poses]
     d = 1.0 - r[i] / max(max(r), 1e-6)
+    extra = 0.0
     if target is not None:
         # ... and pushing a pin INTO the pile costs like pushing a pin that sits there (pinpush_1244 push 5: an edge pin
         # pushed 5 cm back towards the centre, 64 -> 24 mm from the centroid; its outward pushes were all blocked)
         rt = float(np.linalg.norm(np.asarray(target, float)[:2] - c))
         d = max(d, 1.0 - min(rt, max(r)) / max(max(r), 1e-6))
-    return w_in * d
+        if W_INWARD > 0:
+            # direction term: pushing towards the centroid (cos -1) costs W_INWARD, sideways W_INWARD / 2, outward 0
+            # (src-f1 replan of 1244: the edge pin still got a 3 cm inward push later in the sequence)
+            rad = np.asarray(poses[i], float)[:2] - c
+            mv = np.asarray(target, float)[:2] - np.asarray(poses[i], float)[:2]
+            if np.linalg.norm(rad) > 1e-6 and np.linalg.norm(mv) > 1e-6:
+                cs = float(rad @ mv / (np.linalg.norm(rad) * np.linalg.norm(mv)))
+                extra = W_INWARD * (1.0 - cs) / 2.0
+    return w_in * d + extra
 
 
 def tool_path_clear(p, t, poses, i, tool_r=0.004, clear=0.004):
