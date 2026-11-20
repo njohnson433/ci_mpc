@@ -28,6 +28,24 @@ from ci_mpc_planner import declutter as DC  # noqa: E402
 REGION = (0.30, 0.70, -0.30, 0.30)          # push_c3plus_real --region default
 
 
+AVOID = []          # [(pin index in the current list, target xy)]: pushes that ended in a neighbour stop (--avoid)
+
+
+def load_avoid(path, P):
+    """--avoid file (declutter_loop.sh appends {end, target} after a neighbour-stopped push, DECLUTTER_AVOID=1): mapped
+    to the current list by the pin nearest the recorded END pose (within 20 mm). pinpush_1549: pushes 1 / 3 / 4 were the
+    same pin, the same push, each stopped by the neighbour guard (e2e: up to 7 repeats until the push cap)."""
+    out = []
+    if not path or not os.path.exists(path):
+        return out
+    for rec in json.load(open(path)):
+        e = np.asarray(rec["end"][:2], float)
+        d = [float(np.linalg.norm(np.asarray(p, float)[:2] - e)) for p in P]
+        if d and min(d) < 0.02:
+            out.append((int(np.argmin(d)), [float(rec["target"][0]), float(rec["target"][1])]))
+    return out
+
+
 def plan_next(P, g, region, tool_r, near_miss, w_sep, r_cap, select="score", keep_free=False):
     """the real runner's choice (push_c3plus_real auto): near misses last, then plan_push."""
     inreg = [i for i, p in enumerate(P) if region[0] <= p[0] <= region[1] and region[2] <= p[1] <= region[3]]
@@ -35,7 +53,7 @@ def plan_next(P, g, region, tool_r, near_miss, w_sep, r_cap, select="score", kee
     blocked = [i for i in inreg if clr[i] < g.margin - near_miss]
     mov = [i for i in inreg if clr[i] >= g.margin or i in blocked] if blocked else inreg
     kw = dict(reach=((region[0], region[1]), (region[2], region[3])), tool_r=tool_r, select=select, keep_free=keep_free,
-              w_sep=w_sep, r_cap=r_cap)
+              w_sep=w_sep, r_cap=r_cap, avoid=AVOID)
     pl = DC.plan_push(P, g, movable=mov, **kw)
     if pl is None and blocked and mov != inreg:
         pl = DC.plan_push(P, g, movable=inreg, **kw)
@@ -59,6 +77,8 @@ def step_valid(P, st, g, tool_r):
         return False, "no tool access"
     if not DC.path_clear(i, P[i], t, P):
         return False, "path blocked"
+    if not DC.close_start_ok(i, P[i], t, P):
+        return False, "close start (the guard would stop it at once)"
     return True, ""
 
 
@@ -79,6 +99,8 @@ def rest_valid(P, rest, g, tool_r, final_left):
             return False, f"step {k + 1} (pin #{st['id']}): no tool access"
         if not DC.path_clear(i, Q[i], t, Q):
             return False, f"step {k + 1} (pin #{st['id']}): path blocked"
+        if not DC.close_start_ok(i, Q[i], t, Q):
+            return False, f"step {k + 1} (pin #{st['id']}): close start"
         Q = new
     left = len(Q) - sum(DC.graspable(Q, g))
     if left > final_left:
@@ -117,8 +139,9 @@ def plan_sequence(P, ids, g, a, max_steps=12):
               flush=True)
         return (ss, fs) if cs < cg else (sg, fg)
     if a.planner == "search":
+        kw_s = dict(avoid=AVOID) if (AVOID and "avoid" in DC.plan_search.__code__.co_varnames) else {}
         st_, cost, info = DC.plan_search(P, g, reach=((REGION[0], REGION[1]), (REGION[2], REGION[3])), tool_r=a.tool_r,
-                                        w_sep=a.search_w_sep, depth=a.search_depth, time_budget=a.search_budget)
+                                        w_sep=a.search_w_sep, depth=a.search_depth, time_budget=a.search_budget, **kw_s)
         Q, steps = [np.array(p) for p in P], []
         for s_ in st_:
             d = dict(pin=int(s_.pin), id=int(ids[s_.pin]), target=[float(v) for v in s_.target], n_left=int(s_.n_left))
@@ -245,6 +268,8 @@ def main():
     ap.add_argument("--w-sep", type=float, default=1.0)
     ap.add_argument("--sep-cap", type=float, default=0.03)
     ap.add_argument("--tool-r", type=float, default=0.0031)
+    ap.add_argument("--avoid", default="", help="avoid file (declutter_loop.sh, DECLUTTER_AVOID=1): pushes that ended in a "
+                    "neighbour stop; the planner does not plan the same pin / target (15 mm) again")
     ap.add_argument("--planner", choices=["best", "search", "greedy"], default="best", help="best (default) = "
                     "greedy, + plan_search when greedy leaves pins blocked (cheaper total cost wins), both with the "
                     "inner-pin cost (declutter.W_IN) and W_LEFT 1000 (e2e 2026-11-20: 89/89 vs 85/89 without the inner "
@@ -258,6 +283,9 @@ def main():
     P = [np.asarray(p["pose"], float) for p in pj["pins"]]
     prev = json.load(open(a.prev)) if a.prev and os.path.exists(a.prev) else None
     g = DC.Gripper(margin=a.grasp_margin)
+    AVOID[:] = load_avoid(a.avoid, P)
+    if AVOID:
+        print(f"pin_plan: avoiding {len(AVOID)} neighbour-stopped push(es)", flush=True)
     if prev and pj.get("from_pins") and os.path.abspath(pj["from_pins"]) == os.path.abspath(prev.get("source", "")) \
             and len(prev["ids"]) == len(P):
         ids = list(prev["ids"])          # tracked list (pin_update): same pins, same order -> same numbers
@@ -289,6 +317,9 @@ def main():
                             else (True, ""))
                 if ok:
                     ok, why_ = rest_valid(P, rest, g, a.tool_r, prev.get("final_left", 0))
+                if ok and any(j == rest[0]["pin"] and np.linalg.norm(np.asarray(rest[0]["target"][:2]) - np.asarray(txy)) <
+                              0.015 for j, txy in AVOID):
+                    ok, why_ = False, "it repeats a neighbour-stopped push"
             if ok:
                 steps, why = rest, f"kept the plan ({len(rest)} steps left)"
             else:

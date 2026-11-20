@@ -18,7 +18,7 @@ declutter_loop() {
     # re-planned when that step is no longer valid. plan.png (scan / push dirs) and final_graspable.png show what the
     # planner believes; the last one is written whenever the loop ends.
     GM_ARGS=(); STRICT_DONE=""; ROI_ARGS=(); FAILS=0; i=0; NEED_SCAN=1; NSCAN=0; PJ=""; PLAN=""; LAST_AFTER=""; PLAN_DONE=0
-    PLAN_ARGS=(${PLANNER:+--planner "$PLANNER"} --tool-r "$(python3 -c "import yaml; print(yaml.safe_load(open('$(echo " $* " | grep -oE -- " --tool [^ ]+" | awk '{print $2}')'))['radius'])" 2>/dev/null || echo 0.0031)")
+    PLAN_ARGS=(${PLANNER:+--planner "$PLANNER"} $([ "${DECLUTTER_AVOID:-0}" = 1 ] && echo --avoid "$D/avoid.json") --tool-r "$(python3 -c "import yaml; print(yaml.safe_load(open('$(echo " $* " | grep -oE -- " --tool [^ ]+" | awk '{print $2}')'))['radius'])" 2>/dev/null || echo 0.0031)")
     pin_plan() {   # pins.json, out plan.json, title, extra args
       [ "${PIN_PLAN:-1}" = 1 ] || return 0
       python3 -u "$HERE/pin_plan.py" --pins "$1" --out "$2" --img "${2%.json}.png" --title "$3" --zed-dir "$D/zed" \
@@ -132,7 +132,24 @@ PYEOF
         missed) FAILS=$((FAILS + 1)); [ $FAILS -ge 2 ] && { echo "=== stopped: 2 pushes missed their goal"; break; } ;;
         # neighbour stop: the push was stopped on purpose (contact / track swap), not a failed push -> rescan + replan
         # (declutter_e2e batch1: two neighbour stops in a row ended 2 of 4 runs as "2 pushes missed")
-        neighbour) ;;
+        neighbour)
+          if [ "${DECLUTTER_AVOID:-0}" = 1 ]; then      # remember it: the planner must not plan the same push again
+            python3 - "$D/push_$i" "$D/avoid.json" <<'PYEOF'
+import json, os, sys
+import numpy as np
+d, f = sys.argv[1], sys.argv[2]
+try:
+    s = json.load(open(os.path.join(d, "summary.json")))
+    z = np.load(os.path.join(d, "traj.npz"), allow_pickle=True)
+    rec = dict(end=[float(v) for v in z["obj"][-1][:2]], target=[float(v) for v in s["declutter"]["target"][:2]])
+    L = json.load(open(f)) if os.path.exists(f) else []
+    json.dump(L + [rec], open(f, "w"), indent=1)
+    print(f"=== avoid list: + pin at ({rec['end'][0]:.3f}, {rec['end'][1]:.3f}) -> ({rec['target'][0]:.3f}, "
+          f"{rec['target'][1]:.3f})", flush=True)
+except Exception as e:
+    print(f"=== avoid list: not recorded ({e})", flush=True)
+PYEOF
+          fi ;;
         reached) FAILS=0 ;;
       esac
       NEED_SCAN=1
