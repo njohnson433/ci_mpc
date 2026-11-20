@@ -11,6 +11,10 @@ Read this before starting work (and before re-investigating something "new").
   between the prongs) and a flat paddle (C3+ plans only position, so the face yaw would have to be chosen outside the
   planner; joint-7 risk). Literature: Push Anything sphere, MIT push dataset circular, Hogan point, GCS cylinder; flat
   faces only for open-loop stable pushing / fences. Ball radius ≤ ~5 mm for 10 mm pins (dairlib 19.5 would hit the top edge).
+- v3 (user: "why not two prongs?"): THREE-BORE hub, one print = point (centre dowel) or two-prong (side dowels at
+  ±10 mm) by which dowels are glued in; collar r 16-20, stand ring R 29. I had wrongly said C3+ cannot model a second
+  prong: lcs.py has pusher_half_width (two spheres vs the nearest object); unmodelled are the pad yaw as a decision and
+  prong 2 touching another object. Decide by Isaac A/B (ee_radius 0.003 vs + pusher_half_width 0.010), then robot.
 - v2 (same day, user: repeatable grip + tight spaces): steel d6 dowel rod (planner r 3), chamfered fingertip POCKETS (±2.5 mm
   capture, form fit, hold width 17.0 mm as the grasp check); twin pushers rejected (unmodelled second contact). v1:
 - `hardware/push_tool/push_tool.py` (parametric, manifold3d) -> tool + stand STL + render. Tip 73 mm below the pad

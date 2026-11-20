@@ -20,9 +20,11 @@ python push_tool.py . --finger <franka_description>/meshes/collision/finger.stl 
   19.5 mm ball touches a 10 mm-tall pin on its top edge. Ø6 fits the gaps the screwdriver already got into in the pin
   runs, steel is about 100× stiffer than PETG (0.02 mm deflection at 6 N), and the steel-on-steel μ ≈ 0.2 matches the
   current `mu_ee`.
-- **One pusher, not two.** A second rod on the same tool rides along: it hits neighbours in clutter, adds a contact
-  C3+ does not model (one pusher pair), and needs a hand yaw to choose between the rods. For a second size, park a
-  second tool in its own stand and pick it up instead.
+- **Point or two prongs: not decided, so one print takes both.** Two prongs (20 mm, one on the pin head and one on the
+  shank) give rotation control and can keep an object stuck to the pusher (Lynch & Mason), which targets the
+  "tip slides along the pin" failure (pinpush_0950 push 3). They cost 26 mm of width, a hand-yaw choice and a second
+  contact the model sees only against the nearest object. `lcs.py` already has the two-sphere model
+  (`pusher_half_width`). Decide by the Isaac A/B (point vs two-prong, one lever), then the robot.
 
 ## Repeatable grip
 - **At pickup**, the stand's cone and key put the tool in the same xyz and yaw every time.
@@ -38,12 +40,13 @@ python push_tool.py . --finger <franka_description>/meshes/collision/finger.stl 
 ## Geometry (defaults)
 | part | value |
 |---|---|
-| rod | **bought steel dowel Ø6 × 60** (ISO 8734), dome-ground tip, 40 mm exposed, 20 mm glued into the hub + radial M3 grub screw. Planner `ee_radius` 0.003. |
+| rod(s) | **three-bore hub**: centre bore + two at ±10 mm along x. Glue in a **steel dowel Ø6 × 55** (ISO 8734, dome-ground tip), 40 mm exposed, 15 mm inserted, radial M3 grub screw per bore. |
+| configs | **point** = centre dowel (`ee_radius` 0.003, `pusher_half_width` 0) · **two-prong** = both side dowels (`ee_radius` 0.003, `pusher_half_width` 0.010, needs a hand yaw) |
 | tip → fingertip pad centre | 73 mm (= where the wrist-camera axes cross, 176 mm from the hand face) |
 | grip | one **pocket per fingertip**: floor 18.4 × 18.6 (fingertip + 0.3/side), 2.5 mm deep, 45° chamfered rim. **Hold width 17.0 mm.** |
-| collar | cone r 9 → 13 over 8 mm (seats in the stand) + yaw key (keeps the pockets facing the fingers) |
-| printed body | 31 × 26 × 47 mm, ~19 cm³; whole tool 87 mm tall |
-| stand | 70 × 70 base (4 × Ø4.5 holes), 3 posts, ring with cone seat + key slot, 65 mm tall; parked tip 7 mm above the base |
+| collar | cone r 16 → 20 over 8 mm (seats in the stand) + yaw key (keeps the pockets facing the fingers) |
+| printed body | 43 × 40 × 47 mm, ~29 cm³; whole tool 87 mm tall |
+| stand | 70 × 70 base (4 × Ø4.5 holes), 3 posts at r 23, ring R 29 with cone seat + key slot, 60 mm tall; parked tips 7 mm above the base |
 
 ## Measure before printing
 - **Fingertip width and pad height** (calipers, rubber pads included). The defaults come from the
@@ -58,8 +61,9 @@ python push_tool.py . --finger <franka_description>/meshes/collision/finger.stl 
 ## Use
 1. Fix the stand on the table outside the work area (it needs about 25 mm of free radius) and teach its pose once.
 2. Pick up: open the gripper to ~40 mm, go to the taught pose (pad centres level with the pockets), close (20–30 N), check width 17.0 ± 0.3 mm.
-3. Check after pickup: run the camera tool-tip calibration (`scripts/real/tool_tip_*`, `--shaft-d 6`) as a gate
+3. Check after pickup: run the camera tool-tip calibration (`scripts/real/tool_tip_*`, `--shaft-d 6`, point config) as a gate
    against the expected offset (tip 73 mm below the TCP on the tool axis), not a fresh calibration every time.
-4. Planner / runner: `--tool tool_tip.yaml`, `ee_radius` 0.003, `pusher_half_width` 0, `--hand-yaw` fixed.
+4. Planner / runner: `--tool tool_tip.yaml`, `ee_radius` 0.003; point: `pusher_half_width` 0, `--hand-yaw` fixed;
+   two-prong: `pusher_half_width` 0.010, `--hand-yaw auto` (tip calibration for two prongs: still to be written).
    `mu_ee` 0.2 (steel on steel) as for the screwdriver; measure it once.
 5. Drop: move above the stand, descend until the collar seats, open the gripper, lift. Then grasp with the bare fingers.
