@@ -201,6 +201,24 @@ def min_pin_dist(i, poses):
     return float(poly_dist_matrix(_pin_quads([poses[i]]), O).min())
 
 
+def close_start_ok(i, p, t, poses, close=None):
+    """CLOSE_START rule: True unless pin i starts closer than `close` to another pin and the push p -> t does not open
+    that gap within its first `close` of travel (min_pin_dist at that point must exceed the start gap)."""
+    close = CLOSE_START if close is None else close
+    if close <= 0:
+        return True
+    poses = [np.asarray(q, float) for q in poses]
+    g0 = min_pin_dist(i, poses)
+    if g0 >= close:
+        return True
+    p, t = np.asarray(p, float), np.asarray(t, float)
+    L = float(np.linalg.norm(t[:2] - p[:2]))
+    if L < 1e-9:
+        return False
+    q = p + (t - p) * min(1.0, close / L)
+    return min_pin_dist(i, poses[:i] + [q] + poses[i + 1:]) > g0 + 1e-4
+
+
 def path_clear(i, p, t, poses, clear=0.002, step=0.005):
     """The pushed pin's footprint swept along the straight path p -> t (yaw interpolated) keeps `clear` from every other
     pin: an end-pose-only check sent pin 3 through pin 4 on zed_snap_1055 (the push would shove / jam it)."""
@@ -241,6 +259,8 @@ def push_status(pin, others, g: Gripper = Gripper(), start_gap=None, stop_buffer
     poses = [pin] + others
     gap = min_pin_dist(0, poses)
     lim = guard if start_gap is None else min(guard, start_gap - 0.001)
+    if GUARD_CLOSE > 0 and start_gap is not None and start_gap < guard + 0.001:
+        lim = min(guard, GUARD_CLOSE)                # close start: only (near) real contact / swaps stop the push
     if gap < lim:
         return "neighbour", gap
     gs = Gripper(**{**g.__dict__, "margin": g.margin + stop_buffer})
@@ -296,6 +316,16 @@ def access_ok(p, target, poses, i, access=0.025, tool_r=0.004, head_only=True, s
 # margin (over hand yaws) with the pusher at push height on a table grid; a push target must have >= REACH_MARGIN or at
 # least the margin of the pin's current spot (pins already in a tight spot may still be pushed out of it).
 # DECLUTTER_REACH_MAP="" switches it off.
+# close-start rule (src-f1, 2026-11-20, pinpush_1549: 5 of 14 pushes ended on the neighbour guard within 0.2-0.9 s, their
+# pins STARTED 1.7-1.9 mm from a neighbour; the guard limit is min(1.5 mm, start gap - 1 mm)): a pin starting closer than
+# CLOSE_START [m] to another pin may only be pushed if the push opens that gap within its first CLOSE_START of travel.
+# 0 = off.
+CLOSE_START = float(os.environ.get("DECLUTTER_CLOSE_START", "0"))
+# neighbour guard for pins that START close (src-f1, 2026-11-20, pinpush_1549 pushes 4 / 7 / 10: start gap 1.7-1.9 mm,
+# the planned push opened the gap, yet the guard (start gap - 1 mm = 0.7-0.9 mm) tripped within 0.2-0.5 s on ~1 mm tracker
+# jitter / the first-touch rotation): for start gaps below guard + 1 mm trip only below GUARD_CLOSE [m] (near real
+# contact; tracker swaps and contacts read ~0 mm and are still caught). 0 = off (start gap - 1 mm as before).
+GUARD_CLOSE = float(os.environ.get("DECLUTTER_GUARD_CLOSE", "0"))
 REACH_MARGIN = float(os.environ.get("DECLUTTER_REACH_MARGIN", "0.15"))   # e2e: off 125/125, 0.15 119, 0.20 118 (sim has no arm)
 _REACH = {}
 
@@ -421,7 +451,8 @@ def plan_push(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35))
                     for name, bad in (("overlap", lambda: min_pin_dist(i, new) < g.margin),
                                       ("not graspable at target", lambda: not is_graspable(i, new, g)),
                                       ("no tool access", lambda: not access_ok(p, t, poses, i, tool_r=tool_r)),
-                                      ("path blocked", lambda: not path_clear(i, p, t, poses))):
+                                      ("path blocked", lambda: not path_clear(i, p, t, poses)),
+                                      ("close start", lambda: not close_start_ok(i, p, t, poses))):
                         if bad():
                             why[name] = why.get(name, 0) + 1
                             break
@@ -469,7 +500,7 @@ def _state_terms(clr, g):
 def plan_search(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35)), movable=None, tool_r=0.004,
                 radii=(0.015, 0.03, 0.05, 0.07), n_dir=16, yaw_opts=(0.0, math.radians(30), -math.radians(30)),
                 c_push=40.0, w_len=1e3, w_yaw=10.0, w_left=W_LEFT, w_sep=1.0, r_cap=0.03, w_def=2.0,
-                depth=6, beam=6, keep=40, loose_clear=0.002, time_budget=60.0, why=None, w_in=W_IN):
+                depth=6, beam=6, keep=40, loose_clear=0.002, time_budget=60.0, why=None, w_in=W_IN, avoid=()):
     """Multi-push declutter plan (user, 2026-11-19: "make it graspable with the most optimal solution according to our
     cost - perhaps 2 moves are better"). Beam search over push SEQUENCES; an intermediate push only has to be legal
     (target >= loose_clear from every pin or no closer than it already was, tool access, path clear), it does not have
@@ -539,6 +570,12 @@ def plan_search(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35
                     continue
                 if not path_clear(i, P[i], t, P):
                     why["path blocked"] = why.get("path blocked", 0) + 1
+                    continue
+                if not close_start_ok(i, P[i], t, P):
+                    why["close start"] = why.get("close start", 0) + 1
+                    continue
+                if any(j == i and np.linalg.norm(t[:2] - np.asarray(txy)) < 0.015 for j, txy in avoid):
+                    why["failed before"] = why.get("failed before", 0) + 1     # same semantics as plan_push's avoid
                     continue
                 new = P[:i] + [t] + P[i + 1:]
                 clr_n = clr.copy()
