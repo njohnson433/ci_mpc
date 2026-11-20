@@ -1,0 +1,298 @@
+#!/usr/bin/env python3
+"""Abstract C3+ push environment for policy search / RL over C3+'s decision rules (src-f1, 2026-11-20).
+
+Design: docs/research/rl_switching_env.md. One episode = one declutter push (pin -> its planned target), C3+ unchanged
+(same settings as declutter_e2e / the real runner), but a FORCE-LEVEL pusher instead of declutter_e2e's kinematic one,
+because QSPin alone moves the pin whenever the pusher penetrates it and so can never show the real failure (the tip
+at the pin with too little force to break the arm's friction, PROGRESS 2026-11-20 patch audit):
+
+  pusher (planar, z held = flat push): m a = K (sp - p) + D (v_sp - v) + F_ff - F_arm_friction - F_contact
+      K 2500 N/m, D 110 Ns/m (real push gains), m 1.5 kg (effective EE mass), arm Coulomb friction with stiction
+      F_s (identified ~0.74-0.9 N at the tip with friction compensation on) and sliding 0.8 F_s;
+  contact: tip disc (radius r) vs the pin's footprint rectangle, penalty stiffness k_c; the pin only moves when the
+      contact force exceeds its table friction F_res = mu_g m_pin g (quasi-static; QSPin resolves the motion with the
+      pushed-back tip, so the limit surface / tip friction are as in declutter_e2e); pin-pin contact = shove_pins;
+  perception: tracked pin pose = truth + N(0, 0.7 mm / 1 deg) at 10 Hz with 80 ms latency (declutter_e2e);
+  C3+ re-plans every `plan_period` s of sim time (lockstep: the real robot solves at ~4-6 Hz);
+  ForceAdapt (push_c3plus) on the tracked pose + C3+'s contact gap, feed-forward added to the pusher force;
+  stop rules = DC.push_status (graspable + neighbour guard) + timeout, as on the robot.
+
+theta: dict of ControllerParams overrides (the decision rules) + "ffa" (ForceAdapt kwargs or None = off).
+rand: per-episode domain randomization (pin mass / friction, arm breakaway, K, tracker noise, latency, tool offset).
+episode(scene, theta, rand, seed) -> metrics dict (success, time, near-pin static share, repositions, neighbour contacts,
+peak contact force, ...). Pure function: parallelize with a process pool (run_batch).
+"""
+import math
+import os
+import sys
+import time
+
+for _v in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
+    os.environ.setdefault(_v, "1")
+
+import numpy as np  # noqa: E402
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(HERE))
+for p_ in (os.path.join(ROOT, "ci_mpc_planner"), os.path.join(ROOT, "scripts", "real"), os.path.join(ROOT, "scripts", "isaac"),
+           os.path.join(ROOT, "scripts", "sim"), os.path.join(ROOT, "mujoco_push", "diag")):
+    if p_ not in sys.path:
+        sys.path.insert(0, p_)
+
+G = 9.81
+PIN_HALF = np.array([0.0195, 0.005])          # QSPin footprint half extents (39 x 10 mm)
+
+DEFAULT_RAND = dict(m_pin=0.0226, mu_g=0.46, f_s=0.8, k_imp=2500.0, d_imp=110.0, m_ee=1.5, trk_pos=0.0007,
+                    trk_yaw=math.radians(1.0), trk_rate=10.0, latency=0.08, tool_off=(0.0, 0.0), k_c=2.0e4)
+RAND_RANGES = dict(m_pin=(0.5, 2.0), mu_g=(0.5, 1.5), f_s=(0.5, 1.2), k_imp=(0.8, 1.2), trk_pos=(0.5, 2.0),
+                   latency=(0.05, 0.15), tool_off=0.004)   # x-scales except f_s [N], latency [s], tool_off [m] radius
+
+
+def sample_rand(rng, ranges=RAND_RANGES):
+    """Per-episode domain randomization around DEFAULT_RAND."""
+    r = dict(DEFAULT_RAND)
+    for k, s in (("m_pin", "m_pin"), ("mu_g", "mu_g"), ("k_imp", "k_imp"), ("trk_pos", "trk_pos")):
+        lo, hi = ranges[s]
+        r[k] = DEFAULT_RAND[k] * math.exp(rng.uniform(math.log(lo), math.log(hi)))
+    r["f_s"] = rng.uniform(*ranges["f_s"])
+    r["latency"] = rng.uniform(*ranges["latency"])
+    a_, rr = rng.uniform(0, 2 * math.pi), ranges["tool_off"] * math.sqrt(rng.uniform())
+    r["tool_off"] = (rr * math.cos(a_), rr * math.sin(a_))
+    return r
+
+
+def _rect_sd(p, pose):
+    """signed distance from point p (xy) to the pin footprint rectangle at pose (x, y, yaw); outward normal (world)."""
+    c, s = math.cos(pose[2]), math.sin(pose[2])
+    d = np.asarray(p, float)[:2] - pose[:2]
+    loc = np.array([c * d[0] + s * d[1], -s * d[0] + c * d[1]])
+    q = np.abs(loc) - PIN_HALF
+    if q[0] > 0 or q[1] > 0:
+        qq = np.maximum(q, 0.0)
+        dist = float(np.linalg.norm(qq))
+        nl = np.sign(loc) * qq / max(dist, 1e-12)
+    else:                                       # inside: nearest face
+        if q[0] > q[1]:
+            dist, nl = float(q[0]), np.array([math.copysign(1.0, loc[0]), 0.0])
+        else:
+            dist, nl = float(q[1]), np.array([0.0, math.copysign(1.0, loc[1])])
+    return dist, np.array([c * nl[0] - s * nl[1], s * nl[0] + c * nl[1]])
+
+
+def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, dt=0.001, record=False):
+    """scene: dict(pins=[(x, y, yaw)...], pin=index, target=(x, y, yaw)). Returns a metrics dict."""
+    from ci_mpc_planner import declutter as DC
+    from ci_mpc_planner.c3plus.c3plus import C3Options
+    from ci_mpc_planner.c3plus.controller import ControllerParams, SamplingC3
+    from ci_mpc_planner.c3plus.lcs import IPE, IPO, IQ, IVE, NX, ObjectGeometry, PlannerParams, quat_yaw, obstacle_discs
+    from ci_mpc_planner.c3plus.objects import make_object
+    from pin_qs_plant import QSPin
+    import push_c3plus as pc
+    from declutter_e2e import shove_pins
+    from multi_lcs_test import interp
+
+    theta = dict(theta or {})
+    ffa_kw = theta.pop("ffa", None)
+    r = dict(DEFAULT_RAND, **(rand or {}))
+    rng = np.random.default_rng(seed)
+    W = [np.asarray(q, float).copy() for q in scene["pins"]]
+    k = int(scene["pin"])
+    target = np.asarray(scene["target"], float)
+    others_scan = [W[j].copy() for j in range(len(W)) if j != k]
+    g = DC.Gripper(margin=0.012)
+    need = DC.freed_by(W[k], target, others_scan, g)
+    gap0 = DC.min_pin_dist(0, [W[k]] + others_scan)
+
+    # ---- C3+ exactly as declutter_e2e / the real runner (declutter cost, admm 8, N 12, head-only samples) + theta
+    r_tool, z_push = 0.0031, 0.008
+    cp = dict(n_samples_c3=4, g_scale=0.1, radius_lim=(0.28, 0.78), pos_tol=0.005, ang_tol=0.2, repos_speed=0.1,
+              yaw_symmetry=2 * math.pi, w_Q=8000.0, w_Q_pos=5000.0, repos_height=0.04, progress_loops=64,
+              progress_drop=0.1, buffer_distance=0.010, sample_clearance=0.008, obstacle_clearance=0.004,
+              sample_parts=(0,), z_push=z_push, seed=int(seed) % 100000)
+    cp.update(pc.DECLUTTER_CP)
+    cp.update(theta)
+    pp = PlannerParams(m_obj=0.0226, inertia=None, mu_ee=0.2, mu_ground=0.46, ee_radius=r_tool)
+    pp.n_obstacle = 0
+    geom = ObjectGeometry(make_object("pin", 0.0226), pp.n_ground)
+    ctrl = SamplingC3(geom, pp, C3Options(N=pc.DECLUTTER_N, admm_iter=8, rho_scale=1.73), ControllerParams(**cp))
+    ctrl.set_obstacles([d for o in others_scan for d in obstacle_discs(make_object("pin"), o[0], o[1], o[2], r_min=0.004)])
+    ctrl.reset_goal(target[:2], float(target[2]))
+    ffa = pc.ForceAdapt(**ffa_kw) if ffa_kw is not None else None
+    h = geom.h
+    qs = QSPin(r=r_tool)
+
+    # ---- pusher state (planar; z held at z_push = flat push), start 4 cm behind the pin along the push, at push height
+    d_ = target[:2] - W[k][:2]
+    d_ /= max(np.linalg.norm(d_), 1e-9)
+    tool_off = np.asarray(r["tool_off"], float)       # true tip = commanded / believed tip + offset (calibration error)
+    p = W[k][:2] - 0.04 * d_ + tool_off
+    v = np.zeros(2)
+    sp = p - tool_off
+    vmax = 0.10
+    F_res = r["mu_g"] * r["m_pin"] * G
+    hist, trk, next_track, next_plan, cmd, t = [], None, 0.0, 0.0, None, 0.0
+    m = dict(n_plans=0, n_repos=0, mode_prev=None, near_t=0.0, near_static_t=0.0, contact_t=0.0, peak_fc=0.0,
+             nb_contacts=0, solve_ms=[], ff_max=0.0, ff_sum=0.0)
+    win = []                                          # (t, pin xy) for the near-pin static share (3 mm / 3 s rule)
+    stop, success = None, False
+    rec = [] if record else None
+    while t < t_lim:
+        # tracker
+        if t >= next_track:
+            hist.append((t, W[k] + np.r_[rng.normal(0, r["trk_pos"], 2), rng.normal(0, r["trk_yaw"])]))
+            next_track = t + 1.0 / r["trk_rate"]
+        av = [s_ for s_ in hist if s_[0] <= t - r["latency"]]
+        if av:
+            trk = av[-1][1]
+        # planner (lockstep)
+        if t >= next_plan and trk is not None:
+            st_, gap_ = DC.push_status(trk, others_scan, g, start_gap=gap0, stop_buffer=0.002, guard=0.0015, need=need)
+            if st_ is not None:
+                stop, success = dict(reason=st_, gap_mm=float(1e3 * gap_), t=float(t)), st_ == "graspable"
+                break
+            x = np.zeros(NX)
+            x[IPE] = np.r_[sp if cmd is None else p - tool_off, z_push]
+            x[IVE] = np.r_[v, 0.0]
+            x[IQ] = quat_yaw(trk[2])
+            x[IPO] = [trk[0], trk[1], h]
+            if ctrl.at_goal(x):
+                stop, success = dict(reason="at_goal", t=float(t)), True
+                break
+            t_s = time.perf_counter()
+            cmd = ctrl.step(x, t)
+            m["solve_ms"].append(1e3 * (time.perf_counter() - t_s))
+            m["n_plans"] += 1
+            if cmd.mode == "repos" and m["mode_prev"] != "repos":
+                m["n_repos"] += 1
+            m["mode_prev"] = cmd.mode
+            ee = pc._ee_contact(ctrl, x)
+            next_plan = t + plan_period
+        # set-point (rate-limited, like the runner) and feed-forward
+        F_ff, v_sp = np.zeros(2), np.zeros(2)
+        if cmd is not None:
+            pd, _ = interp(cmd, t)
+            step = pd[:2] - sp
+            n_ = float(np.linalg.norm(step))
+            if n_ > vmax * dt:
+                step *= vmax * dt / n_
+            sp = sp + step
+            v_sp = step / dt
+            if ffa is not None and trk is not None:
+                act_ = cmd.mode == "c3"
+                if cmd.mode == "repos":
+                    ffa.reset()
+                ffa.update(t, act_, ee.get("ee_gap"), trk[:2], target[:2])
+                if act_:
+                    i_f = int(np.clip(np.searchsorted(cmd.t, t, side="right") - 1, 0, len(cmd.f) - 1))
+                    F_ff = ffa.force(np.asarray(cmd.f[i_f], float)[:2], ee.get("ee_normal"))[:2]
+                    nf = float(np.linalg.norm(F_ff))
+                    if nf > ffa.kmax:
+                        F_ff *= ffa.kmax / nf
+        # contact force on the tip (pin footprint penalty) and pin motion
+        sd, nrm = _rect_sd(p, W[k])
+        pen = r_tool - sd
+        F_c = np.zeros(2)
+        if pen > 0:
+            m["contact_t"] += dt
+            fc = r["k_c"] * pen
+            if fc > F_res:                             # pin slides: QSPin moves it, the tip feels the pin's resistance
+                back = p - nrm * (F_res / r["k_c"])
+                qs.step(W[k], np.r_[back, z_push], 0.0)
+                fc = F_res
+            F_c = fc * nrm
+            m["peak_fc"] = max(m["peak_fc"], fc)
+        # pusher dynamics with arm stiction
+        F_drive = r["k_imp"] * ((sp + tool_off) - p) + r["d_imp"] * (v_sp - v) + F_ff + F_c
+        sv = float(np.linalg.norm(v))
+        if sv < 1e-4 and float(np.linalg.norm(F_drive)) <= r["f_s"]:
+            v = np.zeros(2)                            # stuck: stiction holds
+        else:
+            fric = -0.8 * r["f_s"] * (v / sv if sv > 1e-9 else F_drive / max(np.linalg.norm(F_drive), 1e-9))
+            v_new = v + (F_drive + fric) / r["m_ee"] * dt
+            v = np.zeros(2) if (sv > 1e-9 and float(np.dot(v_new, v)) < 0) else v_new   # friction cannot reverse v
+        p = p + v * dt
+        # pin-pin contact
+        if int(round(t / dt)) % 10 == 0:              # every 10 ms (the pin moves < 1 mm in that time)
+            before = [q.copy() for q in W]
+            shove_pins(W, pusher=k)
+            if any(np.linalg.norm(W[j][:2] - before[j][:2]) > 1e-6 for j in range(len(W)) if j != k):
+                m["nb_contacts"] += 1
+        # metrics: near-pin static share (tip within 6 mm of the pin outline, pin < 3 mm net in 3 s)
+        if cmd is not None and cmd.mode == "c3" and sd - r_tool < 0.006:
+            m["near_t"] += dt
+            win.append((t, W[k][:2].copy()))
+            while win and t - win[0][0] > 3.0:
+                win.pop(0)
+            if t - win[0][0] > 1.5 and np.linalg.norm(W[k][:2] - win[0][1]) < 0.003:
+                m["near_static_t"] += dt
+        nf = float(np.linalg.norm(F_ff))
+        m["ff_max"], m["ff_sum"] = max(m["ff_max"], nf), m["ff_sum"] + nf * dt
+        if record and int(round(t / dt)) % 20 == 0:
+            rec.append((t, W[k].copy(), p.copy(), sp.copy(), F_ff.copy(), float(np.linalg.norm(F_c))))
+        t += dt
+    land_err = float(np.linalg.norm(W[k][:2] - target[:2]))
+    out = dict(success=bool(success), stop=(stop or {}).get("reason", "timeout"), t=float(t), land_err_mm=1e3 * land_err,
+               n_plans=m["n_plans"], n_repos=m["n_repos"], near_t=m["near_t"],
+               near_static_share=m["near_static_t"] / max(m["near_t"], 1e-9), contact_t=m["contact_t"],
+               peak_fc=m["peak_fc"], nb_contacts=m["nb_contacts"], ff_max=m["ff_max"],
+               solve_ms=float(np.median(m["solve_ms"])) if m["solve_ms"] else None,
+               all_graspable=bool(all(DC.graspable(W, g))))
+    if record:
+        out["rec"] = rec
+    return out
+
+
+def _run_one(job):
+    try:
+        return episode(**job)
+    except Exception as e:                              # a failing episode must not kill the batch
+        return dict(success=False, stop="error", error=repr(e), t=0.0)
+
+
+def run_batch(jobs, workers=32):
+    """jobs: list of episode() kwargs -> list of metrics, in order (process pool, one BLAS thread per worker)."""
+    import multiprocessing as mp
+    if workers <= 1:
+        return [_run_one(j) for j in jobs]
+    with mp.get_context("spawn").Pool(workers) as pool:
+        return pool.map(_run_one, jobs, chunksize=1)
+
+
+def scenes_from_scans(paths, rng=None, jitter=(0.0, 0.0)):
+    """One push scene per scan: the planner's first step (greedy, as pin_plan) on the scanned pins (+ optional jitter)."""
+    import json
+    from ci_mpc_planner import declutter as DC
+    rng = rng or np.random.default_rng(0)
+    out = []
+    for pth in paths:
+        d = json.load(open(pth))
+        P = [np.array(q["pose"] if isinstance(q, dict) else q, float) for q in d["pins"]]
+        if jitter[0] > 0:
+            P = [q + np.r_[rng.normal(0, jitter[0], 2), rng.normal(0, jitter[1])] for q in P]
+        pl = DC.plan_push(P, DC.Gripper(margin=0.012), reach=((0.30, 0.70), (-0.30, 0.30)), tool_r=0.0031, w_sep=1.0)
+        if pl is not None:
+            out.append(dict(pins=[q.tolist() for q in P], pin=int(pl.pin), target=[float(v_) for v_ in pl.target],
+                            src=os.path.basename(os.path.dirname(os.path.dirname(os.path.dirname(pth))))))
+    return out
+
+
+if __name__ == "__main__":
+    import argparse
+    import glob
+    import json
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--scans", default=os.path.expanduser("~/ci_mpc_runs/real/mpc_free/pinpush_1*/scan_1/pinsee/pins.json"))
+    ap.add_argument("--n", type=int, default=4)
+    ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--ffa", action="store_true")
+    ap.add_argument("--rand", action="store_true")
+    a = ap.parse_args()
+    sc = scenes_from_scans(sorted(glob.glob(a.scans)))[: a.n]
+    rng = np.random.default_rng(1)
+    jobs = [dict(scene=s, theta=dict(ffa={} if a.ffa else None), rand=sample_rand(rng) if a.rand else None, seed=i)
+            for i, s in enumerate(sc)]
+    t0 = time.time()
+    res = run_batch(jobs, a.workers)
+    for s, r_ in zip(sc, res):
+        print(s["src"], {k_: (round(v_, 3) if isinstance(v_, float) else v_) for k_, v_ in r_.items() if k_ != "rec"})
+    print(f"{len(res)} episodes in {time.time() - t0:.0f} s wall")
