@@ -5,6 +5,26 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-20 ~13:00 runs 1142 / 1216 / 1232 -> scan coverage fixes, neighbour stop neutral, kinematic reach map (src-40132)
+- 1142: pin 8 pushed > 5 cm away became a 2nd ZED cluster, pinsee scanned clusters[0] only -> scans 2-4 found 8/9 and
+  fell back to SAM (leftover blobs up to 13 pins = beyond the table edge). Fixes (c2feab8): nearby ZED clusters get 2
+  extra views each; classical: per-blob perspective pin area, leftover check ignores > 4-pin blobs. Offline 1142 scans
+  1-3: classical, 9 pins, no SAM, 0.3-1.7 mm from the tracked list.
+- 1216: rescan after a neighbour stop (pin 5 into pin 2, sigma 6) was right, but scan 2 lost pin 8 near the base (outside
+  the ZED box, seen in 1 view, dropped); push 6 pushed the touching pair -> 11.4 N abort. Fix (a52fed3): pinsee
+  --known-pins (the loop's last list): known pins outside every ZED cluster get extra views (dry run: 6 views, OK).
+- Neighbour stop A/B (16 scenes, line): on 125/125, 63 scans, 20 stops | off 125/125, 63 scans, 0 stops -> neutral in
+  the sim (rescans come from touching pins, not the stop). User run with --neighbour-guard 0 next.
+- src-f1: plan-aware stop LOST (on 119/125 vs off 125/125) -> default off (37dce81); fixed x_min 0.33 cost pins
+  (134/143 vs 143/143) -> dropped. Open: identical push replanned after a neighbour stop (avoid list); blocker steps
+  that drift and time out (120 s).
+- 1232: push 1 (pin 2 x 0.365 -> 0.336, towards the robot) folded the elbow to 0.12 rad from joint 4's limit ->
+  watchdog abort. Reach map (scripts/real/reach_map.py -> ci_mpc_planner/config/reach_map_pin.npz, 16 s): best joint
+  margin over hand yaws, pusher at push height, 1 cm grid. Matches the robot: 1232 target 0.14 (watchdog at 0.12),
+  1216 pins near the base 0.09-0.13, cluster centre 0.50; margin >= 0.25 at y 0 needs x >= 0.38. Planner (greedy +
+  search): target margin >= 0.20 or not worse than the pin's spot. 1232 scan replanned: #3, #8, #4, #0, all >= 0.30
+  (was #2 -> 0.14). Not A/B'd yet (the sim has no arm: it can only show the pin cost).
+
 ### 2026-11-20 ~13:00 fixed push-target x_min: LOSES (partial sweep) -> dropped; kinematic reach check instead (src-f1)
 - pinpush_1216 (session_20261120_121623): pushes 1-3 clean (plan kept, no rescans, head-face start 2/3). Then all
   trouble at the robot-side edge (x 0.30-0.34): pin #5 (0.337, 0.010) tracked stale 53 % / 39 % of push 4 / 6 -> pushed

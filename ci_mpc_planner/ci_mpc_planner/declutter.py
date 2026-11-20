@@ -291,6 +291,42 @@ def access_ok(p, target, poses, i, access=0.025, tool_r=0.004, head_only=True, s
     return len(O) == 0 or bool((poly_dist_matrix(strip[None], O) > 0).all())
 
 
+# kinematic reach (2026-11-20, pinpush_1232: a push towards the robot folded the elbow to 0.12 rad from joint 4's limit,
+# watchdog abort; a fixed x_min cost pins in the e2e sim): scripts/real/reach_map.py precomputes the FR3's best joint
+# margin (over hand yaws) with the pusher at push height on a table grid; a push target must have >= REACH_MARGIN or at
+# least the margin of the pin's current spot (pins already in a tight spot may still be pushed out of it).
+# DECLUTTER_REACH_MAP="" switches it off.
+REACH_MARGIN = float(os.environ.get("DECLUTTER_REACH_MARGIN", "0.20"))
+_REACH = {}
+
+
+def reach_margin(x, y):
+    """bilinear lookup of the reach map [rad of joint margin]; +inf without a map."""
+    if "m" not in _REACH:
+        f = os.environ.get("DECLUTTER_REACH_MAP", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "config",
+                                                               "reach_map_pin.npz"))
+        _REACH["m"] = None
+        if f and os.path.exists(f):
+            d = np.load(f)
+            _REACH.update(m=d["margin"], xs=d["xs"], ys=d["ys"])
+    M = _REACH["m"]
+    if M is None:
+        return math.inf
+    xs, ys = _REACH["xs"], _REACH["ys"]
+    i = int(np.clip(np.searchsorted(xs, x) - 1, 0, len(xs) - 2))
+    j = int(np.clip(np.searchsorted(ys, y) - 1, 0, len(ys) - 2))
+    tx = float(np.clip((x - xs[i]) / (xs[i + 1] - xs[i]), 0, 1))
+    ty = float(np.clip((y - ys[j]) / (ys[j + 1] - ys[j]), 0, 1))
+    return float((1 - tx) * (1 - ty) * M[i, j] + tx * (1 - ty) * M[i + 1, j] + (1 - tx) * ty * M[i, j + 1]
+                 + tx * ty * M[i + 1, j + 1])
+
+
+def reach_ok(p, t):
+    """push target t (from pin pose p) kinematically fine: margin >= REACH_MARGIN or not worse than at p."""
+    mt = reach_margin(t[0], t[1])
+    return mt >= REACH_MARGIN or mt >= reach_margin(p[0], p[1]) - 1e-9
+
+
 # a pin left blocked must cost more than the pushes that free it (2026-11-20: at 100 per pin "do nothing" (400) beat a
 # 4-push greedy plan freeing all 4 pins (635): the planner stopped with pins blocked, e2e 3 of 12 runs)
 W_LEFT = 1000.0
@@ -440,6 +476,9 @@ def plan_push(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35))
                     if not (reach[0][0] <= t[0] <= reach[0][1] and reach[1][0] <= t[1] <= reach[1][1]):
                         why["reach"] = why.get("reach", 0) + 1
                         continue
+                    if not reach_ok(p, t):
+                        why["joint margin"] = why.get("joint margin", 0) + 1
+                        continue
                     new = poses[:i] + [t] + poses[i + 1:]
                     for name, bad in (("overlap", lambda: min_pin_dist(i, new) < g.margin),
                                       ("not graspable at target", lambda: not is_graspable(i, new, g)),
@@ -582,6 +621,9 @@ def plan_search(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35
                             t = np.array([P[i][0] + r * math.cos(th), P[i][1] + r * math.sin(th), P[i][2] + dy])
                             if not (reach[0][0] <= t[0] <= reach[0][1] and reach[1][0] <= t[1] <= reach[1][1]):
                                 why["reach"] = why.get("reach", 0) + 1
+                                continue
+                            if not reach_ok(P[i], t):
+                                why["joint margin"] = why.get("joint margin", 0) + 1
                                 continue
                             new = P[:i] + [t] + P[i + 1:]
                             if min_pin_dist(i, new) < min(loose_clear, gap0 - 0.0005):
