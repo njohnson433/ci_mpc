@@ -5,6 +5,24 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-20 ~16:30 robot pinpush_1549 with --ff-adapt on: 8/8 graspable (final scan), safe; stalls only modestly lower (src-f1)
+- Isaac A/B ffa1 was stopped for this run after scene 0 only: baseline 6 pushes (2 reached) 504 s sim, ff-adapt 4 pushes
+  (4 reached) 244 s, safety checks 4 pushes (2 reached) 309 s; all 5/5 graspable. One scene = no verdict.
+- Fake-robot plumbing check (src-e1, 0ede59e): pass (ff only in C3 contact, |ff| <= 3.00 N, 0 in repos / holds).
+- pinpush_1549 (session_20261120_154923): 14 pushes, 8/8 graspable confirmed by the final scan; no force abort, no
+  rogue push. Near-pin static share 54 % (1257 71 %, 1335 64 %, 1359 integral 44 %), pin speed when moving 2.8 mm/s
+  (similar), peak |F| median 3.0 / max 4.2 N (1359: 5.2), applied ff in contact median 0.27 N, > 2.5 N only 10 % ->
+  the adaptation mostly stayed low (unlike the fake, where it saturated).
+- Push 3 (47.5 s): ff ramped to the 3 N clip three times with C3+'s contact gap ~0.7 mm, yet the pin stayed within
+  ~3 mm. Tip offset past the set-point along ff under > 2 N: median 0.14 mm vs 1.11 mm for a free tip (ratio 0.13, but
+  p25-p75 -1.4..+1.6 mm with the moving set-point) -> something resisted >= 3 N (pin jammed / contact geometry);
+  inconclusive. Pushes 1, 3, 4 were the same pin (repeat after neighbour stops, open item).
+- 8 of 14 pushes ended on the neighbour guard, 5 within 0.2-0.9 s: those pins STARTED 1.7-1.9 mm from a neighbour (guard
+  limit min(1.5, gap - 1 mm)) -> the planner's pushes for pins < ~5 mm from a neighbour are the biggest waste here.
+- Verdict: ff-adapt is safe (no stick-slip jumps, lower peak force than the integral) with a modest stall reduction;
+  not the whole story. Next: planner skips pushes the guard will stop at once (pins starting < ~5 mm unless moved away),
+  neighbour-stop avoid list, tool-tip ruler check, then the Isaac A/B (resume ffa1).
+
 ### 2026-11-20 ~16:30 cost-based push stop + plan repair: both NOT landed (branch cost-stop) (src-40132)
 - Cost stop (J = sum of grasp-clearance deficits, live; replaces graspable / freed / blocker / loosen stops) and plan
   repair (keep legal remaining steps, re-solve illegal ones, finish greedily; 1359's 32 s replan -> 1.1 s offline).
