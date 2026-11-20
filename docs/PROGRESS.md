@@ -7849,3 +7849,8 @@ followed directly by a scan, tracked list vs scan by assignment match.
   almost all at the same frame: the measured gap falls from mm to ~0 within a frame or two, so the threshold barely matters.
   The sigma rule differs only next to uncertain neighbours (sigma 6-7 mm): it stops earlier without contact (1142/10 at a 6.2 mm gap,
   1257/7 12.6 vs 30 s) and, for close starts, misses a real contact (1549/7). No gain; not built.
+- Graspable stop buffer sweep (e2e line, 16 scenes, merged code, `declutter_e2e/buf_ab`): 2 mm 122/125 (14/16), 175 pushes,
+  60 scans, 3 final-check fails | 3 mm 122, 178, 61, 5 | 3.5 mm 122, 178, 61, 5 | 4.5 mm 123 (15/16), 180, 64, 6.
+  No gain in the sim: its tracker noise (0.7 mm) is already inside the 2 mm buffer, so it cannot show the real case
+  (1549: end error 3.5 mm RMS, two pins stopped at 12+2 mm scanned at 12.5 mm). Default stays 2 mm; the 3.5 mm buffer can only
+  be judged on the robot (runner `--stop-buffer 0.0035`, no code change).
