@@ -108,13 +108,14 @@ def w_init(cfg):
 def w_reset_goal(g, yaw):
     _C["final"] = (np.asarray(g, float), float(yaw))
     _C["route"], _C["route_items"], _C["n_route"] = None, None, 0
+    _C["shortfall"] = None                       # per push: w_set_progress sets it again after the reset
     _C["ctrl"].reset_goal(np.asarray(g, float), float(yaw))
     if "line" in _C:
         _C["line"].update(sp=None, mode="up", n=0, bk=None)
 
 
 def grasp_shortfall_fn(spec):
-    """Declutter task error for cp.progress_metric "task" (2026-11-20): how far the push still is from its graspable
+    """Declutter graspable shortfall, LOGGED per solve (log.jsonl sw.shortfall; 2026-11-20): how far the push is from its graspable
     stop, same rule as declutter.push_status: max(margin + stop_buffer - clearance(pushed pin),
     margin - clearance(each pin this push frees), 0) [m], with the pushed pin at the controller's object pose and the
     other pins at their poses from the push start. spec: dict(others [(x, y, yaw)], margin, stop_buffer, need
@@ -133,8 +134,9 @@ def grasp_shortfall_fn(spec):
 
 
 def w_set_progress(spec):
-    """After w_reset_goal: the controller's per-push task error (None = distance to the goal)."""
-    _C["ctrl"].progress_fn = None if spec is None else grasp_shortfall_fn(spec)
+    """After w_reset_goal: the per-push graspable-shortfall function for the switch-decision log (None = not logged).
+    Logging only: the progress-rule variants that used it (cp.progress_metric distance / task) were removed 2026-11-20."""
+    _C["shortfall"] = None if spec is None else grasp_shortfall_fn(spec)
 
 
 def _final_err(x):
@@ -261,17 +263,17 @@ def w_cycle(x, t, last_solve, x_gt=None, clutter=None):
 def _switch_features(c, x, inf):
     """What each C3+ mode decision was made on (2026-11-20, data for a learned stay / switch rule; PROGRESS
     "learn the switch"): object pose + EE at the solve, every candidate's cost / tag / EE position, progress values,
-    and the declutter graspable shortfall when the runner sent a spec (logged whatever cp.progress_metric is)."""
+    and the declutter graspable shortfall when the runner sent a spec."""
     r6 = lambda v: [round(float(u), 6) for u in np.ravel(v)]  # noqa: E731
     sf = None
-    if c.progress_fn is not None:
+    if _C.get("shortfall") is not None:
         try:
-            sf = round(float(c.progress_fn(x)), 6)
+            sf = round(float(_C["shortfall"](x)), 6)
         except Exception:
             sf = None
     return dict(obj=r6([x[IPO][0], x[IPO][1], yaw_of(x[IQ])]), ee=r6(x[IPE]), mode_prev=inf.get("mode_prev"),
                 costs=r6(inf.get("costs", [])), tags=list(inf.get("tags", [])), cands=r6(inf.get("cands", [])),
-                cfg=round(float(inf.get("cfg_cost", np.nan)), 6), prog_err=round(float(inf.get("prog_err", np.nan)), 6),
+                cfg=round(float(inf.get("cfg_cost", np.nan)), 6),
                 shortfall=sf, n_prog=len(c.progress), crossed=bool(inf.get("crossed", False)))
 
 
@@ -850,8 +852,8 @@ def main():
         dgrip = DC.Gripper(margin=a.grasp_margin)
 
     def send_progress():
-        """cp.progress_metric "task": per push, the graspable shortfall as the C3+ progress signal (after w_reset_goal)."""
-        if not (a.declutter and a.stop_graspable):     # spec always (logged shortfall); used only with metric "task"
+        """per push: the graspable-shortfall spec for the switch-decision log (after w_reset_goal)."""
+        if not (a.declutter and a.stop_graspable):
             return
         P_, _ = all_poses()
         k_ = TARGET[0]

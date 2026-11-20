@@ -190,10 +190,6 @@ def parse_args():
                     "distance to the other pins; the push itself stops once graspable, --no-stop-graspable). 0 = shortest "
                     "valid push (old)")
     ap.add_argument("--sep-cap", type=float, default=0.03, help="declutter: per-pin cap of the separation reward [m]")
-    ap.add_argument("--plan-aware-stop", choices=["on", "off"], default="off", help="declutter: with --push-plan, end a "
-                    "push on 'graspable' only if the plan's later steps stay valid with the pin where it is (pin_plan."
-                    "rest_valid; 89f13ba, pinpush_1142). Default OFF: e2e A/B 2026-11-20 on 119/125 (12/16 runs) vs off "
-                    "125/125 (16/16) - pushing on to the target ran pins into neighbours (29 vs 20 neighbour stops)")
     ap.add_argument("--no-stop-graspable", action="store_true", help="declutter: do NOT end the push as soon as the "
                     "tracked pin is graspable (margin + --stop-buffer) vs the other scanned pins; run to the goal instead")
     ap.add_argument("--stop-buffer", type=float, default=0.002, help="declutter stop: extra grasp margin [m]")
@@ -649,10 +645,6 @@ def main():
                     if pp_["steps"]:
                         st_ = pp_["steps"][0]
                         plan = DC.Push(st_["pin"], np.asarray(st_["target"], float), 0.0, st_["n_left"])
-                        # the plan's later steps (multi-move search plans) for the graspable-stop check
-                        zinfo["plan_rest"] = pp_["steps"][1:]
-                        zinfo["plan_final_left"] = int(pp_.get("final_left", 0))
-                        zinfo["plan_pins"] = [list(map(float, q)) for q in zp]
                         if st_.get("kind") == "loosen":
                             # a loosening step (plan_search) never makes its pin graspable: no graspable stop, the
                             # push ends at its target within --loosen-tol (neighbour guard still on)
@@ -1420,12 +1412,9 @@ def main():
         gi = 0
         pool.submit(w_reset_goal, *goals[0]).result()
         if dc_others and not a.no_stop_graspable and not zinfo.get("loosen"):
-            # the graspable shortfall (same rule as the graspable stop below): logged per solve (log.jsonl sw.shortfall);
-            # the progress rule uses it only with --set cp.progress_metric=task (else the goal distance / cost)
+            # the graspable shortfall (same rule as the graspable stop below): logged per solve (log.jsonl sw.shortfall)
             pool.submit(pc.w_set_progress, dict(others=[o_.tolist() for o_ in dc_others], margin=a.grasp_margin,
                                                 stop_buffer=a.stop_buffer, need=list(dc_need))).result()
-            if cp_.progress_metric == "task":
-                print("push_c3plus_real: progress rule on the graspable shortfall", flush=True)
         t_goal0 = time.monotonic()
         fut, fut_t, last_solve = None, None, None
         x = state()
@@ -1487,21 +1476,6 @@ def main():
                                                   need=dc_need)
                     if pstat == "graspable" and (a.no_stop_graspable or zinfo.get("loosen")):
                         pstat = None
-                    if pstat == "graspable" and zinfo.get("plan_rest") and a.plan_aware_stop == "on":
-                        # multi-move plan: stop early only if its remaining steps are still valid with the pin where it
-                        # is now (pinpush_1142 push 1: #8 stopped "graspable" 40 mm short of the target its plan needed
-                        # for the next steps -> plan broken, #8 pushed again in push 3)
-                        import pin_plan as PP_
-                        P_now = [np.asarray(q_, float) for q_ in zinfo["plan_pins"]]
-                        P_now[int(zinfo["declutter"]["pin"])] = np.array([x[IPO][0], x[IPO][1], float(yaw_of(x[IQ]))])
-                        ok_rest, why_rest = PP_.rest_valid(P_now, zinfo["plan_rest"], dc_grip, a.ee_radius,
-                                                           zinfo["plan_final_left"])
-                        if not ok_rest:
-                            if not s.get("rest_note"):
-                                print(f"push_c3plus_real: pin graspable, but the plan's later steps need its target "
-                                      f"({why_rest}): continuing", flush=True)
-                                s["rest_note"] = True
-                            pstat = None
                     if pstat is not None:
                         out["stop"] = dict(reason=pstat, gap_mm=float(1e3 * pgap), t=float(t - t_goal0))
                         print(f"push_c3plus_real: STOP push: pin {'graspable' if pstat == 'graspable' else 'within '}"

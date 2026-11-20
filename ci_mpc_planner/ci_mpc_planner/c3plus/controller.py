@@ -91,21 +91,6 @@ class ControllerParams:
     repos_to_repos_frac_pos: float = 0.7
     progress_drop: float = 0.5
     progress_loops: int = 16
-    # progress measure (2026-11-20, PROGRESS "progress rule dominated"): "cost" = dairlib, the config cost must drop by
-    # progress_drop (relative) over progress_loops; with a quadratic position cost 50 % = ~29 % less distance per window,
-    # too fast for a pushed pin, worst in the last mm (1248 / 1262 Isaac switches). "distance" = the object's own error
-    # d = |xy - goal| (+ progress_yaw_m x yaw error in the pose phase, not with position_only) must drop by
-    # min(progress_min_m, progress_drop x d_old) over the window: linear in distance, the demand shrinks near the goal.
-    # "task" = like "distance" but on the caller's task error (SamplingC3.progress_fn, per push; e.g. the declutter
-    # push's graspable shortfall: pushes end when graspable, not at the goal); no progress_fn -> distance.
-    progress_metric: str = "cost"
-    progress_min_m: float = 0.003
-    progress_yaw_m: float = 0.02         # m per rad of yaw error (pose phase only)
-    # window length in seconds of the step() clock instead of progress_loops solves (> 0 replaces progress_loops; 0 =
-    # loops as before). The solve rate differs a lot: real FR3 ~4-6 Hz (64 loops = 12-15 s, pinpush_1016), Isaac with
-    # eval_workers faster -> the same loop count meant different times. Compares against the oldest entry that is at
-    # least progress_window_s old; no verdict until the window has filled since entering C3.
-    progress_window_s: float = 0.0
     finished_repos_cost: float = 1e9
     # reposition path
     repos_speed: float = 0.18
@@ -206,7 +191,6 @@ class SamplingC3:
         self.switch_dist = self.cp.switch_frac * self.obj_size if self.cp.switch_frac > 0 else self.cp.switch_dist
         self.obstacles = []
         self.extras = []                  # [ObjectGeometry] (multi-object state)
-        self.progress_fn = None           # progress_metric "task": callable(x) -> task error [m]; reset_goal clears it
         self.extra_goals = []             # per extra: (x, y, yaw) goal from the high-level plan, or None = stay
         self.extra_faces = []
         self.pool = None
@@ -263,7 +247,6 @@ class SamplingC3:
 
     # ------------------------------------------------------------------------------------------ goal / cost
     def reset_goal(self, goal_xy, goal_yaw):
-        self.progress_fn = None           # per push: the caller sets it again after the reset (else distance)
         self.goal_xy = None if goal_xy is None else np.asarray(goal_xy, float)
         self.goal_yaw = goal_yaw
         self.mode = "c3"
@@ -272,7 +255,7 @@ class SamplingC3:
         self.crossed = False
         self.buffer = []                  # (ee_xyz, cost, obj_xy, obj_yaw)
         self.unsucc = deque(maxlen=self.cp.unsucc_size)
-        self.progress = deque(maxlen=None if self.cp.progress_window_s > 0 else self.cp.progress_loops)  # (t, value)
+        self.progress = deque(maxlen=self.cp.progress_loops)
         self.last_axis = None
         self.last_cmd = None
         if not hasattr(self, "fst"):
@@ -350,35 +333,6 @@ class SamplingC3:
 
     def yaw_error(self, x):
         return abs(wrap(yaw_of(x[IQ]) - self._eff_goal_yaw(x)))
-
-    def _progress_fail(self, t, val):
-        """Append (t, val) to the progress window; True when the window is full and val has not dropped enough."""
-        cp = self.cp
-        self.progress.append((float(t), float(val)))
-        if cp.progress_window_s > 0:
-            # drop entries while the next one is also >= the window old: progress[0] = newest such entry
-            while len(self.progress) > 1 and t - self.progress[1][0] >= cp.progress_window_s:
-                self.progress.popleft()
-            full = t - self.progress[0][0] >= cp.progress_window_s
-        else:
-            full = len(self.progress) == self.progress.maxlen
-        if not full:
-            return False
-        v_old = self.progress[0][1]
-        if cp.progress_metric in ("distance", "task"):
-            return v_old - val < min(cp.progress_min_m, cp.progress_drop * v_old)
-        return (val - v_old) / max(v_old, 1e-12) > -cp.progress_drop
-
-    def _progress_err(self, x):
-        """Object error in metres for the distance progress rule: xy distance to the final goal (+ yaw term once the
-        pose cost is active). progress_metric "task" with a progress_fn set: that task error instead (e.g. the
-        declutter push's graspable shortfall, set by the runner's worker); without one: the distance."""
-        if self.cp.progress_metric == "task" and self.progress_fn is not None:
-            return float(self.progress_fn(x))
-        d = float(np.linalg.norm(x[IPO][:2] - self.goal_xy))
-        if self.crossed and not self.cp.position_only:
-            d += self.cp.progress_yaw_m * self.yaw_error(x)
-        return d
 
     def at_goal(self, x):
         return (np.linalg.norm(x[IPO][:2] - self.goal_xy) < self.cp.pos_tol and
@@ -670,9 +624,12 @@ class SamplingC3:
                               else (cp.c3_to_repos_frac_pos, cp.repos_to_c3_frac_pos, cp.repos_to_repos_frac_pos))
 
         cfg = self._config_cost(x, xg, Q)
-        prog_m = self._progress_err(x)
         if self.mode == "c3":
-            prog_fail = self._progress_fail(t, prog_m if cp.progress_metric in ("distance", "task") else cfg)
+            self.progress.append(cfg)
+            prog_fail = False
+            if len(self.progress) == self.progress.maxlen:
+                c_old = self.progress[0]
+                prog_fail = (cfg - c_old) / max(c_old, 1e-12) > -cp.progress_drop
             if prog_fail:
                 reason = "progress"
             elif curr > best + f_c3r * curr:
@@ -706,7 +663,6 @@ class SamplingC3:
         cmd = self._command(x, t, plans[0])
         cmd.info.update(dict(costs=costs, tags=tags, cands=np.array(cands), curr=curr, best=best,
                              mode_prev=prev_mode, reason=reason, xg=xg, crossed=self.crossed, cfg_cost=cfg,
-                             prog_err=prog_m,
                              solve_ms=np.array([p.get("time", np.nan) for p in plans]) * 1e3))
         return cmd
 
