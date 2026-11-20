@@ -645,6 +645,10 @@ def main():
                     if pp_["steps"]:
                         st_ = pp_["steps"][0]
                         plan = DC.Push(st_["pin"], np.asarray(st_["target"], float), 0.0, st_["n_left"])
+                        # the plan's later steps (multi-move search plans) for the graspable-stop check
+                        zinfo["plan_rest"] = pp_["steps"][1:]
+                        zinfo["plan_final_left"] = int(pp_.get("final_left", 0))
+                        zinfo["plan_pins"] = [list(map(float, q)) for q in zp]
                         if st_.get("kind") == "loosen":
                             # a loosening step (plan_search) never makes its pin graspable: no graspable stop, the
                             # push ends at its target within --loosen-tol (neighbour guard still on)
@@ -1274,15 +1278,25 @@ def main():
                 score_ = -float(n_w @ d_)                      # 1 = pushing straight towards the goal
                 if score_ < 0.3:
                     continue
-                sp_ = c_w + a.start_head * n_w
-                path_ok = all(min(_poly_gap(c_w + (a.ee_radius + k_ * (a.start_head - a.ee_radius) / 8) * n_w, P_)
-                                  for P_ in other_polys) > a.ee_radius + 0.002 for k_ in range(9)) if other_polys else True
-                if start_clear(sp_) and path_ok and (best_ is None or score_ > best_[0]):
-                    best_ = (score_, sp_, n_w)
+                # touch-down clearance = C3+'s own sampler clearance (cp.sample_clearance) beyond the tip radius, not a
+                # fixed 15 mm (pinpush_1142: the 0.98-aligned face's start was 7.4 mm from a pin -> every push fell back
+                # to the shank-side start); closer starts tried before giving up
+                clr_td = a.ee_radius + float(over["cp"].get("sample_clearance", 0.008))
+                for dist_ in (a.start_head, 0.020, 0.015):
+                    if dist_ > a.start_head + 1e-9:
+                        continue
+                    sp_ = c_w + dist_ * n_w
+                    td_ok = not other_polys or min(_poly_gap(sp_, P_) for P_ in other_polys) > clr_td
+                    path_ok = all(min(_poly_gap(c_w + (a.ee_radius + k_ * (dist_ - a.ee_radius) / 8) * n_w, P_)
+                                      for P_ in other_polys) > a.ee_radius + 0.002 for k_ in range(9)) if other_polys else True
+                    if td_ok and path_ok:
+                        if best_ is None or score_ > best_[0]:
+                            best_ = (score_, sp_, n_w, dist_)
+                        break
             if best_ is not None:
                 start = np.r_[best_[1], start[2]]
                 print(f"push_c3plus_real: start behind the head face (push alignment {best_[0]:.2f}), "
-                      f"{a.start_head * 1e3:.0f} mm from the face", flush=True)
+                      f"{best_[3] * 1e3:.0f} mm from the face", flush=True)
             else:
                 print("push_c3plus_real: no clear start behind a head face -> start behind the pin", flush=True)
         # round tool tip (--tool): the hand yaw does not change the contact -> keep the start yaw (pinpush_0950 push 4:
@@ -1457,6 +1471,21 @@ def main():
                                                   need=dc_need)
                     if pstat == "graspable" and (a.no_stop_graspable or zinfo.get("loosen")):
                         pstat = None
+                    if pstat == "graspable" and zinfo.get("plan_rest"):
+                        # multi-move plan: stop early only if its remaining steps are still valid with the pin where it
+                        # is now (pinpush_1142 push 1: #8 stopped "graspable" 40 mm short of the target its plan needed
+                        # for the next steps -> plan broken, #8 pushed again in push 3)
+                        import pin_plan as PP_
+                        P_now = [np.asarray(q_, float) for q_ in zinfo["plan_pins"]]
+                        P_now[int(zinfo["declutter"]["pin"])] = np.array([x[IPO][0], x[IPO][1], float(yaw_of(x[IQ]))])
+                        ok_rest, why_rest = PP_.rest_valid(P_now, zinfo["plan_rest"], dc_grip, a.ee_radius,
+                                                           zinfo["plan_final_left"])
+                        if not ok_rest:
+                            if not s.get("rest_note"):
+                                print(f"push_c3plus_real: pin graspable, but the plan's later steps need its target "
+                                      f"({why_rest}): continuing", flush=True)
+                                s["rest_note"] = True
+                            pstat = None
                     if pstat is not None:
                         out["stop"] = dict(reason=pstat, gap_mm=float(1e3 * pgap), t=float(t - t_goal0))
                         print(f"push_c3plus_real: STOP push: pin {'graspable' if pstat == 'graspable' else 'within '}"
