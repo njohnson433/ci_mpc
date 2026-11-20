@@ -323,6 +323,11 @@ CONFIGS["PDGc8d2"], CONFIG_ENV["PDGc8d2"] = CONFIGS["PDGc8"] + ["--set", "cp.pro
 CONFIGS["PDGc8p64"], CONFIG_ENV["PDGc8p64"] = CONFIGS["PDGc8"] + ["--set", "cp.progress_loops=64"], PIN_ENV
 CONFIGS["PDGc8d1p64"], CONFIG_ENV["PDGc8d1p64"] = CONFIGS["PDGc8"] + ["--set", "cp.progress_drop=0.1",
                                                                     "--set", "cp.progress_loops=64"], PIN_ENV
+# planner model mass (src-f1 2026-11-20): Push Anything models every object as 1 kg / diag(0.003, 0.003, 0.006) and its
+# weights are tuned for that; with the real 22.6 g C3+ planned |u_xy| ~0.02 N on logged real contact states (the arm's
+# residual breakaway is ~0.8 N) vs 1.15 N with 1 kg (offline). Same simulated pin (PUSH_MASS 0.0226) in all three.
+CONFIGS["PDGm1"], CONFIG_ENV["PDGm1"] = CONFIGS["PDGc8d1p64"] + ["--mass", "1.0", "--set", "pp.inertia=(0.003,0.003,0.006)"], PIN_ENV
+CONFIGS["PDGm1ff"], CONFIG_ENV["PDGm1ff"] = CONFIGS["PDGm1"] + ["--ff-force", "on"], PIN_ENV
 # phased (user: position cost first, pose cost at the end, as Push Anything): switch at 8 mm instead of 5 cm
 CONFIGS["PDGcp"], CONFIG_ENV["PDGcp"] = PDG + ["--declutter-cost", "phased", "--set", "cp.ang_tol=0.35"], PIN_ENV
 # the old cost with only the object-relative switch (user: same cost, adapted switch): offline a real push still loses
