@@ -19,6 +19,7 @@ Pose convention = objects.make_object("pin"): (x, y, yaw), +x towards the head, 
 from __future__ import annotations
 
 import math
+import os
 import time
 from dataclasses import dataclass
 
@@ -290,10 +291,28 @@ def access_ok(p, target, poses, i, access=0.025, tool_r=0.004, head_only=True, s
     return len(O) == 0 or bool((poly_dist_matrix(strip[None], O) > 0).all())
 
 
+# a pin left blocked must cost more than the pushes that free it (2026-11-20: at 100 per pin "do nothing" (400) beat a
+# 4-push greedy plan freeing all 4 pins (635): the planner stopped with pins blocked, e2e 3 of 12 runs)
+W_LEFT = 1000.0
+W_IN = float(os.environ.get("DECLUTTER_W_IN", "120"))   # inner-pin cost (user 2026-11-20): innermost pin = 3 extra pushes (c_push 40)
+
+
+def inner_cost(poses, i, w_in=W_IN):
+    """w_in * depth of pin i in the cluster: 0 for the outermost pin, w_in for a pin at the centroid
+    (depth = 1 - r_i / r_max, r = distance to the centroid of all pins). User 2026-11-20: "a high cost on pushing pins
+    on the inside first ... then potentially the pins on the inside become graspable because of that anyway" -
+    soft, not a hard order (pinpush_1016: the centre pin pushed 10 cm through the pile failed twice)."""
+    if w_in <= 0 or len(poses) < 2:
+        return 0.0
+    c = np.mean([np.asarray(p, float)[:2] for p in poses], 0)
+    r = [float(np.linalg.norm(np.asarray(p, float)[:2] - c)) for p in poses]
+    return w_in * (1.0 - r[i] / max(max(r), 1e-6))
+
+
 def plan_push(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35)), radii=(0.03, 0.05, 0.07, 0.10),
               n_dir=24, yaw_opts=(0.0, math.radians(30), -math.radians(30)), w_yaw=10.0, why=None, avoid=(),
               movable=None, tool_r=0.004, select="score", keep_free=False, w_out=0.5, w_dir=20.0, w_sep=0.0,
-              r_cap=0.03):
+              r_cap=0.03, out_cos=None, centre=None, w_in=W_IN):
     """Best single push (greedy). Returns None when every pin is already graspable (done) or no valid push exists.
     why: a dict -> filled with rejection counts per reason (diagnose dead ends).
     avoid: [(pin, target_xy)] pushes that already failed (timed out without progress): targets within 15 mm of one
@@ -309,6 +328,23 @@ def plan_push(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35))
     = peel from the outside; w_dir * (1 - cos(push direction, outward radial)) = push away from the pile, not into it.
     w_sep (user's separation term, any select): subtract w_sep * sum_j min(gap(target, pin j), r_cap) [per mm] - reward
     for moving the pushed pin away from ALL others, capped at r_cap (spread until graspable, not infinitely)."""
+    if select == "outin":
+        return plan_outin(poses, g, reach, why=why, avoid=avoid, movable=movable, tool_r=tool_r, w_sep=w_sep, r_cap=r_cap)
+    if select == "outin_blocked_only":
+        P = [np.asarray(p, float) for p in poses]
+        ok0 = graspable(P, g)
+        if all(ok0):
+            return None
+        cen = np.mean([p[:2] for p in P], 0)
+        order = sorted((i for i in range(len(P)) if not ok0[i] and (movable is None or i in movable)),
+                       key=lambda i: -np.linalg.norm(P[i][:2] - cen))
+        for i in order:
+            pu = plan_push(P, g, reach, (0.015, 0.025, 0.035, 0.05), n_dir, yaw_opts, w_yaw, why, avoid, [i], tool_r,
+                           "score", keep_free, w_out, w_dir, w_sep, r_cap, out_cos=math.cos(math.radians(75)),
+                           centre=cen)
+            if pu is not None:
+                return pu
+        return None
     if select == "centroid":
         P = [np.asarray(p, float) for p in poses]
         ok0 = graspable(P, g)
@@ -342,8 +378,15 @@ def plan_push(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35))
             freed = sum(1 for k, j in enumerate([j for j in range(len(poses)) if j != i]) if not ok[j] and ok_rest[k])
             if freed == 0:
                 continue
+        c_in = inner_cost(poses, i, w_in)
         for r in radii:
             for th in np.linspace(0, 2 * math.pi, n_dir, endpoint=False):
+                if out_cos is not None:                       # outward cone (select "outin")
+                    rad_ = p[:2] - (cen if centre is None else np.asarray(centre))
+                    rn_ = float(np.linalg.norm(rad_))
+                    if rn_ > 1e-6 and (math.cos(th) * rad_[0] + math.sin(th) * rad_[1]) / rn_ < out_cos:
+                        why["inward"] = why.get("inward", 0) + 1
+                        continue
                 for dy in yaw_opts:
                     t = np.array([p[0] + r * math.cos(th), p[1] + r * math.sin(th), p[2] + dy])
                     if any(j == i and np.linalg.norm(t[:2] - np.asarray(txy)) < 0.015 for j, txy in avoid):
@@ -370,7 +413,7 @@ def plan_push(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35))
                         why["breaks a free pin"] = why.get("breaks a free pin", 0) + 1
                         continue
                     n_left = ok_new.count(False)
-                    score = 100.0 * n_left + 1e3 * r + w_yaw * abs(dy)
+                    score = 100.0 * n_left + 1e3 * r + w_yaw * abs(dy) + c_in
                     if select == "hybrid":
                         rad = p[:2] - cen
                         rn = float(np.linalg.norm(rad))
@@ -385,6 +428,39 @@ def plan_push(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35))
                         if best is None or score < best.score:
                             best = Push(i, t, score, n_left)
     return best
+
+
+def plan_outin(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35)), why=None, avoid=(), movable=None,
+               tool_r=0.004, w_sep=0.0, r_cap=0.03):
+    """Outside-in ORDER (user 2026-11-20: "a rule to work from out to in would prevent pushing an inner screw through a
+    difficult situation"; no other restriction). Candidates: the blocked pins and the pins crowding them (within
+    2 x margin of a blocked pin); furthest from the cluster centroid first; each candidate gets the normal single-pin
+    push search (plan_push, same validity checks as the greedy planner: graspable at target, tool access, path clear);
+    the first candidate with a valid push wins. (First version, 2026-11-20: own checks that let targets end 2 mm from
+    other pins -> neighbour stops + "target overlaps" replans, e2e 60/89 vs 83/89.)"""
+    P = [np.asarray(p, float) for p in poses]
+    ok0 = graspable(P, g)
+    if all(ok0):
+        return None
+    cen = np.mean([p[:2] for p in P], 0)
+    blocked = [i for i in range(len(P)) if not ok0[i]]
+    cand = set(blocked)
+    for b in blocked:
+        for j in range(len(P)):
+            if j != b and min_pair_gap(P[b], P[j]) < 2 * g.margin:
+                cand.add(j)
+    if movable is not None:
+        cand &= set(movable)
+    for i in sorted(cand, key=lambda i: -np.linalg.norm(P[i][:2] - cen)):
+        pu = plan_push(P, g, reach, why=why, avoid=avoid, movable=[i], tool_r=tool_r, select="score", w_sep=w_sep,
+                       r_cap=r_cap)
+        if pu is not None:
+            return pu
+    return None
+
+
+def min_pair_gap(a, b):
+    return float(poly_dist_matrix(_pin_quads([np.asarray(a, float)]), _pin_quads([np.asarray(b, float)])).min())
 
 
 @dataclass
@@ -403,8 +479,8 @@ def _state_terms(clr, g):
 
 def plan_search(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35)), movable=None, tool_r=0.004,
                 radii=(0.015, 0.03, 0.05, 0.07), n_dir=16, yaw_opts=(0.0, math.radians(30), -math.radians(30)),
-                c_push=40.0, w_len=1e3, w_yaw=10.0, w_left=100.0, w_sep=1.0, r_cap=0.03, w_def=2.0,
-                depth=6, beam=6, keep=40, loose_clear=0.002, time_budget=60.0, why=None):
+                c_push=40.0, w_len=1e3, w_yaw=10.0, w_left=W_LEFT, w_sep=1.0, r_cap=0.03, w_def=2.0,
+                depth=6, beam=6, keep=40, loose_clear=0.002, time_budget=60.0, why=None, w_in=W_IN):
     """Multi-push declutter plan (user, 2026-11-19: "make it graspable with the most optimal solution according to our
     cost - perhaps 2 moves are better"). Beam search over push SEQUENCES; an intermediate push only has to be legal
     (target >= loose_clear from every pin or no closer than it already was, tool access, path clear), it does not have
@@ -483,7 +559,7 @@ def plan_search(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35
                     if O_:
                         d_ = poly_dist_matrix(A_, _pin_quads(O_)).reshape(2, len(O_), 2).min(axis=(0, 2))
                         sep = float(np.minimum(d_, r_cap).sum())
-                c = c_push + w_len * r + w_yaw * abs(dy) - w_sep * 1e3 * sep
+                c = c_push + w_len * r + w_yaw * abs(dy) - w_sep * 1e3 * sep + inner_cost(st.poses, i, w_in)
                 ch = SearchState(new, clr_n, st.steps + [(i, t, c)], st.g_cost + c)
                 children.append(ch)
                 fc = final_cost(ch)
@@ -514,8 +590,8 @@ def plan_search(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35
                                   n_left0=n_left0)
 
 
-def sequence_cost(poses, steps, g: Gripper = Gripper(), c_push=40.0, w_len=1e3, w_yaw=10.0, w_left=100.0, w_sep=0.1,
-                  r_cap=0.03):
+def sequence_cost(poses, steps, g: Gripper = Gripper(), c_push=40.0, w_len=1e3, w_yaw=10.0, w_left=W_LEFT, w_sep=0.1,
+                  r_cap=0.03, w_in=W_IN):
     """plan_search's total cost of a push sequence [(pin, target)] applied to poses (any planner's plan, so greedy and
     search plans compare on the same scale)."""
     Q = [np.asarray(p, float) for p in poses]
@@ -524,6 +600,7 @@ def sequence_cost(poses, steps, g: Gripper = Gripper(), c_push=40.0, w_len=1e3, 
         t = np.asarray(t, float)
         r = float(np.linalg.norm(t[:2] - Q[i][:2]))
         dy = abs(math.atan2(math.sin(t[2] - Q[i][2]), math.cos(t[2] - Q[i][2])))
+        c += inner_cost(Q, i, w_in)
         Q[i] = t
         sep = 0.0
         if w_sep > 0:

@@ -127,8 +127,9 @@ def plan_sequence(P, ids, g, a, max_steps=12):
             Q[s_.pin] = np.asarray(s_.target, float)
         return steps, all(DC.graspable(Q, g))
     Q, steps = [np.array(p) for p in P], []
+    sel = "outin" if a.planner == "outin" else "score"
     for _ in range(max_steps):
-        pl = plan_next(Q, g, REGION, a.tool_r, a.near_miss, a.w_sep, a.sep_cap)
+        pl = plan_next(Q, g, REGION, a.tool_r, a.near_miss, a.w_sep, a.sep_cap, select=sel)
         if pl is None:
             break
         steps.append(dict(pin=int(pl.pin), id=int(ids[pl.pin]), target=[float(v) for v in pl.target], n_left=int(pl.n_left),
@@ -245,8 +246,11 @@ def main():
     ap.add_argument("--w-sep", type=float, default=1.0)
     ap.add_argument("--sep-cap", type=float, default=0.03)
     ap.add_argument("--tool-r", type=float, default=0.0031)
-    ap.add_argument("--planner", choices=["best", "search", "greedy"], default="best", help="best = greedy, + plan_search when greedy leaves pins blocked (cheaper total cost wins); search = declutter.plan_search "
-                    "(push sequences, total cost; steps may only loosen a core), greedy = one-move rule (plan_push)")
+    ap.add_argument("--planner", choices=["best", "outin", "search", "greedy"], default="best", help="best (default) = "
+                    "greedy, + plan_search when greedy leaves pins blocked (cheaper total cost wins), both with the "
+                    "inner-pin cost (declutter.W_IN) and W_LEFT 1000 (e2e 2026-11-20: 89/89 vs 85/89 without the inner "
+                    "cost); outin = outside-in candidate order (hard) over the normal push search; search = "
+                    "declutter.plan_search alone; greedy = one-move rule (plan_push)")
     ap.add_argument("--search-w-sep", type=float, default=0.1)
     ap.add_argument("--search-depth", type=int, default=8)
     ap.add_argument("--search-budget", type=float, default=90.0, help="[s] planning time limit")
@@ -282,7 +286,7 @@ def main():
                 # every plan: the next step must still be worth doing (greedy plans) and the WHOLE rest must still be
                 # legal and end no worse than planned (declutter_e2e batch1: kept greedy plans ended with 2-4 pins
                 # blocked)
-                ok, why_ = (step_valid(P, rest[0], g, a.tool_r) if prev.get("chosen", prev.get("planner")) == "greedy"
+                ok, why_ = (step_valid(P, rest[0], g, a.tool_r) if prev.get("chosen", prev.get("planner")) in ("greedy", "outin")
                             else (True, ""))
                 if ok:
                     ok, why_ = rest_valid(P, rest, g, a.tool_r, prev.get("final_left", 0))
