@@ -5,6 +5,25 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-20 ~03:30 overnight results: planner fine, C3+ execution is the gap; progress rule fix halves repositions (src-40132)
+- Cheap sim exec1 (18 scenes: 3 real x 3 seeds + 9 random, blocker fix in), pins graspable at the end / runs all graspable:
+  | executor | cap 8 | cap 16 |
+  | ideal | 122/132 (92 %), 14/18 | 125/132 (95 %), 15/18 |
+  | line  | 108/132 (82 %), 9/18 | 129/132 (98 %), 15/18 |
+  | C3+   | 90/132 (68 %), 5/18 | 123/132 (93 %), 13/18 |
+  Audit cap 8: C3+ 2.5 repos/push, progress 0.32, end err 26 mm, pred gain 189 -> 76; line 1.0 repos, progress 0.58,
+  16 mm, 189 -> 94. Cap matters for real executors (C3+ 68 -> 93 %), barely for ideal (92 -> 95 %).
+- Isaac exec1 (scenes 0-10, cap 8): PDGc8 (C3+) 6/11 scenes all graspable, 14/68 pushes reached, 19 repos/push,
+  590 s sim; PDGc8L (line) 9/11, 50/52 reached, 2.2 repos/push, 45 s sim. NOTE PDGc8 got 9/11 on 11-19 with the same
+  config: the scene-level count is noisy by +-3 at n = 11 -> judge on the push-level numbers.
+- Isaac prog1 (progress rule): | PDGc8d1p64 (drop 0.1, loops 64) | 8/11 | 38/65 reached | 8.5 repos | end err 5 mm |
+  | PDGc8d2 (drop 0.2) | 9/11 | 25/76 | 16.6 | 11 mm | | PDGc8p64 (loops 64) | 5/11 | 29/81 | 9.5 | 10 mm |.
+  d1p64 = best C3+: 2.7x pushes reached, repos halved, repos time 34 % -> 14 %. Still progress-rule dominated (493 of
+  517 switches) and pushes still ~80 s; pusher path at push height 9x the pin's (line 4.5x) -> C3+ plans pusher motion
+  that does not move the pin. Next: progress measured as distance (not quadratic cost) / off while the pin moves,
+  and why C3+'s pusher slides around the head (contact plans that do not commit).
+- Robot next: blocker fix + `--set cp.progress_drop=0.1 --set cp.progress_loops=64`, PIN_LOOP=16.
+
 ### 2026-11-20 ~00:00 step back: the planner is fine, the pushes don't land; blocker-step bug; overnight executor ablation (src-40132)
 - Evidence (rt1 C3+ batch): the first plan of 1310 s1 was "5 pushes, 0 blocked" and the run ended 2/8 graspable.
   Perfect executor (pin placed on its target, `declutter_e2e push --executor ideal`) on the same scene: 8/8 in 5 pushes.
