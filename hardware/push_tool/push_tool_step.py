@@ -42,14 +42,16 @@ def pocket(s, d):
 def tool():
     d = P.derived()
     t = cone(P.COLLAR_R0, P.COLLAR_R1, P.COLLAR_H, z0=d["collar_z"])
-    t += box(P.KEY[0], P.KEY[1], -P.KEY[2], P.KEY[2], d["collar_z"] + 2.0, d["neck_z"])
+    c0 = P.COLLAR_R0 - P.COLLAR_CHAMF
+    t &= cone(c0, c0 + P.COLLAR_H, P.COLLAR_H, z0=d["collar_z"])                       # 45 deg bottom chamfer
+    t += box(P.KEY[0], P.KEY[1], -P.KEY[2], P.KEY[2], d["collar_z"], d["neck_z"])
     t += cyl(P.NECK_R, d["grip_z0"] - d["neck_z"] + 0.5, z0=d["neck_z"] - 0.25)
     t += box(-d["grip_w"] / 2, d["grip_w"] / 2, -P.GRIP_T / 2, P.GRIP_T / 2, d["grip_z0"], d["grip_z1"])
     for s in (-1, 1):
         t -= pocket(s, d)
     for x in P.BORES_X:
         t -= cyl(P.ROD_HOLE_D / 2, P.ROD_IN + 0.01, z0=d["collar_z"] - 0.01, x=x)
-        t -= Pos(x, 0, d["collar_z"] + P.COLLAR_H / 2) * Rot(-90, 0, 0) * Cylinder(1.25, P.COLLAR_R1 + 2, align=BOT)
+        t -= Pos(x, 0, d["neck_z"] + P.GRUB_Z) * Rot(-90, 0, 0) * Cylinder(1.25, P.NECK_R + 2, align=BOT)
     return t
 
 
@@ -76,7 +78,8 @@ def stand():
         ring = cyl(P.RING_R, P.RING_H, z0=ring_top - P.RING_H)
         ring -= cone(P.COLLAR_R0 + P.CLR, P.COLLAR_R1 + P.CLR, P.RING_H + 0.01, z0=ring_top - P.RING_H)
         ring -= cyl(P.PRONG_SP / 2 + P.ROD_D / 2 + 1.5, P.RING_H + 2, z0=ring_top - P.RING_H - 1)
-        ring -= box(P.KEY[0] - 1.0, P.RING_R + 1, -P.KEY[2] - P.CLR, P.KEY[2] + P.CLR, ring_top - 6.0 - P.CLR, ring_top + 1)
+        ring -= box(P.KEY[0] - 1.0, P.RING_R + 1, -P.KEY[2] - P.CLR, P.KEY[2] + P.CLR,
+                    ring_top - P.RING_H - 1, ring_top + 1)                                  # key slot, open at the bottom
         st += Pos(x0, 0, 0) * ring
     return st
 

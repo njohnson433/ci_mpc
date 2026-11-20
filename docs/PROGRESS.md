@@ -97,6 +97,11 @@ planner fixes; (d) push-physics changes are validated only in Isaac or on the ro
   between the prongs) and a flat paddle (C3+ plans only position, so the face yaw would have to be chosen outside the
   planner; joint-7 risk). Literature: Push Anything sphere, MIT push dataset circular, Hogan point, GCS cylinder; flat
   faces only for open-loop stable pushing / fences. Ball radius ≤ ~5 mm for 10 mm pins (dairlib 19.5 would hit the top edge).
+- v5 = user's v2 edits (adopted): key slot open at the bottom (the key landed 0.3 mm before the cone seated), grub
+  screws moved from the seating cone to the neck, 0.5 mm collar chamfer (elephant's foot), key fused over the full
+  collar height, pocket 0.1 mm/side across (rotation play ~0.6 deg = ~0.8 mm at the tip vs 2.4 mm at 0.3), PAD_H 18.5
+  (franka_description rubber-tip box 17.5 x 18.5), close in low-stiffness impedance at 50-70 N. Verified: rebuilds
+  identically; current xacro diagonal finger >= 7.0 mm behind the pad face (rim needs 2.5).
 - v4 (user: the robot cannot swap prongs itself): DOUBLE STAND, two seats 64 mm apart = point tool + two-prong tool
   (same print, other dowels); robot switches by drop + pick (~10-15 s). Retractable prongs / end-on use rejected.
 - v3 (user: "why not two prongs?"): THREE-BORE hub, one print = point (centre dowel) or two-prong (side dowels at

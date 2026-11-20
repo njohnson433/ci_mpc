@@ -19,23 +19,32 @@ import trimesh
 #   two-prong = the two side bores at +-PRONG_SP/2 along x (planner ee_radius 0.003, pusher_half_width PRONG_SP/2)
 ROD_D = 6.0           # STEEL dowels d6 (ISO 8734 6 x 55), dome-ground tips
 ROD_L = 40.0          # exposed steel: objects up to this height touch only the rods
-ROD_IN = 15.0         # inserted depth (collar + neck), glued + radial M3 grub screw per bore
+ROD_IN = 15.0         # inserted depth (collar + neck), glued + radial M3 grub screw per bore (in the neck)
 ROD_HOLE_D = 6.05     # glue fit (5.9 for a press fit on most printers)
 PRONG_SP = 20.0       # side-bore spacing (pin: head centre -> shank centre 19.5 mm)
 COLLAR_R0, COLLAR_R1, COLLAR_H = 16.0, 20.0, 8.0    # cone seat (narrow end down); r0 encloses the side bores + 3 mm
-KEY = (18.0, 23.0, 3.0)                             # yaw key tab: x from / to, half width y
+COLLAR_CHAMF = 0.5                                  # 45 deg chamfer on the collar's bottom edge (prints on the bed:
+                                                    # keeps elephant's foot off the seating cone)
+KEY = (15.0, 23.0, 3.0)                             # yaw key tab: x from / to, half width y. Starts inside the collar
+                                                    # and runs the full collar height (fused, no overhang, prints on the bed)
 NECK_R = 15.0                                       # neck holds the upper part of the bores
+GRUB_Z = 4.0                                        # M3 grub-screw axis above the neck start: in the neck, NOT through
+                                                    # the seating cone
 PAD_MID = 73.0        # tip -> fingertip pad centre (wrist-camera axes crossing)
 # grip = a POCKET per fingertip with a 45 deg chamfered rim: closing fingers slide down the chamfers into the pocket,
 # which fixes x, z and the rotations by form fit (capture range = POCKET_D in x and z); the parallel gripper centres y.
-FT_W, PAD_H = 17.8, 18.0        # Franka fingertip width / pad height (collision mesh; MEASURE with calipers)
-POCKET_CLR = 0.3                # per side
+# Rotation about the gripper axis (y) is the soft direction: its play is ~2 POCKET_CLR_X / PAD_H rad, times the 73 mm
+# lever at the tip, so the x clearance is kept tight (0.1 -> ~0.6 deg, ~0.8 mm at the tip; 0.3 would be ~2.4 mm).
+FT_W, PAD_H = 17.8, 18.5        # Franka fingertip width / pad height: the LARGER of the two model values (finger.stl
+                                # 17.8 x 18, franka_description xacro rubber-tip box 17.5 x 18.5). MEASURE with calipers.
+POCKET_CLR_X = 0.1              # per side, across the pad width (sets the rotation play, see above)
+POCKET_CLR_Z = 0.3              # per side, along the pad height
 POCKET_D = 2.5                  # pocket depth per side = capture range
 GRIP_WALL = 2.0                 # material around the chamfered rim
 GRIP_T = 22.0                   # block thickness along the gripper axis -> hold width GRIP_T - 2 POCKET_D = 17 mm
 
 # ---------------------------------------------------------------- stand parameters
-CLR = 0.3                       # fit clearance
+CLR = 0.3                       # fit clearance (radial on the cone: the collar sits CLR / tan(cone) = 0.6 mm lower)
 SEATS = 2                       # double stand: seat 0 = point tool, seat 1 = two-prong tool (same body, other dowels)
 SEAT_SP = 64.0                  # seat spacing along x (ring 2 x 29 + 6 mm); fingers close along y, so they pass between
 BASE = (70.0, 70.0, 5.0)        # per-seat footprint; the base grows by SEAT_SP per extra seat
@@ -57,13 +66,15 @@ def cube(x0, x1, y0, y1, z0, z1):
 
 
 def derived():
-    pw, ph = FT_W + 2 * POCKET_CLR, PAD_H + 2 * POCKET_CLR          # pocket floor
+    pw, ph = FT_W + 2 * POCKET_CLR_X, PAD_H + 2 * POCKET_CLR_Z      # pocket floor
     rim_w, rim_h = pw + 2 * POCKET_D, ph + 2 * POCKET_D              # pocket mouth (45 deg chamfer)
     grip_w, grip_h = rim_w + 2 * GRIP_WALL, rim_h + 2 * GRIP_WALL
     collar_z = ROD_L
     neck_z = collar_z + COLLAR_H
     grip_z0 = PAD_MID - grip_h / 2
     assert grip_z0 >= collar_z + ROD_IN, "bores must end below the grip block"
+    assert neck_z + GRUB_Z + 1.25 < collar_z + ROD_IN, "grub screw must hit the dowel"
+    assert KEY[0] < COLLAR_R0 - COLLAR_CHAMF, "key must be fused to the collar over its full height"
     return dict(pw=pw, ph=ph, rim_w=rim_w, rim_h=rim_h, grip_w=grip_w, grip_h=grip_h, collar_z=collar_z,
                 neck_z=neck_z, grip_z0=grip_z0, grip_z1=grip_z0 + grip_h, pad_mid=PAD_MID,
                 hold_width=GRIP_T - 2 * POCKET_D)
@@ -85,7 +96,8 @@ def tool():
     """printed body (the steel dowel is bought: see dowel())."""
     d = derived()
     collar = cyl(COLLAR_R0, COLLAR_H, COLLAR_R1, z0=d["collar_z"])
-    key = cube(KEY[0], KEY[1], -KEY[2], KEY[2], d["collar_z"] + 2.0, d["neck_z"])
+    collar ^= cyl(COLLAR_R0 - COLLAR_CHAMF, COLLAR_H, COLLAR_R0 - COLLAR_CHAMF + COLLAR_H, z0=d["collar_z"])  # chamfer
+    key = cube(KEY[0], KEY[1], -KEY[2], KEY[2], d["collar_z"], d["neck_z"])
     neck = cyl(NECK_R, d["grip_z0"] - d["neck_z"] + 0.5, z0=d["neck_z"] - 0.25)
     grip = cube(-d["grip_w"] / 2, d["grip_w"] / 2, -GRIP_T / 2, GRIP_T / 2, d["grip_z0"], d["grip_z1"])
     for s in (-1, 1):
@@ -93,8 +105,8 @@ def tool():
     t = collar + key + neck + grip
     for x in BORES_X:
         t -= cyl(ROD_HOLE_D / 2, ROD_IN + 0.01, z0=d["collar_z"] - 0.01, x=x)              # dowel bore
-        grub = Manifold.cylinder(COLLAR_R1 + 2, 1.25, 1.25, 24).rotate((-90, 0, 0))      # M3 tap hole d2.5, along +y
-        t -= grub.translate((x, 0, d["collar_z"] + COLLAR_H / 2))
+        grub = Manifold.cylinder(NECK_R + 2, 1.25, 1.25, 24).rotate((-90, 0, 0))          # M3 tap hole d2.5, along +y
+        t -= grub.translate((x, 0, d["neck_z"] + GRUB_Z))
     return t
 
 
@@ -117,7 +129,7 @@ def seat_x(i):
 
 def stand():
     d = derived()
-    ring_top = TIP_CLEAR + BASE[2] + d["collar_z"] + RING_H     # collar bottom sits at ring_top - RING_H
+    ring_top = TIP_CLEAR + BASE[2] + d["collar_z"] + RING_H     # collar bottom sits at ring_top - RING_H (+ cone sink)
     bx_ = BASE[0] + (SEATS - 1) * SEAT_SP
     base = cube(-bx_ / 2, bx_ / 2, -BASE[1] / 2, BASE[1] / 2, 0, BASE[2])
     for sx in (-1, 1):
@@ -135,7 +147,8 @@ def stand():
         ring = cyl(RING_R, RING_H, z0=ring_top - RING_H)
         ring -= cyl(COLLAR_R0 + CLR, RING_H + 0.01, COLLAR_R1 + CLR, z0=ring_top - RING_H)       # cone seat
         ring -= cyl(PRONG_SP / 2 + ROD_D / 2 + 1.5, RING_H + 2, z0=ring_top - RING_H - 1)        # prong passage
-        ring -= cube(KEY[0] - 1.0, RING_R + 1, -KEY[2] - CLR, KEY[2] + CLR, ring_top - 6.0 - CLR, ring_top + 1)
+        # key slot open at the bottom: the key can never bottom out before the cone seats
+        ring -= cube(KEY[0] - 1.0, RING_R + 1, -KEY[2] - CLR, KEY[2] + CLR, ring_top - RING_H - 1, ring_top + 1)
         out += ring.translate((x0, 0, 0))
     return out, ring_top
 
@@ -248,7 +261,7 @@ def main():
         print(f"{name}.stl  bbox {np.round(hi - lo, 1)} mm  volume {tm.volume / 1000:.1f} cm^3  genus {m.genus()}")
     d = derived()
     print(f"tip -> pad centre {d['pad_mid']:.1f} mm, hold width {d['hold_width']:.1f} mm, ring top {ring_top:.1f} mm, "
-          f"tool height {d['grip_z1']:.1f} mm")
+          f"tool height {d['grip_z1']:.1f} mm, pocket floor {d['pw']:.1f} x {d['ph']:.1f} mm")
     render(os.path.join(a.out, "push_tool_render.png"), to_trimesh(t), {c: to_trimesh(dowels(c)) for c in CONFIGS}, to_trimesh(s), ring_top, a.finger)
 
 
