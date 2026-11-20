@@ -118,6 +118,54 @@ def step_kind(P, st, g):
     return "loosen"
 
 
+def _left_after(P, steps, g):
+    Q = [np.asarray(p, float) for p in P]
+    for st in steps:
+        Q[int(st["pin"])] = np.asarray(st["target"], float)
+    return len(Q) - sum(DC.graspable(Q, g))
+
+
+def merge_same_pin(P, steps, g, tool_r):
+    """Consecutive steps on the SAME pin -> one straight push to the last target, if that push is legal on the poses at
+    that point of the plan (rest_valid's per-step checks: target clearance, tool access, path clear, reach). The search's
+    discrete pushes (16 directions x 4 radii x +-30 deg) chain two pushes of one pin to reach a spot off that grid (user,
+    pinpush_1549 plan: #6, #6 and #0 ... #0 with nearby targets); each extra robot push costs a look / start / descent
+    (~15-25 s) and another chance to break the plan. The final layout is unchanged, so final_left stays the same."""
+    Q = [np.asarray(p, float) for p in P]
+    out = []
+    k = 0
+    while k < len(steps):
+        st = dict(steps[k])
+        i = int(st["pin"])
+        j = k + 1
+        while j < len(steps) and int(steps[j]["pin"]) == i:
+            t = np.asarray(steps[j]["target"], float)
+            gap0 = DC.min_pin_dist(i, Q)
+            new = Q[:i] + [t] + Q[i + 1:]
+            if (DC.min_pin_dist(i, new) >= min(0.002, gap0 - 0.0005) and DC.access_ok(Q[i], t, Q, i, tool_r=tool_r)
+                    and DC.path_clear(i, Q[i], t, Q) and DC.reach_ok(Q[i], t)):
+                st = dict(steps[j])                  # one push straight to the later target
+                j += 1
+                continue
+            # the straight push is not legal (it passes a neighbour, pinpush_1549 #6): drop the CORRECTION push if
+            # the plan still ends with no more blocked pins and its remaining steps stay legal with the pin at the
+            # earlier target (the second leg was 1.5 cm there)
+            rest_ = [dict(x) for x in steps[j + 1:]]
+            Qd = [np.asarray(q, float) for q in Q]
+            Qd[i] = np.asarray(st["target"], float)
+            ok_rest = rest_valid(Qd, rest_, g, tool_r, _left_after(P, steps, g))[0] if rest_ else (
+                len(Qd) - sum(DC.graspable(Qd, g)) <= _left_after(P, steps, g))
+            if ok_rest:
+                j += 1                               # drop steps[j], keep st (the first target)
+                continue
+            break
+        st["kind"] = step_kind(Q, st, g)
+        out.append(st)
+        Q[i] = np.asarray(st["target"], float)
+        k = j
+    return out
+
+
 def plan_sequence(P, ids, g, a, max_steps=12):
     if a.planner == "best":
         # greedy first; only if it leaves pins blocked also plan_search, and the cheaper plan by the same total cost
@@ -328,6 +376,11 @@ def main():
             why = "plan finished -> check / replan"
     if steps is None:
         steps, fin = plan_sequence(P, ids, g, a)
+        if os.environ.get("DECLUTTER_MERGE", "1") == "1" and len(steps) > 1:
+            n0 = len(steps)
+            steps = merge_same_pin(P, steps, g, a.tool_r)
+            if len(steps) < n0:
+                print(f"pin_plan: merged {n0 - len(steps)} same-pin push(es) ({n0} -> {len(steps)} pushes)", flush=True)
     gr = DC.graspable(P, g)
     Qf = list(P)
     for st in steps:
