@@ -5,6 +5,23 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-20 ~20:30 Isaac A/B: force adaptation WINS (-44 % sim time, 80 vs 49 % pushes reached); safety checks lose (src-f1)
+- ~/ci_mpc_runs/isaac_c3plus/ffa1, PDG pin declutter scenes 0-10 (PDGsafe 10/11 at the time of writing):
+  | config | graspable | scenes all graspable | pushes (reached) | repos / push | sim s median / total |
+  | PDGc8d1p64 (base) | 61/69 | 7/11 | 65 (32, 49 %) | 7.0 | 414 / 4858 |
+  | **PDGffa** (--ff-adapt on) | **62/69** | **9/11** | **49 (39, 80 %)** | **5.5** | **262 / 2727** |
+  | PDGsafe (--conv-gate on --away-stop 0.02) | 52/61 | 6/10 | 59 (18, 31 %) | 6.6 | 392 / 4400 |
+  ff reached the 3 N clip in every scene. Scene 2 ffa ended 3/7 = planner dead end ("no valid push": overlap /
+  tool access / path), all 3 pushes reached. Robot pinpush_1549 agreed (safe, fewer stalls).
+- Verdict: --ff-adapt is the keeper (default candidate after one more robot run). --conv-gate / --away-stop: holding on
+  unconverged plans costs progress (away stop fired only 3x) -> stay off; revisit only if rogue pushes recur.
+- RL prep (this evening): scripts/rl/push_env.py (force-level pusher: impedance + arm stiction + ff, pin moves only
+  above its table friction -- the e2e sim's QSPin is kinematic and can never stall), scripts/rl/cma_theta.py (level-1
+  CMA-ES over 15 decision parameters), docs/research/rl_switching_env.md (design from prior work),
+  docs/research/batched_c3plus_gpu.md (GPU C3+: ~4-7 d). Smoke (1549 scene): near-pin static 37 % ffa off vs 3.5 % on;
+  ~0.9 s per C3+ decision per core -> ~600 episodes/h on 32 cores, a 30-generation CMA run ~6-7 h. Next: calibrate the
+  env against robot statistics, then the CMA run (with --ff-adapt in the loop).
+
 ### 2026-11-20 ~16:30 robot pinpush_1549 with --ff-adapt on: 8/8 graspable (final scan), safe; stalls only modestly lower (src-f1)
 - Isaac A/B ffa1 was stopped for this run after scene 0 only: baseline 6 pushes (2 reached) 504 s sim, ff-adapt 4 pushes
   (4 reached) 244 s, safety checks 4 pushes (2 reached) 309 s; all 5/5 graspable. One scene = no verdict.
