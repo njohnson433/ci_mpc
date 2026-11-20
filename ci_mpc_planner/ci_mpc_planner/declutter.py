@@ -296,7 +296,7 @@ def access_ok(p, target, poses, i, access=0.025, tool_r=0.004, head_only=True, s
 # margin (over hand yaws) with the pusher at push height on a table grid; a push target must have >= REACH_MARGIN or at
 # least the margin of the pin's current spot (pins already in a tight spot may still be pushed out of it).
 # DECLUTTER_REACH_MAP="" switches it off.
-REACH_MARGIN = float(os.environ.get("DECLUTTER_REACH_MARGIN", "0.20"))
+REACH_MARGIN = float(os.environ.get("DECLUTTER_REACH_MARGIN", "0.15"))   # e2e: off 125/125, 0.15 119, 0.20 118 (sim has no arm)
 _REACH = {}
 
 
