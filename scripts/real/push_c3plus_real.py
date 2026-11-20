@@ -1351,11 +1351,13 @@ def main():
                   f"{len(dc_need)} pin(s) this push frees", flush=True)
         gi = 0
         pool.submit(w_reset_goal, *goals[0]).result()
-        if dc_others and not a.no_stop_graspable and not zinfo.get("loosen") and cp_.progress_metric == "task":
-            # progress = the graspable shortfall (same rule as the graspable stop below), not the goal distance
+        if dc_others and not a.no_stop_graspable and not zinfo.get("loosen"):
+            # the graspable shortfall (same rule as the graspable stop below): logged per solve (log.jsonl sw.shortfall);
+            # the progress rule uses it only with --set cp.progress_metric=task (else the goal distance / cost)
             pool.submit(pc.w_set_progress, dict(others=[o_.tolist() for o_ in dc_others], margin=a.grasp_margin,
                                                 stop_buffer=a.stop_buffer, need=list(dc_need))).result()
-            print("push_c3plus_real: progress rule on the graspable shortfall", flush=True)
+            if cp_.progress_metric == "task":
+                print("push_c3plus_real: progress rule on the graspable shortfall", flush=True)
         t_goal0 = time.monotonic()
         fut, fut_t, last_solve = None, None, None
         x = state()
@@ -1450,7 +1452,8 @@ def main():
                                                  ang_err=r["ang_err"], wall_ms=r["wall_ms"], solve=last_solve,
                                                  reason=r["reason"], curr=r["curr"], best=r["best"], psi=psi,
                                                  track_age=age,
-                                                 viol=(float(r["viol"][-1]) if r.get("viol") else None))) + "\n")
+                                                 viol=(float(r["viol"][-1]) if r.get("viol") else None),
+                                                 sw=r.get("sw"))) + "\n")
                     # complementarity health (pinpush_1214 root cause: unconverged ADMM let ground friction "propel"
                     # the pin in the plan): warn when the last ADMM round is still far from consensus
                     if r.get("viol") and r["mode"] == "c3":

@@ -5,6 +5,19 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-20 ~11:30 switch-decision logging (data for a learned stay / switch rule) (src-f1)
+- Status of "learn the switch": PARKED until a flat-push robot run (81f82f5) shows switching still costs a real share of
+  push time (>~25 %: C3 in contact without the shortfall dropping, tip sliding along the pin as 0950 push 3, or
+  needless repositions). 1016's opening stall was the descend-first guard, not the switch rule; and neither sim
+  reproduces real switching (Isaac 18 repos/push, cheap sim 2.5, real 1-2) -> no branched-rollout labels yet. If it
+  goes ahead: learn time-to-graspable (hindsight label = the shortfall reaching 0) and switch when a candidate's
+  predicted time beats staying; validate the cheap sim's repos/push and push time against the robot first.
+- Logging now (every solve, real + Isaac log.jsonl `sw`): object pose + EE at the solve, every candidate's cost / tag /
+  EE position, cfg cost, prog_err, progress-buffer length, crossed, mode_prev, and the graspable shortfall.
+  The runners now ALWAYS send the shortfall spec on graspable-stop pushes; the controller uses it only with
+  cp.progress_metric=task (unchanged decisions). Checked in-process on 1016 push 1 (w_init -> w_set_progress ->
+  5 x w_cycle): modes / plans / reasons identical with and without the spec, shortfall 8.0 -> 7.3 mm, ~0.5 kB per line.
+
 ### 2026-11-20 ~12:30 pinpush_1016 analysis -> uncertainty rescans, inner-pin cost + W_LEFT fix, set-point guards off (src-40132)
 - pinpush_1016 (7/7 graspable, 8 pushes, 7 scans): 4 mid-run rescans, only 2 found a real change (pin moved 6.5 mm after
   a -3.1 mm pusher contact; pushed pin's track 9 mm / 39 deg off after ending against a neighbour); 2 found every pin

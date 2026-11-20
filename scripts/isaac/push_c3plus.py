@@ -255,7 +255,24 @@ def w_cycle(x, t, last_solve, x_gt=None, clutter=None):
                 wall_ms=(time.perf_counter() - w0) * 1e3, crossed=bool(inf.get("crossed", False)),
                 reason=inf.get("reason", ""), curr=float(inf.get("curr", np.nan)), best=float(inf.get("best", np.nan)),
                 route_left=None if _C.get("route") is None else len(_C["route"]), n_route=_C.get("n_route", 0),
-                viz=_viz_fields(inf, pl))
+                viz=_viz_fields(inf, pl), sw=_switch_features(c, x, inf))
+
+
+def _switch_features(c, x, inf):
+    """What each C3+ mode decision was made on (2026-11-20, data for a learned stay / switch rule; PROGRESS
+    "learn the switch"): object pose + EE at the solve, every candidate's cost / tag / EE position, progress values,
+    and the declutter graspable shortfall when the runner sent a spec (logged whatever cp.progress_metric is)."""
+    r6 = lambda v: [round(float(u), 6) for u in np.ravel(v)]  # noqa: E731
+    sf = None
+    if c.progress_fn is not None:
+        try:
+            sf = round(float(c.progress_fn(x)), 6)
+        except Exception:
+            sf = None
+    return dict(obj=r6([x[IPO][0], x[IPO][1], yaw_of(x[IQ])]), ee=r6(x[IPE]), mode_prev=inf.get("mode_prev"),
+                costs=r6(inf.get("costs", [])), tags=list(inf.get("tags", [])), cands=r6(inf.get("cands", [])),
+                cfg=round(float(inf.get("cfg_cost", np.nan)), 6), prog_err=round(float(inf.get("prog_err", np.nan)), 6),
+                shortfall=sf, n_prog=len(c.progress), crossed=bool(inf.get("crossed", False)))
 
 
 def _line_step(x, t, ep, ea):
@@ -834,7 +851,7 @@ def main():
 
     def send_progress():
         """cp.progress_metric "task": per push, the graspable shortfall as the C3+ progress signal (after w_reset_goal)."""
-        if not (a.declutter and a.stop_graspable and over["cp"].get("progress_metric") == "task"):
+        if not (a.declutter and a.stop_graspable):     # spec always (logged shortfall); used only with metric "task"
             return
         P_, _ = all_poses()
         k_ = TARGET[0]
@@ -1222,7 +1239,7 @@ def main():
                                              crossed=r["crossed"], reason=r["reason"], curr=r["curr"], best=r["best"],
                                              psi=psi, dec_contact=r["dec_contact"], dec_k0=r["dec_k0"],
                                              viol=r["viol"], lam_ee0=r["lam_ee0"], route_left=r.get("route_left"),
-                                             n_route=r.get("n_route"))) + "\n")
+                                             n_route=r.get("n_route"), sw=r.get("sw"))) + "\n")
         # a held (stale-track) run must still reach its goal timeout: the timeout is evaluated on a solve result, and
         # with no solves while held a run hung until the batch job limit (ovn_b1 ON/s0, src-eb 2026-11-16)
         if fut is None and t >= next_solve and (not held or t - t_goal0 > a.timeout):
