@@ -341,7 +341,7 @@ NO_VACATED = os.environ.get("DECLUTTER_NO_VACATED", "0") == "1"
 TOOL_CLEAR = float(os.environ.get("DECLUTTER_TOOL_CLEAR", "-1"))   # inner-pin cost (user 2026-11-20): innermost pin = 3 extra pushes (c_push 40)
 
 
-def inner_cost(poses, i, w_in=W_IN):
+def inner_cost(poses, i, w_in=W_IN, target=None):
     """w_in * depth of pin i in the cluster: 0 for the outermost pin, w_in for a pin at the centroid
     (depth = 1 - r_i / r_max, r = distance to the centroid of all pins). User 2026-11-20: "a high cost on pushing pins
     on the inside first ... then potentially the pins on the inside become graspable because of that anyway" -
@@ -350,7 +350,13 @@ def inner_cost(poses, i, w_in=W_IN):
         return 0.0
     c = np.mean([np.asarray(p, float)[:2] for p in poses], 0)
     r = [float(np.linalg.norm(np.asarray(p, float)[:2] - c)) for p in poses]
-    return w_in * (1.0 - r[i] / max(max(r), 1e-6))
+    d = 1.0 - r[i] / max(max(r), 1e-6)
+    if target is not None:
+        # ... and pushing a pin INTO the pile costs like pushing a pin that sits there (pinpush_1244 push 5: an edge pin
+        # pushed 5 cm back towards the centre, 64 -> 24 mm from the centroid; its outward pushes were all blocked)
+        rt = float(np.linalg.norm(np.asarray(target, float)[:2] - c))
+        d = max(d, 1.0 - min(rt, max(r)) / max(max(r), 1e-6))
+    return w_in * d
 
 
 def tool_path_clear(p, t, poses, i, tool_r=0.004, clear=0.004):
@@ -501,7 +507,7 @@ def plan_push(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35))
                         why["breaks a free pin"] = why.get("breaks a free pin", 0) + 1
                         continue
                     n_left = ok_new.count(False)
-                    score = 100.0 * n_left + 1e3 * r + w_yaw * abs(dy) + c_in
+                    score = 100.0 * n_left + 1e3 * r + w_yaw * abs(dy) + inner_cost(poses, i, w_in, target=t)
                     if select == "hybrid":
                         rad = p[:2] - cen
                         rn = float(np.linalg.norm(rad))
@@ -650,7 +656,7 @@ def plan_search(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35
                     if O_:
                         d_ = poly_dist_matrix(A_, _pin_quads(O_)).reshape(2, len(O_), 2).min(axis=(0, 2))
                         sep = float(np.minimum(d_, r_cap).sum())
-                c = c_push + w_len * r + w_yaw * abs(dy) - w_sep * 1e3 * sep + inner_cost(st.poses, i, w_in)
+                c = c_push + w_len * r + w_yaw * abs(dy) - w_sep * 1e3 * sep + inner_cost(st.poses, i, w_in, target=t)
                 ch = SearchState(new, clr_n, st.steps + [(i, t, c)], st.g_cost + c)
                 children.append(ch)
                 fc = final_cost(ch)
@@ -691,7 +697,7 @@ def sequence_cost(poses, steps, g: Gripper = Gripper(), c_push=40.0, w_len=1e3, 
         t = np.asarray(t, float)
         r = float(np.linalg.norm(t[:2] - Q[i][:2]))
         dy = abs(math.atan2(math.sin(t[2] - Q[i][2]), math.cos(t[2] - Q[i][2])))
-        c += inner_cost(Q, i, w_in)
+        c += inner_cost(Q, i, w_in, target=t)
         Q[i] = t
         sep = 0.0
         if w_sep > 0:
