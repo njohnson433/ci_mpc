@@ -141,7 +141,7 @@ def cmd_push(a, extra):
     zp = [np.asarray(p["pose"], float) for p in json.load(open(a.pins_json))["pins"]]
     summ = dict(args=dict(vars(a), extra=extra), zed_pins=[p.tolist() for p in zp], pin_source=a.pins_json, results=[],
                 aborted=None)
-    plan, loosen = None, False
+    plan, loosen, blocker = None, False, False
     later = {}                                   # scan index -> the plan's LAST target for that pin (later steps)
     plan_rest, plan_final_left = [], 0           # plan-aware graspable stop (as push_c3plus_real 89f13ba)
     if a.push_plan:
@@ -154,7 +154,7 @@ def cmd_push(a, extra):
             plan = DC.Push(st["pin"], np.asarray(st["target"], float), 0.0, st["n_left"])
             loosen = st.get("kind") == "loosen"
             if not loosen and DC.is_graspable(int(st["pin"]), zp, DC.Gripper(margin=a.grasp_margin)):
-                loosen = True                        # blocker step: runs to its target (as push_c3plus_real)
+                loosen = blocker = True              # blocker step: runs to its target (as push_c3plus_real)
                 print("push_c3plus_real[sim]: blocker step (pin already graspable): runs to its target", flush=True)
             print(f"push_c3plus_real[sim]: plan step 1 of {len(pp_['steps'])}: pin #{st['id']} (list index {st['pin']}) "
                   f"({pp_['replanned']})", flush=True)
@@ -177,6 +177,12 @@ def cmd_push(a, extra):
     summ["true_before"] = [p.tolist() for p in W]
     k_true = int(np.argmin([np.linalg.norm(p[:2] - pick[:2]) for p in W]))
     need = DC.freed_by(pick, plan.target, others, g)
+    if blocker and a.blocker_stop == "freed" and need:
+        # blocker variant "freed" (2026-11-20, pinpush_1142 / 1257: blockers drifted and ran into the 120 s timeout): the
+        # graspable stop (pin + the pins it frees) instead of the 8 mm target tolerance, once the pin moved >= 5 mm
+        loosen = False
+        print(f"push_c3plus_real[sim]: blocker step: stops when the {len(need)} pin(s) it frees are graspable", flush=True)
+    t_lim = a.blocker_timeout if (blocker and a.blocker_timeout > 0) else a.timeout
     gap0 = DC.min_pin_dist(0, [pick] + others)
     rt = {"t": -9.0, "n": 0, "from": np.asarray(pick, float), "target": np.asarray(plan.target, float), "gap": gap0}
     print(f"push_c3plus_real[sim]: declutter push pin {plan.pin} -> ({plan.target[0]:.3f}, {plan.target[1]:.3f}), "
@@ -228,7 +234,7 @@ def cmd_push(a, extra):
         trk, okg, t = W[k_true].copy(), True, 1.0
         rec.append((t, W[k_true].copy(), pe.copy(), 0.0))
         shove_pins(W, pusher=k_true)
-    while t < a.timeout and a.executor != "ideal":
+    while t < t_lim and a.executor != "ideal":
         if t >= next_track:
             hist.append((t, W[k_true] + np.r_[rng.normal(0, 0.0007, 2), rng.normal(0, math.radians(1.0))]))
             next_track = t + 1.0 / 10.0
@@ -273,6 +279,8 @@ def cmd_push(a, extra):
                                        guard=a.neighbour_guard if a.neighbour_guard > 0 else -1.0, need=need)
             if st_ == "graspable" and loosen:
                 st_ = None
+            if st_ == "graspable" and blocker and np.linalg.norm(np.asarray(trk[:2]) - pick[:2]) < 0.005:
+                st_ = None                           # a blocker must have moved >= 5 mm (no instant stop, 2026-11-19 bug)
             if st_ == "graspable" and plan_rest and a.plan_aware_stop == "on":
                 # same rule as push_c3plus_real: stop early only if the plan's later steps stay valid with the pin at
                 # its tracked pose (the plan's pin list = zp)
@@ -444,6 +452,9 @@ def main():
     p.add_argument("--plan-aware-stop", choices=["on", "off"], default="off")   # as push_c3plus_real (A/B: off wins)
     p.add_argument("--neighbour-guard", type=float, default=0.0015)
     p.add_argument("--loosen-tol", type=float, default=0.008)
+    p.add_argument("--blocker-stop", choices=["target", "freed"], default="target", help="blocker steps: target = run to the "
+                   "target within --loosen-tol; freed = stop when the pins it frees are graspable (after >= 5 mm)")
+    p.add_argument("--blocker-timeout", type=float, default=0.0, help="blocker steps' timeout [s] (0 = --timeout)")
     p.add_argument("--timeout", type=float, default=60.0)
     p.add_argument("--admm", type=int, default=8)
     p.add_argument("--ee-radius", type=float, default=0.0029)
