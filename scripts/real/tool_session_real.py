@@ -74,6 +74,8 @@ p.add_argument("--tip-h", type=float, default=0.06, help="zedtip: tip height abo
 p.add_argument("--raise", dest="raise_h", type=float, default=0.08, help="zedtip: raise for the background image [m]")
 p.add_argument("--sites", default="0.45,-0.05;0.50,0.05;0.42,0.10", help="zedtip tip xy sites [m]")
 p.add_argument("--yaws", default="0,60", help="hand yaw offsets from home [deg]")
+p.add_argument("--known-pins", default="", help="pinsee: the loop's last pin list (pins.json): known pins outside every "
+               "ZED cluster get extra scan views")
 p.add_argument("--pin-cluster-join", type=float, default=0.10, help="pinsee: ZED clusters whose box is within this of "
                "the main cluster's box are scanned too (pins pushed away from the pile) [m]")
 p.add_argument("--pin-detector", default="auto", choices=["auto", "classic", "sam"],
@@ -296,6 +298,27 @@ def pinsee_plan(Ks, shape, zimg_path=None):
         else:
             print(f"pinsee: ZED cluster at ({c['centre'][0]:.3f}, {c['centre'][1]:.3f}) is {math.hypot(gx, gy) * 100:.0f} cm "
                   f"from the main one (> --pin-cluster-join): NOT scanned", flush=True)
+    # pins we already know (the loop's last list, --known-pins) that no ZED cluster covers get their own views
+    # (pinpush_1216 scan 2: pin 8 tracked at (0.315, 0.045), outside the ZED box x >= 0.344 and not a ZED cluster of its
+    # own -> the rescan found 8 of 9 pins)
+    if a.known_pins and os.path.exists(a.known_pins):
+        boxes = [cl["bbox"]] + [c["bbox"] for c in extra]
+        for kp in json.load(open(a.known_pins)).get("pins", []):
+            x_, y_ = float(kp["pose"][0]), float(kp["pose"][1])
+            if any(b[0] + 0.01 <= x_ <= b[1] - 0.01 and b[2] + 0.01 <= y_ <= b[3] - 0.01 for b in boxes):
+                continue
+            bb = [x_ - 0.035, x_ + 0.035, y_ - 0.035, y_ + 0.035]
+            near_ = [e for e in extra if e.get("known") and abs(e["centre"][0] - x_) < 0.05 and abs(e["centre"][1] - y_) < 0.05]
+            if near_:                                         # share the views of a nearby known pin's box
+                e = near_[0]
+                b_ = e["bbox"]
+                e["bbox"] = [min(b_[0], bb[0]), max(b_[1], bb[1]), min(b_[2], bb[2]), max(b_[3], bb[3])]
+                e["centre"] = [(e["bbox"][0] + e["bbox"][1]) / 2, (e["bbox"][2] + e["bbox"][3]) / 2]
+                boxes.append(e["bbox"])
+            else:
+                extra.append(dict(centre=[x_, y_], bbox=bb, n_px=0, n_blobs=1, known=True))
+                boxes.append(bb)
+            print(f"pinsee: known pin at ({x_:.3f}, {y_:.3f}) outside every ZED cluster -> extra views", flush=True)
     he = load_cams(HANDEYE)
     tip_f, ax_f, rad = tool_tip()
     tip_s = safe_tip()                                        # the LONGEST estimate: the tool drawn as long as it may be

@@ -43,7 +43,7 @@ declutter_loop() {
           fi
           export PINSEE_END=${PIN_SCAN_END:-hover}       # scan ends hovering over the cluster, not at home (PIN_SCAN_END=home)
           "${SCAN_CMD[@]}" pinsee --out "$D/scan_$NSCAN" --tool "$TOOL_ARG" --zed-dir "$D/zed" \
-            --zed-fresh 15 2>&1 | tee -i -a "$LOG/scan.out"
+            --zed-fresh 15 ${PJ:+--known-pins "$PJ"} 2>&1 | tee -i -a "$LOG/scan.out"
           PJ="$D/scan_$NSCAN/pinsee/pins.json"
           if [ ! -f "$PJ" ] || ! python3 -c "import json,sys; sys.exit(0 if json.load(open('$PJ')).get('ok') else 1)"; then
             echo "=== stopped: scan $NSCAN not trusted or failed (see $D/scan_$NSCAN/pinsee)"; break

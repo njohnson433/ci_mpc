@@ -431,6 +431,7 @@ def main():
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--from-pins", default="")
     p = sub.add_parser("pinsee")
+    p.add_argument("--known-pins", default="", help="(real scan option, accepted and ignored: the sim sees every pin)")
     p.add_argument("--out", required=True)
     p.add_argument("--noise-pos", type=float, default=0.001)
     p.add_argument("--noise-yaw-deg", type=float, default=1.5)
