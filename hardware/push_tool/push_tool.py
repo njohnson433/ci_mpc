@@ -36,7 +36,9 @@ GRIP_T = 22.0                   # block thickness along the gripper axis -> hold
 
 # ---------------------------------------------------------------- stand parameters
 CLR = 0.3                       # fit clearance
-BASE = (70.0, 70.0, 5.0)
+SEATS = 2                       # double stand: seat 0 = point tool, seat 1 = two-prong tool (same body, other dowels)
+SEAT_SP = 64.0                  # seat spacing along x (ring 2 x 29 + 6 mm); fingers close along y, so they pass between
+BASE = (70.0, 70.0, 5.0)        # per-seat footprint; the base grows by SEAT_SP per extra seat
 BASE_HOLE_D, BASE_HOLE_OFF = 4.5, 28.0
 RING_R, RING_H = 29.0, 8.0
 POST_R, POST_AT = 5.0, 23.0     # outside the prongs (|x| <= PRONG_SP/2 + ROD_D/2) + clearance
@@ -109,23 +111,33 @@ def dowels(config):
     return out
 
 
+def seat_x(i):
+    return (i - (SEATS - 1) / 2) * SEAT_SP
+
+
 def stand():
     d = derived()
     ring_top = TIP_CLEAR + BASE[2] + d["collar_z"] + RING_H     # collar bottom sits at ring_top - RING_H
-    base = cube(-BASE[0] / 2, BASE[0] / 2, -BASE[1] / 2, BASE[1] / 2, 0, BASE[2])
+    bx_ = BASE[0] + (SEATS - 1) * SEAT_SP
+    base = cube(-bx_ / 2, bx_ / 2, -BASE[1] / 2, BASE[1] / 2, 0, BASE[2])
     for sx in (-1, 1):
         for sy in (-1, 1):
-            base -= cyl(BASE_HOLE_D / 2, BASE[2] + 2, z0=-1, x=sx * BASE_HOLE_OFF, y=sy * BASE_HOLE_OFF)
-    posts = Manifold()
-    for a in (90.0, 210.0, 330.0):
-        posts += cyl(POST_R, ring_top - RING_H - BASE[2] + 1, z0=BASE[2] - 0.5,
-                     x=POST_AT * np.cos(np.radians(a)), y=POST_AT * np.sin(np.radians(a)))
-    ring = cyl(RING_R, RING_H, z0=ring_top - RING_H)
-    ring -= cyl(COLLAR_R0 + CLR, RING_H + 0.01, COLLAR_R1 + CLR, z0=ring_top - RING_H)       # cone seat
-    ring -= cyl(PRONG_SP / 2 + ROD_D / 2 + 1.5, RING_H + 2, z0=ring_top - RING_H - 1)        # prong passage
-    ring -= cube(KEY[0] - 1.0, RING_R + 1, -KEY[2] - CLR, KEY[2] + CLR, ring_top - 6.0 - CLR, ring_top + 1)  # key slot
+            base -= cyl(BASE_HOLE_D / 2, BASE[2] + 2, z0=-1, x=sx * (bx_ / 2 - (BASE[0] / 2 - BASE_HOLE_OFF)),
+                        y=sy * BASE_HOLE_OFF)
     assert PRONG_SP / 2 + ROD_D / 2 + 1.5 < COLLAR_R0 + CLR, "collar must rest on the ring"
-    return base + posts + ring, ring_top
+    assert SEAT_SP > 2 * RING_R + 2, "rings overlap"
+    out = base
+    for i in range(SEATS):
+        x0 = seat_x(i)
+        for a in (90.0, 210.0, 330.0):
+            out += cyl(POST_R, ring_top - RING_H - BASE[2] + 1, z0=BASE[2] - 0.5,
+                       x=x0 + POST_AT * np.cos(np.radians(a)), y=POST_AT * np.sin(np.radians(a)))
+        ring = cyl(RING_R, RING_H, z0=ring_top - RING_H)
+        ring -= cyl(COLLAR_R0 + CLR, RING_H + 0.01, COLLAR_R1 + CLR, z0=ring_top - RING_H)       # cone seat
+        ring -= cyl(PRONG_SP / 2 + ROD_D / 2 + 1.5, RING_H + 2, z0=ring_top - RING_H - 1)        # prong passage
+        ring -= cube(KEY[0] - 1.0, RING_R + 1, -KEY[2] - CLR, KEY[2] + CLR, ring_top - 6.0 - CLR, ring_top + 1)
+        out += ring.translate((x0, 0, 0))
+    return out, ring_top
 
 
 def to_trimesh(m):
@@ -175,7 +187,13 @@ def render(out_png, tool_tm, dowel_tms, stand_tm, ring_top, finger_path):
     s2 = tool_at(lift, BLUE, "two-prong") + fingers(d["hold_width"], d["pad_mid"] + lift)
     s2 += pin(0, -12, 0.0) + pin(35, 28, 0.4) + pin(-40, 30, 2.3)
     seat = ring_top - RING_H - d["collar_z"]
-    s3 = [(stand_tm, ORANGE), ] + tool_at(seat, BLUE, "two-prong") + fingers(40.0, d["pad_mid"] + seat + 20)
+    def shifted(items, x):
+        out = []
+        for m, c in items:
+            m = m.copy(); m.apply_translation([x, 0, 0]); out.append((m, c))
+        return out
+    s3 = [(stand_tm, ORANGE)] + shifted(tool_at(seat, BLUE, "point"), seat_x(0))
+    s3 += shifted(tool_at(seat, BLUE, "two-prong") + fingers(40.0, d["pad_mid"] + seat + 20), seat_x(SEATS - 1))
     s4 = [moved(tool_tm, 0, BLUE)]
 
     def draw(ax, scene, elev, azim, lim, title, table=True):
@@ -205,8 +223,8 @@ def render(out_png, tool_tm, dowel_tms, stand_tm, ring_top, finger_path):
          "POINT: centre dowel (r 3), any direction")
     draw(fig.add_subplot(1, 4, 3, projection="3d"), s2, 22, -60, ((-55, 55), (-55, 55), (0, 140)),
          "TWO-PRONG: side dowels, prong on head + prong on shank")
-    draw(fig.add_subplot(1, 4, 4, projection="3d"), s3, 15, -60, ((-45, 45), (-45, 45), (0, 160)),
-         "Parked (two-prong), gripper approaching", table=False)
+    draw(fig.add_subplot(1, 4, 4, projection="3d"), s3, 18, -60, ((-80, 80), (-50, 50), (0, 160)),
+         "Double stand: point tool | two-prong tool (gripper picking it)", table=False)
     fig.suptitle(f"Three-bore pusher: steel d{ROD_D:.0f} dowels, {ROD_L:.0f} mm exposed; point OR two-prong ({PRONG_SP:.0f} mm) "
                  f"from one print; tip {d['pad_mid']:.0f} mm below the pad centre, hold width {d['hold_width']:.1f} mm",
                  fontsize=13)

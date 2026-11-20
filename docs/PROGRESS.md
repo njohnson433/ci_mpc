@@ -40,6 +40,8 @@ Read this before starting work (and before re-investigating something "new").
   between the prongs) and a flat paddle (C3+ plans only position, so the face yaw would have to be chosen outside the
   planner; joint-7 risk). Literature: Push Anything sphere, MIT push dataset circular, Hogan point, GCS cylinder; flat
   faces only for open-loop stable pushing / fences. Ball radius ≤ ~5 mm for 10 mm pins (dairlib 19.5 would hit the top edge).
+- v4 (user: the robot cannot swap prongs itself): DOUBLE STAND, two seats 64 mm apart = point tool + two-prong tool
+  (same print, other dowels); robot switches by drop + pick (~10-15 s). Retractable prongs / end-on use rejected.
 - v3 (user: "why not two prongs?"): THREE-BORE hub, one print = point (centre dowel) or two-prong (side dowels at
   ±10 mm) by which dowels are glued in; collar r 16-20, stand ring R 29. I had wrongly said C3+ cannot model a second
   prong: lcs.py has pusher_half_width (two spheres vs the nearest object); unmodelled are the pad yaw as a decision and
