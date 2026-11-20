@@ -74,6 +74,8 @@ p.add_argument("--tip-h", type=float, default=0.06, help="zedtip: tip height abo
 p.add_argument("--raise", dest="raise_h", type=float, default=0.08, help="zedtip: raise for the background image [m]")
 p.add_argument("--sites", default="0.45,-0.05;0.50,0.05;0.42,0.10", help="zedtip tip xy sites [m]")
 p.add_argument("--yaws", default="0,60", help="hand yaw offsets from home [deg]")
+p.add_argument("--pin-cluster-join", type=float, default=0.10, help="pinsee: ZED clusters whose box is within this of "
+               "the main cluster's box are scanned too (pins pushed away from the pile) [m]")
 p.add_argument("--pin-detector", default="auto", choices=["auto", "classic", "sam"],
                help="pinsee: auto = classical (pin_classic, CPU ~1 s), SAM only if not trusted / a blob of >= 3 pins")
 p.add_argument("--sam-python", default=os.path.expanduser("~/venvs/sam/bin/python"),
@@ -279,6 +281,21 @@ def pinsee_plan(Ks, shape, zimg_path=None):
         print(f"pinsee: ZED cluster at ({c['centre'][0]:.3f}, {c['centre'][1]:.3f}), bbox x {c['bbox'][0]:.3f}..{c['bbox'][1]:.3f} "
               f"y {c['bbox'][2]:.3f}..{c['bbox'][3]:.3f} ({c['n_blobs']} blobs, {c['n_px']} px)", flush=True)
     cl = clusters[0]
+    # every ZED cluster near the main one belongs to the task (pinpush_1142: pin 8 pushed > 5 cm from the rest became a
+    # second ZED cluster, the scan only covered clusters[0] -> scans 2-4 found 8 of 9 pins, the run ended "8/8").
+    # Views: the usual ones for the main cluster + 2 for each joined cluster (one box over both fitted 1 view only);
+    # the solve uses the union box (ROI / kept filter).
+    extra = []
+    for c in clusters[1:]:
+        b0, b1 = cl["bbox"], c["bbox"]
+        gx = max(0.0, max(b0[0], b1[0]) - min(b0[1], b1[1]))
+        gy = max(0.0, max(b0[2], b1[2]) - min(b0[3], b1[3]))
+        if math.hypot(gx, gy) <= a.pin_cluster_join:
+            extra.append(c)
+            print(f"pinsee: ZED cluster at ({c['centre'][0]:.3f}, {c['centre'][1]:.3f}) joined (extra views)", flush=True)
+        else:
+            print(f"pinsee: ZED cluster at ({c['centre'][0]:.3f}, {c['centre'][1]:.3f}) is {math.hypot(gx, gy) * 100:.0f} cm "
+                  f"from the main one (> --pin-cluster-join): NOT scanned", flush=True)
     he = load_cams(HANDEYE)
     tip_f, ax_f, rad = tool_tip()
     tip_s = safe_tip()                                        # the LONGEST estimate: the tool drawn as long as it may be
@@ -292,6 +309,19 @@ def pinsee_plan(Ks, shape, zimg_path=None):
     views = PS.pick_views(cands, a.see_views, 60.0, ok_ik)
     if not views:
         _die(f"pinsee: no scan pose sees the whole cluster clear of the tool ({len(cands)} candidates before IK)")
+    for c in extra:
+        cands_c = PS.scan_views(c["bbox"], a.pin_table_z, R_HOME, tip_s, ax_f, rad, he, Ks, shape=shape,
+                                heights=[float(v) for v in a.see_heights.split(",")])
+        v_c = PS.pick_views(cands_c, 2, 60.0, ok_ik)
+        if not v_c:
+            _die(f"pinsee: no scan pose sees the joined cluster at ({c['centre'][0]:.3f}, {c['centre'][1]:.3f}) "
+                 f"({len(cands_c)} candidates before IK)")
+        views += v_c
+        bb = cl["bbox"]
+        b1 = c["bbox"]
+        bb = [min(bb[0], b1[0]), max(bb[1], b1[1]), min(bb[2], b1[2]), max(bb[3], b1[3])]
+        cl = dict(cl, bbox=bb, centre=[(bb[0] + bb[1]) / 2, (bb[2] + bb[3]) / 2], n_px=cl["n_px"] + c["n_px"],
+                  n_blobs=cl["n_blobs"] + c["n_blobs"])
     # visit in hand-yaw order: joint 7 turns one way only (azimuth order chained +135 -> -120 deg: joint limit)
     views.sort(key=lambda o: o["yaw"])
     for i, o in enumerate(views):

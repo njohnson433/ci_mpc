@@ -145,11 +145,17 @@ def detect_classic(cam, img, roi, tz, t=0.25):
     def clipped(p):                                             # pin partly outside the image: the fit is unreliable
         uv = np.vstack([cam.project(PD.box_corners(p, part, tz)) for part in (PD.HEAD, PD.SHANK)])
         return bool((uv[:, 0] < 2).any() or (uv[:, 1] < 2).any() or (uv[:, 0] > W - 3).any() or (uv[:, 1] > H - 3).any())
+    cents = cv2.connectedComponentsWithStats(M.astype(np.uint8), 8)[3]
     for i in range(1, n_lab):
-        if st[i, cv2.CC_STAT_AREA] < 0.35 * A1:
+        # expected single-pin area AT THIS BLOB (perspective: the wrist cameras look down at ~65 deg from ~40 cm, a far
+        # pin is much smaller than a near one; with the ROI-centre area, spread-out pins in pinpush_1142 scan 2 measured
+        # 0.29-0.37 x and were dropped (0.6-0.8 x locally), near ones counted as 2 -> "unexplained pixels" -> SAM)
+        c_b = cam.ray_table(np.array([cents[i] + off]), tz)[0, :2]
+        A1b = pin_px(cam, c_b, tz, V.shape, off)[0]
+        if st[i, cv2.CC_STAT_AREA] < 0.35 * A1b:
             continue
         C = lab == i
-        n = max(1, int(round(st[i, cv2.CC_STAT_AREA] / A1)))
+        n = max(1, int(round(st[i, cv2.CC_STAT_AREA] / A1b)))
         if n > 4:                                               # not a pin cluster (tool / shadow / image edge)
             continue
         max_n = max(max_n, n)
@@ -186,8 +192,19 @@ def uncovered(cam, info, poses, tz):
     R = cv2.dilate(R, np.ones((5, 5), np.uint8)).astype(bool)
     left = (M & ~R).astype(np.uint8)
     left = cv2.morphologyEx(left, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
-    n, _, st, _ = cv2.connectedComponentsWithStats(left, 8)
-    return float(st[1:, cv2.CC_STAT_AREA].max() / info["A1"]) if n > 1 else 0.0
+    n, _, st, cen = cv2.connectedComponentsWithStats(left, 8)
+    if n <= 1:
+        return 0.0
+    # each leftover blob in units of the single-pin area AT that blob (perspective, see detect_classic)
+    best = 0.0
+    for i in range(1, n):
+        c_b = cam.ray_table(np.array([cen[i] + info["off"]]), tz)[0, :2]
+        A1b = pin_px(cam, c_b, tz, M.shape, info["off"])[0]
+        r_ = float(st[i, cv2.CC_STAT_AREA] / max(A1b, 1.0))
+        if r_ > 4.0:      # not pin-like (table edge / dark background / tool), as detect_classic's n > 4 rule
+            continue      # (pinpush_1142 scans 2-3: 13-pin leftovers beyond the table edge sent every scan to SAM)
+        best = max(best, r_)
+    return best
 
 
 def undistort(img, K, D):
