@@ -1523,7 +1523,8 @@ def main():
                                                  reason=r["reason"], curr=r["curr"], best=r["best"], psi=psi,
                                                  track_age=age,
                                                  viol=(float(r["viol"][-1]) if r.get("viol") else None),
-                                                 sw=r.get("sw"),
+                                                 sw=r.get("sw"), ee_gap=r.get("ee_gap"),
+                                                 ffa_k=(round(float(ffa.k), 3) if ffa is not None else None),
                                                  f_plan=([round(float(c), 4) for c in np.asarray(r["f"])[0]]
                                                          if r.get("f") is not None and len(r["f"]) else None))) + "\n")
                     # complementarity health (pinpush_1214 root cause: unconverged ADMM let ground friction "propel"
