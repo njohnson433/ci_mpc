@@ -5,7 +5,7 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
-### 2026-11-20 ~12:00 C3+ progress rule measured as distance (opt-in cp.progress_metric), step 1 of "learn the switch"
+### 2026-11-20 ~10:30 C3+ progress rule measured as distance (opt-in cp.progress_metric), step 1 of "learn the switch"
 - Plan (user agreed): 1) fix the progress rule by hand (this), 2) log switch features per solve, 3) learned stay/switch
   classifier on branched-rollout labels in the cheap sim, 4) Isaac A/B learned vs this rule. A learned rule must beat
   THIS rule, not the broken cost rule; it is capped by C3 plans that do not push (0950 push 3: tip slid along the pin).
@@ -14,9 +14,22 @@ Read this before starting work (and before re-investigating something "new").
   progress_loops; else "progress" -> repos. Default stays "cost" (dairlib, unchanged behaviour). cmd.info["prog_err"].
 - Checked: the rule in isolation only (1 mm/window -> switch, 4 mm/window -> stay, 8 mm from the goal 1 mm/window ->
   stay, stall -> switch). Not yet run in a sim (robot day, no heavy local tests).
-- Robot try: `--set cp.progress_metric=distance --set cp.progress_drop=0.1 --set cp.progress_loops=32` (~2.3 s window
-  at ~14 Hz: >= 3 mm or 10 % of the remaining distance). Compare repos/push, reached, push time vs the d1p64 runs.
-  Isaac A/B (after the robot day): PDGc8d1p64 vs + progress_metric distance, scenes 0-10, push-level numbers.
+- ~~Robot try: progress_loops=32 "~2.3 s at ~14 Hz"~~ WRONG: the real planner runs at ~4-6 Hz (~200 ms/solve,
+  pinpush_1016 push 8: 266 solves in 42.7 s), so 64 loops = 12-15 s and 32 loops = 5-7 s.
+- pinpush_1016 (old cost rule, drop 0.1 / loops 64): 6/8 pushes ok, 1-2 progress switches per push, repos 5-14 % of push
+  time -> on the robot switching is NOT where pushes are lost. Failures 3/4 = neighbour guard (same pin / target twice);
+  slow 7/8 = C3 in contact for most of the push (push 8: 95 % C3). "Learn the switch" downgraded / parked.
+- `ControllerParams.progress_window_s` (> 0 replaces progress_loops; window in seconds of the step() clock, compares
+  against the newest entry >= the window old, no verdict before the window has filled). Progress check moved into
+  `_progress_fail(t, val)`. Checked: loops + cost identical to the old rule on 200 random sequences; uneven dt ok.
+- Replay of the distance rule on 1016's logs (valid up to the first switch only): it fires at the FIRST possible moment
+  in all 8 pushes (window 5 s -> 5.0-5.8 s, 8 s -> 8.0-8.1 s; old rule 9.2-16.2 s). Mechanism: the pin's distance to its
+  goal does not move for the first ~9-12 s of C3 (push 1: 28 -> 31 mm over 15 s; push 7: 29-30 mm until 12 s), and the
+  pin only moves AFTER the progress switch + reposition (push 7: 30 -> 22 mm at 15 s, repos at 12.2-13.8 s; push 2
+  similar). So both rules act as a timer on a C3 opening phase that does not push; the distance rule only shortens it.
+  Open question: is the reposition what makes the push work (then an earlier switch would save ~5-10 s/push), or would
+  C3 have engaged anyway? Single-lever robot test: `--set cp.progress_window_s=6` (cost metric unchanged) vs 1016.
+  Pushes 1/5 ended "graspable" while the logged pos_err grew: distance-to-goal is not the declutter objective.
 
 ### 2026-11-20 ~11:00 hand yaw by cost (hand_yaw.py) + joint-limit guard; push 4's 290 deg turn (src-40132)
 - pinpush_0950 push 4: TCP yaw went -42 -> +12 -> +97 -> +162 -> -165 deg (about +290 deg, j7 +1.33 -> -3.03) for a

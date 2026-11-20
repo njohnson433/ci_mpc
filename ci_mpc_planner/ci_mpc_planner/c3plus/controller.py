@@ -99,6 +99,11 @@ class ControllerParams:
     progress_metric: str = "cost"
     progress_min_m: float = 0.003
     progress_yaw_m: float = 0.02         # m per rad of yaw error (pose phase only)
+    # window length in seconds of the step() clock instead of progress_loops solves (> 0 replaces progress_loops; 0 =
+    # loops as before). The solve rate differs a lot: real FR3 ~4-6 Hz (64 loops = 12-15 s, pinpush_1016), Isaac with
+    # eval_workers faster -> the same loop count meant different times. Compares against the oldest entry that is at
+    # least progress_window_s old; no verdict until the window has filled since entering C3.
+    progress_window_s: float = 0.0
     finished_repos_cost: float = 1e9
     # reposition path
     repos_speed: float = 0.18
@@ -263,7 +268,7 @@ class SamplingC3:
         self.crossed = False
         self.buffer = []                  # (ee_xyz, cost, obj_xy, obj_yaw)
         self.unsucc = deque(maxlen=self.cp.unsucc_size)
-        self.progress = deque(maxlen=self.cp.progress_loops)
+        self.progress = deque(maxlen=None if self.cp.progress_window_s > 0 else self.cp.progress_loops)  # (t, value)
         self.last_axis = None
         self.last_cmd = None
         if not hasattr(self, "fst"):
@@ -341,6 +346,24 @@ class SamplingC3:
 
     def yaw_error(self, x):
         return abs(wrap(yaw_of(x[IQ]) - self._eff_goal_yaw(x)))
+
+    def _progress_fail(self, t, val):
+        """Append (t, val) to the progress window; True when the window is full and val has not dropped enough."""
+        cp = self.cp
+        self.progress.append((float(t), float(val)))
+        if cp.progress_window_s > 0:
+            # drop entries while the next one is also >= the window old: progress[0] = newest such entry
+            while len(self.progress) > 1 and t - self.progress[1][0] >= cp.progress_window_s:
+                self.progress.popleft()
+            full = t - self.progress[0][0] >= cp.progress_window_s
+        else:
+            full = len(self.progress) == self.progress.maxlen
+        if not full:
+            return False
+        v_old = self.progress[0][1]
+        if cp.progress_metric == "distance":
+            return v_old - val < min(cp.progress_min_m, cp.progress_drop * v_old)
+        return (val - v_old) / max(v_old, 1e-12) > -cp.progress_drop
 
     def _progress_err(self, x):
         """Object error in metres for the distance progress rule: xy distance to the final goal (+ yaw term once the
@@ -642,14 +665,7 @@ class SamplingC3:
         cfg = self._config_cost(x, xg, Q)
         prog_m = self._progress_err(x)
         if self.mode == "c3":
-            self.progress.append(prog_m if cp.progress_metric == "distance" else cfg)
-            prog_fail = False
-            if len(self.progress) == self.progress.maxlen:
-                c_old = self.progress[0]
-                if cp.progress_metric == "distance":
-                    prog_fail = c_old - self.progress[-1] < min(cp.progress_min_m, cp.progress_drop * c_old)
-                else:
-                    prog_fail = (cfg - c_old) / max(c_old, 1e-12) > -cp.progress_drop
+            prog_fail = self._progress_fail(t, prog_m if cp.progress_metric == "distance" else cfg)
             if prog_fail:
                 reason = "progress"
             elif curr > best + f_c3r * curr:
