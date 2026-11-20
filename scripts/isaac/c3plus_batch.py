@@ -328,6 +328,10 @@ CONFIGS["PDGc8d1p64"], CONFIG_ENV["PDGc8d1p64"] = CONFIGS["PDGc8"] + ["--set", "
 # residual breakaway is ~0.8 N) vs 1.15 N with 1 kg (offline). Same simulated pin (PUSH_MASS 0.0226) in all three.
 CONFIGS["PDGm1"], CONFIG_ENV["PDGm1"] = CONFIGS["PDGc8d1p64"] + ["--mass", "1.0", "--set", "pp.inertia=(0.003,0.003,0.006)"], PIN_ENV
 CONFIGS["PDGm1ff"], CONFIG_ENV["PDGm1ff"] = CONFIGS["PDGm1"] + ["--ff-force", "on"], PIN_ENV
+# one nominal model mass for EVERY object, derived from the actuator, not the object (user 2026-11-20: the goal is not
+# to need each object's mass): m = arm residual breakaway / (mu_ground g) = 0.8 / (0.46 * 9.81) = 0.18 kg; inertia from
+# the object's geometry scaled to it (shape from perception, no mass).
+CONFIGS["PDGm018"], CONFIG_ENV["PDGm018"] = CONFIGS["PDGc8d1p64"] + ["--mass", "0.18"], PIN_ENV
 # phased (user: position cost first, pose cost at the end, as Push Anything): switch at 8 mm instead of 5 cm
 CONFIGS["PDGcp"], CONFIG_ENV["PDGcp"] = PDG + ["--declutter-cost", "phased", "--set", "cp.ang_tol=0.35"], PIN_ENV
 # the old cost with only the object-relative switch (user: same cost, adapted switch): offline a real push still loses
