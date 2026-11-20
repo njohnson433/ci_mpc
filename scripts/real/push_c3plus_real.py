@@ -177,12 +177,6 @@ def parse_args():
     ap.add_argument("--flat-push", choices=["auto", "on", "off"], default="auto", help="hold the tip at z_push while C3+ "
                     "is in contact mode (planar pushing; lift / descend only in C3+'s reposition path, which lands at "
                     "sample points that clear every pin outline): auto = on for --object pin")
-    ap.add_argument("--no-descend-first", action="store_true", help="pin mode: turn off the descend-first guard (tip above "
-                    "the pin top never moves over the target pin's outline + r + 2 mm)")
-    ap.add_argument("--no-pin-keepout", action="store_true", help="pin mode: do NOT treat the other (scanned / ZED) "
-                    "pins as obstacles. Default: they are planner obstacle discs (sampler + LCS) and a set-point below "
-                    "table + 14 mm within ee_radius + 3 mm of one is held at table + 16 mm (pinpush_1114: a repositioning "
-                    "touch-down landed on a neighbour pin, 11 N down -> abort)")
     ap.add_argument("--declutter-select", choices=["score", "centroid", "hybrid"], default="score", help="declutter: next pin = "
                     "best-scoring push over all pins, or the ungraspable pin furthest from the cluster centroid")
     ap.add_argument("--w-sep", type=float, default=1.0, help="declutter goal: reward per mm of gap between the target "
@@ -324,7 +318,7 @@ def main():
     if a.flat_push == "auto":
         a.flat_push = "on" if a.object == "pin" else "off"
     if a.sp_guards == "off":
-        a.no_descend_first, a.no_pin_keepout, a.z_first = True, True, 0.0
+        a.z_first = 0.0                  # height-first edit off for pins (C3+'s reposition path orders up / over / down)
     if a.hand_yaw == "auto":
         a.hand_yaw = "cost" if a.tool else "face"
     FIXED_K, FIXED_D = [0.0] * 6, [0.0] * 6
@@ -793,11 +787,6 @@ def main():
             tracker.wait(5)
         except subprocess.TimeoutExpired:
             tracker.kill()
-        if "s" in outer and outer["s"].get("descend_first"):
-            out["descend_first_holds"] = outer["s"]["descend_first"]
-        if "s" in outer and outer["s"].get("keepout"):
-            out["keepout_holds"] = outer["s"]["keepout"]
-            print(f"push_c3plus_real: pin keep-out held the tip up {outer['s']['keepout']} times", flush=True)
         json.dump(out, open(os.path.join(a.out, "summary.json"), "w"), indent=1, default=float)
         print(f"push_c3plus_real: wrote {os.path.join(a.out, 'summary.json')}", flush=True)
         node.destroy_node()
@@ -881,16 +870,17 @@ def main():
             return finish(rc_)
 
     # ---- set-point stream with clipping, rate limit, model-frame mapping; watchdog
-    s = {"sp": p_now.copy(), "t_pub": time.monotonic(), "lag_t": None, "watch": False, "aborting": False, "keepout": 0}
+    s = {"sp": p_now.copy(), "t_pub": time.monotonic(), "lag_t": None, "watch": False, "aborting": False}
     outer["s"] = s
-    keep_polys, keep_tgt, other_polys = [], None, []
+    keep_tgt, other_polys = None, []
     if a.object == "pin":
         from ci_mpc_planner import declutter as DC_
         keep_tgt = DC_.pin_polys
-        if zinfo.get("others"):           # the other pins' outlines: planning checks (start pose) always
+        if zinfo.get("others"):           # the other pins' outlines: planning checks (start pose) and the C3+ sampler
             other_polys = [poly for o_ in zinfo["others"] for poly in DC_.pin_polys(o_)]
-        if not a.no_pin_keepout:          # ... and the set-point keep-out only with --sp-guards on
-            keep_polys = other_polys
+    # (2026-11-20 prune: the pin set-point keep-out and descend-first guards are gone - off for pins since 81f82f5, they
+    # held C3+ back 100-700 times per push in pinpush_1016; neighbours are handled by the sampler, the start check and
+    # the neighbour stop)
 
     def _poly_gap(pt, P):
         """distance from point pt (xy) to convex polygon P (4 x 2); 0 inside."""
@@ -910,10 +900,6 @@ def main():
         if r < reach[0] or r > reach[1]:
             q[:2] *= np.clip(r, *reach) / max(r, 1e-6)
         q[2] = max(q[2], table_z + a.z_floor)
-        if keep_polys and q[2] < table_z + 0.014 and \
-                min(_poly_gap(q[:2], P_) for P_ in keep_polys) < a.ee_radius + 0.003:
-            q[2] = table_z + 0.016                       # never bring the tip down onto / beside another pin
-            s["keepout"] += 1
         return q
 
     def check():
@@ -1001,39 +987,6 @@ def main():
                 escaping = True
         if not escaping and a.z_first > 0 and abs(step[2]) > a.z_first:
             step[:2] = 0.0                     # height first, xy waits
-        if a.object == "pin" and s.get("box") is not None and keep_tgt is not None and not a.no_descend_first:
-            # descend first, then push (pinpush_1200: a C3 plan started at 20 mm, 5 mm beside the pin, and drove down AND
-            # in at once; the set-point fell to 8 mm in 0.2 s, the guard above judged "already low" from that set-point
-            # and switched off, the lagging tip came down ON the pin's head at 10.7 mm, 10.6 N -> abort). Uses the REAL tip
-            # height and the whole pin outline (head + shank) at the current estimate.
-            bxy_, byaw_ = s["box"]
-            polys_t = keep_tgt((bxy_[0], bxy_[1], byaw_))
-            # active until the tip is (nearly) AT push height, not just below the pin top: pinpush_1304 came down with
-            # the tip bottom at 8.6 mm (< 10 mm top, guard off) while still closing the last 3 mm -> landed on the edge
-            tip_above = ee()[0][2] > table_z + z_push + 0.0015
-            # ... and only NEAR the pins: pinpush_0950 push 1 hovered 12 cm up 3 mm from pin 4's end after the scan,
-            # every xy step counted as "over the pin, never further in" -> the look and start moves never left the
-            # hover pose and C3 took over from 12 cm (swept, then dropped straight down)
-            tip_near = ee()[0][2] - a.ee_radius < table_z + H + 0.015
-            tip_above = tip_above and tip_near
-            g_new = min(_poly_gap(s["sp"][:2] + step[:2], P_) for P_ in polys_t)
-            # clearance r + 3.5 mm (was 2): tracking / scan error is 1-3 mm; pinpush_1425 push 3 came down 2.6 mm from
-            # the estimated outline and pressed on the pin, 11.7 N
-            if tip_above and g_new < a.ee_radius + 0.0035:
-                g_cur = min(_poly_gap(s["sp"][:2], P_) for P_ in polys_t)
-                if g_cur >= a.ee_radius + 0.0035:
-                    step[:2] = 0.0             # beside the pin: come down here first, the push waits
-                else:
-                    step[2] = max(step[2], 0.0)   # over the pin: move out, no descent
-                    if g_new < g_cur - 1e-4:       # ... and never further in (pinpush_1241 push 6: after a stale-track
-                        step[:2] = 0.0             # lift the plan moved the tip 3 mm deeper over the head at 11 mm)
-                        # rise ONLY while the tool's lower edge is below the pin top (the 1241 case), never above it:
-                        # with tracking noise "deeper" fired 3304 times on a normal approach and ratcheted the arm up
-                        # 0.5 mm each time, 6 -> 16 cm (pinpush_1425 push 3)
-                        if ee()[0][2] - a.ee_radius < table_z + H + 0.001:
-                            step[2] = max(step[2], 0.0005)
-                s["descend_first"] = s.get("descend_first", 0) + 1
-
         n = float(np.linalg.norm(step))
         lim = a.max_speed * dt
         if n > lim:
