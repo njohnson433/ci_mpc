@@ -7845,3 +7845,7 @@ followed directly by a scan, tracked list vs scan by assignment match.
   The tracker has no internal signal for it; contact itself is the best available one.
 - Implication: pin_update's sigmas are under-set vs data (clean 2.2 mm vs measured 3.5; contact 6 mm vs 8.3).
   Open with the user: drop the in-push neighbour stop and keep contact -> rescan after (risk: pushing longer on a swapped track).
+- Sigma-based neighbour guard replay (`scripts/real/guard_replay.py`, 107 real pushes): fixed 1.5 mm trips 28, k=1 29, k=2 28,
+  almost all at the same frame: the measured gap falls from mm to ~0 within a frame or two, so the threshold barely matters.
+  The sigma rule differs only next to uncertain neighbours (sigma 6-7 mm): it stops earlier without contact (1142/10 at a 6.2 mm gap,
+  1257/7 12.6 vs 30 s) and, for close starts, misses a real contact (1549/7). No gain; not built.
