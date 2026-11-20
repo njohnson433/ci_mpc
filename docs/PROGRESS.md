@@ -11,6 +11,8 @@ Read this before starting work (and before re-investigating something "new").
   between the prongs) and a flat paddle (C3+ plans only position, so the face yaw would have to be chosen outside the
   planner; joint-7 risk). Literature: Push Anything sphere, MIT push dataset circular, Hogan point, GCS cylinder; flat
   faces only for open-loop stable pushing / fences. Ball radius ≤ ~5 mm for 10 mm pins (dairlib 19.5 would hit the top edge).
+- v2 (same day, user: repeatable grip + tight spaces): steel d6 dowel rod (planner r 3), chamfered fingertip POCKETS (±2.5 mm
+  capture, form fit, hold width 17.0 mm as the grasp check); twin pushers rejected (unmodelled second contact). v1:
 - `hardware/push_tool/push_tool.py` (parametric, manifold3d) -> tool + stand STL + render. Tip 73 mm below the pad
   centre (wrist-camera crossing), 18.4 mm finger channels with a bottom ledge (takes the push reaction), cone collar +
   yaw key into the stand. Defaults from the collision finger mesh: **measure the fingertip with calipers before printing**.

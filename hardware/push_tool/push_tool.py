@@ -14,18 +14,22 @@ from manifold3d import Manifold
 import trimesh
 
 # ---------------------------------------------------------------- tool parameters
-ROD_R = 5.0           # contact rod radius (planner: ee_radius 0.005, point / sphere model)
-ROD_L = 45.0          # tip -> collar: objects up to this height touch only the rod
-CORE_D = 5.3          # optional M5 steel threaded-rod core (glued); 0 = solid print
-CORE_Z0 = 8.0         # core bore starts this far above the tip
+ROD_D = 6.0           # contact rod: STEEL dowel d6 (ISO 8734 6 x 60), dome-ground tip (planner ee_radius 0.003)
+ROD_L = 40.0          # exposed steel: objects up to this height touch only the rod
+ROD_IN = 20.0         # dowel inserted into the printed hub (glue / press) + radial M3 grub screw
+ROD_HOLE_D = 6.05     # glue fit (5.9 for a press fit on most printers)
+HUB_R, HUB_H = 6.5, 5.0                             # printed hub around the dowel below the collar
 COLLAR_R0, COLLAR_R1, COLLAR_H = 9.0, 13.0, 8.0     # cone seat (narrow end down)
 KEY = (12.0, 17.0, 3.0)                             # yaw key tab: x from / to, half width y
-NECK_R, NECK_H = 7.0, 8.0     # sets tip -> pad centre = 73 mm (wrist-camera axes crossing)
-GRIP_W, GRIP_T = 24.0, 20.0     # grip block: x (across the fingers) / y (gripper closing axis)
-CH_W, CH_D = 18.4, 1.0          # finger channel: width (fingertip 17.8 + 0.6) / depth per side -> hold width 18.0
-LEDGE = 3.0                     # bottom ledge = vertical stop under the fingertips (takes the push reaction)
-PAD_H = 18.0                    # Franka fingertip pad height (finger.stl z 36..54)
-GRIP_TOP_EXTRA = 12.0           # block above the fingertip pads
+NECK_R = 7.0
+PAD_MID = 73.0        # tip -> fingertip pad centre (wrist-camera axes crossing)
+# grip = a POCKET per fingertip with a 45 deg chamfered rim: closing fingers slide down the chamfers into the pocket,
+# which fixes x, z and the rotations by form fit (capture range = POCKET_D in x and z); the parallel gripper centres y.
+FT_W, PAD_H = 17.8, 18.0        # Franka fingertip width / pad height (collision mesh; MEASURE with calipers)
+POCKET_CLR = 0.3                # per side
+POCKET_D = 2.5                  # pocket depth per side = capture range
+GRIP_WALL = 2.0                 # material around the chamfered rim
+GRIP_T = 22.0                   # block thickness along the gripper axis -> hold width GRIP_T - 2 POCKET_D = 17 mm
 
 # ---------------------------------------------------------------- stand parameters
 CLR = 0.3                       # fit clearance
@@ -48,33 +52,52 @@ def cube(x0, x1, y0, y1, z0, z1):
 
 
 def derived():
-    collar_z = ROD_L
+    pw, ph = FT_W + 2 * POCKET_CLR, PAD_H + 2 * POCKET_CLR          # pocket floor
+    rim_w, rim_h = pw + 2 * POCKET_D, ph + 2 * POCKET_D              # pocket mouth (45 deg chamfer)
+    grip_w, grip_h = rim_w + 2 * GRIP_WALL, rim_h + 2 * GRIP_WALL
+    hub_z = ROD_L
+    collar_z = hub_z + HUB_H
     neck_z = collar_z + COLLAR_H
-    grip_z0 = neck_z + NECK_H
-    pad_z0 = grip_z0 + LEDGE
-    grip_z1 = pad_z0 + PAD_H + GRIP_TOP_EXTRA
-    return dict(collar_z=collar_z, neck_z=neck_z, grip_z0=grip_z0, pad_z0=pad_z0, grip_z1=grip_z1,
-                pad_mid=pad_z0 + PAD_H / 2, hold_width=GRIP_T - 2 * CH_D)
+    grip_z0 = PAD_MID - grip_h / 2
+    assert grip_z0 > neck_z + 1, "PAD_MID too small for hub + collar"
+    return dict(pw=pw, ph=ph, rim_w=rim_w, rim_h=rim_h, grip_w=grip_w, grip_h=grip_h, hub_z=hub_z, collar_z=collar_z,
+                neck_z=neck_z, grip_z0=grip_z0, grip_z1=grip_z0 + grip_h, pad_mid=PAD_MID,
+                hold_width=GRIP_T - 2 * POCKET_D)
+
+
+def pocket(s, d):
+    """frustum cut on the s*y face: mouth rim_w x rim_h at the face, floor pw x ph at depth POCKET_D."""
+    yf, yb = s * (GRIP_T / 2 + 0.01), s * (GRIP_T / 2 - POCKET_D)
+    pts = []
+    for (w, h, y) in ((d["rim_w"], d["rim_h"], yf), (d["pw"], d["ph"], yb),
+                      (d["rim_w"], d["rim_h"], s * (GRIP_T / 2 + 2))):
+        for sx in (-1, 1):
+            for sz in (-1, 1):
+                pts.append((sx * w / 2, y, PAD_MID + sz * h / 2))
+    return Manifold.hull_points(pts)
 
 
 def tool():
+    """printed body (the steel dowel is bought: see dowel())."""
     d = derived()
-    rod = cyl(ROD_R, ROD_L - ROD_R, z0=ROD_R) + Manifold.sphere(ROD_R, SEG).translate((0, 0, ROD_R))
-    fillet = cyl(ROD_R, 3.0, COLLAR_R0, z0=d["collar_z"] - 3.0)
+    hub = cyl(HUB_R, HUB_H + 0.5, z0=d["hub_z"])
     collar = cyl(COLLAR_R0, COLLAR_H, COLLAR_R1, z0=d["collar_z"])
     key = cube(KEY[0], KEY[1], -KEY[2], KEY[2], d["collar_z"] + 2.0, d["neck_z"])
-    neck = cyl(NECK_R, NECK_H + 0.5, z0=d["neck_z"] - 0.25)
-    grip = cube(-GRIP_W / 2, GRIP_W / 2, -GRIP_T / 2, GRIP_T / 2, d["grip_z0"], d["grip_z1"])
-    for s in (-1, 1):   # finger channels on the +-y faces, open at the top, ledge at the bottom
-        y0, y1 = sorted((s * (GRIP_T / 2 - CH_D), s * (GRIP_T / 2 + 1)))
-        grip -= cube(-CH_W / 2, CH_W / 2, y0, y1, d["pad_z0"], d["grip_z1"] + 1)
-        # 1 mm lead-in chamfer at the channel mouth (top): wedge
-        w = Manifold.cube((CH_W + 2, 2.0, 2.0)).translate((-(CH_W + 2) / 2, -1.0, -1.0)).rotate((45, 0, 0))
-        grip -= w.translate((0, s * (GRIP_T / 2 - CH_D), d["grip_z1"]))
-    t = rod + fillet + collar + key + neck + grip
-    if CORE_D > 0:
-        t -= cyl(CORE_D / 2, d["grip_z1"], z0=CORE_Z0)
+    neck = cyl(NECK_R, d["grip_z0"] - d["neck_z"] + 0.5, z0=d["neck_z"] - 0.25)
+    grip = cube(-d["grip_w"] / 2, d["grip_w"] / 2, -GRIP_T / 2, GRIP_T / 2, d["grip_z0"], d["grip_z1"])
+    for s in (-1, 1):
+        grip -= pocket(s, d)
+    t = hub + collar + key + neck + grip
+    t -= cyl(ROD_HOLE_D / 2, ROD_IN, z0=d["hub_z"])                                      # dowel bore
+    grub = Manifold.cylinder(HUB_R + COLLAR_R1, 1.25, 1.25, 24).rotate((0, 90, 0))      # M3 tap hole d2.5, radial (x)
+    t -= grub.translate((0, 0, d["collar_z"] + COLLAR_H / 2))
     return t
+
+
+def dowel():
+    """steel d6 dowel, tip dome-ground (render + reference only)."""
+    r = ROD_D / 2
+    return cyl(r, ROD_L + ROD_IN - r, z0=r) + Manifold.sphere(r, SEG).translate((0, 0, r))
 
 
 def stand():
@@ -90,9 +113,9 @@ def stand():
                      x=POST_AT * np.cos(np.radians(a)), y=POST_AT * np.sin(np.radians(a)))
     ring = cyl(RING_R, RING_H, z0=ring_top - RING_H)
     ring -= cyl(COLLAR_R0 + CLR, RING_H + 0.01, COLLAR_R1 + CLR, z0=ring_top - RING_H)       # cone seat
-    ring -= cyl(ROD_R + 2.0, RING_H + 2, z0=ring_top - RING_H - 1)                           # rod passage
+    ring -= cyl(HUB_R + 1.0, RING_H + 2, z0=ring_top - RING_H - 1)                           # rod + hub passage
     ring -= cube(KEY[0] - 1.0, RING_R + 1, -KEY[2] - CLR, KEY[2] + CLR, ring_top - 6.0 - CLR, ring_top + 1)  # key slot
-    # posts must not block the rod passage: they sit at POST_AT > ROD_R + 2 + POST_R
+    # posts sit outside the ring hole: POST_AT > COLLAR_R1 + POST_R
     return base + posts + ring, ring_top
 
 
@@ -101,7 +124,7 @@ def to_trimesh(m):
     return trimesh.Trimesh(vertices=np.asarray(mesh.vert_properties)[:, :3], faces=np.asarray(mesh.tri_verts))
 
 
-def render(out_png, tool_tm, stand_tm, ring_top, finger_path):
+def render(out_png, tool_tm, dowel_tm, stand_tm, ring_top, finger_path):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -133,15 +156,18 @@ def render(out_png, tool_tm, stand_tm, ring_top, finger_path):
     def moved(m, z, col):
         m = m.copy(); m.apply_translation([0, 0, z]); return (m, col)
 
+    def tool_at(z, col):
+        return [moved(tool_tm, z, col), moved(dowel_tm, z, (0.72, 0.74, 0.78))]
+
     BLUE, ORANGE = (0.20, 0.55, 0.85), (0.93, 0.62, 0.20)
     lift = 3.0
-    s1 = [moved(tool_tm, lift, BLUE)] + fingers(d["hold_width"], d["pad_mid"] + lift)
+    s1 = tool_at(lift, BLUE) + fingers(d["hold_width"], d["pad_mid"] + lift)
     s1 += pin(-6, -12, np.pi / 2) + pin(35, 25, 0.4) + pin(-40, 30, 2.3)
     box_ = trimesh.creation.box(extents=[80, 80, 50]); box_.apply_translation([0, -46, 25])
-    s2 = [moved(tool_tm, lift, BLUE)] + fingers(d["hold_width"], d["pad_mid"] + lift) + [(box_, (0.8, 0.3, 0.3))]
+    s2 = tool_at(lift, BLUE) + fingers(d["hold_width"], d["pad_mid"] + lift) + [(box_, (0.8, 0.3, 0.3))]
     seat = ring_top - RING_H - d["collar_z"]
-    s3 = [(stand_tm, ORANGE), moved(tool_tm, seat, BLUE)] + fingers(40.0, d["pad_mid"] + seat + 20)
-    s4 = [moved(tool_tm, 0, BLUE)]
+    s3 = [(stand_tm, ORANGE), ] + tool_at(seat, BLUE) + fingers(40.0, d["pad_mid"] + seat + 20)
+    s4 = tool_at(0, BLUE)
 
     def draw(ax, scene, elev, azim, lim, title, table=True):
         tris, fcs = [], []
@@ -165,14 +191,14 @@ def render(out_png, tool_tm, stand_tm, ring_top, finger_path):
 
     fig = plt.figure(figsize=(20, 7.5), dpi=120)
     draw(fig.add_subplot(1, 4, 1, projection="3d"), s4, 20, -55, ((-25, 25), (-25, 25), (0, 100)),
-         "Tool (channel, ledge, cone collar, key)", table=False)
+         "Tool: chamfered finger pocket, cone collar, key", table=False)
     draw(fig.add_subplot(1, 4, 2, projection="3d"), s1, 22, -60, ((-55, 55), (-55, 55), (0, 140)),
-         "Pins: round rod r 5 = point contact")
+         "Pins: steel rod r 3 = point contact")
     draw(fig.add_subplot(1, 4, 3, projection="3d"), s2, 22, 60, ((-55, 55), (-95, 30), (0, 140)),
-         "Box 80x80x50: rod only below 45 mm")
+         "Box 80x80x50: rod only below 40 mm")
     draw(fig.add_subplot(1, 4, 4, projection="3d"), s3, 15, -60, ((-40, 40), (-40, 40), (0, 160)),
          "Parked in the stand, gripper approaching", table=False)
-    fig.suptitle(f"Droppable round-rod pusher: rod d{2 * ROD_R:.0f} x {ROD_L:.0f} mm, tip {d['pad_mid']:.0f} mm below "
+    fig.suptitle(f"Droppable round-rod pusher: steel rod d{ROD_D:.0f} x {ROD_L:.0f} mm, tip {d['pad_mid']:.0f} mm below "
                  f"the fingertip pad centre, hold width {d['hold_width']:.1f} mm, tool height {d['grip_z1']:.0f} mm",
                  fontsize=13)
     plt.tight_layout(); plt.savefig(out_png, bbox_inches="tight")
@@ -196,7 +222,7 @@ def main():
     d = derived()
     print(f"tip -> pad centre {d['pad_mid']:.1f} mm, hold width {d['hold_width']:.1f} mm, ring top {ring_top:.1f} mm, "
           f"tool height {d['grip_z1']:.1f} mm")
-    render(os.path.join(a.out, "push_tool_render.png"), to_trimesh(t), to_trimesh(s), ring_top, a.finger)
+    render(os.path.join(a.out, "push_tool_render.png"), to_trimesh(t), to_trimesh(dowel()), to_trimesh(s), ring_top, a.finger)
 
 
 if __name__ == "__main__":
