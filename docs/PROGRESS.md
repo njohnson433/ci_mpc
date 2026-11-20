@@ -5,6 +5,21 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-20 ~10:15 robot pinpush_0944 / 0950: three runner bugs fixed, C3+ slides along the pin (src-40132)
+- Tool: tool_0924 (269.6 mm) let the tip touch the table; recalibrated tool_0937 (272.5 mm; tool_1305 was 276.4):
+  run-to-run 3-7 mm incl. re-grips, never ruler-checked today (user chose tool_0937). Clearance during pushes 4 mm.
+- 0944 push 2: look pose straight over the pin -> the shaft covered the pin in BOTH wrist views, tool mask hid it, no
+  track in 30 s. Fix: --look-back 0.03 (behind the pin, then beside it).
+- 0950 push 1: the descend-first guard ran at ANY height; the hover pose sat 3 mm from pin 4's end -> every xy step was
+  "over the pin, never further in", look + start moves never left the hover pose, C3 took over from 12 cm (swept,
+  dropped straight down). Fix: guard only with the tip bottom < pin top + 15 mm.
+- 0950 push 4: joint_velocity_violation reflex: face_yaw turned the hand to -115 deg, joint 7 0.01 rad past its limit
+  (-3.026 vs -3.016). The round tool tip does not need a hand yaw: --hand-yaw auto = fixed with --tool.
+- 0950 push 3 (68 s): C3+ slid the tip along the pin (pin frame x -7 -> -27 mm at y ~4-5 mm, i.e. along the shank's
+  flank / end; later parked 22 mm out at the head end, 3 mm short of contact) while the pin moved 7 mm -> plans that do
+  not push. Relaxed progress rule (drop 0.1, 64) let this run ~60 s (5 progress switches). Open.
+- Pushes 1-3 otherwise fine: 4.4 / 14.4 s graspable, 1 rescan (pusher 2.8 mm from a neighbour).
+
 ### 2026-11-20 ~03:30 overnight results: planner fine, C3+ execution is the gap; progress rule fix halves repositions (src-40132)
 - Cheap sim exec1 (18 scenes: 3 real x 3 seeds + 9 random, blocker fix in), pins graspable at the end / runs all graspable:
   | executor | cap 8 | cap 16 |

@@ -211,6 +211,9 @@ def parse_args():
                     "(out of the ZED view for the next detection; the pinpush loop passes the home position)")
     ap.add_argument("--max-pin-offset", type=float, default=0.015, help="--object pin: abort before contact when the wrist "
                     "track is farther than this from the chosen (ZED) pin [m] (pinpush_1646: wrong pin, 42 mm)")
+    ap.add_argument("--hand-yaw", choices=["auto", "fixed", "face"], default="auto", help="hand yaw during a push: "
+                    "face = turn the pad to the contacted face (flat pad); fixed = keep the start yaw (round tool tip, "
+                    "no joint-7 travel); auto = fixed with --tool, else face")
     ap.add_argument("--look-back", type=float, default=0.03, help="--object pin: the look pose this far behind the pin "
                     "(opposite the push), then beside it if no track; 0 = straight over it (shaft can hide it) [m]")
     ap.add_argument("--look-z", type=float, default=0.06, help="--object pin: before tracking, the pusher goes this high "
@@ -294,6 +297,8 @@ def _descendants(pid):
 
 def main():
     a = parse_args()
+    if a.hand_yaw == "auto":
+        a.hand_yaw = "fixed" if a.tool else "face"
     FIXED_K, FIXED_D = [0.0] * 6, [0.0] * 6
     if a.fixed_gains:
         for line in open(a.fixed_gains):
@@ -957,6 +962,11 @@ def main():
             # active until the tip is (nearly) AT push height, not just below the pin top: pinpush_1304 came down with
             # the tip bottom at 8.6 mm (< 10 mm top, guard off) while still closing the last 3 mm -> landed on the edge
             tip_above = ee()[0][2] > table_z + z_push + 0.0015
+            # ... and only NEAR the pins: pinpush_0950 push 1 hovered 12 cm up 3 mm from pin 4's end after the scan,
+            # every xy step counted as "over the pin, never further in" -> the look and start moves never left the
+            # hover pose and C3 took over from 12 cm (swept, then dropped straight down)
+            tip_near = ee()[0][2] - a.ee_radius < table_z + H + 0.015
+            tip_above = tip_above and tip_near
             g_new = min(_poly_gap(s["sp"][:2] + step[:2], P_) for P_ in polys_t)
             # clearance r + 3.5 mm (was 2): tracking / scan error is 1-3 mm; pinpush_1425 push 3 came down 2.6 mm from
             # the estimated outline and pressed on the pin, 11.7 N
@@ -1186,7 +1196,9 @@ def main():
                     u_ = u_t
                     break
         start = np.r_[box_xy - back * u_, table_z + (a.start_z if a.start_z >= 0 else z_push + 0.01)]
-        psi = face_yaw(box_xy, box_yaw, start[:2], psi0)
+        # round tool tip (--tool): the hand yaw does not change the contact -> keep the start yaw (pinpush_0950 push 4:
+        # face_yaw turned the hand to -115 deg, joint 7 went 0.01 rad past its limit -> joint_velocity_violation reflex)
+        psi = psi0 if a.hand_yaw == "fixed" else face_yaw(box_xy, box_yaw, start[:2], psi0)
         # up first (never sweep low over the table), then over to the start pose
         p_, *_ = ee()
         move_to(np.r_[p_[:2], max(p_[2], start[2])], R_yaw(psi))
@@ -1359,7 +1371,7 @@ def main():
                         viz.plan(r, last_solve)
                     blend = (cmd, t) if a.plan_blend > 0 else None
                     cmd = r
-                    if r["mode"] == "repos" and r["repos_target"] is not None:
+                    if r["mode"] == "repos" and r["repos_target"] is not None and a.hand_yaw != "fixed":
                         psi_new = face_yaw(x[IPO][:2], yaw_of(x[IQ]), r["repos_target"][:2], psi0)
                         if abs(wrap(psi_new - psi)) > np.radians(2):
                             psi_pending = psi_new
