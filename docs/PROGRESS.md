@@ -7832,3 +7832,16 @@ Bazel, and cloning was not permitted in this session):
 - Regression on mock hardware (isolated `ROS_DOMAIN_ID`): update loop runs, effort ≈ 1e-14 Nm at rest,
   torques respond to a reference pose and stay bounded (clamps/anti-windup saturate since mock doesn't move).
   `model_source: franka` path unchanged.
+
+### 2026-11-20 evening: is the tracker's own confidence a usable "perception bad" signal? (offline, no)
+User: drop the fixed 1.5 mm neighbour stop; contact is fine if we know where the pins are, rescan only when perception is bad.
+Offline test on today's real pushes (`scripts/real/track_error_vs_scan.py`, `track_confidence.py --calibrate`): 26 pushes
+followed directly by a scan, tracked list vs scan by assignment match.
+- Pushed-pin error: neighbour-contact ends RMS 8.3 mm (n=7, max 18.4 mm, yaw up to 39 deg); other ends RMS 3.5 mm (n=19, max 7.5).
+  Unwatched neighbours moved up to 17.7 mm.
+- Predictors of that error: ended in contact +0.35, one-camera share +0.25, cam1-cam2 disagreement -0.14, max track step -0.07.
+  The camera-disagreement stop fired on 41-100 of 110 pushes and caught the 1244/6 swap only ~22 s in. NOT built.
+- Mechanism: when pins touch, both cameras fit the same (merged or wrong) blob consistently, so they agree while both are wrong.
+  The tracker has no internal signal for it; contact itself is the best available one.
+- Implication: pin_update's sigmas are under-set vs data (clean 2.2 mm vs measured 3.5; contact 6 mm vs 8.3).
+  Open with the user: drop the in-push neighbour stop and keep contact -> rescan after (risk: pushing longer on a swapped track).
