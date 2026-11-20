@@ -78,6 +78,15 @@ class PlannerParams:
     # the pusher-pin contact whenever the neighbour was nearer -> the multi-object C3 could not push, e2e sweep)
     ee_contacts: str = "nearest"
     mu_oo: float = 0.0               # object-object friction (0 = mu_ground); DAIRLab Push Anything multi-object: 0.3
+    # residual friction of the real ARM at the pusher (2026-11-20): the FR3 keeps ~0.74-0.9 N breakaway at the tip with
+    # the controller's friction compensation on (push_ci_mpc F_s), while the plan's pusher is an ideal 57 g point mass ->
+    # C3+ planned |f_xy| ~0.02 N on pins and the arm never broke away. > 0: Coulomb friction on the pusher's horizontal
+    # motion with this breakaway force [N], as a virtual support pair under the pusher (phi 0, normal +z, friction
+    # ee_friction_mu) carrying a virtual load ee_friction / ee_friction_mu; the pusher's vertical input is removed (the
+    # runner holds the push height; else the plan could "lift off" the support to dodge the friction). A small mu keeps
+    # the Anitescu sliding lift (v_z = mu |v_t|) small. 0 = off (ideal pusher, as before).
+    ee_friction: float = 0.0
+    ee_friction_mu: float = 0.1
 
 
 def obstacle_discs(spec: ObjectSpec, x: float, y: float, yaw: float, r_min: float = 0.012):
@@ -425,6 +434,8 @@ class LCSFactory:
             for sp in g.ground_pts:
                 pw = ps[b] + Rs[b] @ sp
                 out.append((pw[2], pw, np.array([0.0, 0, 1]), pp.mu_ground, "ground", None, b))
+        if pp.ee_friction > 0:                           # arm friction at the pusher (virtual support, see PlannerParams)
+            out.append((0.0, np.asarray(x[IPE], float).copy(), np.array([0.0, 0, 1]), pp.ee_friction_mu, "eef", None, "ee"))
         if self.obstacles and pp.n_obstacle > 0:
             g, R, p_o = gs[0], Rs[0], ps[0]
             obs = []
@@ -455,6 +466,8 @@ class LCSFactory:
         fg = np.zeros(nv)
         if pp.ee_gravity:
             fg[2] = -pp.m_ee * G
+        if pp.ee_friction > 0:
+            fg[2] = -pp.ee_friction / pp.ee_friction_mu     # virtual load on the support: mu x load = breakaway
         Tv = np.eye(nv)
         com_w, Xq, vel_idx, pos_idx = [], [], list(range(10, 13)), list(range(0, 3))
         for b, g in enumerate(gs):
@@ -477,6 +490,8 @@ class LCSFactory:
         Tv_inv = np.linalg.inv(Tv)
         Bu = np.zeros((nv, 3))
         Bu[0:3] = np.eye(3)
+        if pp.ee_friction > 0:
+            Bu[2, 2] = 0.0                               # no vertical pusher input (held by the runner)
 
         cts = self.contacts(x0)
         nc = len(cts)
