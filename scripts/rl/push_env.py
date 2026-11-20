@@ -42,10 +42,14 @@ for p_ in (os.path.join(ROOT, "ci_mpc_planner"), os.path.join(ROOT, "scripts", "
 G = 9.81
 PIN_HALF = np.array([0.0195, 0.005])          # QSPin footprint half extents (39 x 10 mm)
 
-DEFAULT_RAND = dict(m_pin=0.0226, mu_g=0.46, f_s=0.8, k_imp=2500.0, d_imp=110.0, m_ee=1.5, trk_pos=0.0007,
-                    trk_yaw=math.radians(1.0), trk_rate=10.0, latency=0.08, tool_off=(0.0, 0.0), k_c=2.0e4)
-RAND_RANGES = dict(m_pin=(0.5, 2.0), mu_g=(0.5, 1.5), f_s=(0.5, 1.2), k_imp=(0.8, 1.2), trk_pos=(0.5, 2.0),
-                   latency=(0.05, 0.15), tool_off=0.004)   # x-scales except f_s [N], latency [s], tool_off [m] radius
+# calibrated 2026-11-20 against the robot (calibrate_env.py): tool offset 7 mm + f_s 1.4 N + 0.2 s solve latency ->
+# near-pin static 45 % (robot 64-71 %), repos/push 1.0 (1-2), landing err 24 mm (13-39); with ff-adapt the env is
+# optimistic (11 % vs the robot's 54 %: no neighbour resistance / jams, no first-touch rotation, no track swaps)
+DEFAULT_RAND = dict(m_pin=0.0226, mu_g=0.46, f_s=1.4, k_imp=2500.0, d_imp=110.0, m_ee=1.5, trk_pos=0.0007,
+                    trk_yaw=math.radians(1.0), trk_rate=10.0, latency=0.08, tool_off=(0.0, 0.0), k_c=2.0e4,
+                    plan_lat=0.2)   # C3+ solve latency [s]: a plan computed from the state at t applies from t + plan_lat
+RAND_RANGES = dict(m_pin=(0.5, 2.0), mu_g=(0.5, 1.5), f_s=(0.8, 1.8), k_imp=(0.8, 1.2), trk_pos=(0.5, 2.0),
+                   latency=(0.05, 0.15), tool_off=(0.003, 0.007), plan_lat=(0.1, 0.25))   # x-scales except f_s [N], latency [s], tool_off [m] radius
 
 
 def sample_rand(rng, ranges=RAND_RANGES):
@@ -56,8 +60,9 @@ def sample_rand(rng, ranges=RAND_RANGES):
         r[k] = DEFAULT_RAND[k] * math.exp(rng.uniform(math.log(lo), math.log(hi)))
     r["f_s"] = rng.uniform(*ranges["f_s"])
     r["latency"] = rng.uniform(*ranges["latency"])
-    a_, rr = rng.uniform(0, 2 * math.pi), ranges["tool_off"] * math.sqrt(rng.uniform())
+    a_, rr = rng.uniform(0, 2 * math.pi), rng.uniform(*ranges["tool_off"])
     r["tool_off"] = (rr * math.cos(a_), rr * math.sin(a_))
+    r["plan_lat"] = rng.uniform(*ranges["plan_lat"])
     return r
 
 
@@ -131,6 +136,7 @@ def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, d
     vmax = 0.10
     F_res = r["mu_g"] * r["m_pin"] * G
     hist, trk, next_track, next_plan, cmd, t = [], None, 0.0, 0.0, None, 0.0
+    pending = None                                    # (t_apply, cmd, ee) while the robot "solves" (plan_lat > 0)
     m = dict(n_plans=0, n_repos=0, mode_prev=None, near_t=0.0, near_static_t=0.0, contact_t=0.0, peak_fc=0.0,
              nb_contacts=0, solve_ms=[], ff_max=0.0, ff_sum=0.0)
     win = []                                          # (t, pin xy) for the near-pin static share (3 mm / 3 s rule)
@@ -144,6 +150,10 @@ def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, d
         av = [s_ for s_ in hist if s_[0] <= t - r["latency"]]
         if av:
             trk = av[-1][1]
+        # a plan whose (simulated) solve has finished takes over BEFORE the next solve starts (else a plan due exactly
+        # at the next solve time was overwritten and never applied: plan_lat = plan_period froze the tip, 97 % "stall")
+        if pending is not None and t >= pending[0]:
+            cmd, ee, pending = pending[1], pending[2], None
         # planner (lockstep)
         if t >= next_plan and trk is not None:
             st_, gap_ = DC.push_status(trk, others_scan, g, start_gap=gap0, stop_buffer=0.002, guard=0.0015, need=need)
@@ -158,15 +168,21 @@ def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, d
             if ctrl.at_goal(x):
                 stop, success = dict(reason="at_goal", t=float(t)), True
                 break
+            if r["plan_lat"] > 0:
+                ctrl.record_solve_time(r["plan_lat"])  # as the real runner: C3+ times its knots for the solve latency
             t_s = time.perf_counter()
-            cmd = ctrl.step(x, t)
+            cmd_new = ctrl.step(x, t)
             m["solve_ms"].append(1e3 * (time.perf_counter() - t_s))
             m["n_plans"] += 1
-            if cmd.mode == "repos" and m["mode_prev"] != "repos":
+            if cmd_new.mode == "repos" and m["mode_prev"] != "repos":
                 m["n_repos"] += 1
-            m["mode_prev"] = cmd.mode
-            ee = pc._ee_contact(ctrl, x)
-            next_plan = t + plan_period
+            m["mode_prev"] = cmd_new.mode
+            ee_new = pc._ee_contact(ctrl, x)
+            if r["plan_lat"] > 0 and cmd is not None:
+                pending = (t + r["plan_lat"], cmd_new, ee_new)   # the old plan keeps running while "solving"
+            else:
+                cmd, ee = cmd_new, ee_new
+            next_plan = t + max(plan_period, r["plan_lat"])
         # set-point (rate-limited, like the runner) and feed-forward
         F_ff, v_sp = np.zeros(2), np.zeros(2)
         if cmd is not None:
