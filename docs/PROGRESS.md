@@ -5,6 +5,20 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-20 ~16:30 cost-based push stop + plan repair: both NOT landed (branch cost-stop) (src-40132)
+- Cost stop (J = sum of grasp-clearance deficits, live; replaces graspable / freed / blocker / loosen stops) and plan
+  repair (keep legal remaining steps, re-solve illegal ones, finish greedily; 1359's 32 s replan -> 1.1 s offline).
+- e2e (line executor, 16 scenes): live 119/125 (14/16), 573 s planning | repair 116/125 (13/16), 430 s | repair + cost
+  v1 96/125 (8/16): "worse than at the start" cut preparatory (loosen / blocker) steps after ~1.7 s, 21x, and the loop
+  gave up after 2 "missed" | v2 (rise vs max(J0, J_plan), gain stops only for J-reducing steps) 112/125 (10/16), 47
+  "worse" stops, runs hit the push cap. Repeat on new seeds (3-4 / rand 5-8): live 121/125, repair 120/125 (12/16),
+  planning 769 vs 505 s (worse). Combined live 240/250 vs repair 236/250 -> repair fails the land criterion.
+- Mechanism (fits src-f1's audit): stop rules can't fix pushes that barely deliver force (C3+ plans ~0.02 N vs ~0.8 N
+  arm breakaway); the cost is noisier than the rule stops. Both stay on branch cost-stop; live code unchanged.
+- Also: --c3-integral was a loss on the robot (1359: same first pin motion 0.4 s, force 3.2 vs 2.3 N, neighbour stops
+  3/6 vs 1/7) -> removed by src-f1 (db498d3). pin_tracker relocation fix (06451f6) not involved in 1359's instant
+  stops (relocate 0 in all four).
+
 ### 2026-11-20 ~15:30 PATCH AUDIT against the root causes -> ablation plan (src-f1, user-approved)
 Two real problems: (1) FORCE SCALE: C3+ plans |f_xy| ~0.02 N (ideal pusher, real 22.6 g pin), the FR3 needs ~0.8 N to
 move, and position-only commands make the delivered force depend on mm perception errors -> the pin stalls next to the
