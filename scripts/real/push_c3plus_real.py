@@ -200,6 +200,12 @@ def parse_args():
                     "list as --pins-json) instead of planning here; no steps = nothing to do")
     ap.add_argument("--loosen-tol", type=float, default=0.008, help="declutter plan: goal tolerance of a loosening step "
                     "(it has no graspable stop) [m]")
+    ap.add_argument("--blocker-stop", choices=["target", "freed"], default="target", help="declutter blocker steps (pin "
+                    "already graspable): target = run to the target within --loosen-tol (default); freed = stop when the "
+                    "pins it frees (freed_by) are graspable, once the pin moved >= 5 mm; blockers that free none keep "
+                    "target. Port of declutter_e2e 88d3285 (e2e A/B: target 118/125, freed 119/125, blocker push median "
+                    "4.3 vs 1.9 s)")
+    ap.add_argument("--blocker-timeout", type=float, default=0.0, help="declutter blocker steps' timeout [s] (0 = --timeout)")
     ap.add_argument("--keep-free", action="store_true", help="declutter: never pick a push that makes a graspable pin "
                     "ungraspable")
     ap.add_argument("--pin-hint", default="", help="--tracker pin: x,y[,yaw_deg] of the pin to track (e.g. from tool look / "
@@ -656,7 +662,7 @@ def main():
                             # a BLOCKER step (its pin is already graspable; it moves out of the way for a later step):
                             # runs to its target like a loosening step - with the graspable stop it ended at once,
                             # pushed nothing and the next plan picked it again (e2e rt1: 12 of 82 pushes, 2026-11-19)
-                            zinfo["loosen"] = True
+                            zinfo["loosen"] = zinfo["blocker"] = True
                             over["cp"]["pos_tol"] = a.loosen_tol
                             print(f"push_c3plus_real: blocker step (pin already graspable): runs to its target "
                                   f"(+-{a.loosen_tol * 1e3:.0f} mm)", flush=True)
@@ -1409,6 +1415,14 @@ def main():
                   f"{a.stop_buffer * 1e3:.0f} mm){' OFF' if a.no_stop_graspable else ''}; neighbour guard "
                   f"{a.neighbour_guard * 1e3:.1f} mm (start gap {dc_gap0 * 1e3:.1f} mm); also wait for "
                   f"{len(dc_need)} pin(s) this push frees", flush=True)
+            if zinfo.get("blocker") and a.blocker_stop == "freed" and dc_need:
+                # --blocker-stop freed (as declutter_e2e): the graspable stop (pin + the pins it frees) instead of the
+                # run-to-target rule, once the pin moved >= 5 mm (blockers drifted into the 120 s timeout: 1216 push 5,
+                # 1257 push 4). The at-goal tolerance stays --loosen-tol (the worker is already configured).
+                zinfo["blocker_freed"] = True
+                print(f"push_c3plus_real: blocker step: stops when the {len(dc_need)} pin(s) it frees are graspable "
+                      f"(after >= 5 mm)", flush=True)
+        t_lim_ = a.blocker_timeout if (zinfo.get("blocker") and a.blocker_timeout > 0) else a.timeout
         gi = 0
         pool.submit(w_reset_goal, *goals[0]).result()
         if dc_others and not a.no_stop_graspable and not zinfo.get("loosen"):
@@ -1474,14 +1488,18 @@ def main():
                                                   start_gap=dc_gap0, stop_buffer=a.stop_buffer,
                                                   guard=a.neighbour_guard if a.neighbour_guard > 0 else -1.0,
                                                   need=dc_need)
-                    if pstat == "graspable" and (a.no_stop_graspable or zinfo.get("loosen")):
+                    if pstat == "graspable" and (a.no_stop_graspable or
+                                                 (zinfo.get("loosen") and not zinfo.get("blocker_freed"))):
                         pstat = None
+                    if pstat == "graspable" and zinfo.get("blocker_freed") and \
+                            np.linalg.norm(x[IPO][:2] - pin0_[:2]) < 0.005:
+                        pstat = None                 # a blocker must have moved >= 5 mm (no instant stop)
                     if pstat is not None:
                         out["stop"] = dict(reason=pstat, gap_mm=float(1e3 * pgap), t=float(t - t_goal0))
                         print(f"push_c3plus_real: STOP push: pin {'graspable' if pstat == 'graspable' else 'within '}"
                               f"{'' if pstat == 'graspable' else f'{pgap * 1e3:.1f} mm of another pin (contact or track swap)'} "
                               f"after {t - t_goal0:.1f} s", flush=True)
-                if r["at_goal"] or pstat is not None or t - t_goal0 > a.timeout:
+                if r["at_goal"] or pstat is not None or t - t_goal0 > t_lim_:
                     okg = bool(r["at_goal"]) or pstat == "graspable"
                     out["results"].append(dict(goal=gi, success=okg, time=t - t_goal0, pos_err=r["pos_err"],
                                                ang_err=r["ang_err"], target=[*goals[gi][0].tolist(), goals[gi][1]]))
@@ -1523,7 +1541,7 @@ def main():
                                   f"may move the object without contact - raise --admm", flush=True)
             # a held (stale-track) run must still reach its goal timeout: the timeout is evaluated on a solve result, and
             # with no solves while held a run hung until the batch job limit (ovn_b1 ON/s0, src-eb 2026-11-16)
-            if fut is None and t >= next_solve and (not held or t - t_goal0 > a.timeout):
+            if fut is None and t >= next_solve and (not held or t - t_goal0 > t_lim_):
                 fut, fut_t = pool.submit(w_cycle, x, t, last_solve, None, clutter), t
                 next_solve = t + a.period
             if t >= next_pub:
