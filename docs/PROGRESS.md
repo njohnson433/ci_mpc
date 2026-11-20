@@ -5,6 +5,18 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-20 ~15:00 new pusher tool: droppable round rod Ø10 + stand (hardware/push_tool, src-b73e)
+- User: the pusher must be put down so the gripper can grasp afterwards, and it must push anything, not only pins.
+  Decided on a **round rod Ø10 with a hemispherical tip**. Rejected: a 2-prong fork (pin-specific; narrow objects slip
+  between the prongs) and a flat paddle (C3+ plans only position, so the face yaw would have to be chosen outside the
+  planner; joint-7 risk). Literature: Push Anything sphere, MIT push dataset circular, Hogan point, GCS cylinder; flat
+  faces only for open-loop stable pushing / fences. Ball radius ≤ ~5 mm for 10 mm pins (dairlib 19.5 would hit the top edge).
+- `hardware/push_tool/push_tool.py` (parametric, manifold3d) -> tool + stand STL + render. Tip 73 mm below the pad
+  centre (wrist-camera crossing), 18.4 mm finger channels with a bottom ledge (takes the push reaction), cone collar +
+  yaw key into the stand. Defaults from the collision finger mesh: **measure the fingertip with calipers before printing**.
+- Not yet: print, stand pose teaching, pickup / drop routine, tool-tip calibration with `--shaft-d 10`, mu_ee measure.
+  Optional Isaac check (when the robot is idle): CAMERA_SNAPSHOT with the 73 mm tool for the wrist views.
+
 ### 2026-11-20 ~13:15 pinpush_1244 (--neighbour-guard 0): track swap swept a pin through the pile -> guard back ON (src-40132)
 - Push 6 (pin #2 -> (0.474, -0.111)): the wrist track jumped 12.7 mm at 3.4 s (onto a neighbour), C3+ chased it +y
   across the pile for 20 s (track -0.075 -> +0.080, end error 199 mm), the tip went 6.5-7.1 mm INTO pins 0, 2, 5.
