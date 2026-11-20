@@ -5,6 +5,23 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-20 ~11:00 hand yaw by cost (hand_yaw.py) + joint-limit guard; push 4's 290 deg turn (src-40132)
+- pinpush_0950 push 4: TCP yaw went -42 -> +12 -> +97 -> +162 -> -165 deg (about +290 deg, j7 +1.33 -> -3.03) for a
+  commanded -42 -> -115 (-73 deg) -> j7 past its limit, reflex. The runner's limiter and the controller both rotate the
+  short way (limiter simulated); the commanded orientation is not logged -> cause not proven. Most likely: face_yaw
+  picks ang or ang + pi "closest to psi0" from the pin-yaw estimate, alternating 180 deg targets let the limiter turn
+  either way. face_yaw is no longer used with a tool.
+- User: choose the hand yaw by a cost on joint motion instead of hard coding (rotation may help perception).
+  scripts/real/hand_yaw.py: candidates every 10 deg, IK per candidate (DLS from the current q, small steps = same branch),
+  cost = joint travel + joint-limit barrier (soft 0.30, infeasible < 0.08 rad) + wrist-camera view of the pin (outline
+  points in the image and outside the tracker's own tool mask) + turn. Runner --hand-yaw auto = cost with --tool: chosen
+  at the look pose and the start pose, held during the push (repos no longer turns the hand).
+  Watchdog --joint-margin 0.12: abort when a joint is that close to a limit AND moving towards it.
+- Offline (0950 logs): ~60 ms per choice; at push 4's start -115 deg costs 2.3-3.9 (margin 0.20-0.23), best -40/-70.
+  Fake robot, push 4 scenario (q from push 3's end, j7 +1.61): yaw -50 deg, margin 0.52, j7 1.56-1.66 during the push.
+  Near the limit (j7 -2.95): yaw -170 deg turns j7 away (margin 0.43), push reached 4.7 mm. Guard first version aborted
+  that case (close but moving away) -> now direction-aware.
+
 ### 2026-11-20 ~10:15 robot pinpush_0944 / 0950: three runner bugs fixed, C3+ slides along the pin (src-40132)
 - Tool: tool_0924 (269.6 mm) let the tip touch the table; recalibrated tool_0937 (272.5 mm; tool_1305 was 276.4):
   run-to-run 3-7 mm incl. re-grips, never ruler-checked today (user chose tool_0937). Clearance during pushes 4 mm.

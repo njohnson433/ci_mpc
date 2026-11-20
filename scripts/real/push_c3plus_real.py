@@ -70,6 +70,10 @@ class Abort(Exception):
     pass
 
 
+Q_LO = np.array([-2.7437, -1.7837, -2.9007, -3.0421, -2.8065, 0.5445, -3.0159])   # FR3 joint position limits
+Q_HI = np.array([2.7437, 1.7837, 2.9007, -0.1518, 2.8065, 4.5169, 3.0159])
+
+
 def parse_args():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--mode", choices=["perceive", "hold", "push"], default="push")
@@ -211,9 +215,12 @@ def parse_args():
                     "(out of the ZED view for the next detection; the pinpush loop passes the home position)")
     ap.add_argument("--max-pin-offset", type=float, default=0.015, help="--object pin: abort before contact when the wrist "
                     "track is farther than this from the chosen (ZED) pin [m] (pinpush_1646: wrong pin, 42 mm)")
-    ap.add_argument("--hand-yaw", choices=["auto", "fixed", "face"], default="auto", help="hand yaw during a push: "
-                    "face = turn the pad to the contacted face (flat pad); fixed = keep the start yaw (round tool tip, "
-                    "no joint-7 travel); auto = fixed with --tool, else face")
+    ap.add_argument("--hand-yaw", choices=["auto", "cost", "fixed", "face"], default="auto", help="hand yaw: "
+                    "cost = hand_yaw.py (joint travel + joint-limit barrier + wrist-camera view of the pin + turn), "
+                    "chosen at the look and start poses, held during the push; fixed = keep the start yaw; face = turn "
+                    "the pad to the contacted face (flat pad); auto = cost with --tool, else face")
+    ap.add_argument("--joint-margin", type=float, default=0.12, help="watchdog: abort (lift) when a joint gets this close "
+                    "to its FR3 position limit [rad] (pinpush_0950: joint 7 past its limit -> reflex)")
     ap.add_argument("--look-back", type=float, default=0.03, help="--object pin: the look pose this far behind the pin "
                     "(opposite the push), then beside it if no track; 0 = straight over it (shaft can hide it) [m]")
     ap.add_argument("--look-z", type=float, default=0.06, help="--object pin: before tracking, the pusher goes this high "
@@ -298,7 +305,7 @@ def _descendants(pid):
 def main():
     a = parse_args()
     if a.hand_yaw == "auto":
-        a.hand_yaw = "fixed" if a.tool else "face"
+        a.hand_yaw = "cost" if a.tool else "face"
     FIXED_K, FIXED_D = [0.0] * 6, [0.0] * 6
     if a.fixed_gains:
         for line in open(a.fixed_gains):
@@ -392,6 +399,7 @@ def main():
     # pusher centre in the TCP (fr3_hand_tcp) frame: default on the TCP z axis (closed fingertips); --tool: the calibrated
     # tool (flange-frame pusher centre -> TCP frame through the URDF's flange -> fr3_hand_tcp transform)
     OFF = np.array([0.0, 0.0, a.pusher_offset])
+    yawc = None                                    # --hand-yaw cost: hand_yaw.YawChooser
     if a.tool:
         tl = yaml.safe_load(open(a.tool))
         T_f_tcp = data.oMf[flange].actInv(data.oMf[fid])                 # tcp in flange (neutral q; fixed joints)
@@ -404,6 +412,12 @@ def main():
                   flush=True)
         OFF = T_f_tcp.actInv(pcf)
         a.ee_radius = float(tl["radius"])
+        if a.hand_yaw == "cost":
+            import hand_yaw as HY
+            import plan_ik_check as pik
+            yawc = HY.YawChooser(pik.Arm(pik.URDF, a.ee_profile), OFF,
+                                 (np.array(tl["tip_flange"], float), np.array(tl["axis_flange"], float),
+                                  float(tl["radius"])), HY.load_handeye(), HY.INTR_DEFAULT, 0.0)
         print(f"push_c3plus_real: tool {a.tool}: pusher centre (TCP frame) {np.round(OFF * 1e3, 2).tolist()} mm, radius "
               f"{a.ee_radius * 1e3:.2f} mm{'; ' + '; '.join(tl['warnings']) if tl.get('warnings') else ''}", flush=True)
         if "LOWER BOUND" in str(tl.get("axial", "")):
@@ -536,6 +550,8 @@ def main():
     else:
         table_z = float(a.table_z)
     json.dump(dict(table=table, table_z=table_z), open(os.path.join(a.out, "table.json"), "w"), indent=1)
+    if yawc is not None:
+        yawc.table_z = table_z
 
     # ---- object tracker (ZED only, hand-over on: the sim's D+camZrSH)
     from ament_index_python.packages import get_package_prefix
@@ -886,6 +902,16 @@ def main():
             raise Abort(f"robot left Move mode: {MODES.get(st['mode'], st['mode'])} (reflex? see launch.log)")
         if tn - (st["js_t"] or tn) > 0.3 or (st["tau"] is not None and tn - (st["tau_t"] or tn) > 0.3):
             raise Abort("robot state frozen / no /joint_states for 0.3 s (reflex? communication_constraints_violation?)")
+        if a.joint_margin > 0 and st["q"] is not None:
+            q_, dq_ = st["q"], st["dq"] if st.get("dq") is not None else np.zeros(7)
+            lo_, hi_ = q_ - Q_LO, Q_HI - q_
+            # close to a limit AND moving towards it (a joint that starts close but moves away is fine)
+            bad_ = ((lo_ < a.joint_margin) & (dq_ < -0.02)) | ((hi_ < a.joint_margin) & (dq_ > 0.02)) | \
+                (np.minimum(lo_, hi_) < 0.02)
+            if bad_.any():
+                j_ = int(np.argmax(bad_))
+                raise Abort(f"joint {j_ + 1} {min(lo_[j_], hi_[j_]):.2f} rad from its limit (< {a.joint_margin}) and moving "
+                            f"towards it ({dq_[j_]:+.2f} rad/s): stop before the reflex")
         p, *_ = ee()
         lag = float(np.linalg.norm(p - s["sp"]))
         # sustained only: Isaac (cam3mm, 6 runs) had the pusher > 40 mm behind the plan in 0.9 % of samples (max 78 mm,
@@ -1112,6 +1138,18 @@ def main():
             looks = [hxy - a.look_back * d_, hxy + a.look_back * np.r_[-d_[1], d_[0]]] if a.look_back > 0 else [hxy]
             p_look = np.r_[looks[0], table_z + a.look_z]
             s["box"] = (hxy, 0.0)
+            if yawc is not None:
+                hint_ = [float(v) for v in a.pin_hint.split(",")]
+                psi_c, rows_ = yawc.choose(st["q"].copy(), p_look, (hint_[0], hint_[1],
+                                           math.radians(hint_[2]) if len(hint_) > 2 else 0.0), psi0)
+                if psi_c is None:
+                    raise Abort("hand yaw: no feasible yaw at the look pose (IK / joint limits)")
+                rb_ = min(rows_, key=lambda r_: r_["cost"])
+                print(f"push_c3plus_real: hand yaw (cost) at the look pose {np.degrees(psi_c):.0f} deg (was "
+                      f"{np.degrees(psi0):.0f}): joint margin {rb_['margin']:.2f} rad, view "
+                      f"{', '.join(f'{k} {v:.2f}' for k, v in rb_.get('vis', {}).items())}", flush=True)
+                out["hand_yaw_look_deg"] = float(np.degrees(psi_c))
+                psi0 = psi_c
             p_, *_ = ee()
             move_to(np.r_[p_[:2], max(p_[2], p_look[2])], R_yaw(psi0))
             move_to(p_look, R_yaw(psi0))
@@ -1198,7 +1236,16 @@ def main():
         start = np.r_[box_xy - back * u_, table_z + (a.start_z if a.start_z >= 0 else z_push + 0.01)]
         # round tool tip (--tool): the hand yaw does not change the contact -> keep the start yaw (pinpush_0950 push 4:
         # face_yaw turned the hand to -115 deg, joint 7 went 0.01 rad past its limit -> joint_velocity_violation reflex)
-        psi = psi0 if a.hand_yaw == "fixed" else face_yaw(box_xy, box_yaw, start[:2], psi0)
+        if a.hand_yaw == "cost" and yawc is not None:
+            psi, rows_ = yawc.choose(st["q"].copy(), start, (box_xy[0], box_xy[1], box_yaw), psi0)
+            if psi is None:
+                raise Abort("hand yaw: no feasible yaw at the start pose (IK / joint limits)")
+            rb_ = min(rows_, key=lambda r_: r_["cost"])
+            print(f"push_c3plus_real: hand yaw (cost) at the start {np.degrees(psi):.0f} deg: joint margin "
+                  f"{rb_['margin']:.2f} rad, view {', '.join(f'{k} {v:.2f}' for k, v in rb_.get('vis', {}).items())}",
+                  flush=True)
+        else:
+            psi = psi0 if a.hand_yaw == "fixed" else face_yaw(box_xy, box_yaw, start[:2], psi0)
         # up first (never sweep low over the table), then over to the start pose
         p_, *_ = ee()
         move_to(np.r_[p_[:2], max(p_[2], start[2])], R_yaw(psi))
@@ -1371,7 +1418,7 @@ def main():
                         viz.plan(r, last_solve)
                     blend = (cmd, t) if a.plan_blend > 0 else None
                     cmd = r
-                    if r["mode"] == "repos" and r["repos_target"] is not None and a.hand_yaw != "fixed":
+                    if r["mode"] == "repos" and r["repos_target"] is not None and a.hand_yaw == "face":
                         psi_new = face_yaw(x[IPO][:2], yaw_of(x[IQ]), r["repos_target"][:2], psi0)
                         if abs(wrap(psi_new - psi)) > np.radians(2):
                             psi_pending = psi_new

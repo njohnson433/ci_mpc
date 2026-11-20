@@ -58,6 +58,7 @@ p.add_argument("--camera-config", default=os.path.join(ROOT, "ci_mpc_perception"
 p.add_argument("--joint-offsets", default=os.path.join(ROOT, "ci_mpc_perception", "config", "wrist_gemini_handeye.yaml"))
 p.add_argument("--urdf", default=os.path.expanduser("~/ci_mpc_assets/fr3_spacer3.urdf"))
 p.add_argument("--truth", default="")
+p.add_argument("--q0", default="", help="start joint configuration q1..q7 [rad] (default: home)")
 p.add_argument("--noise", type=float, default=0.0005, help="depth noise std [m]")
 p.add_argument("--zed-rate", type=float, default=12.0)
 p.add_argument("--blind-contact", type=float, default=0.0, help="after the pusher has been within 3 mm of the box for 1 s, "
@@ -83,6 +84,8 @@ fid = model.getFrameId("fr3_hand_tcp")
 q_off = np.array(yaml.safe_load(open(a.joint_offsets))["joint_offsets_rad"], float) if a.joint_offsets != "none" else np.zeros(7)
 PUSH_OFF, R_PUSH = 0.1129 - 0.0088 - 0.1034, 0.0088
 q = np.array([0.0, -np.pi / 4, 0.0, -3 * np.pi / 4, 0.0, np.pi / 2, np.pi / 4])
+if a.q0:                                     # start configuration (e.g. a real run's joint state before a push)
+    q = np.array([float(v) for v in a.q0.split(",")], float)
 Q0 = q.copy()
 
 bx, by, byaw = (float(v) for v in a.box.split(","))
