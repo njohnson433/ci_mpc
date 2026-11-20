@@ -174,7 +174,11 @@ def main():
                                            d_[2] + math.pi])
                             stats["flip_fixed"] = stats.get("flip_fixed", 0) + 1
                         d2_, inf_ = PD.refine(img, cam, d_, a.table_z, ignore=ign)
-                        if not inf_["ok"] or abs((d2_[2] - p_[2] + math.pi) % (2 * math.pi) - math.pi) > math.radians(60):
+                        # no extra yaw gate after the flip choice (pinpush_1335 push 7: a blocker push spun the pin ~80 deg,
+                        # every relocation found it 7-8 mm from the estimate and was rejected by a 60 deg gate -> 10 s
+                        # "box track lost" abort). The flip above already keeps the head on the estimate's side (<= 90
+                        # deg off, the 1241 180-deg case stays fixed); a fresh detection may rotate the estimate.
+                        if not inf_["ok"]:
                             continue
                         d_ = np.asarray(d2_, float)
                     fits.append((k, d_, stamp))

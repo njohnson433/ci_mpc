@@ -5,6 +5,14 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-20 ~14:30 pinpush_1335 push 7 "box track lost" = relocation yaw gate rejected a real 80 deg spin (src-40132)
+- Offline replay (scripts/real/pin_tracker_replay.py: recorded wrist videos + frame stamps, q from traj/dash, the
+  tracker's refine / relocation detect / flip / yaw step): after the track jump (estimate (0.4097, -0.0764), yaw 0) the
+  relocation detect found the pin 7-8 mm away in every frame, but at ~278 deg: the blocker push had spun it ~80 deg.
+  The tracker's post-relocation gate (|yaw - estimate| <= 60 deg) rejected 37/38 -> 10 s without a track -> abort.
+- Fix (pin_tracker.py): no yaw gate after the head-flip choice (the flip keeps the head on the estimate's side, <= 90
+  deg; the 1241 180-deg flip case stays fixed). Replay: 35/38 relocations accepted (was 1/38).
+
 ### 2026-11-20 ~14:30 step back (user): the stack was diverging -> rule freeze, prune, bug fixes (src-f1 + src-e1)
 - Review: 164 commits since 11-17; push_c3plus_real.py 1609 lines (+747), 103 flags; 62 ControllerParams; declutter
   +520 lines, 7 env knobs, 4 planners + 4 select modes. Real results did NOT improve with it: today 1016 7/7, 1106 9/9
