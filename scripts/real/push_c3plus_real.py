@@ -200,6 +200,13 @@ def parse_args():
                     "target. Port of declutter_e2e 88d3285 (e2e A/B: target 118/125, freed 119/125, blocker push median "
                     "4.3 vs 1.9 s)")
     ap.add_argument("--blocker-timeout", type=float, default=0.0, help="declutter blocker steps' timeout [s] (0 = --timeout)")
+    ap.add_argument("--ff-force", choices=["off", "on"], default="off", help="send C3+'s planned contact force (Command.f, "
+                    "horizontal part) as the controller's feed-forward wrench (MpcCommand.wrench -> F_ff_). Without it the "
+                    "planned force is dropped and the tip only pushes with K x set-point lag (2026-11-20: median ~1 N toward "
+                    "the pin, about the FR3's residual breakaway 0.74-0.9 N; the pin static 57 %% of the C3 contact time). "
+                    "Only in C3 mode with the tip at push height; zero in every other publish (moves, holds, lifts, aborts)")
+    ap.add_argument("--ff-max", type=float, default=3.0, help="--ff-force: safety clip of |F_xy| [N], well below "
+                    "--max-force (unconverged C3 plans can carry large forces; the abort must not trip on our own push)")
     ap.add_argument("--keep-free", action="store_true", help="declutter: never pick a push that makes a graspable pin "
                     "ungraspable")
     ap.add_argument("--pin-hint", default="", help="--tracker pin: x,y[,yaw_deg] of the pin to track (e.g. from tool look / "
@@ -945,7 +952,7 @@ def main():
         else:
             s["f_hi_t"] = None
 
-    def publish(target, v, R_des, integral, mode_code=-1):
+    def publish(target, v, R_des, integral, mode_code=-1, ff=None):
         tn = time.monotonic()
         dt = min(max(tn - s["t_pub"], 1e-4), 0.05)
         s["t_pub"] = tn
@@ -1029,6 +1036,8 @@ def main():
         m_.stiffness = FIXED_K
         m_.damping = FIXED_D
         m_.integral_enabled = bool(integral)
+        if ff is not None:                   # --ff-force: feed-forward force (base frame); default zero
+            m_.wrench.force.x, m_.wrench.force.y, m_.wrench.force.z = (float(c) for c in ff)
         pub.publish(m_)
         p, *_ = ee()
         rec.append([tn - t_start, *p, *s["sp"], *tgt, *st["f_ext"], mode_code])
@@ -1071,7 +1080,7 @@ def main():
     t_start = time.monotonic()
     log_fh = open(os.path.join(a.out, "log.jsonl"), "w")
     tj = {kk: [] for kk in ("t", "goal", "t_goal", "obj", "yaw", "ee", "sp", "pd", "mode", "pos_err", "ang_err", "psi",
-                            "q", "track_age", "f_ext")}
+                            "q", "track_age", "f_ext", "f_plan", "ff")}
     obs = None
     if a.gripper_max_width >= 0:
         gw = {}
@@ -1481,7 +1490,9 @@ def main():
                                                  reason=r["reason"], curr=r["curr"], best=r["best"], psi=psi,
                                                  track_age=age,
                                                  viol=(float(r["viol"][-1]) if r.get("viol") else None),
-                                                 sw=r.get("sw"))) + "\n")
+                                                 sw=r.get("sw"),
+                                                 f_plan=([round(float(c), 4) for c in np.asarray(r["f"])[0]]
+                                                         if r.get("f") is not None and len(r["f"]) else None))) + "\n")
                     # complementarity health (pinpush_1214 root cause: unconverged ADMM let ground friction "propel"
                     # the pin in the plan): warn when the last ADMM round is still far from consensus
                     if r.get("viol") and r["mode"] == "c3":
@@ -1516,7 +1527,16 @@ def main():
                     # 4-25 mm and fought the descend-first guard, pinpush_1016 push 1: 15 s next to the pin)
                     p = np.r_[np.asarray(p, float)[:2], z_push]
                     v = np.r_[np.asarray(v, float)[:2], 0.0]
-                publish(np.asarray(p) + [0, 0, table_z], v, R_yaw(psi), cmd["mode"] == "hold", mc)
+                # C3+'s planned force at t (first-order hold of the knots, as mujoco_push's interp), horizontal part
+                f_plan = np.zeros(3)
+                if cmd.get("f") is not None and len(cmd["f"]):
+                    i_f = int(np.clip(np.searchsorted(cmd["t"], t, side="right") - 1, 0, len(cmd["f"]) - 1))
+                    f_plan[:2] = np.asarray(cmd["f"][i_f], float)[:2]
+                ff = np.zeros(3)
+                if a.ff_force == "on" and cmd["mode"] == "c3" and not held and x[IPE][2] < z_push + 0.003:
+                    nf = float(np.linalg.norm(f_plan[:2]))
+                    ff[:2] = f_plan[:2] * (min(1.0, a.ff_max / nf) if nf > 1e-9 else 0.0)
+                publish(np.asarray(p) + [0, 0, table_z], v, R_yaw(psi), cmd["mode"] == "hold", mc, ff=ff)
                 next_pub = max(next_pub + 1.0 / a.cmd_rate, t)
                 if t >= next_tj:
                     g, gyaw = goals[gi]
@@ -1525,7 +1545,8 @@ def main():
                                     ("pd", np.asarray(p, float)), ("mode", mc),
                                     ("pos_err", float(np.linalg.norm(x[IPO][:2] - g))),
                                     ("ang_err", float(abs(wrap(yaw_of(x[IQ]) - gyaw)))), ("psi", psi),
-                                    ("q", st["q"].copy()), ("track_age", min(age, 99.0)), ("f_ext", st["f_ext"].copy())):
+                                    ("q", st["q"].copy()), ("track_age", min(age, 99.0)), ("f_ext", st["f_ext"].copy()),
+                                    ("f_plan", f_plan.copy()), ("ff", ff.copy())):
                         tj[kk].append(val)
                     next_tj = t + 0.05
                     if viz is not None:

@@ -715,6 +715,10 @@ def main():
     ap.add_argument("--neighbour-guard", type=float, default=0.0, help="declutter: end a push (failed) when the pushed pin "
                     "comes closer than this to another pin [m] (real default 0.0015); 0 = off")
     ap.add_argument("--declutter-budget", type=float, default=900.0, help="[sim s] total")
+    ap.add_argument("--ff-force", choices=["off", "on"], default="off", help="send C3+'s planned contact force "
+                    "(horizontal) as MpcCommand.wrench (controller F_ff_), as push_c3plus_real --ff-force; C3 mode at push "
+                    "height only")
+    ap.add_argument("--ff-max", type=float, default=3.0, help="--ff-force safety clip of |F_xy| [N]")
     ap.add_argument("--executor", choices=["c3", "line"], default="c3", help="who executes a push: c3 = SamplingC3, "
                     "line = classical push-through-the-centre line pusher (2026-11-19 executor ablation)")
     ap.add_argument("--line-v", type=float, default=0.04, help="--executor line: push speed [m/s]")
@@ -951,7 +955,7 @@ def main():
         assert any(fixed_K) and any(fixed_D), "PUSH_FIXED_GAINS: stiffness / damping not found"
         print(f"push_c3plus: fixed gains K {fixed_K} D {fixed_D}", flush=True)
 
-    def publish(p_centre, v, R_des, integral):
+    def publish(p_centre, v, R_des, integral, ff=None):
         m = MpcCommand()
         m.header.stamp = node.get_clock().now().to_msg()
         tcp = p_centre + [0, 0, a.table_z] - R_des[:, 2] * a.pusher_offset
@@ -962,6 +966,8 @@ def main():
         m.stiffness = list(fixed_K)
         m.damping = list(fixed_D)
         m.integral_enabled = bool(integral)
+        if ff is not None:
+            m.wrench.force.x, m.wrench.force.y, m.wrench.force.z = (float(c) for c in ff)
         pub.publish(m)
 
     # ---- bring-up as scripts/check_impedance_tracking.py: Controller Manager -> joint_state_broadcaster ->
@@ -1266,7 +1272,14 @@ def main():
                 pc_ = psi if psi_cmd[0] is None else psi_cmd[0]
                 psi_out = pc_ + float(np.clip(wrap(psi - pc_), -a.max_rot_speed / a.cmd_rate, a.max_rot_speed / a.cmd_rate))
                 psi_cmd[0] = psi_out
-            publish(p, v, R_yaw(psi_out), cmd["mode"] == "hold")
+            ff = None
+            if a.ff_force == "on" and cmd["mode"] == "c3" and xs is not None and xs[IPE][2] < z_push + 0.003 \
+                    and cmd.get("f") is not None and len(cmd["f"]):
+                i_f = int(np.clip(np.searchsorted(cmd["t"], t, side="right") - 1, 0, len(cmd["f"]) - 1))
+                fxy = np.asarray(cmd["f"][i_f], float)[:2]
+                nf = float(np.linalg.norm(fxy))
+                ff = np.r_[fxy * (min(1.0, a.ff_max / nf) if nf > 1e-9 else 0.0), 0.0]
+            publish(p, v, R_yaw(psi_out), cmd["mode"] == "hold", ff=ff)
             next_pub = max(next_pub + 1.0 / a.cmd_rate, t)
             if t >= next_tj and xs is not None:
                 g, gyaw = goals[gi]
