@@ -5,6 +5,28 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-20 ~15:00 "tip at the pin, pin not moving": C3+ plans ~0.02 N; ff path is useless alone; C3 integral LOSES (src-f1)
+- Measured on 1142/1216/1244/1257/1335 traj (C3 at push height, fresh track): tip <= 6 mm from the pin outline and pin
+  static (< 3 mm net in 3 s) 57 % of the time. The Franka force estimate cannot see these forces: |F_xy| median 1.93 N
+  with the tip in the air vs 2.0 N in contact -> judge contact by motion only.
+- Commanded spring force toward the pin K x (set-point - tip) median ~1 N (< 1 N half the time) vs the FR3's identified
+  residual breakaway 0.74-0.9 N at the tip (push_ci_mpc F_s). Position-only commands make the force depend on
+  perception / tool-calibration error (2.5 N per mm at K 2500; tool length varies 3-7 mm) -> stiffer gains don't help.
+- The runner never filled MpcCommand.wrench (controller F_ff_, cartesian_impedance_controller.cpp:742) -> Command.f was
+  dropped. acfbbd1: log f_plan (log.jsonl / traj) + opt-in --ff-force (C3 at push height, --ff-max 3 N clip), real +
+  Isaac. BUT offline on 24 logged contact states C3+ plans |f_xy| median 0.02 N, max 0.07 N (ideal frictionless pusher
+  on a 22.6 g pin) -> sending it changes nothing. Kept as transport for (b) below.
+- --c3-integral (controller Cartesian integral in C3 at push height; peg history 7/11 vs 0/13 deep), robot pinpush_1359
+  (0/9 graspable start, harder scene): pin-static share 44 % (other runs 46-71 %), pin speed when moving 2.6 mm/s
+  (unchanged), first motion unchanged at 0.4 s (src-e1), contact force median 3.2 vs 2.3 N, peak 6.2 N, and stick-slip
+  breakaways: pins shot 10-18 mm in ~1-1.6 s into neighbours (4 of 7 pushes neighbour-stopped within 0.1-1.6 s; tracker
+  relocation never ran -> not 06451f6). Push 7 went rogue: target +y, pin driven 9 cm in -x toward the base with C3+
+  unconverged (ADMM viol median 15.2, max 177; the only unconverged pushes today, 2/7 here vs 0/34 elsewhere).
+  -> LOSS, flag removed.
+- Next options (no tuned offsets): (1) don't execute unconverged C3+ plans (hold / reposition when the ADMM violation is
+  high; its warning already flags it), (2) stop a push whose pin moves away from its target, (3) (b) model the arm's
+  residual friction in C3+'s pusher so it plans forces above breakaway, then --ff-force sends them.
+
 ### 2026-11-20 ~14:30 pinpush_1335 push 7 "box track lost" = relocation yaw gate rejected a real 80 deg spin (src-40132)
 - Offline replay (scripts/real/pin_tracker_replay.py: recorded wrist videos + frame stamps, q from traj/dash, the
   tracker's refine / relocation detect / flip / yaw step): after the track jump (estimate (0.4097, -0.0764), yaw 0) the
