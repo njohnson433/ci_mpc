@@ -5,7 +5,7 @@
 #   PIN_LOOP=8 (default) as on the robot. Ends with the TRUE world state (graspable / collisions).
 set -u
 SIM=$(cd "$(dirname "$0")" && pwd)
-HERE=$(cd "$SIM/../real" && pwd)
+HERE=$(cd "${E2E_REAL:-$SIM/../real}" && pwd)
 SEED=0; FROM=""; OUT=""
 while [ $# -gt 0 ]; do
   case "$1" in

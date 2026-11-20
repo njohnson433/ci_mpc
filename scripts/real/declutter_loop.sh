@@ -18,7 +18,7 @@ declutter_loop() {
     # re-planned when that step is no longer valid. plan.png (scan / push dirs) and final_graspable.png show what the
     # planner believes; the last one is written whenever the loop ends.
     ROI_ARGS=(); FAILS=0; i=0; NEED_SCAN=1; NSCAN=0; PJ=""; PLAN=""; LAST_AFTER=""; PLAN_DONE=0
-    PLAN_ARGS=(--tool-r "$(python3 -c "import yaml; print(yaml.safe_load(open('$(echo " $* " | grep -oE -- " --tool [^ ]+" | awk '{print $2}')'))['radius'])" 2>/dev/null || echo 0.0031)")
+    PLAN_ARGS=(${PLANNER:+--planner "$PLANNER"} --tool-r "$(python3 -c "import yaml; print(yaml.safe_load(open('$(echo " $* " | grep -oE -- " --tool [^ ]+" | awk '{print $2}')'))['radius'])" 2>/dev/null || echo 0.0031)")
     pin_plan() {   # pins.json, out plan.json, title, extra args
       [ "${PIN_PLAN:-1}" = 1 ] || return 0
       python3 -u "$HERE/pin_plan.py" --pins "$1" --out "$2" --img "${2%.json}.png" --title "$3" --zed-dir "$D/zed" \
@@ -110,6 +110,8 @@ PYEOF
       if [ "$STATE" = done ]; then
         i=$((i - 1))                                       # no push happened
         if [ "${PIN_SCAN:-1}" = 1 ] && [ $NEED_SCAN = 0 ]; then
+          # ending decisions always on a scan (e2e rescan_ab, 2026-11-20: trusting the tracked list for "done" ended 2
+          # of 12 runs with a pin truly blocked); mid-run rescans are uncertainty-based (pin_update.py)
           echo "=== planner: all graspable on the TRACKED list -> confirming with a scan"; NEED_SCAN=1; continue
         fi
         echo "=== DECLUTTER DONE: every pin graspable after $i pushes ($NSCAN scans)"; break
