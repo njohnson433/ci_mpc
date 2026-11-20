@@ -257,7 +257,73 @@ def w_cycle(x, t, last_solve, x_gt=None, clutter=None):
                 wall_ms=(time.perf_counter() - w0) * 1e3, crossed=bool(inf.get("crossed", False)),
                 reason=inf.get("reason", ""), curr=float(inf.get("curr", np.nan)), best=float(inf.get("best", np.nan)),
                 route_left=None if _C.get("route") is None else len(_C["route"]), n_route=_C.get("n_route", 0),
-                viz=_viz_fields(inf, pl), sw=_switch_features(c, x, inf))
+                viz=_viz_fields(inf, pl), sw=_switch_features(c, x, inf), **_ee_contact(c, x))
+
+
+def _ee_contact(c, x):
+    """Pusher-object contact from C3+'s own contact model at the measured state (any object shape): gap [m] of the
+    nearest pusher pair and its normal (pusher -> object). For the force adaptation (ForceAdapt)."""
+    try:
+        ee = [ct for ct in c.fac.contacts(x) if ct[4] == "ee"]
+        if not ee:
+            return dict(ee_gap=None, ee_normal=None)
+        ph, _, n = min(ee, key=lambda ct: ct[0])[:3]
+        return dict(ee_gap=float(ph), ee_normal=np.asarray(n, float).tolist())
+    except Exception:
+        return dict(ee_gap=None, ee_normal=None)
+
+
+class ForceAdapt:
+    """Push-force adaptation on the OBSERVED object motion (user 2026-11-20: "not moving -> more force, moving too much
+    -> less"; no object mass / friction needed). C3+ chooses where to touch and the push direction; this sets how hard:
+    k [N] rises at up [N/s] while in contact (C3+ contact gap < gap) and the object makes < v_lo [m/s] progress toward
+    the goal over win [s]; it falls with time constant tau [s] as soon as the object moves faster than v_hi [m/s] (cuts a
+    stick-slip breakaway: the Cartesian integral on the TIP error did not, pinpush_1359); k = 0 after > win out of
+    contact and on reset() (repositioning / new goal); 0 <= k <= kmax. Offline replay of 23 real pushes: k passed the
+    FR3's ~0.8 N breakaway 2.3-6.3 s into every long stall and stayed ~0 on the pushes that worked."""
+
+    def __init__(self, up=0.5, tau=0.2, kmax=3.0, v_lo=0.001, v_hi=0.010, gap=0.006, win=1.0, win_fast=0.3):
+        self.up, self.tau, self.kmax, self.v_lo, self.v_hi, self.gap, self.win = up, tau, kmax, v_lo, v_hi, gap, win
+        self.win_fast = win_fast                      # short window for the breakaway cut (1 s lagged ~0.5 s)
+        self.reset()
+
+    def reset(self):
+        self.k, self.t_last, self.t_out, self.hist = 0.0, None, 0.0, []
+
+    def update(self, t, active, gap, obj_xy, goal_xy):
+        """active: C3 mode, tip at push height, fresh track. Returns k."""
+        dt = 0.0 if self.t_last is None else max(0.0, t - self.t_last)
+        self.t_last = t
+        obj_xy, goal_xy = np.asarray(obj_xy, float)[:2], np.asarray(goal_xy, float)[:2]
+        self.hist.append((t, obj_xy.copy(), float(np.linalg.norm(obj_xy - goal_xy))))
+        while len(self.hist) > 2 and t - self.hist[1][0] >= self.win:
+            self.hist.pop(0)
+        contact = active and gap is not None and gap < self.gap
+        if not contact:
+            self.t_out += dt
+            if self.t_out > self.win:
+                self.k = 0.0
+            return self.k
+        self.t_out = 0.0
+        t0, p0, d0 = self.hist[0]
+        span = max(t - t0, 1e-3)
+        if t - t0 < 0.5 * self.win:                   # not enough history for a motion estimate yet
+            return self.k
+        prog = (d0 - self.hist[-1][2]) / span
+        tf, pf = next(((tt, pp) for tt, pp, _ in self.hist if t - tt <= self.win_fast), (t0, p0))
+        speed = float(np.linalg.norm(obj_xy - pf)) / max(t - tf, 1e-3) if t - tf > 0.1 else 0.0
+        if speed > self.v_hi:
+            self.k *= float(np.exp(-dt / self.tau))
+        elif prog < self.v_lo:
+            self.k = min(self.kmax, self.k + self.up * dt)
+        return self.k
+
+    def force(self, f_plan_xy, normal):
+        """k along C3+'s planned push direction, or the contact normal when the planned force is ~0. (3,) base frame."""
+        f = np.asarray(f_plan_xy, float)[:2]
+        d = f if np.linalg.norm(f) > 5e-3 else (np.asarray(normal, float)[:2] if normal is not None else np.zeros(2))
+        nd = float(np.linalg.norm(d))
+        return np.r_[self.k * d / nd, 0.0] if nd > 1e-9 and self.k > 0 else np.zeros(3)
 
 
 def _switch_features(c, x, inf):
@@ -718,7 +784,14 @@ def main():
     ap.add_argument("--ff-force", choices=["off", "on"], default="off", help="send C3+'s planned contact force "
                     "(horizontal) as MpcCommand.wrench (controller F_ff_), as push_c3plus_real --ff-force; C3 mode at push "
                     "height only")
-    ap.add_argument("--ff-max", type=float, default=3.0, help="--ff-force safety clip of |F_xy| [N]")
+    ap.add_argument("--ff-max", type=float, default=3.0, help="--ff-force / --ff-adapt safety clip of |F_xy| [N]")
+    ap.add_argument("--ff-adapt", choices=["off", "on"], default="off", help="push force from the observed object motion "
+                    "(ForceAdapt), as push_c3plus_real --ff-adapt; replaces --ff-force when on")
+    ap.add_argument("--conv-gate", choices=["off", "on"], default="off", help="hold instead of executing a C3 plan whose "
+                    "last ADMM violation exceeds --viol-gate (as push_c3plus_real --conv-gate)")
+    ap.add_argument("--viol-gate", type=float, default=10.0)
+    ap.add_argument("--away-stop", type=float, default=0.0, help="stop the push when the object's goal error grows this far "
+                    "above its minimum in this push [m]; 0 = off")
     ap.add_argument("--executor", choices=["c3", "line"], default="c3", help="who executes a push: c3 = SamplingC3, "
                     "line = classical push-through-the-centre line pusher (2026-11-19 executor ablation)")
     ap.add_argument("--line-v", type=float, default=0.04, help="--executor line: push speed [m/s]")
@@ -1127,13 +1200,15 @@ def main():
     # ---- C3+ loop
     log_fh = open(os.path.join(a.out, "log.jsonl"), "w")
     tj = {k: [] for k in ("t", "goal", "t_goal", "obj", "yaw", "ee", "pd", "mode", "pos_err", "ang_err", "psi", "q",
-                          "clutter", "obs_obj", "obs_yaw", "obs_v")}
+                          "clutter", "obs_obj", "obs_yaw", "obs_v", "ff")}
     results = []
     reset_events = []
     gi = 0
     pool.submit(w_reset_goal, *goals[0]).result()
     send_progress()
     t_goal0 = now()
+    ffa = ForceAdapt(kmax=a.ff_max) if a.ff_adapt == "on" else None
+    ffs = dict(ee=(None, None), err_min=float("inf"), n_gated=0)
     clutter0 = clutter_poses()
     if clutter0 is not None:
         print(f"push_c3plus: {len(clutter0)} clutter bodies at {np.round(clutter0, 3).tolist()}", flush=True)
@@ -1174,6 +1249,8 @@ def main():
             last_solve = t - fut_t
             fut = None
             pstat = None
+            if r.get("ee_gap") is not None:
+                ffs["ee"] = (r["ee_gap"], r.get("ee_normal"))
             if a.declutter and (a.stop_graspable or a.neighbour_guard > 0) and dc["log"]:
                 P_, _ = all_poses()
                 k_ = TARGET[0]
@@ -1187,6 +1264,14 @@ def main():
                     dc["log"][-1]["stop"] = dict(reason=pstat, gap_mm=float(1e3 * pgap))
                     print(f"push_c3plus: STOP push ({pstat}, gap {pgap * 1e3:.1f} mm) after {t - t_goal0:.1f} s sim",
                           flush=True)
+            if a.away_stop > 0 and pstat is None and not r["at_goal"]:
+                ffs["err_min"] = min(ffs["err_min"], float(r["pos_err"]))
+                if r["pos_err"] > ffs["err_min"] + a.away_stop:
+                    pstat = "away"
+                    if a.declutter and dc["log"]:
+                        dc["log"][-1]["stop"] = dict(reason="away", gap_mm=None)
+                    print(f"push_c3plus: STOP push (away: {r['pos_err'] * 1e3:.0f} mm, best {ffs['err_min'] * 1e3:.0f} mm) "
+                          f"after {t - t_goal0:.1f} s sim", flush=True)
             if r["at_goal"] or pstat is not None or t - t_goal0 > a.timeout:
                 ok = bool(r["at_goal"]) or pstat == "graspable"
                 res = dict(goal=gi, success=ok, time=t - t_goal0, pos_err=r["pos_err"], ang_err=r["ang_err"],
@@ -1230,13 +1315,22 @@ def main():
                 pool.submit(w_reset_goal, *goals[gi]).result()
                 send_progress()
                 t_goal0, last_solve = now(), None
+                if ffa is not None:
+                    ffa.reset()
+                ffs["err_min"] = float("inf")
                 # declutter: the clutter list is re-ordered when the target pin changes -> new reference per push
                 clutter0 = clutter_poses() if (a.reset_per_goal or a.declutter) else clutter0
                 next_solve = now()
             elif held:
                 pass                             # retreating: keep the retreat plan, drop this solve
             else:
-                cmd = r
+                if a.conv_gate == "on" and r.get("mode") == "c3" and r.get("viol") and float(r["viol"][-1]) > a.viol_gate:
+                    ffs["n_gated"] += 1
+                    xg_, _ = state()
+                    cmd = dict(mode="hold", t=np.array([t]), p=(xg_[IPE] if xg_ is not None else cmd["p"][-1])[None].copy(),
+                               f=np.zeros((1, 3)))
+                else:
+                    cmd = r
                 if r["mode"] == "repos" and r["repos_target"] is not None:
                     xs, _ = state()
                     psi_new = face_yaw(xs[IPO][:2], yaw_of(xs[IQ]), r["repos_target"][:2], psi0)
@@ -1273,7 +1367,21 @@ def main():
                 psi_out = pc_ + float(np.clip(wrap(psi - pc_), -a.max_rot_speed / a.cmd_rate, a.max_rot_speed / a.cmd_rate))
                 psi_cmd[0] = psi_out
             ff = None
-            if a.ff_force == "on" and cmd["mode"] == "c3" and xs is not None and xs[IPE][2] < z_push + 0.003 \
+            if ffa is not None:
+                if cmd["mode"] == "repos":
+                    ffa.reset()
+                act_ = cmd["mode"] == "c3" and xs is not None and xs[IPE][2] < z_push + 0.003
+                if xs is not None:
+                    ffa.update(t, act_, ffs["ee"][0], xs[IPO][:2], goals[gi][0])
+                if act_:
+                    fpl = np.zeros(2)
+                    if cmd.get("f") is not None and len(cmd["f"]):
+                        i_f = int(np.clip(np.searchsorted(cmd["t"], t, side="right") - 1, 0, len(cmd["f"]) - 1))
+                        fpl = np.asarray(cmd["f"][i_f], float)[:2]
+                    ff = ffa.force(fpl, ffs["ee"][1])
+                    nf = float(np.linalg.norm(ff))
+                    ff = ff * min(1.0, a.ff_max / nf) if nf > 1e-9 else ff
+            elif a.ff_force == "on" and cmd["mode"] == "c3" and xs is not None and xs[IPE][2] < z_push + 0.003 \
                     and cmd.get("f") is not None and len(cmd["f"]):
                 i_f = int(np.clip(np.searchsorted(cmd["t"], t, side="right") - 1, 0, len(cmd["f"]) - 1))
                 fxy = np.asarray(cmd["f"][i_f], float)[:2]
@@ -1288,7 +1396,8 @@ def main():
                                ("mode", {"c3": 0, "repos": 1}.get(cmd["mode"], -1)),
                                ("pos_err", float(np.linalg.norm(xs[IPO][:2] - g))),
                                ("ang_err", float(abs(wrap(yaw_of(xs[IQ]) - gyaw)))), ("psi", psi),
-                               ("q", np.array([js[n][0] for n in ARM]))):
+                               ("q", np.array([js[n][0] for n in ARM])),
+                               ("ff", np.zeros(3) if ff is None else np.asarray(ff, float))):
                     tj[k].append(val)
                 cp_ = clutter_poses()
                 tj["clutter"].append(cp_ if cp_ is not None else np.zeros((0, 3)))

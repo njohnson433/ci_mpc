@@ -205,6 +205,16 @@ def parse_args():
                     "planned force is dropped and the tip only pushes with K x set-point lag (2026-11-20: median ~1 N toward "
                     "the pin, about the FR3's residual breakaway 0.74-0.9 N; the pin static 57 %% of the C3 contact time). "
                     "Only in C3 mode with the tip at push height; zero in every other publish (moves, holds, lifts, aborts)")
+    ap.add_argument("--ff-adapt", choices=["off", "on"], default="off", help="push force from the OBSERVED object "
+                    "motion (push_c3plus.ForceAdapt): k rises while in contact (C3+'s contact gap) and the object makes "
+                    "no progress, falls fast when it moves faster than 10 mm/s; sent as the controller feed-forward along "
+                    "C3+'s planned push direction (contact normal when that is ~0), capped by --ff-max. No object mass "
+                    "needed. Replaces --ff-force when on")
+    ap.add_argument("--conv-gate", choices=["off", "on"], default="off", help="do not execute a C3 plan whose last ADMM "
+                    "violation exceeds --viol-warn: hold the tip instead (pinpush_1359 push 7: an unconverged plan drove "
+                    "the pin 9 cm toward the base)")
+    ap.add_argument("--away-stop", type=float, default=0.0, help="stop the push (reason 'away') when the object's goal "
+                    "error grows this far above its minimum in this push [m]; 0 = off")
     ap.add_argument("--ff-max", type=float, default=3.0, help="--ff-force: safety clip of |F_xy| [N], well below "
                     "--max-force (unconverged C3 plans can carry large forces; the abort must not trip on our own push)")
     ap.add_argument("--keep-free", action="store_true", help="declutter: never pick a push that makes a graspable pin "
@@ -1385,6 +1395,8 @@ def main():
                 print(f"push_c3plus_real: blocker step: stops when the {len(dc_need)} pin(s) it frees are graspable "
                       f"(after >= 5 mm)", flush=True)
         t_lim_ = a.blocker_timeout if (zinfo.get("blocker") and a.blocker_timeout > 0) else a.timeout
+        ffa = pc.ForceAdapt(kmax=a.ff_max) if a.ff_adapt == "on" else None
+        s["ee"], s["err_min"], s["n_gated"] = (None, None), float("inf"), 0
         gi = 0
         pool.submit(w_reset_goal, *goals[0]).result()
         if dc_others and not a.no_stop_graspable and not zinfo.get("loosen"):
@@ -1445,6 +1457,8 @@ def main():
                 r = fut.result()
                 last_solve, fut = t - fut_t, None
                 pstat = None
+                if r.get("ee_gap") is not None:
+                    s["ee"] = (r["ee_gap"], r.get("ee_normal"))
                 if dc_others:                    # declutter push: graspable -> done; neighbour -> stop + rescan
                     pstat, pgap = DC_.push_status((x[IPO][0], x[IPO][1], float(yaw_of(x[IQ]))), dc_others, dc_grip,
                                                   start_gap=dc_gap0, stop_buffer=a.stop_buffer,
@@ -1461,6 +1475,13 @@ def main():
                         print(f"push_c3plus_real: STOP push: pin {'graspable' if pstat == 'graspable' else 'within '}"
                               f"{'' if pstat == 'graspable' else f'{pgap * 1e3:.1f} mm of another pin (contact or track swap)'} "
                               f"after {t - t_goal0:.1f} s", flush=True)
+                if a.away_stop > 0 and pstat is None and not r["at_goal"]:
+                    s["err_min"] = min(s["err_min"], float(r["pos_err"]))
+                    if r["pos_err"] > s["err_min"] + a.away_stop:
+                        pstat = "away"
+                        out["stop"] = dict(reason="away", gap_mm=None, t=float(t - t_goal0))
+                        print(f"push_c3plus_real: STOP push: object moved away from its goal ({r['pos_err'] * 1e3:.0f} mm, "
+                              f"best {s['err_min'] * 1e3:.0f} mm) after {t - t_goal0:.1f} s", flush=True)
                 if r["at_goal"] or pstat is not None or t - t_goal0 > t_lim_:
                     okg = bool(r["at_goal"]) or pstat == "graspable"
                     out["results"].append(dict(goal=gi, success=okg, time=t - t_goal0, pos_err=r["pos_err"],
@@ -1476,11 +1497,23 @@ def main():
                         break
                     pool.submit(w_reset_goal, *goals[gi]).result()
                     t_goal0, last_solve, next_solve = time.monotonic(), None, time.monotonic()
+                    if ffa is not None:
+                        ffa.reset()
+                    s["err_min"] = float("inf")
                 elif not held:
                     if viz is not None:
                         viz.plan(r, last_solve)
                     blend = (cmd, t) if a.plan_blend > 0 else None
-                    cmd = r
+                    if a.conv_gate == "on" and r.get("mode") == "c3" and r.get("viol") and \
+                            float(r["viol"][-1]) > a.viol_warn:
+                        # unconverged C3 plan: hold the tip instead of executing it
+                        s["n_gated"] += 1
+                        if s["n_gated"] == 1:
+                            print(f"push_c3plus_real: conv gate: holding (ADMM violation {float(r['viol'][-1]):.1f} > "
+                                  f"{a.viol_warn:g})", flush=True)
+                        cmd, blend = dict(mode="hold", t=np.array([t]), p=x[IPE][None].copy(), f=np.zeros((1, 3))), None
+                    else:
+                        cmd = r
                     if r["mode"] == "repos" and r["repos_target"] is not None and a.hand_yaw == "face":
                         psi_new = face_yaw(x[IPO][:2], yaw_of(x[IQ]), r["repos_target"][:2], psi0)
                         if abs(wrap(psi_new - psi)) > np.radians(2):
@@ -1533,7 +1566,16 @@ def main():
                     i_f = int(np.clip(np.searchsorted(cmd["t"], t, side="right") - 1, 0, len(cmd["f"]) - 1))
                     f_plan[:2] = np.asarray(cmd["f"][i_f], float)[:2]
                 ff = np.zeros(3)
-                if a.ff_force == "on" and cmd["mode"] == "c3" and not held and x[IPE][2] < z_push + 0.003:
+                if ffa is not None:
+                    if cmd["mode"] == "repos":
+                        ffa.reset()
+                    act_ = cmd["mode"] == "c3" and not held and x[IPE][2] < z_push + 0.003 and age < 0.5
+                    ffa.update(t, act_, s["ee"][0], x[IPO][:2], goals[gi][0])
+                    if act_:
+                        ff = ffa.force(f_plan[:2], s["ee"][1])
+                        nf = float(np.linalg.norm(ff))
+                        ff = ff * min(1.0, a.ff_max / nf) if nf > 1e-9 else ff
+                elif a.ff_force == "on" and cmd["mode"] == "c3" and not held and x[IPE][2] < z_push + 0.003:
                     nf = float(np.linalg.norm(f_plan[:2]))
                     ff[:2] = f_plan[:2] * (min(1.0, a.ff_max / nf) if nf > 1e-9 else 0.0)
                 publish(np.asarray(p) + [0, 0, table_z], v, R_yaw(psi), cmd["mode"] == "hold", mc, ff=ff)
