@@ -205,6 +205,12 @@ def parse_args():
                     "planned force is dropped and the tip only pushes with K x set-point lag (2026-11-20: median ~1 N toward "
                     "the pin, about the FR3's residual breakaway 0.74-0.9 N; the pin static 57 %% of the C3 contact time). "
                     "Only in C3 mode with the tip at push height; zero in every other publish (moves, holds, lifts, aborts)")
+    ap.add_argument("--c3-integral", choices=["off", "on"], default="off", help="enable the controller's Cartesian "
+                    "integral (I_error; acts only near the set-point, slow and leaky) in C3 mode with the tip at push "
+                    "height, to overcome the arm's residual stiction (~0.74-0.9 N at the tip) that swallows C3+'s small "
+                    "planned pushes (C3+ plans |f_xy| ~0.02 N; pin static 57 %% of the C3 contact time, 2026-11-20). "
+                    "History: peg C3 phases 7/11 deep with the integral vs 0/13 without (PROGRESS 2026-10-28). "
+                    "off = integral only in holds / moves (as before)")
     ap.add_argument("--ff-max", type=float, default=3.0, help="--ff-force: safety clip of |F_xy| [N], well below "
                     "--max-force (unconverged C3 plans can carry large forces; the abort must not trip on our own push)")
     ap.add_argument("--keep-free", action="store_true", help="declutter: never pick a push that makes a graspable pin "
@@ -1536,7 +1542,9 @@ def main():
                 if a.ff_force == "on" and cmd["mode"] == "c3" and not held and x[IPE][2] < z_push + 0.003:
                     nf = float(np.linalg.norm(f_plan[:2]))
                     ff[:2] = f_plan[:2] * (min(1.0, a.ff_max / nf) if nf > 1e-9 else 0.0)
-                publish(np.asarray(p) + [0, 0, table_z], v, R_yaw(psi), cmd["mode"] == "hold", mc, ff=ff)
+                integ = cmd["mode"] == "hold" or (a.c3_integral == "on" and cmd["mode"] == "c3" and not held
+                                                   and x[IPE][2] < z_push + 0.003)
+                publish(np.asarray(p) + [0, 0, table_z], v, R_yaw(psi), integ, mc, ff=ff)
                 next_pub = max(next_pub + 1.0 / a.cmd_rate, t)
                 if t >= next_tj:
                     g, gyaw = goals[gi]
