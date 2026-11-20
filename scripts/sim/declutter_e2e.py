@@ -143,8 +143,10 @@ def cmd_push(a, extra):
                 aborted=None)
     plan, loosen = None, False
     later = {}                                   # scan index -> the plan's LAST target for that pin (later steps)
+    plan_rest, plan_final_left = [], 0           # plan-aware graspable stop (as push_c3plus_real 89f13ba)
     if a.push_plan:
         pp_ = json.load(open(a.push_plan))
+        plan_rest, plan_final_left = pp_["steps"][1:], int(pp_.get("final_left", 0))
         for st_l in pp_["steps"][1:]:
             later[int(st_l["pin"])] = np.asarray(st_l["target"], float)
         if pp_["steps"]:
@@ -271,6 +273,19 @@ def cmd_push(a, extra):
                                        guard=a.neighbour_guard if a.neighbour_guard > 0 else -1.0, need=need)
             if st_ == "graspable" and loosen:
                 st_ = None
+            if st_ == "graspable" and plan_rest and a.plan_aware_stop == "on":
+                # same rule as push_c3plus_real: stop early only if the plan's later steps stay valid with the pin at
+                # its tracked pose (the plan's pin list = zp)
+                import pin_plan as PP_
+                P_now = [np.asarray(q_, float) for q_ in zp]
+                P_now[int(plan.pin)] = np.asarray(trk, float)
+                ok_rest, why_rest = PP_.rest_valid(P_now, plan_rest, g, a.ee_radius, plan_final_left)
+                if not ok_rest:
+                    if not rt.get("rest_note"):
+                        print(f"push_c3plus_real[sim]: pin graspable, but the plan's later steps need its target "
+                              f"({why_rest}): continuing", flush=True)
+                        rt["rest_note"] = True
+                    st_ = None
             if st_ is not None:
                 stop = dict(reason=st_, gap_mm=float(1e3 * gap_), t=float(t))
                 okg = st_ == "graspable"
@@ -425,6 +440,7 @@ def main():
     p.add_argument("--push-plan", default="")
     p.add_argument("--grasp-margin", type=float, default=0.012)
     p.add_argument("--stop-buffer", type=float, default=0.002)
+    p.add_argument("--plan-aware-stop", choices=["on", "off"], default="off")   # as push_c3plus_real (A/B: off wins)
     p.add_argument("--neighbour-guard", type=float, default=0.0015)
     p.add_argument("--loosen-tol", type=float, default=0.008)
     p.add_argument("--timeout", type=float, default=60.0)

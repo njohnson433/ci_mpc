@@ -5,6 +5,25 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-20 ~12:45 plan-aware graspable stop (89f13ba) A/B: LOSES -> default OFF (src-f1)
+- Question (user, pinpush_1142): why does the plan change after almost every push? 4 of 9 post-push checks replanned,
+  each "the rest now ends with 1-2 blocked pins": the pushed pin ended 33-39 mm (push 9: 5 mm) from its target, by the
+  early graspable stop (push 2: #7 13 of 50 mm, push 4: #0 18 of 50) and by C3+ pushing off-direction (push 1: 44 of
+  50 mm moved, 39 mm off). With the pin AT its target, the old rest would have stayed valid in all 4. 5 of 9 kept.
+- src-e1's 89f13ba already made the runner's graspable stop wait until pin_plan.rest_valid holds (default on). Added
+  `--plan-aware-stop on|off` to push_c3plus_real.py and ported the same check to scripts/sim/declutter_e2e.py.
+- e2e A/B (line executor, 16 runs each: 1310/1321/1345/1016/1106/1142 x 2 seeds + 4 random, `scratchpad/stop_ab.sh`
+  -> ~/ci_mpc_runs/declutter_e2e/stop_ab):
+  | plan-aware stop | pins graspable | runs all | pushes | replans | neighbour stops | repeat after a neighbour stop |
+  | on | 119/125 | 12/16 | 174 | 77 | 29 | 7 |
+  | **off** | **125/125** | **16/16** | 178 | 92 | 20 | 1 |
+  Mechanism: it does cut replans (-16 %), and the continued pushes reach their targets (1-7 mm), but pushing on past
+  "graspable" drives pins into neighbours (29 vs 20 neighbour stops) and 3 of the 4 failed runs then burnt the 12-push
+  cap repeating the SAME neighbour-stopped push (e.g. 1310 s2: #6 -> (0.393, 0.087) stopped at 0.0 mm 4 times).
+  Default now OFF in runner + e2e. Replans are cheap insurance here; the plan churn is a symptom of landing off target.
+- Pre-existing weakness worth fixing on its own: a push that ended on the neighbour guard is replanned identically
+  (the `avoid` list only covers failed / timed-out pushes) -> repeats until the push cap.
+
 ### 2026-11-20 ~13:30 pinpush_1106 (9/9 graspable, 4 pushes, 3 scans) -> head-face start, yaw streaming, robust final check (src-40132)
 - 1106: 1 mid-run rescan (pusher -3.2 mm into pin 1), start + end scans. Final list: centres 48-77 mm apart, clearances
   #3 12.0 / #4 12.9 / #1 13.0 mm (borderline). Grasp overlay on the ZED still: scratchpad grasp_overlay_1106_zoom.png.

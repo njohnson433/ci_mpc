@@ -190,6 +190,10 @@ def parse_args():
                     "distance to the other pins; the push itself stops once graspable, --no-stop-graspable). 0 = shortest "
                     "valid push (old)")
     ap.add_argument("--sep-cap", type=float, default=0.03, help="declutter: per-pin cap of the separation reward [m]")
+    ap.add_argument("--plan-aware-stop", choices=["on", "off"], default="off", help="declutter: with --push-plan, end a "
+                    "push on 'graspable' only if the plan's later steps stay valid with the pin where it is (pin_plan."
+                    "rest_valid; 89f13ba, pinpush_1142). Default OFF: e2e A/B 2026-11-20 on 119/125 (12/16 runs) vs off "
+                    "125/125 (16/16) - pushing on to the target ran pins into neighbours (29 vs 20 neighbour stops)")
     ap.add_argument("--no-stop-graspable", action="store_true", help="declutter: do NOT end the push as soon as the "
                     "tracked pin is graspable (margin + --stop-buffer) vs the other scanned pins; run to the goal instead")
     ap.add_argument("--stop-buffer", type=float, default=0.002, help="declutter stop: extra grasp margin [m]")
@@ -1471,7 +1475,7 @@ def main():
                                                   need=dc_need)
                     if pstat == "graspable" and (a.no_stop_graspable or zinfo.get("loosen")):
                         pstat = None
-                    if pstat == "graspable" and zinfo.get("plan_rest"):
+                    if pstat == "graspable" and zinfo.get("plan_rest") and a.plan_aware_stop == "on":
                         # multi-move plan: stop early only if its remaining steps are still valid with the pin where it
                         # is now (pinpush_1142 push 1: #8 stopped "graspable" 40 mm short of the target its plan needed
                         # for the next steps -> plan broken, #8 pushed again in push 3)
