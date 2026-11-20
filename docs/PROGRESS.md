@@ -5,6 +5,27 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-20 ~14:30 step back (user): the stack was diverging -> rule freeze, prune, bug fixes (src-f1 + src-e1)
+- Review: 164 commits since 11-17; push_c3plus_real.py 1609 lines (+747), 103 flags; 62 ControllerParams; declutter
+  +520 lines, 7 env knobs, 4 planners + 4 select modes. Real results did NOT improve with it: today 1016 7/7, 1106 9/9
+  first, then 1142 8/8 (1 of 9 lost from the scan), 1216 7/8, 1244 4/9, 1257 6/9. Most patches wrap two root causes:
+  C3+'s pin-scale contact execution (shank / wrong-side starts, no commitment, sliding, steering into neighbours,
+  unconverged ADMM) and tracking (swaps, drift, single-view drops). Validation in a sim whose pushes land and whose
+  tracker never swaps does not transfer (neighbour guard off won the e2e A/B, then 1244 push 6 ploughed the pile).
+- Agreed rules: no new rules until the steps below are done; an option that loses its A/B is deleted, not kept;
+  one change per robot run; a new rule needs a robot-level win.
+- Pruned (a181bda, -234 lines, behaviour-neutral: greedy plans identical on 6 real scenes): planner NO_VACATED,
+  TOOL_CLEAR, DECLUTTER_W_SEP, W_INWARD, select outin / outin_blocked_only, --planner outin; runner + e2e
+  --plan-aware-stop; controller progress_metric distance/task + progress_window_s (dairlib cost rule only). Kept:
+  centroid / hybrid (PD32c + declutter_bench), sw switch-decision logging (shortfall now worker-side).
+- Bug fixed (src-e1, eabad2f): the pin FALLBACK start was --start-side base (4 cm toward the robot base, then the first
+  clear 15-deg rotation): 8 of today's 12 fallbacks started on the WRONG side of the pin (cos(start->pin, push) -0.19
+  .. -1.00; 1257 push 6 pushed the pin 9 mm the wrong way into pin 7). Now behind the pin w.r.t. the push (fake 1257
+  push 6: -0.94 -> +1.00). src-e1 next (after the robot run): remove the pin-only set-point paths, drop --retarget.
+- Open: tracker drift during the approach (1257 push 8: locked 1 mm from the scan, drifted +20 mm before contact);
+  C3+ tip overlapping neighbours 3-7 mm; a real-robot line-executor reference run (needs a runner port) to tell
+  task / perception failures from C3+ ones; tip-pin friction mu_ee 0.2 never measured.
+
 ### 2026-11-20 ~15:00 new pusher tool: droppable round rod Ø10 + stand (hardware/push_tool, src-b73e)
 - User: the pusher must be put down so the gripper can grasp afterwards, and it must push anything, not only pins.
   Decided on a **round rod Ø10 with a hemispherical tip**. Rejected: a 2-prong fork (pin-specific; narrow objects slip
