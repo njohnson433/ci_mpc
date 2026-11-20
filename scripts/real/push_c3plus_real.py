@@ -1155,8 +1155,10 @@ def main():
             s["box"] = (hxy, 0.0)
             if yawc is not None:
                 hint_ = [float(v) for v in a.pin_hint.split(",")]
+                p_h_, _, R_h_, *_ = ee()
                 psi_c, rows_ = yawc.choose(st["q"].copy(), p_look, (hint_[0], hint_[1],
-                                           math.radians(hint_[2]) if len(hint_) > 2 else 0.0), psi0)
+                                           math.radians(hint_[2]) if len(hint_) > 2 else 0.0), psi0,
+                                           tick=lambda: (spin(0.0), publish(s["sp"], np.zeros(3), R_h_, True)))
                 if psi_c is None:
                     raise Abort("hand yaw: no feasible yaw at the look pose (IK / joint limits)")
                 rb_ = min(rows_, key=lambda r_: r_["cost"])
@@ -1252,7 +1254,9 @@ def main():
         # round tool tip (--tool): the hand yaw does not change the contact -> keep the start yaw (pinpush_0950 push 4:
         # face_yaw turned the hand to -115 deg, joint 7 went 0.01 rad past its limit -> joint_velocity_violation reflex)
         if a.hand_yaw == "cost" and yawc is not None:
-            psi, rows_ = yawc.choose(st["q"].copy(), start, (box_xy[0], box_xy[1], box_yaw), psi0)
+            _, _, R_h_, *_ = ee()
+            psi, rows_ = yawc.choose(st["q"].copy(), start, (box_xy[0], box_xy[1], box_yaw), psi0,
+                                     tick=lambda: (spin(0.0), publish(s["sp"], np.zeros(3), R_h_, True)))
             if psi is None:
                 raise Abort("hand yaw: no feasible yaw at the start pose (IK / joint limits)")
             rb_ = min(rows_, key=lambda r_: r_["cost"])

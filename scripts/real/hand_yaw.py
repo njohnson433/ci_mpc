@@ -118,9 +118,13 @@ class YawChooser:
             out[cam_n] = float(ok.mean())
         return out
 
-    def evaluate(self, q_now, p_pusher, pin_pose, psi_now, candidates=CANDIDATES):
+    def evaluate(self, q_now, p_pusher, pin_pose, psi_now, candidates=CANDIDATES, tick=None):
+        """tick: called after every candidate (the runner keeps streaming its hold set-point: the whole evaluation
+        takes ~60 ms, longer than the controller's 50 ms 'no MPC command' timeout, pinpush_1106: 12 holds)."""
         rows = []
         for psi in candidates:
+            if tick is not None:
+                tick()
             R = R_yaw(psi)
             p_tcp = np.asarray(p_pusher, float) - R @ self.off
             q, ep, er = self.ik(q_now, p_tcp, R)
@@ -140,8 +144,8 @@ class YawChooser:
                              margin=float(margin.min()), j7=float(q[6]), q=q, why=""))
         return rows
 
-    def choose(self, q_now, p_pusher, pin_pose, psi_now, candidates=CANDIDATES):
-        rows = self.evaluate(q_now, p_pusher, pin_pose, psi_now, candidates)
+    def choose(self, q_now, p_pusher, pin_pose, psi_now, candidates=CANDIDATES, tick=None):
+        rows = self.evaluate(q_now, p_pusher, pin_pose, psi_now, candidates, tick)
         best = min(rows, key=lambda r: r["cost"])
         return (best["psi"] if math.isfinite(best["cost"]) else None), rows
 
