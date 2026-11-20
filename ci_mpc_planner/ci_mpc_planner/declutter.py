@@ -294,7 +294,15 @@ def access_ok(p, target, poses, i, access=0.025, tool_r=0.004, head_only=True, s
 # a pin left blocked must cost more than the pushes that free it (2026-11-20: at 100 per pin "do nothing" (400) beat a
 # 4-push greedy plan freeing all 4 pins (635): the planner stopped with pins blocked, e2e 3 of 12 runs)
 W_LEFT = 1000.0
-W_IN = float(os.environ.get("DECLUTTER_W_IN", "120"))   # inner-pin cost (user 2026-11-20): innermost pin = 3 extra pushes (c_push 40)
+W_IN = float(os.environ.get("DECLUTTER_W_IN", "120"))
+# plan robustness options (src-f1, 2026-11-20, pinpush_1106 scan_1: #5 pushed 7 cm into the hole #0 was to leave in
+# step 1; the plan broke after push 1, and push 1's sideways pusher overlapped pin 1 -> contact rescan). Default off.
+#  NO_VACATED: a later step's target / path must also clear the ORIGINAL poses of pins moved earlier in the same plan
+#              (plan as if an earlier push might not have landed) - greedy sequences (plan_push ghosts=).
+#  TOOL_CLEAR: the pusher's swept path (tip disc behind the head, along the whole push) keeps this clearance [m] from
+#              every other pin; < 0 = off (only the start access strip and the pin's own swept outline are checked).
+NO_VACATED = os.environ.get("DECLUTTER_NO_VACATED", "0") == "1"
+TOOL_CLEAR = float(os.environ.get("DECLUTTER_TOOL_CLEAR", "-1"))   # inner-pin cost (user 2026-11-20): innermost pin = 3 extra pushes (c_push 40)
 
 
 def inner_cost(poses, i, w_in=W_IN):
@@ -309,10 +317,46 @@ def inner_cost(poses, i, w_in=W_IN):
     return w_in * (1.0 - r[i] / max(max(r), 1e-6))
 
 
+def tool_path_clear(p, t, poses, i, tool_r=0.004, clear=0.004):
+    """The pusher's swept path for pushing pin i from p to t: the tip (radius tool_r) starts touching the back of the
+    head and moves with it by |t - p| (as a rectangle of half-width tool_r + clear). True when it keeps `clear` from
+    every other pin at `poses` (the pushed pin itself excluded)."""
+    d = np.asarray(t[:2], float) - np.asarray(p[:2], float)
+    L = float(np.linalg.norm(d))
+    if L < 1e-6:
+        return True
+    d /= L
+    H, _ = pin_polys(p)
+    hc = H.mean(0)
+    back = ((H - hc) @ (-d)).max()
+    c0 = hc - d * (back + tool_r)                     # tip centre at the start
+    cm = c0 + d * (L / 2)
+    strip = rect(cm[0], cm[1], L / 2 + tool_r, tool_r + clear, math.atan2(d[1], d[0]))
+    O = _pin_quads([q for j, q in enumerate(poses) if j != i and np.linalg.norm(np.asarray(q[:2]) - cm) < NEAR + L])
+    return len(O) == 0 or bool((poly_dist_matrix(strip[None], O) > 0).all())
+
+
+def ghost_clear(i, p, t, ghosts, g, step=0.005):
+    """NO_VACATED check: pin i's target keeps g.margin and its straight path keeps 2 mm from the ghost poses (original
+    poses of pins moved earlier in this plan, other than i)."""
+    G = [np.asarray(q, float) for j, q in ghosts if j != i]
+    if not G:
+        return True
+    GQ = _pin_quads(G)
+    if poly_dist_matrix(_pin_quads([t]), GQ).min() < g.margin:
+        return False
+    n = max(2, int(np.linalg.norm(np.asarray(t[:2]) - np.asarray(p[:2])) / step) + 1)
+    for a in np.linspace(0, 1, n)[1:-1]:
+        q = (1 - a) * np.asarray(p) + a * np.asarray(t)
+        if poly_dist_matrix(_pin_quads([q]), GQ).min() < 0.002:
+            return False
+    return True
+
+
 def plan_push(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35)), radii=(0.03, 0.05, 0.07, 0.10),
               n_dir=24, yaw_opts=(0.0, math.radians(30), -math.radians(30)), w_yaw=10.0, why=None, avoid=(),
               movable=None, tool_r=0.004, select="score", keep_free=False, w_out=0.5, w_dir=20.0, w_sep=0.0,
-              r_cap=0.03, out_cos=None, centre=None, w_in=W_IN):
+              r_cap=0.03, out_cos=None, centre=None, w_in=W_IN, ghosts=(), tool_clear=None):
     """Best single push (greedy). Returns None when every pin is already graspable (done) or no valid push exists.
     why: a dict -> filled with rejection counts per reason (diagnose dead ends).
     avoid: [(pin, target_xy)] pushes that already failed (timed out without progress): targets within 15 mm of one
@@ -360,6 +404,7 @@ def plan_push(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35))
                 return pu
         return None
     why = {} if why is None else why
+    tc = TOOL_CLEAR if tool_clear is None else tool_clear
     poses = [np.asarray(p, float) for p in poses]
     cen = np.mean([p[:2] for p in poses], 0)
     r_max = max(float(np.linalg.norm(p[:2] - cen)) for p in poses)
@@ -399,7 +444,11 @@ def plan_push(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35))
                     for name, bad in (("overlap", lambda: min_pin_dist(i, new) < g.margin),
                                       ("not graspable at target", lambda: not is_graspable(i, new, g)),
                                       ("no tool access", lambda: not access_ok(p, t, poses, i, tool_r=tool_r)),
-                                      ("path blocked", lambda: not path_clear(i, p, t, poses))):
+                                      ("path blocked", lambda: not path_clear(i, p, t, poses)),
+                                      ("tool path blocked", lambda: tc >= 0 and not tool_path_clear(
+                                          p, t, poses, i, tool_r=tool_r, clear=tc)),
+                                      ("uses vacated space", lambda: bool(ghosts) and not ghost_clear(
+                                          i, p, t, ghosts, g))):
                         if bad():
                             why[name] = why.get(name, 0) + 1
                             break

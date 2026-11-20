@@ -5,6 +5,30 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-20 ~12:30 planner robustness options A/B: all three lose or tie -> stay OFF (src-f1)
+- Trigger (user): pinpush_1106 scan_1 greedy plan #0 -> #8 -> #7 -> #4 -> #5, #0 and #5 paths cross. Mechanism: #5's
+  7 cm push into the hole #0 vacates wins on the separation reward (w_sep 1.0: -108 vs +47 for a valid 5 cm push; at
+  w_sep 0.3 the 5 cm push wins); greedy assumes every earlier push lands. The plan broke after push 1 ("path blocked
+  -> replanned"). #0's 7 cm sideways push itself is forced (no valid 3 / 5 cm push: overlap / no tool access).
+- The one mid-run rescan in 1106 (pusher -3.2 mm from pin 1) is NOT planner geometry: the planned tip path behind
+  #0's head clears every pin by > 15 mm; the real tip sat (-24, -12) mm from the pin centre (shank side) in C3 mode
+  -> src-e1's head-face start (--start-head) is the lever. Rescans: 1016 4 mid-run (old rule), 1106 1 (uncertainty
+  rule); a scan takes 65-90 s, about one push.
+- Options (declutter.py / pin_plan.py, env, default off): DECLUTTER_NO_VACATED=1 (greedy step must clear the original
+  poses of pins moved earlier in the plan; plan_push ghosts=), DECLUTTER_TOOL_CLEAR=<m> (tool_path_clear: tip swept
+  behind the head along the push), DECLUTTER_W_SEP (pin_plan --w-sep default).
+- e2e A/B (plan_ab4 harness + the 1106 scene, line executor, 14 runs per variant, `scratchpad/plan_rob_ab.sh` ->
+  ~/ci_mpc_runs/declutter_e2e/plan_rob_ab):
+  | variant | pins graspable | runs all | pushes | scans | collisions |
+  | base (best, W_IN 120) | **106/107** | **13/14** | 138 | 50 | 0 |
+  | w_sep 0.3 | 101/107 | 10/14 | 135 | 50 | 0 |
+  | no vacated | 105/107 | 12/14 | 141 | 49 | 0 |
+  | tool path 4 mm | 102/107 | 10/14 | 137 | 46 | 0 |
+  Mechanism: the sim never reproduced the targeted failure (its scan of the 1106 scene gives a 4-push plan without
+  #5), so the options only cost: less spread (w_sep 0.3) or fewer legal pushes (tool path) leave pins blocked. The
+  shared 1106 s1 miss (8/9 in all four) is perception: the final scan said all graspable, truth had one blocked.
+  On the robot the fragile plan cost only a replan (step check after every push), not a failure. Keep defaults.
+
 ### 2026-11-20 ~11:30 switch-decision logging (data for a learned stay / switch rule) (src-f1)
 - Status of "learn the switch": PARKED until a flat-push robot run (81f82f5) shows switching still costs a real share of
   push time (>~25 %: C3 in contact without the shortfall dropping, tip sliding along the pin as 0950 push 3, or

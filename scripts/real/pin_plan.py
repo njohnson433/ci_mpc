@@ -28,14 +28,14 @@ from ci_mpc_planner import declutter as DC  # noqa: E402
 REGION = (0.30, 0.70, -0.30, 0.30)          # push_c3plus_real --region default
 
 
-def plan_next(P, g, region, tool_r, near_miss, w_sep, r_cap, select="score", keep_free=False):
+def plan_next(P, g, region, tool_r, near_miss, w_sep, r_cap, select="score", keep_free=False, ghosts=()):
     """the real runner's choice (push_c3plus_real auto): near misses last, then plan_push."""
     inreg = [i for i, p in enumerate(P) if region[0] <= p[0] <= region[1] and region[2] <= p[1] <= region[3]]
     clr = [DC.grasp_clearance(i, P, g)[0] for i in range(len(P))]
     blocked = [i for i in inreg if clr[i] < g.margin - near_miss]
     mov = [i for i in inreg if clr[i] >= g.margin or i in blocked] if blocked else inreg
     kw = dict(reach=((region[0], region[1]), (region[2], region[3])), tool_r=tool_r, select=select, keep_free=keep_free,
-              w_sep=w_sep, r_cap=r_cap)
+              w_sep=w_sep, r_cap=r_cap, ghosts=ghosts)
     pl = DC.plan_push(P, g, movable=mov, **kw)
     if pl is None and blocked and mov != inreg:
         pl = DC.plan_push(P, g, movable=inreg, **kw)
@@ -126,15 +126,17 @@ def plan_sequence(P, ids, g, a, max_steps=12):
             steps.append(d)
             Q[s_.pin] = np.asarray(s_.target, float)
         return steps, all(DC.graspable(Q, g))
-    Q, steps = [np.array(p) for p in P], []
+    Q, steps, moved = [np.array(p) for p in P], [], []
     sel = "outin" if a.planner == "outin" else "score"
     for _ in range(max_steps):
-        pl = plan_next(Q, g, REGION, a.tool_r, a.near_miss, a.w_sep, a.sep_cap, select=sel)
+        ghosts = [(j, P[j]) for j in moved] if DC.NO_VACATED else ()
+        pl = plan_next(Q, g, REGION, a.tool_r, a.near_miss, a.w_sep, a.sep_cap, select=sel, ghosts=ghosts)
         if pl is None:
             break
         steps.append(dict(pin=int(pl.pin), id=int(ids[pl.pin]), target=[float(v) for v in pl.target], n_left=int(pl.n_left),
                           kind="free"))
         Q[pl.pin] = np.asarray(pl.target, float)
+        moved.append(int(pl.pin))
     return steps, all(DC.graspable(Q, g))
 
 
@@ -243,7 +245,8 @@ def main():
     ap.add_argument("--render-only", action="store_true", help="only the image of --pins (+ --prev ids), no planning")
     ap.add_argument("--grasp-margin", type=float, default=0.012)
     ap.add_argument("--near-miss", type=float, default=0.0015)
-    ap.add_argument("--w-sep", type=float, default=1.0)
+    ap.add_argument("--w-sep", type=float, default=float(os.environ.get("DECLUTTER_W_SEP", "1.0")),
+                    help="greedy separation reward (env DECLUTTER_W_SEP; 1.0 drove pinpush_1106's #5 7 cm into a vacated hole)")
     ap.add_argument("--sep-cap", type=float, default=0.03)
     ap.add_argument("--tool-r", type=float, default=0.0031)
     ap.add_argument("--planner", choices=["best", "outin", "search", "greedy"], default="best", help="best (default) = "
