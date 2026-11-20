@@ -260,7 +260,9 @@ def push_status(pin, others, g: Gripper = Gripper(), start_gap=None, stop_buffer
     gap = min_pin_dist(0, poses)
     lim = guard if start_gap is None else min(guard, start_gap - 0.001)
     if GUARD_CLOSE > 0 and start_gap is not None and start_gap < guard + 0.001:
-        lim = min(guard, GUARD_CLOSE)                # close start: only (near) real contact / swaps stop the push
+        lim = min(lim, GUARD_CLOSE)                  # close start: only LOWER the limit (never above start gap - 1 mm:
+        #                                              touching starts stay untripped; 2026-11-20 bug min(guard, ...) set
+        #                                              0.3 mm for them -> 61 instant stops in the e2e A/B)
     if gap < lim:
         return "neighbour", gap
     gs = Gripper(**{**g.__dict__, "margin": g.margin + stop_buffer})
