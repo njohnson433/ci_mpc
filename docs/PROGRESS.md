@@ -5,6 +5,27 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-20 ~15:30 PATCH AUDIT against the root causes -> ablation plan (src-f1, user-approved)
+Two real problems: (1) FORCE SCALE: C3+ plans |f_xy| ~0.02 N (ideal pusher, real 22.6 g pin), the FR3 needs ~0.8 N to
+move, and position-only commands make the delivered force depend on mm perception errors -> the pin stalls next to the
+tip (57-76 % of contact time). (2) PERCEPTION / TRACKING error (swaps, approach drift, tool tip +-3-7 mm).
+| group | patches | symptom | cause | after the force fix |
+| progress / switch | progress_drop 0.1, loops 64/48/32, distance/task/seconds variants, learn-the-switch | stalls, repos dominating | 1 (the rule timed pushes that could not push) | revert toward dairlib defaults, re-check |
+| reposition tuning | repos_height 0.04, buffer / sample clearance, CMA "switch earlier, lower, faster" | pushes stall | 1 (a reposition = another attempt / kick) | re-tune or revert |
+| stop variants | graspable + stop_buffer + freed_by, blocker run-to-target +-8 mm / freed, plan-aware (removed), cost stop (failed) | pins land off target, blockers drift | mostly 1, partly 2 | simplify to one rule |
+| C3+ costs | w_Q 8000 / w_Q_pos 5000, declutter cost, N 12, admm 8 | tuned while pins did not move | 1 | re-tune afterwards |
+| timeouts / caps | 120 s, push caps, blocker timeout | runs stuck in stalls | 1 | shorten |
+| execution fixes | flat push, sp-guards off, head-face start, fallback-start fix | bobbing, guard fights, wrong-side starts | real | KEEP |
+| safety | neighbour guard 1.5 mm, 8 N abort, joint watchdog, track-distance abort | swaps, jams, limits | 2 / safety | KEEP |
+| perception | uncertainty rescans, known-pin views, scan box merge, relocation fix | missed / mis-tracked pins | 2 | KEEP; fix approach drift |
+| planner | W_LEFT, inner cost, reach map, robust final check | sequences, end-game | task | mostly KEEP (reach margin re-check) |
+Why missed: the e2e sim (perfect execution, no swaps) and the fake robot (exact tracking, no arm friction) cannot show
+(1); Isaac did all along (18 repos / push vs line 2.2) and we tuned its switching instead of asking why the pin did
+not move. Plan: (a) fix (1) with force adaptation on observed pin motion (offline replay: k passes 0.8 N 2.3-6.3 s
+into every long stall, stays ~0 on pushes that work) -> Isaac A/B -> robot; (b) then ablate the compensating groups in
+Isaac one at a time back to plain defaults, keep only what still wins; (c) keep execution / safety / perception /
+planner fixes; (d) push-physics changes are validated only in Isaac or on the robot, never e2e / fake alone.
+
 ### 2026-11-20 ~15:00 "tip at the pin, pin not moving": C3+ plans ~0.02 N; ff path is useless alone; C3 integral LOSES (src-f1)
 - Measured on 1142/1216/1244/1257/1335 traj (C3 at push height, fresh track): tip <= 6 mm from the pin outline and pin
   static (< 3 mm net in 3 s) 57 % of the time. The Franka force estimate cannot see these forces: |F_xy| median 1.93 N
