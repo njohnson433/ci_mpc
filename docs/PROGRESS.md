@@ -5,6 +5,19 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-20 ~12:00 C3+ progress rule measured as distance (opt-in cp.progress_metric), step 1 of "learn the switch"
+- Plan (user agreed): 1) fix the progress rule by hand (this), 2) log switch features per solve, 3) learned stay/switch
+  classifier on branched-rollout labels in the cheap sim, 4) Isaac A/B learned vs this rule. A learned rule must beat
+  THIS rule, not the broken cost rule; it is capped by C3 plans that do not push (0950 push 3: tip slid along the pin).
+- `ControllerParams.progress_metric = "distance"`: the object's error d = |xy - goal| (+ progress_yaw_m 0.02 m/rad x yaw
+  error once crossed, not with position_only) must drop by min(progress_min_m 3 mm, progress_drop x d_old) over
+  progress_loops; else "progress" -> repos. Default stays "cost" (dairlib, unchanged behaviour). cmd.info["prog_err"].
+- Checked: the rule in isolation only (1 mm/window -> switch, 4 mm/window -> stay, 8 mm from the goal 1 mm/window ->
+  stay, stall -> switch). Not yet run in a sim (robot day, no heavy local tests).
+- Robot try: `--set cp.progress_metric=distance --set cp.progress_drop=0.1 --set cp.progress_loops=32` (~2.3 s window
+  at ~14 Hz: >= 3 mm or 10 % of the remaining distance). Compare repos/push, reached, push time vs the d1p64 runs.
+  Isaac A/B (after the robot day): PDGc8d1p64 vs + progress_metric distance, scenes 0-10, push-level numbers.
+
 ### 2026-11-20 ~11:00 hand yaw by cost (hand_yaw.py) + joint-limit guard; push 4's 290 deg turn (src-40132)
 - pinpush_0950 push 4: TCP yaw went -42 -> +12 -> +97 -> +162 -> -165 deg (about +290 deg, j7 +1.33 -> -3.03) for a
   commanded -42 -> -115 (-73 deg) -> j7 past its limit, reflex. The runner's limiter and the controller both rotate the

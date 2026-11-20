@@ -91,6 +91,14 @@ class ControllerParams:
     repos_to_repos_frac_pos: float = 0.7
     progress_drop: float = 0.5
     progress_loops: int = 16
+    # progress measure (2026-11-20, PROGRESS "progress rule dominated"): "cost" = dairlib, the config cost must drop by
+    # progress_drop (relative) over progress_loops; with a quadratic position cost 50 % = ~29 % less distance per window,
+    # too fast for a pushed pin, worst in the last mm (1248 / 1262 Isaac switches). "distance" = the object's own error
+    # d = |xy - goal| (+ progress_yaw_m x yaw error in the pose phase, not with position_only) must drop by
+    # min(progress_min_m, progress_drop x d_old) over the window: linear in distance, the demand shrinks near the goal.
+    progress_metric: str = "cost"
+    progress_min_m: float = 0.003
+    progress_yaw_m: float = 0.02         # m per rad of yaw error (pose phase only)
     finished_repos_cost: float = 1e9
     # reposition path
     repos_speed: float = 0.18
@@ -333,6 +341,14 @@ class SamplingC3:
 
     def yaw_error(self, x):
         return abs(wrap(yaw_of(x[IQ]) - self._eff_goal_yaw(x)))
+
+    def _progress_err(self, x):
+        """Object error in metres for the distance progress rule: xy distance to the final goal (+ yaw term once the
+        pose cost is active)."""
+        d = float(np.linalg.norm(x[IPO][:2] - self.goal_xy))
+        if self.crossed and not self.cp.position_only:
+            d += self.cp.progress_yaw_m * self.yaw_error(x)
+        return d
 
     def at_goal(self, x):
         return (np.linalg.norm(x[IPO][:2] - self.goal_xy) < self.cp.pos_tol and
@@ -624,12 +640,16 @@ class SamplingC3:
                               else (cp.c3_to_repos_frac_pos, cp.repos_to_c3_frac_pos, cp.repos_to_repos_frac_pos))
 
         cfg = self._config_cost(x, xg, Q)
+        prog_m = self._progress_err(x)
         if self.mode == "c3":
-            self.progress.append(cfg)
+            self.progress.append(prog_m if cp.progress_metric == "distance" else cfg)
             prog_fail = False
             if len(self.progress) == self.progress.maxlen:
                 c_old = self.progress[0]
-                prog_fail = (cfg - c_old) / max(c_old, 1e-12) > -cp.progress_drop
+                if cp.progress_metric == "distance":
+                    prog_fail = c_old - self.progress[-1] < min(cp.progress_min_m, cp.progress_drop * c_old)
+                else:
+                    prog_fail = (cfg - c_old) / max(c_old, 1e-12) > -cp.progress_drop
             if prog_fail:
                 reason = "progress"
             elif curr > best + f_c3r * curr:
@@ -663,6 +683,7 @@ class SamplingC3:
         cmd = self._command(x, t, plans[0])
         cmd.info.update(dict(costs=costs, tags=tags, cands=np.array(cands), curr=curr, best=best,
                              mode_prev=prev_mode, reason=reason, xg=xg, crossed=self.crossed, cfg_cost=cfg,
+                             prog_err=prog_m,
                              solve_ms=np.array([p.get("time", np.nan) for p in plans]) * 1e3))
         return cmd
 
