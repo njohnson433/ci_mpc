@@ -5,6 +5,31 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-20 ~11:15 C3+ progress on the graspable shortfall (cp.progress_metric "task"); replay: opening C3 phase does nothing
+- `cp.progress_metric = "task"`: the progress rule runs on `SamplingC3.progress_fn(x)` (metres, cleared by reset_goal;
+  none -> goal distance). `push_c3plus.grasp_shortfall_fn` / worker `w_set_progress(spec)`: shortfall = max(margin +
+  stop_buffer - clearance(pushed pin), margin - clearance(each freed pin), 0), cap 5 cm, the same rule as
+  declutter.push_status's graspable stop (others = poses at the push start). Real runner sends it only on pushes with the
+  graspable stop (not loosen / blocker / --no-stop-graspable); Isaac runner after every w_reset_goal (--declutter +
+  stop_graspable). ~1 ms per call (0.8-1.4 ms in the replay).
+- Replay on pinpush_1016 traj.npz (pin poses), task rule with progress_window_s 6:
+  | push | shortfall over the push [mm] | rule fires / logged progress switch |
+  | 1 | 6 -> 13 during C3 (worse), repos 15.4 s, 9 -> 0 by 18 s | - / 15.4 s |
+  | 2 | 12-14 flat, repos 9.9 s, 8-12, 0 at 21 s | 6.2 / 9.9 s |
+  | 5 | 14 flat, repos 10.3 s, 11 -> 5 -> 0 by 14 s | 6.2 / 10.3 s |
+  | 6 | 6-8 flat, repos 11.8 s, 9 -> 0 by 14 s | 6.3 / 11.8 s |
+  | 3, 4 | 10-12 flat, neighbour stop | 6.3 / 9.4, 10.6 s |
+  | 7, 8 | ~0-2 from the start (pin already graspable, no graspable stop, ran to target ~ blocker steps) | n/a |
+  The signal ends at 0 exactly where the logged graspable stop fired, and ignores the goal distance that grew in 1 / 5.
+  But it is a CLIFF: flat for the whole opening C3 phase, then 0 within 1-4 s after the first reposition in 4 / 4
+  successful pushes. So on these pushes any progress rule just times the opening phase; the task metric fixes WHAT is
+  measured, the window length decides WHEN it switches. Evidence (n = 4, correlational) that the reposition is what
+  makes the push work -> an earlier switch (~6 s instead of 10-16 s) should save ~5-10 s per push.
+- Robot test: `--set cp.progress_metric=task --set cp.progress_window_s=6 --set cp.progress_drop=0.1` vs pinpush_1016
+  (6/8 ok, median ~16 s on graspable-stop pushes). Replay says the metric fires at the same times as the distance rule,
+  so this mostly tests the timing; metric differences only show where distance and graspability disagree (push 1 / 5).
+- Concurrent session's declutter.py was mid-edit (NameError W_IN) during the replay: used the HEAD copy.
+
 ### 2026-11-20 ~10:30 C3+ progress rule measured as distance (opt-in cp.progress_metric), step 1 of "learn the switch"
 - Plan (user agreed): 1) fix the progress rule by hand (this), 2) log switch features per solve, 3) learned stay/switch
   classifier on branched-rollout labels in the cheap sim, 4) Isaac A/B learned vs this rule. A learned rule must beat

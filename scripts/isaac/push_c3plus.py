@@ -113,6 +113,30 @@ def w_reset_goal(g, yaw):
         _C["line"].update(sp=None, mode="up", n=0, bk=None)
 
 
+def grasp_shortfall_fn(spec):
+    """Declutter task error for cp.progress_metric "task" (2026-11-20): how far the push still is from its graspable
+    stop, same rule as declutter.push_status: max(margin + stop_buffer - clearance(pushed pin),
+    margin - clearance(each pin this push frees), 0) [m], with the pushed pin at the controller's object pose and the
+    other pins at their poses from the push start. spec: dict(others [(x, y, yaw)], margin, stop_buffer, need
+    [indices into others]). A pin with no grasp candidate (clearance -inf) counts as cap (5 cm)."""
+    from ci_mpc_planner import declutter as DC
+    others = [np.asarray(o, float) for o in spec["others"]]
+    g = DC.Gripper(margin=float(spec["margin"]))
+    need, sb, cap = list(spec.get("need", [])), float(spec.get("stop_buffer", 0.0)), 0.05
+
+    def fn(x):
+        poses = [np.array([x[IPO][0], x[IPO][1], float(yaw_of(x[IQ]))])] + others
+        s = [g.margin + sb - DC.grasp_clearance(0, poses, g)[0]]
+        s += [g.margin - DC.grasp_clearance(k + 1, poses, g)[0] for k in need]
+        return float(min(max(max(s), 0.0), cap))
+    return fn
+
+
+def w_set_progress(spec):
+    """After w_reset_goal: the controller's per-push task error (None = distance to the goal)."""
+    _C["ctrl"].progress_fn = None if spec is None else grasp_shortfall_fn(spec)
+
+
 def _final_err(x):
     """(pos err, yaw err, at goal) w.r.t. the FINAL goal (the controller's goal may be a router waypoint); same rule
     as SamplingC3.at_goal (tolerances, yaw symmetry)."""
@@ -808,6 +832,17 @@ def main():
         dreg = [float(v_) for v_ in a.declutter_region.split(",")]
         dgrip = DC.Gripper(margin=a.grasp_margin)
 
+    def send_progress():
+        """cp.progress_metric "task": per push, the graspable shortfall as the C3+ progress signal (after w_reset_goal)."""
+        if not (a.declutter and a.stop_graspable and over["cp"].get("progress_metric") == "task"):
+            return
+        P_, _ = all_poses()
+        k_ = TARGET[0]
+        others_ = [q_.tolist() for j_, q_ in enumerate(P_) if j_ != k_]
+        need_ = [j_ if j_ < k_ else j_ - 1 for j_ in dc.get("need_idx", [])]
+        pool.submit(w_set_progress, dict(others=others_, margin=a.grasp_margin, stop_buffer=a.stop_buffer,
+                                         need=need_)).result()
+
     def declutter_plan():
         """next push from the true poses: (pin, target) or None (all graspable / no valid push / limits)."""
         P, Z = all_poses()
@@ -1072,6 +1107,7 @@ def main():
     reset_events = []
     gi = 0
     pool.submit(w_reset_goal, *goals[0]).result()
+    send_progress()
     t_goal0 = now()
     clutter0 = clutter_poses()
     if clutter0 is not None:
@@ -1167,6 +1203,7 @@ def main():
                     xs, _ = state()
                     cmd = dict(mode="hold", t=np.array([now()]), p=xs[IPE][None].copy(), f=np.zeros((1, 3)))
                 pool.submit(w_reset_goal, *goals[gi]).result()
+                send_progress()
                 t_goal0, last_solve = now(), None
                 # declutter: the clutter list is re-ordered when the target pin changes -> new reference per push
                 clutter0 = clutter_poses() if (a.reset_per_goal or a.declutter) else clutter0

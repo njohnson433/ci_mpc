@@ -96,6 +96,8 @@ class ControllerParams:
     # too fast for a pushed pin, worst in the last mm (1248 / 1262 Isaac switches). "distance" = the object's own error
     # d = |xy - goal| (+ progress_yaw_m x yaw error in the pose phase, not with position_only) must drop by
     # min(progress_min_m, progress_drop x d_old) over the window: linear in distance, the demand shrinks near the goal.
+    # "task" = like "distance" but on the caller's task error (SamplingC3.progress_fn, per push; e.g. the declutter
+    # push's graspable shortfall: pushes end when graspable, not at the goal); no progress_fn -> distance.
     progress_metric: str = "cost"
     progress_min_m: float = 0.003
     progress_yaw_m: float = 0.02         # m per rad of yaw error (pose phase only)
@@ -204,6 +206,7 @@ class SamplingC3:
         self.switch_dist = self.cp.switch_frac * self.obj_size if self.cp.switch_frac > 0 else self.cp.switch_dist
         self.obstacles = []
         self.extras = []                  # [ObjectGeometry] (multi-object state)
+        self.progress_fn = None           # progress_metric "task": callable(x) -> task error [m]; reset_goal clears it
         self.extra_goals = []             # per extra: (x, y, yaw) goal from the high-level plan, or None = stay
         self.extra_faces = []
         self.pool = None
@@ -260,6 +263,7 @@ class SamplingC3:
 
     # ------------------------------------------------------------------------------------------ goal / cost
     def reset_goal(self, goal_xy, goal_yaw):
+        self.progress_fn = None           # per push: the caller sets it again after the reset (else distance)
         self.goal_xy = None if goal_xy is None else np.asarray(goal_xy, float)
         self.goal_yaw = goal_yaw
         self.mode = "c3"
@@ -361,13 +365,16 @@ class SamplingC3:
         if not full:
             return False
         v_old = self.progress[0][1]
-        if cp.progress_metric == "distance":
+        if cp.progress_metric in ("distance", "task"):
             return v_old - val < min(cp.progress_min_m, cp.progress_drop * v_old)
         return (val - v_old) / max(v_old, 1e-12) > -cp.progress_drop
 
     def _progress_err(self, x):
         """Object error in metres for the distance progress rule: xy distance to the final goal (+ yaw term once the
-        pose cost is active)."""
+        pose cost is active). progress_metric "task" with a progress_fn set: that task error instead (e.g. the
+        declutter push's graspable shortfall, set by the runner's worker); without one: the distance."""
+        if self.cp.progress_metric == "task" and self.progress_fn is not None:
+            return float(self.progress_fn(x))
         d = float(np.linalg.norm(x[IPO][:2] - self.goal_xy))
         if self.crossed and not self.cp.position_only:
             d += self.cp.progress_yaw_m * self.yaw_error(x)
@@ -665,7 +672,7 @@ class SamplingC3:
         cfg = self._config_cost(x, xg, Q)
         prog_m = self._progress_err(x)
         if self.mode == "c3":
-            prog_fail = self._progress_fail(t, prog_m if cp.progress_metric == "distance" else cfg)
+            prog_fail = self._progress_fail(t, prog_m if cp.progress_metric in ("distance", "task") else cfg)
             if prog_fail:
                 reason = "progress"
             elif curr > best + f_c3r * curr:

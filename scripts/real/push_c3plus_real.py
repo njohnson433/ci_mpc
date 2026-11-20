@@ -1332,6 +1332,11 @@ def main():
                   f"{len(dc_need)} pin(s) this push frees", flush=True)
         gi = 0
         pool.submit(w_reset_goal, *goals[0]).result()
+        if dc_others and not a.no_stop_graspable and not zinfo.get("loosen") and cp_.progress_metric == "task":
+            # progress = the graspable shortfall (same rule as the graspable stop below), not the goal distance
+            pool.submit(pc.w_set_progress, dict(others=[o_.tolist() for o_ in dc_others], margin=a.grasp_margin,
+                                                stop_buffer=a.stop_buffer, need=list(dc_need))).result()
+            print("push_c3plus_real: progress rule on the graspable shortfall", flush=True)
         t_goal0 = time.monotonic()
         fut, fut_t, last_solve = None, None, None
         x = state()
