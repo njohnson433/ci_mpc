@@ -215,7 +215,7 @@ def parse_args():
                     "the pin 9 cm toward the base)")
     ap.add_argument("--away-stop", type=float, default=0.0, help="stop the push (reason 'away') when the object's goal "
                     "error grows this far above its minimum in this push [m]; 0 = off")
-    ap.add_argument("--ff-max", type=float, default=3.0, help="--ff-force: safety clip of |F_xy| [N], well below "
+    ap.add_argument("--ff-max", type=float, default=5.0, help="--ff-force: safety clip of |F_xy| [N], well below "
                     "--max-force (unconverged C3 plans can carry large forces; the abort must not trip on our own push)")
     ap.add_argument("--keep-free", action="store_true", help="declutter: never pick a push that makes a graspable pin "
                     "ungraspable")

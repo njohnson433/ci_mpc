@@ -282,7 +282,7 @@ class ForceAdapt:
     contact and on reset() (repositioning / new goal); 0 <= k <= kmax. Offline replay of 23 real pushes: k passed the
     FR3's ~0.8 N breakaway 2.3-6.3 s into every long stall and stayed ~0 on the pushes that worked."""
 
-    def __init__(self, up=0.5, tau=0.2, kmax=3.0, v_lo=0.001, v_hi=0.010, gap=0.006, win=1.0, win_fast=0.3):
+    def __init__(self, up=0.5, tau=0.2, kmax=5.0, v_lo=0.001, v_hi=0.010, gap=0.006, win=1.0, win_fast=0.3):
         self.up, self.tau, self.kmax, self.v_lo, self.v_hi, self.gap, self.win = up, tau, kmax, v_lo, v_hi, gap, win
         self.win_fast = win_fast                      # short window for the breakaway cut (1 s lagged ~0.5 s)
         self.reset()
@@ -784,7 +784,7 @@ def main():
     ap.add_argument("--ff-force", choices=["off", "on"], default="off", help="send C3+'s planned contact force "
                     "(horizontal) as MpcCommand.wrench (controller F_ff_), as push_c3plus_real --ff-force; C3 mode at push "
                     "height only")
-    ap.add_argument("--ff-max", type=float, default=3.0, help="--ff-force / --ff-adapt safety clip of |F_xy| [N]")
+    ap.add_argument("--ff-max", type=float, default=5.0, help="--ff-force / --ff-adapt safety clip of |F_xy| [N]")
     ap.add_argument("--ff-adapt", choices=["off", "on"], default="off", help="push force from the observed object motion "
                     "(ForceAdapt), as push_c3plus_real --ff-adapt; replaces --ff-force when on")
     ap.add_argument("--conv-gate", choices=["off", "on"], default="off", help="hold instead of executing a C3 plan whose "
