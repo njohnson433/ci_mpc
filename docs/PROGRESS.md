@@ -5,6 +5,22 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-21 ~16:40 Isaac A/B qd2: quasi-dynamic C3+ LOSES; force adaptation (5 N) wins again; baseline reproduces (src-f1)
+- ~/ci_mpc_runs/isaac_c3plus/qd2, PDG pin declutter scenes 0-10, 33/33 runs ok (first attempt qd1 discarded: candidate
+  pool fell back to serial in every config, fixed in ebd2f0c):
+  | config | graspable | scenes all graspable | pushes (reached) | sim s median / total |
+  | PDGc8d1p64 (base) | 61/69 | 7/11 | 57 (32, 56 %) | 388 / 3995 |
+  | **PDGffa** (5 N ceiling) | **64/69** | **9/11** | 64 (54, **84 %**) | **325 / 3452** |
+  | PDGqd (quasi_dynamic, ADMM 8) | 59/69 | 6/11 | 72 (33, 46 %) | 561 / 5221 |
+- Base identical to ffa1 (61/69, 7/11) -> scene results reproducible. ffa at 5 N vs 3 N (ffa1, other run): 64 vs 62/69,
+  9/11 both, reached 84 vs 80 %, but 64 vs 49 pushes and 3452 vs 2727 s total -> no clear gain from the higher ceiling.
+- qd loses scenes 3, 5, 7 vs base and is the slowest (more pushes, fewer reached): consistent with the push_env A/B
+  (qd8 tie, qd3 worse). The quasi-dynamic planner model is NOT the root fix in closed loop; offline single-solve gains
+  came from a force-rollout metric the runner does not execute (15:00 entry). Kept opt-in, default off.
+- Status: force adaptation stays the best Isaac config (2 A/Bs). Principled follow-ups: offset-free MPC (feed the
+  observed-resistance estimate into C3+'s model) or LLC friction compensation; the 16:00 log check shows ff-off stalls
+  are a command that does not press, not tracking error.
+
 ### 2026-11-21 ~16:00 would Franka's position controller as LLC fix the stall? No: the command does not press (src-f1)
 - Robot logs, stalled near-pin samples (C3 mode, tip <= 6 mm from the tracked pin, pin < 3 mm in 3 s), perceived frame:
   ff off (1216/1257/1335, 205 s): set-point minus measured tip ALONG the tip -> pin direction median -0.07 mm (p10 -1.44,
