@@ -5,6 +5,21 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-21 ~16:00 would Franka's position controller as LLC fix the stall? No: the command does not press (src-f1)
+- Robot logs, stalled near-pin samples (C3 mode, tip <= 6 mm from the tracked pin, pin < 3 mm in 3 s), perceived frame:
+  ff off (1216/1257/1335, 205 s): set-point minus measured tip ALONG the tip -> pin direction median -0.07 mm (p10 -1.44,
+  p90 +1.92) = spring force -0.17 N at K 2500 (push_gains_Dhalf.yaml); sideways 0.93 mm, vertical +0.44 mm. Commanded
+  tip inside the pin outline 59 % of stalled time, >= 1 mm outside 27 %; commanded / measured gap both -0.3 mm median.
+  ff-adapt on (1549, 35 s): set-point 1.04 mm ahead toward the pin (2.6 N spring) + ff, still static (real resistance).
+  |f_ext| 1.9 / 2.3 N = at the estimator noise floor, uninformative.
+- => With ff off the tip TRACKS its set-point along the push direction; the planner commands the tip to REST at the
+  (believed) pin outline, not to press into it. A stiffer / position LLC removes tracking error that is not there and
+  would hold the tip at the same spot. Corrects the earlier "arm friction holds the tip back" story for ff-off stalls:
+  not supported along the push direction. The tip sits ~0.3 mm into the believed outline while the pin does not move
+  -> real contact is below the perception accuracy (tracker 0.7 mm, tool offset): what moves pins is commanding a press
+  (ff-adapt does that with force, independent of mm errors). Position control (stiff, no compliance) would make that
+  press depend on the same mm errors and turn a jam or a z error into a force spike.
+
 ### 2026-11-21 ~15:30 replay calibration metric fixed: pooled time-weighted stall share, run-stratified split (src-f1)
 - scripts/rl/replay_calib.py: static share = sum(static time) / sum(near-pin time) per ff setting (the per-push median
   swung 0 % vs 64 % on the robot side alone because short pushes count as 0 %); fit / held-out = every 3rd push within
