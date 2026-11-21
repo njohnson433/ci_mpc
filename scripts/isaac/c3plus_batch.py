@@ -327,6 +327,9 @@ CONFIGS["PDGc8d1p64"], CONFIG_ENV["PDGc8d1p64"] = CONFIGS["PDGc8"] + ["--set", "
 # checks (hold on unconverged C3 plans; stop when the pin moves 2 cm away from its best goal error), each vs PDGc8d1p64
 CONFIGS["PDGffa"], CONFIG_ENV["PDGffa"] = CONFIGS["PDGc8d1p64"] + ["--ff-adapt", "on"], PIN_ENV
 CONFIGS["PDGsafe"], CONFIG_ENV["PDGsafe"] = CONFIGS["PDGc8d1p64"] + ["--conv-gate", "on", "--away-stop", "0.02"], PIN_ENV
+# quasi-dynamic C3+ planner model (src-f1 2026-11-21, lcs.py PlannerParams.quasi_dynamic: pusher impedance, no object
+# inertia carried; u = commanded displacement); same ADMM 8 as the base
+CONFIGS["PDGqd"], CONFIG_ENV["PDGqd"] = CONFIGS["PDGc8d1p64"] + ["--set", "pp.quasi_dynamic=True"], PIN_ENV
 # phased (user: position cost first, pose cost at the end, as Push Anything): switch at 8 mm instead of 5 cm
 CONFIGS["PDGcp"], CONFIG_ENV["PDGcp"] = PDG + ["--declutter-cost", "phased", "--set", "cp.ang_tol=0.35"], PIN_ENV
 # the old cost with only the object-relative switch (user: same cost, adapted switch): offline a real push still loses
