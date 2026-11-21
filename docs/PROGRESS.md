@@ -5,6 +5,22 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-21 ~14:00 literature + code check: cold-start ADMM in C3 / C3+ (user: don't hallucinate) (src-f1)
+- DAIRLab C3::Solve (~/ext/c3 core/c3.cc 312-317) starts delta = 0, w = 0 on EVERY solve (our port too: controller.py
+  never passes warm). Their warm_start flag (c3_options.h, default true; Push Anything yaml: false) only seeds the OSQP
+  initial guess of each QP from the time-shifted previous solve (c3.cc 396-411) -> speed only, convex QP, same answer.
+- Papers: C3 (arXiv 2304.11259 §VI): "one might easily warm-start C3 ... to demonstrate that the algorithm can reliably
+  discover trajectories in real-time from scratch, we explicitly do not provide such a warm-start" (+ time-based EE
+  bias heuristic). Venkatesh/Bianchini 2025 (2505.13350): C3 is local, "may fundamentally struggle to escape local
+  minima"; their answer = EE-position sampling as global seeds + hysteresis + progress rule against 'inefficiency'
+  (leaving contact when poised) and 'ineffectiveness' (staying in contact without progress). Push Anything
+  (2510.19974): no statement on warm/cold start; ADMM 3 with early termination, final QP after the projection.
+- No paper states cold start is used to avoid locking into push / no-push; that rationale is not in these sources.
+  But the risk is real: a seed carried from the previous plan would lock in a mode, the 'ineffectiveness' failure.
+- => Revised plan: keep the cold-start ADMM (as DAIRLab). Do NOT carry the previous plan. Add the push primitive only as
+  one extra CANDIDATE, rebuilt from the current state each solve and scored with the same cost against the cold
+  candidates (existing hysteresis / progress rules unchanged). Related work: sampling contact modes, cited by Venkatesh.
+
 ### 2026-11-21 ~13:30 quasi-dynamic C3+ model: physics right, plans honest, neighbour phantom gone; needs a mode seed (src-f1)
 - lcs.py PlannerParams.quasi_dynamic (default off; Pang et al. T-RO 2023 eq. 2): pusher impedance K (dt v - u) = J^T lam,
   u = commanded displacement per step; objects (eps/dt) M v = f_g + J^T lam, no velocity carried. Offline only.
