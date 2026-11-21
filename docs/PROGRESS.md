@@ -5,6 +5,26 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-21 ~12:30 per-contact LCS scaling does NOT fix C3+ on light pins; root = dynamic model of a 22 g body (src-f1)
+- Hypothesis (user: tackle the root, not patches): C3+'s light-pin failure (single pin: ~0.02 N plans; + neighbour:
+  unconverged, phantom motion; identical in DAIRLab pyc3, 11-19) is conditioning from ONE scalar LCS scale
+  s = ||A||/||D||. Test (scripts/sim/multi_pin/scale_pair_test.py, 1345 push-1 start, N 12): C3Options.scale_vec
+  (per-pair: norm rule, E-row balance, x0.1 / x10 on ground or pusher pairs), ADMM 8 and 16.
+- Result, refuted. Single pin, ADMM 8: every scaling plans +4.7..+5.4 mm with |u_xy| 0.013-0.015 N (x10 on ground:
+  +29.5 mm planned). ADMM 16 (more converged): ALL scalings plan ~0 mm, |u_xy| 0.005 N. Pin + neighbour, ADMM 8: pin
+  -2.7..-4.4 mm (backwards), neighbour 7.7-10.3 mm phantom for all scalings; ADMM 16: QP fails for 6/7 scalings.
+- Mechanism (exact-LCP rollout of the same frozen LCS, pusher hold force u_z 0.559 N from the plan): the pin breaks
+  away at 0.08-0.10 N (= mu m g 0.102 N); above it the dynamic model runs away (0.12 N -> 179 mm, 0.20 N -> 531 mm in
+  0.9 s, no damping on a 22 g body). The plan's 0.016 N (one knot, then ~0) is 6x below its OWN model's breakaway: the
+  planned +5 mm is pure ADMM relaxation; true rollout of the plan's inputs = 0.0 mm. Converged, C3+ answers "don't
+  push": force -> motion is a step (stuck below mu m g, runaway above), the linearization at rest has zero gradient,
+  no force in the QP's local model moves the pin a few mm. Scaling cannot change that; it is the model, not numerics.
+  (Side note: in the frozen LCS the pusher passes the pin 6-15 mm at 0.02-0.05 N without moving it: frozen pusher
+  pair geometry, not investigated.)
+- => Root fix = quasi-static planar pushing model for C3+ (pin velocity follows pusher motion via a limit surface,
+  no inertia / free-fall / runaway), not scaling. Same mechanism plausibly explains the multi-object divergence
+  (two step-like bodies). scale_vec kept opt-in (default None = C3's scalar rule) only to rerun this test.
+
 ### 2026-11-20 ~20:30 Isaac A/B: force adaptation WINS (-44 % sim time, 80 vs 49 % pushes reached); safety checks lose (src-f1)
 - ~/ci_mpc_runs/isaac_c3plus/ffa1, PDG pin declutter scenes 0-10 (PDGsafe 10/11 at the time of writing):
   | config | graspable | scenes all graspable | pushes (reached) | repos / push | sim s median / total |

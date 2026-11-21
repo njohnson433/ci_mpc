@@ -84,7 +84,8 @@ def _rect_sd(p, pose):
     return dist, np.array([c * nl[0] - s * nl[1], s * nl[0] + c * nl[1]])
 
 
-def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, dt=0.001, record=False):
+def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, dt=0.001, record=False, start_tip=None,
+            nb_resist=True):
     """scene: dict(pins=[(x, y, yaw)...], pin=index, target=(x, y, yaw)). Returns a metrics dict."""
     from ci_mpc_planner import declutter as DC
     from ci_mpc_planner.c3plus.c3plus import C3Options
@@ -130,11 +131,13 @@ def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, d
     d_ = target[:2] - W[k][:2]
     d_ /= max(np.linalg.norm(d_), 1e-9)
     tool_off = np.asarray(r["tool_off"], float)       # true tip = commanded / believed tip + offset (calibration error)
-    p = W[k][:2] - 0.04 * d_ + tool_off
+    start = np.asarray(start_tip, float)[:2] if start_tip is not None else W[k][:2] - 0.04 * d_   # believed tip start
+    p = start + tool_off
     v = np.zeros(2)
-    sp = p - tool_off
+    sp = start.copy()
     vmax = 0.10
-    F_res = r["mu_g"] * r["m_pin"] * G
+    F_res0 = r["mu_g"] * r["m_pin"] * G
+    n_touch = 0                                       # neighbours the pushed pin drove in the last shove (chains incl.)
     hist, trk, next_track, next_plan, cmd, t = [], None, 0.0, 0.0, None, 0.0
     pending = None                                    # (t_apply, cmd, ee) while the robot "solves" (plan_lat > 0)
     m = dict(n_plans=0, n_repos=0, mode_prev=None, near_t=0.0, near_static_t=0.0, contact_t=0.0, peak_fc=0.0,
@@ -211,6 +214,9 @@ def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, d
         if pen > 0:
             m["contact_t"] += dt
             fc = r["k_c"] * pen
+            # neighbour resistance: pushing the pin into neighbours (and their neighbours) must also overcome THEIR
+            # table friction (2026-11-21: the kinematic shove moved them for free -> clusters could never jam)
+            F_res = F_res0 * (1 + (n_touch if nb_resist else 0))
             if fc > F_res:                             # pin slides: QSPin moves it, the tip feels the pin's resistance
                 back = p - nrm * (F_res / r["k_c"])
                 qs.step(W[k], np.r_[back, z_push], 0.0)
@@ -231,7 +237,9 @@ def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, d
         if int(round(t / dt)) % 10 == 0:              # every 10 ms (the pin moves < 1 mm in that time)
             before = [q.copy() for q in W]
             shove_pins(W, pusher=k)
-            if any(np.linalg.norm(W[j][:2] - before[j][:2]) > 1e-6 for j in range(len(W)) if j != k):
+            moved = [j for j in range(len(W)) if j != k and np.linalg.norm(W[j][:2] - before[j][:2]) > 1e-6]
+            n_touch = len(moved)
+            if moved:
                 m["nb_contacts"] += 1
         # metrics: near-pin static share (tip within 6 mm of the pin outline, pin < 3 mm net in 3 s)
         if cmd is not None and cmd.mode == "c3" and sd - r_tool < 0.006:

@@ -39,6 +39,10 @@ class C3Options:
     admm_iter: int = 3
     rho_scale: float = 3.0
     scale_lcs: bool = True
+    # per-contact LCS scaling (src-f1, 2026-11-21, light-pin conditioning experiment): a positive (n_lam,) vector S used
+    # INSTEAD of the single scalar s = ||A||/||D||: lam = S lam~, eta~ = S^-1 eta -> D S, S^-1 E, S^-1 F S, S^-1 H,
+    # S^-1 c (complementarity is invariant under a positive diagonal scaling). None = the scalar rule (C3 default).
+    scale_vec: object = None
     g_lam: float = 0.4               # w_G 0.2 x g_lambda 2
     g_eta: float = 0.2               # w_G 0.2 x g_eta 1
     u_lam: float = 500.0             # w_U 0.5 x u_lambda 1000
@@ -94,7 +98,11 @@ class C3Plus:
         nl = lcs.D.shape[1]
         A, B, D, d, E, F, H, c = (lcs.A, lcs.B, lcs.D, lcs.d, lcs.E, lcs.F, lcs.H, lcs.c)
         s = 1.0
-        if o.scale_lcs:
+        if o.scale_vec is not None:
+            s = np.asarray(o.scale_vec, float)
+            assert s.shape == (nl,) and np.all(s > 0), "scale_vec must be a positive (n_lam,) vector"
+            D, E, F, c, H = D * s[None, :], E / s[:, None], F * s[None, :] / s[:, None], c / s, H / s[:, None]
+        elif o.scale_lcs:
             s = np.linalg.norm(A) / np.linalg.norm(D)
             if getattr(o, "scale_fixed", 0.0) > 0:           # diagnostics / multi-object: a fixed LCS scale
                 s = o.scale_fixed
