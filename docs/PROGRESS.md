@@ -7985,3 +7985,20 @@ followed directly by a scan, tracked list vs scan by assignment match.
   No gain in the sim: its tracker noise (0.7 mm) is already inside the 2 mm buffer, so it cannot show the real case
   (1549: end error 3.5 mm RMS, two pins stopped at 12+2 mm scanned at 12.5 mm). Default stays 2 mm; the 3.5 mm buffer can only
   be judged on the robot (runner `--stop-buffer 0.0035`, no code change).
+
+### 2026-11-21 online perception error model (pin_update.py --learn; opt-in use DECLUTTER_LEARN_SIGMA=1)
+User idea: learn the current perception errors online. Ground truth = the scan that directly follows a push (same camera
+system, so shared biases such as hand-eye stay invisible; contact / gripper width would be independent, not done).
+- Offline first: the systematic part of the tracking error is small (y +1.1 +- 0.4 mm, x n.s.) vs ~3 mm random, so a bias
+  correction would gain little (RMS 3.5 -> ~3.3 mm). Learned instead: the ERROR MODEL that drives rescans.
+- Errors are heavy-tailed (swaps): a mean-square sigma blew up to ~6 mm (replay: rescans 15 -> 38 of 94). Now a mixture per
+  situation (track / touch / stale): robust core sigma (Rayleigh median of inliers, scan noise removed, NU0=4 prior) +
+  p_out (Beta prior) + outlier sigma; risk sampling draws from the mixture (common random numbers vs fresh-scan sigmas).
+  Two-pass outlier cut starting from the prior (e2e smoke: 0.7 + 28.3 mm made a median-of-2 core 7.3 mm).
+- Loop: after every scan, learn from the push RIGHT before it (LEARN_FROM, cleared per push / after learning); model file
+  $PIN_SIGMA_MODEL (robot default ~/ci_mpc_runs/real/pin_sigma_model.json; each e2e run its own file).
+- Replay (`scripts/real/sigma_learn_replay.py`, 94 real pushes 11-19/20; first version paired pushes across runs = fake
+  36-85 mm errors, fixed): learned track sigma 2.15 mm, p_out 0.02 (fixed 2.2); touch 4.2 mm, p_out ~0.05 (fixed 6.0).
+  Rescans: fixed 15 | learned causal 20 (start-up transient with 3 samples + 0.22-0.23 borderline cases) | learned steady 14.
+- Verdict: the constants were already right; the model's value is adaptivity (calibration / lighting / tool drift), not
+  fewer rescans today. Recording always on; use opt-in after ~20 observations on the current setup.

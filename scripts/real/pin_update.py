@@ -37,6 +37,91 @@ from ci_mpc_planner import declutter as DC  # noqa: E402
 # SIGMA_TRACK: pushed pin's end pose vs the following rescan, pinpush_1016: 3.5 / 1.0 / 0.2 / 1.7 / 4.0 / 2.1 mm -> RMS 2.2
 # (the touching case, 9.1 mm, is SIGMA_TOUCH)
 SIGMA_SCAN, SIGMA_TRACK, SIGMA_TOUCH, SIGMA_STALE = 1.0, 2.2, 6.0, 6.0   # [mm]
+
+# Online error model (user 2026-11-21: "learn our current perception errors online"): every scan that directly follows a
+# push is ground truth for that push's tracked end pose (assignment match, so swaps count). The errors are NOT Gaussian
+# (2026-11-21 replay of 11-20: clean pushes 0.2-4 mm, but 2 of 23 "clean" pushes 20 mm off = track swaps), and a
+# mean-square sigma let those two inflate every push's sigma to ~6 mm (rescans 15 -> 38 of 94). So per situation
+# (track / touch / stale) a MIXTURE is learned from the last WINDOW errors:
+#   core sigma  (per axis): Rayleigh median of the inliers / 1.1774, scan noise removed, shrunk to the prior (NU0 pseudo-obs)
+#   p_out       P(the track is somewhere else): outliers |d| > max(OUT_MIN, 3.7 core), first pass from the prior core;
+#               Beta prior (PRIOR_OUT)
+#   out sigma   spread of the outliers (prior OUT_SIG0)
+# Recording always runs (--learn, called by declutter_loop.sh after each scan); the learned mixture is USED only with
+# DECLUTTER_LEARN_SIGMA=1. File: $PIN_SIGMA_MODEL (default ~/ci_mpc_runs/real/pin_sigma_model.json; the e2e sim sets its own).
+SIGMA_PRIOR = {"track": SIGMA_TRACK, "touch": SIGMA_TOUCH, "stale": SIGMA_STALE}
+PRIOR_OUT = {"track": (0.5, 10.0), "touch": (1.0, 10.0), "stale": (2.0, 6.0)}   # Beta(a, b) pseudo-counts of p_out
+NU0, WINDOW, OUT_MIN, OUT_SIG0 = 4.0, 30, 8.0, 10.0      # pseudo-obs, errors kept, outlier floor [mm], outlier sigma [mm]
+LEARN_SIGMA = os.environ.get("DECLUTTER_LEARN_SIGMA", "0") == "1"
+
+
+def model_path():
+    return os.environ.get("PIN_SIGMA_MODEL") or os.path.expanduser("~/ci_mpc_runs/real/pin_sigma_model.json")
+
+
+def load_model(path=None):
+    try:
+        return json.load(open(path or model_path()))
+    except Exception:                                         # noqa: BLE001
+        return {"situations": {}, "seen": []}
+
+
+def learned_mixture(sit, model=None):
+    """(core sigma [mm], p_out, out sigma [mm]) of a situation; the prior when nothing is observed."""
+    s0 = SIGMA_PRIOR[sit]
+    a0, b0 = PRIOR_OUT[sit]
+    errs = np.asarray(((model or load_model())["situations"].get(sit) or {}).get("errs", []), float)
+    if len(errs) == 0:
+        return s0, a0 / (a0 + b0), OUT_SIG0
+    # two passes: the first outlier cut from the PRIOR (a median of 2 samples is not robust: e2e smoke, 0.7 + 28.3 mm
+    # made the core 7.3 mm), the second from the core estimated on the first pass's inliers
+    core = s0
+    for _ in range(2):
+        cut = max(OUT_MIN, 3.7 * core)
+        inl, out = errs[errs <= cut], errs[errs > cut]
+        sm = float(np.median(inl)) / 1.1774 if len(inl) else s0
+        core = math.sqrt((NU0 * s0 ** 2 + len(inl) * max(0.0, sm ** 2 - SIGMA_SCAN ** 2)) / (NU0 + len(inl)))
+    p_out = (len(out) + a0) / (len(errs) + a0 + b0)
+    s_out = math.sqrt((2 * OUT_SIG0 ** 2 + float((out ** 2).sum()) / 2.0) / (2 + len(out)))
+    return max(SIGMA_SCAN, core), p_out, s_out
+
+
+def situation_sigma(sit):
+    """(sigma_mm, p_out, out_mm) the pushed pin gets; without DECLUTTER_LEARN_SIGMA the fixed constants, no outliers."""
+    return learned_mixture(sit) if LEARN_SIGMA else (SIGMA_PRIOR[sit], 0.0, OUT_SIG0)
+
+
+def learn(tracked_f, scan_f, path=None):
+    """One observation: the pushed pin's tracked end pose (pins_after.json track_obs) vs the scan right after it."""
+    from scipy.optimize import linear_sum_assignment
+    path = path or model_path()
+    m = load_model(path)
+    key = os.path.abspath(tracked_f)
+    tj, sj = json.load(open(tracked_f)), json.load(open(scan_f))
+    ob = tj.get("track_obs")
+    if not ob:
+        return print("pin_update: learn: no track_obs in the tracked list (no push to learn from)", flush=True)
+    if key in m["seen"]:
+        return print("pin_update: learn: this push was already learned", flush=True)
+    T = np.array([p["pose"][:2] for p in tj["pins"]], float)
+    S = np.array([p["pose"][:2] for p in sj["pins"]], float)
+    if len(T) != len(S):
+        return print(f"pin_update: learn: pin counts differ ({len(T)} tracked vs {len(S)} scanned), skipped", flush=True)
+    r, c = linear_sum_assignment(np.linalg.norm(T[:, None] - S[None], axis=2))
+    i = int(ob["pin"])
+    j = int(c[list(r).index(i)])
+    d = 1e3 * float(np.linalg.norm(T[i] - S[j]))
+    sit = ob["situation"]
+    st = m["situations"].setdefault(sit, {"errs": [], "n": 0})
+    st["errs"] = (st["errs"] + [round(d, 2)])[-WINDOW:]
+    st["n"] += 1
+    m["seen"] = (m["seen"] + [key])[-500:]
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    json.dump(m, open(path, "w"), indent=1)
+    core, po, so = learned_mixture(sit, m)
+    print(f"pin_update: learn: {sit} push, tracked vs scan {d:.1f} mm -> {sit}: core sigma {core:.2f} mm "
+          f"(prior {SIGMA_PRIOR[sit]:.1f}), p_out {po:.2f}, n {st['n']}", flush=True)
+
 CONTACT = 0.002                                                       # [m] closer = possible contact
 HALF_LEN = 0.0195
 
@@ -50,35 +135,59 @@ def poly_gap_pt(q, P):
     return float(np.min(np.linalg.norm(P + tt[:, None] * e - q, axis=1)))
 
 
+def pout_of(p):
+    return float(p.get("p_out") or 0.0), float(p.get("out_mm") or OUT_SIG0)
+
+
 def sigma_of(p):
     if p.get("sigma_mm") is not None:
         return float(p["sigma_mm"])
     return max(SIGMA_SCAN, 0.5 * float(p.get("spread_mm") or 0.0))
 
 
-def decision_risk(P, sig_mm, g, step=None, tool_r=0.0031, n=64, seed=0):
-    """Per-pin probability that its graspable flag differs from the nominal one, and the probability that the next
-    step's validity flips, when every pin is drawn within its sigma (x, y ~ N(0, s), yaw ~ N(0, s / half length)).
-    Returns (p_flip per pin [array], p_step)."""
-    import pin_plan as PP
+def _draws(n, m, seed=0):
+    """Common random numbers for the pose samples (same draws for current and fresh-scan sigmas)."""
     rng = np.random.default_rng(seed)
+    return rng.normal(size=(n, m, 3)), rng.random((n, m)), rng.normal(size=(n, m, 2))
+
+
+def _sample(P, s, po, so, k, D):
+    """Sample k: every pin within its mixture (core N(0, s); with prob po an extra N(0, so) jump = the track is elsewhere)."""
+    Z, U, Zo = D
+    Q = []
+    for j, p in enumerate(P):
+        d = np.r_[Z[k, j, :2] * s[j], Z[k, j, 2] * s[j] / HALF_LEN]
+        if U[k, j] < po[j]:
+            d[:2] += Zo[k, j] * so[j]
+        Q.append(p + d)
+    return Q
+
+
+def decision_risk(P, sig_mm, g, step=None, tool_r=0.0031, n=64, seed=0, pout=None):
+    """Per-pin probability that its graspable flag differs from the nominal one, and the probability that the next
+    step's validity flips, when every pin is drawn within its uncertainty (x, y ~ N(0, s), yaw ~ N(0, s / half length),
+    plus with probability p_out a jump N(0, out) = the track is on something else). Returns (p_flip per pin, p_step)."""
+    import pin_plan as PP
     P = [np.asarray(p, float) for p in P]
     f0 = np.array(DC.graspable(P, g))
     v0 = PP.step_valid(P, step, g, tool_r)[0] if step is not None else None
     flips, sflip = np.zeros(len(P)), 0
     s = np.asarray(sig_mm, float) * 1e-3
-    for _ in range(n):
-        Q = [p + np.r_[rng.normal(0, s[k], 2), rng.normal(0, s[k] / HALF_LEN)] for k, p in enumerate(P)]
+    po = np.array([q[0] for q in pout]) if pout else np.zeros(len(P))
+    so = np.array([q[1] for q in pout]) * 1e-3 if pout else np.zeros(len(P))
+    D = _draws(n, len(P), seed)
+    for k in range(n):
+        Q = _sample(P, s, po, so, k, D)
         flips += np.array(DC.graspable(Q, g)) != f0
         if step is not None:
             sflip += PP.step_valid(Q, step, g, tool_r)[0] != v0
     return flips / n, sflip / n
 
 
-def excess_risk(P, sig, g, step=None, tool_r=0.0031, n=64):
-    """What a re-scan could fix: the largest increase (current sigmas vs fresh-scan sigmas) in one pin's flip
-    probability or in the next step's flip probability (same random draws for both)."""
-    pn, sn = decision_risk(P, sig, g, step, tool_r, n)
+def excess_risk(P, sig, g, step=None, tool_r=0.0031, n=64, pout=None):
+    """What a re-scan could fix: the largest increase (current uncertainty vs fresh-scan sigmas, no outliers) in one
+    pin's flip probability or in the next step's flip probability (same random draws for both)."""
+    pn, sn = decision_risk(P, sig, g, step, tool_r, n, pout=pout)
     ps, ss = decision_risk(P, [SIGMA_SCAN] * len(P), g, step, tool_r, n)
     d = pn - ps
     j = int(np.argmax(d)) if len(d) else 0
@@ -93,7 +202,7 @@ def check_done(a):
     P = [np.asarray(p["pose"], float) for p in pj["pins"]]
     sig = [sigma_of(p) for p in pj["pins"]]
     g = DC.Gripper(margin=a.grasp_margin)
-    ex, what = excess_risk(P, sig, g, n=a.n)
+    ex, what = excess_risk(P, sig, g, n=a.n, pout=[pout_of(p) for p in pj["pins"]])
     need = ex > a.max_risk
     print(f"pin_update: all graspable on the tracked list; a scan would change the decision by {ex:.2f} ({what}; "
           f"sigmas {', '.join(f'{v:.1f}' for v in sig)} mm) -> {'CONFIRM with a scan' if need else 'trusted, no scan'}",
@@ -110,11 +219,12 @@ def check_robust(a):
     P = [np.asarray(p["pose"], float) for p in pj["pins"]]
     sig = np.array([sigma_of(p) for p in pj["pins"]]) * 1e-3
     g = DC.Gripper(margin=a.grasp_margin)
-    rng = np.random.default_rng(0)
+    po_ = [pout_of(p) for p in pj["pins"]]
+    po, so = np.array([q[0] for q in po_]), np.array([q[1] for q in po_]) * 1e-3
+    D = _draws(a.n, len(P))
     ok = np.zeros(len(P))
-    for _ in range(a.n):
-        Q = [p + np.r_[rng.normal(0, sig[k], 2), rng.normal(0, sig[k] / HALF_LEN)] for k, p in enumerate(P)]
-        ok += np.array(DC.graspable(Q, g))
+    for k in range(a.n):
+        ok += np.array(DC.graspable(_sample(P, sig, po, so, k, D), g))
     ok /= a.n
     clr = [DC.grasp_clearance(i, P, g)[0] for i in range(len(P))]
     weak = [i for i in range(len(P)) if ok[i] < a.p_done]
@@ -139,7 +249,12 @@ def main():
     ap.add_argument("--n", type=int, default=64)
     ap.add_argument("--check-robust", action="store_true", help="final check: every pin graspable with p >= --p-done")
     ap.add_argument("--p-done", type=float, default=0.9)
+    ap.add_argument("--learn", action="store_true", help="online error model: --pins = the tracked list "
+                    "(pins_after.json), --scan = the scan right after it")
+    ap.add_argument("--scan", default="")
     a = ap.parse_args()
+    if a.learn:
+        return learn(a.pins, a.scan)
     if a.check_robust:
         a.n = max(a.n, 200)
         return check_robust(a)
@@ -185,17 +300,22 @@ def main():
         end = np.array([obj[-1][0], obj[-1][1], yaw[-1]], float)
         P_end = DC.pin_polys(end)
         end_gap = min(DC.poly_dist(A, B) for j, PP_ in polys.items() for A in P_end for B in PP_) if polys else 9.0
-        s_i = SIGMA_TRACK
+        sit = "track"
         if float(age[-1]) > 0.5:
-            s_i = SIGMA_STALE
+            sit = "stale"
             notes.append(f"track stale at the end ({age[-1]:.2f} s)")
         elif end_gap < 0.0005 or ((sm.get("stop") or {}).get("reason") == "neighbour"
                                   or "another pin" in str(sm.get("stop_reason", ""))):
             # outlines touching: the tracker's masks merge the two pins (pinpush_1016 push 4: 9 mm / 39 deg off after a
             # 0.0 mm neighbour stop); a 1.1 mm gap (push 5) tracked fine
-            s_i = SIGMA_TOUCH
+            sit = "touch"
             notes.append(f"pushed pin ends {end_gap * 1e3:.1f} mm from another pin (tracker may merge them)")
-        new[i] = dict(pose=end.tolist(), n_views=0, source="tracked", spread_mm=0.0, sigma_mm=s_i)
+        s_i, po_i, so_i = situation_sigma(sit)
+        track_obs = dict(pin=i, situation=sit, pose=end.tolist())
+        new[i] = dict(pose=end.tolist(), n_views=0, source="tracked", spread_mm=0.0, sigma_mm=round(s_i, 2))
+        if po_i > 0:
+            new[i].update(p_out=round(po_i, 3), out_mm=round(so_i, 2))
+            notes.append(f"learned {sit} model: sigma {s_i:.1f} mm, p_out {po_i:.2f}")
         sig[i] = s_i
         for j, gg in gap.items():
             if gg < CONTACT:
@@ -215,7 +335,7 @@ def main():
             pl = json.load(open(plan_f))
             if len(pl.get("steps", [])) > 1 and len(pl.get("pins", [])) == len(P):
                 step = pl["steps"][1]                          # the step after the one just executed
-        ex, what = excess_risk(P, sig, g, step, a.ee_radius, a.n)
+        ex, what = excess_risk(P, sig, g, step, a.ee_radius, a.n, pout=[pout_of(p) for p in new])
         risk = dict(excess=ex, worst=what, max_risk=a.max_risk, sigma_mm=[round(v, 2) for v in sig],
                     next_step=None if step is None else int(step.get("id", step["pin"])))
         rescan = ex > a.max_risk
@@ -223,6 +343,10 @@ def main():
         print(f"pin_update: {'RESCAN: ' if rescan else 'no rescan needed: '}{msg}", flush=True)
     else:
         print(f"pin_update: RESCAN: {'; '.join(hard)}", flush=True)
+    if not hard and not sm.get("nothing_to_do"):
+        pj = dict(pj, track_obs=track_obs)
+    else:
+        pj = {k: v for k, v in pj.items() if k != "track_obs"}
     out = dict(pj, pins=new, ok=not rescan, rescan=rescan, why=hard + notes, risk=risk, source="tracked",
                from_pins=a.pins, from_push=a.push)
     json.dump(out, open(a.out, "w"), indent=1)

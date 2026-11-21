@@ -19,6 +19,7 @@ done
 D=${OUT:-$HOME/ci_mpc_runs/declutter_e2e/run_$(date +%H%M%S)_s$SEED}
 LOG=$D/logs; mkdir -p "$LOG"
 export DECLUTTER_WORLD=$D/world.json
+export PIN_SIGMA_MODEL=${PIN_SIGMA_MODEL:-$D/pin_sigma_model.json}   # sim learns its own error model, never the robot file
 python3 "$SIM/declutter_e2e.py" init --world "$DECLUTTER_WORLD" --seed "$SEED" ${FROM:+--from-pins "$FROM"} | tee "$LOG/e2e.out"
 TOOL=$(ls -d $HOME/ci_mpc_runs/real/mpc_free/tool_1305/tipcal/tool_tip.yaml 2>/dev/null || echo "")
 PIN_DEFAULTS=()
