@@ -531,7 +531,7 @@ class SamplingC3:
                     g_ = min(g_, float((np.linalg.norm(OC - w_, axis=1) - OR - r_).min()))
                 return g_
             lim = min(cp.neighbour_band, nb_gap(x))
-        qd = bool(getattr(self.pp, "quasi_dynamic", False))
+        qd = bool(getattr(self.fac.pp, "quasi_dynamic", False))   # self.fac: also set in the pool workers (_Evaluator)
         for i in range(N):
             for j in range(res):
                 if qd:     # impedance target = planned pusher path (linear between knots); u = target - current position
