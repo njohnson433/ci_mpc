@@ -85,7 +85,7 @@ def _rect_sd(p, pose):
 
 
 def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, dt=0.001, record=False, start_tip=None,
-            nb_resist=True):
+            nb_resist=True, planner=None):
     """scene: dict(pins=[(x, y, yaw)...], pin=index, target=(x, y, yaw)). Returns a metrics dict."""
     from ci_mpc_planner import declutter as DC
     from ci_mpc_planner.c3plus.c3plus import C3Options
@@ -117,10 +117,13 @@ def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, d
               sample_parts=(0,), z_push=z_push, seed=int(seed) % 100000)
     cp.update(pc.DECLUTTER_CP)
     cp.update(theta)
+    pl = dict(dict(qd=False, admm=8, rho=1.73), **(planner or {}))     # planner model / ADMM (2026-11-21 qd A/B)
     pp = PlannerParams(m_obj=0.0226, inertia=None, mu_ee=0.2, mu_ground=0.46, ee_radius=r_tool)
     pp.n_obstacle = 0
+    pp.quasi_dynamic = bool(pl["qd"])
     geom = ObjectGeometry(make_object("pin", 0.0226), pp.n_ground)
-    ctrl = SamplingC3(geom, pp, C3Options(N=pc.DECLUTTER_N, admm_iter=8, rho_scale=1.73), ControllerParams(**cp))
+    ctrl = SamplingC3(geom, pp, C3Options(N=pc.DECLUTTER_N, admm_iter=int(pl["admm"]), rho_scale=float(pl["rho"])),
+                      ControllerParams(**cp))
     ctrl.set_obstacles([d for o in others_scan for d in obstacle_discs(make_object("pin"), o[0], o[1], o[2], r_min=0.004)])
     ctrl.reset_goal(target[:2], float(target[2]))
     ffa = pc.ForceAdapt(**ffa_kw) if ffa_kw is not None else None

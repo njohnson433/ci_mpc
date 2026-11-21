@@ -176,6 +176,9 @@ class SamplingC3:
         self.c3o = c3o or C3Options()
         if pp.pusher_half_width > 0 and tuple(self.c3o.final_idx) == (0, 1, 2, 3):
             self.c3o.final_idx = tuple(range(8))         # two pusher pairs (pad), 4 cone edges each
+        if getattr(pp, "quasi_dynamic", False):         # u = commanded pusher displacement per step [m], not a force
+            self.c3o.u_xy_max = self.c3o.ee_v_max * pp.dt
+            self.c3o.u_z_max = min(self.c3o.u_z_max, 0.003)
         self.c3 = C3Plus(self.c3o)
         self.fac = LCSFactory(geom, pp)
         fpp = PlannerParams(**{**pp.__dict__, "dt": pp.dt / self.cp.roll_resolution})
@@ -528,9 +531,13 @@ class SamplingC3:
                     g_ = min(g_, float((np.linalg.norm(OC - w_, axis=1) - OR - r_).min()))
                 return g_
             lim = min(cp.neighbour_band, nb_gap(x))
+        qd = bool(getattr(self.pp, "quasi_dynamic", False))
         for i in range(N):
-            for _ in range(res):
-                u = kp * (Xp[i][IPE] - x[IPE]) + kd * (Xp[i][IVE] - x[IVE]) + Up[i]
+            for j in range(res):
+                if qd:     # impedance target = planned pusher path (linear between knots); u = target - current position
+                    u = Xp[i][IPE] + (j + 1) / res * (Xp[i + 1][IPE] - Xp[i][IPE]) - x[IPE]
+                else:
+                    u = kp * (Xp[i][IPE] - x[IPE]) + kd * (Xp[i][IVE] - x[IVE]) + Up[i]
                 lam = solve_lcp(L.F, L.E @ x + L.H @ u + L.c)
                 x = L.A @ x + L.B @ u + L.D @ lam + L.d
             cost += (x - xg) @ Qo @ (x - xg)

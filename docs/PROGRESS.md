@@ -5,6 +5,24 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-21 ~15:00 closed-loop A/B on all 30 logged push starts: quasi-dynamic does NOT beat the current stack (src-f1)
+- scripts/rl/qd_ab.py: every logged robot push (1216/1257/1335/1549) as a full C3+ episode in push_env (impedance +
+  1.4 N arm stiction + pin sliding + neighbour resistance + tracker noise / latency + 0.2 s solve latency + random 5 mm
+  tool offset), 2 seeds, common random numbers; controller._rollout_cost tracks the planned pusher path when
+  quasi_dynamic (u = target - position); robot stack = ADMM 8 (1549 args), not 3 as I had said.
+- 10 / 60 episodes trivial (every setting graspable < 1.5 s). On the 50 that need pushing:
+    dyn8 (current) 56 % success, progress median 5.2 mm, neighbour stop 22 %
+    dyn8 + force adapt 54 %, 4.8 mm, 22 %       dyn3 46 %, 0.9 mm, 32 %
+    qd3 36 %, 0.4 mm (mean -4.3), 42 %           qd8 58 %, 5.0 mm, 20 %   (qd8 vs dyn8 paired: 5 wins / 4 losses = tie)
+- Correction of the offline story: the 'true rollout' (13:30 / 14:30 entries) fed the plan's FORCES through the model,
+  but the runner executes the plan's PUSHER POSITIONS with impedance; a dynamic plan with fake pin motion still moves
+  its tip forward, and tracking that path pushes the pin. So "dynamic plans move the pin 0 mm" does not hold for
+  execution, and qd3 (best offline) is the worst closed loop (more neighbour stops, pushes off-direction).
+- The env also shows no force-adaptation gain (Isaac: ffa clearly better; robot 1549: static 54 % vs 64-71 %): the
+  plant does not reproduce the robot's stall (dyn8 static 32 % vs robot 64-71 %), so it cannot judge force-scale
+  fixes. Arbiter for both = Isaac (real controller + identified joint friction, reproduced the stall).
+- Kept opt-in (default off): PlannerParams.quasi_dynamic, the matching rollout branch, push_env planner=.
+
 ### 2026-11-21 ~14:30 warm start locks the contact mode (user's math, confirmed); cold ADMM 3 on the quasi-dynamic model pushes (src-f1)
 - Why (user): per contact the complementarity set is {lam=0, eta>=0} U {eta=0, lam>=0}; the branches meet only at (0,0).
   Cold start delta = w = 0 sits on that intersection -> the first QP is a mode-free relaxation and the projection picks
