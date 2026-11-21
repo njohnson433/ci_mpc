@@ -5,6 +5,14 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-21 ~15:30 replay calibration metric fixed: pooled time-weighted stall share, run-stratified split (src-f1)
+- scripts/rl/replay_calib.py: static share = sum(static time) / sum(near-pin time) per ff setting (the per-push median
+  swung 0 % vs 64 % on the robot side alone because short pushes count as 0 %); fit / held-out = every 3rd push within
+  each run. Robot side: all 60 % ff-off (18 pushes, 341 s near) / 49 % ff-on (12 pushes, 72 s); fit 57 / 23 %,
+  held-out 70 / 65 %. ff-on has too little near-pin time: fit vs held-out differ by 42 points (> the 10-point
+  threshold) -> ff-on judged against the pooled 49 % with a bootstrap CI, not held-out pass / fail; a tight ff-on check
+  needs more robot runs. Env grid NOT run yet (32 cores; waits for the Isaac qd1 A/B).
+
 ### 2026-11-21 ~15:00 closed-loop A/B on all 30 logged push starts: quasi-dynamic does NOT beat the current stack (src-f1)
 - scripts/rl/qd_ab.py: every logged robot push (1216/1257/1335/1549) as a full C3+ episode in push_env (impedance +
   1.4 N arm stiction + pin sliding + neighbour resistance + tracker noise / latency + 0.2 s solve latency + random 5 mm

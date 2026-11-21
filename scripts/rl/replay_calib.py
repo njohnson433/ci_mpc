@@ -8,9 +8,13 @@ with the 3 N ceiling it had in pinpush_1549, else off), for the robot's own dura
     progress toward the target [mm], graspable / at-goal stop.
 A grid over the actuator / perception parameters (arm stiction f_s, tool-offset radius, C3+ solve latency) is scored
 against ACCEPTANCE THRESHOLDS fixed before running:
-    |median static share env - robot| <= 10 points (ff off and ff on separately)
+    |POOLED static share env - robot| <= 10 points (ff off and ff on separately)
     |median progress env - robot| <= 5 mm, |graspable-stop rate env - robot| <= 15 points
-Held-out check: the best config is re-run on the pushes NOT used for scoring (every 3rd push).
+Static share is POOLED and time-weighted (sum of static time / sum of near-pin time over all pushes), as the run-level
+robot analysis: a per-push median was dominated by short pushes (< 1.5 s history -> 0 %) and swung 0 % (fit) vs
+64 % (held-out) on the robot side alone (2026-11-21 smoke).
+Held-out check: the best config is re-run on the pushes NOT used for scoring (every 3rd push WITHIN each run, so every
+run and both ff settings appear in fit and held-out).
 
     replay_calib.py --workers 32 [--runs 1216,1257,1335,1549] [--quick]
 """
@@ -72,7 +76,8 @@ def robot_push(d):
     ffa = s["args"].get("ff_adapt") == "on"
     return dict(src=d.replace(RUNS_DIR + "/", ""), scene=dict(pins=others + [pin0], pin=len(others), target=target),
                 start_tip=start_tip, ffa=ffa, t=float(min(t[-1], 60.0)),
-                robot=dict(static=static / near if near > 1.0 else None, progress_mm=float(prog),
+                robot=dict(static=static / near if near > 1.0 else None, static_t=float(static), near_t=float(near),
+                           progress_mm=float(prog),
                            succ=stop in ("graspable", "at_goal"), stop=stop))
 
 
@@ -101,6 +106,8 @@ def run_config(pushes, cfg, seeds, workers):
         end = np.array(r["rec"][-1][1][:2]) if r.get("rec") else p0
         prog = 1e3 * (np.linalg.norm(p0 - tg) - np.linalg.norm(end - tg))
         per.setdefault(pi, []).append(dict(static=r["near_static_share"] if r.get("near_t", 0) > 1.0 else None,
+                                           near_t=float(r.get("near_t", 0.0)),
+                                           static_t=float(r.get("near_static_share", 0.0) * r.get("near_t", 0.0)),
                                            progress_mm=prog, succ=bool(r["success"]), stop=r["stop"]))
     return per
 
@@ -109,10 +116,11 @@ def score(pushes, per):
     out = {}
     for mode in (False, True):
         idx = [i for i, P in enumerate(pushes) if P["ffa"] == mode and i in per]
-        rs = [pushes[i]["robot"]["static"] for i in idx if pushes[i]["robot"]["static"] is not None]
-        es = [np.mean([e["static"] for e in per[i] if e["static"] is not None]) for i in idx
-              if any(e["static"] is not None for e in per[i])]
-        out[f"static_{'on' if mode else 'off'}"] = (float(np.median(es)) if es else float("nan"), float(np.median(rs)) if rs else float("nan"))
+        # pooled, time-weighted; env seeds averaged per push so each push weighs as on the robot
+        r_st = sum(pushes[i]["robot"]["static_t"] for i in idx); r_nt = sum(pushes[i]["robot"]["near_t"] for i in idx)
+        e_st = sum(np.mean([e["static_t"] for e in per[i]]) for i in idx)
+        e_nt = sum(np.mean([e["near_t"] for e in per[i]]) for i in idx)
+        out[f"static_{'on' if mode else 'off'}"] = (e_st / e_nt if e_nt > 0 else float("nan"), r_st / r_nt if r_nt > 0 else float("nan"))
     idx = [i for i in range(len(pushes)) if i in per]
     out["progress_mm"] = (float(np.median([np.mean([e["progress_mm"] for e in per[i]]) for i in idx])),
                           float(np.median([pushes[i]["robot"]["progress_mm"] for i in idx])))
@@ -135,15 +143,17 @@ def main():
     ap.add_argument("--quick", action="store_true", help="3-config smoke instead of the full grid")
     ap.add_argument("--out", default=os.path.expanduser("~/ci_mpc_runs/rl/replay_calib.json"))
     a = ap.parse_args()
-    pushes = []
+    pushes, fit, held = [], [], []
     for rid in a.runs.split(","):
+        run = []
         for d in sorted([d for d in glob.glob(f"{RUNS_DIR}/pinpush_{rid}/push_*") if re.search(r"push_\d+$", d)],
                         key=lambda p: int(p.rsplit("_", 1)[1])):
             P = robot_push(d)
             if P:
-                pushes.append(P)
-    fit = [P for i, P in enumerate(pushes) if i % 3 != 2]
-    held = [P for i, P in enumerate(pushes) if i % 3 == 2]
+                run.append(P)
+        pushes += run
+        fit += [P for i, P in enumerate(run) if i % 3 != 2]          # stratified by run
+        held += [P for i, P in enumerate(run) if i % 3 == 2]
     print(f"replay_calib: {len(pushes)} pushes ({sum(P['ffa'] for P in pushes)} with ff-adapt); fit {len(fit)}, held out {len(held)}", flush=True)
     grid = ([dict(f_s=1.4, tool=0.007, plan_lat=0.2), dict(f_s=1.0, tool=0.005, plan_lat=0.2), dict(f_s=1.8, tool=0.005, plan_lat=0.1)]
             if a.quick else [dict(f_s=f, tool=tl, plan_lat=pl) for f, tl, pl in itertools.product((1.0, 1.4, 1.8), (0.003, 0.005, 0.007), (0.1, 0.2))])
