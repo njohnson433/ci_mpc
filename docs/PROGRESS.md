@@ -5,6 +5,23 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-21 ~14:30 warm start locks the contact mode (user's math, confirmed); cold ADMM 3 on the quasi-dynamic model pushes (src-f1)
+- Why (user): per contact the complementarity set is {lam=0, eta>=0} U {eta=0, lam>=0}; the branches meet only at (0,0).
+  Cold start delta = w = 0 sits on that intersection -> the first QP is a mode-free relaxation and the projection picks
+  the mode from the cost. A warm start puts delta on one branch (w carrying its dual) and G grows x rho_scale per round,
+  so z + w never crosses the switching line eta sqrt(u_eta) = lam sqrt(u_lam): the mode is kept.
+- Measured (scripts/sim/multi_pin/qd_sticky.py, quasi-dynamic, single pin): push-seeded contact share = 1.0 in EVERY
+  round for goal ahead, behind AND sideways; cold leaves contact when the goal is behind (0.83 -> 0.33 -> 0).
+  => no seeding, not even as a candidate. Cold start stays (= DAIRLab).
+- Cold start on the quasi-dynamic model with Push Anything's early termination: ADMM 3, rho 1.73: plan +20.2 / TRUE
+  +16.1 mm, true cost 5775 (best of all runs, better than the 3 cm/s seed push 6995). More rounds drift to no contact
+  (ADMM 8: true +1.5 mm, 10912; ADMM 32: 0 mm) -> early termination is load-bearing. Dynamic model, cold, ADMM 3 / 8,
+  rho 3 / 1.73: TRUE pin 0.0 mm in all (plans +5..+24.5 mm are fake) -> the model change is needed.
+- Not fixed: pin + neighbour in ONE LCS (Push Anything multi-object), quasi-dynamic, cold ADMM 3: plan neighbour 11-21 mm
+  phantom, true pin +0..+2.5 mm. The pin stack keeps single-object C3+ (neighbours via the high-level plan).
+- Next: quasi-dynamic + cold ADMM 3 single-object on many push starts (logged robot pushes) vs the dynamic model,
+  true-rollout progress; then SamplingC3 integration behind an option; e2e / Isaac.
+
 ### 2026-11-21 ~14:00 literature + code check: cold-start ADMM in C3 / C3+ (user: don't hallucinate) (src-f1)
 - DAIRLab C3::Solve (~/ext/c3 core/c3.cc 312-317) starts delta = 0, w = 0 on EVERY solve (our port too: controller.py
   never passes warm). Their warm_start flag (c3_options.h, default true; Push Anything yaml: false) only seeds the OSQP
