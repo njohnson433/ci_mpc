@@ -78,6 +78,17 @@ class PlannerParams:
     # the pusher-pin contact whenever the neighbour was nearer -> the multi-object C3 could not push, e2e sweep)
     ee_contacts: str = "nearest"
     mu_oo: float = 0.0               # object-object friction (0 = mu_ground); DAIRLab Push Anything multi-object: 0.3
+    # QUASI-DYNAMIC model (src-f1, 2026-11-21; Pang, Suh, Yang, Tedrake, T-RO 2023 "Global planning for contact-rich
+    # manipulation via local smoothing of quasi-dynamic contact models", eq. 2). The dynamic model above makes a 22 g pin
+    # a step function of force (stuck below mu m g, runaway above: 0.12 N -> 18 cm in 0.9 s), so converged C3+ plans no
+    # push (2026-11-21 scale_pair_test). Here no velocity is carried between steps:
+    #   pusher (impedance-controlled, as the real Cartesian impedance controller):  K (dt v_e - u) = J_e^T lam
+    #       -> u = COMMANDED pusher displacement per step [m] (not a force), contact force = stiffness x lag
+    #   objects:  (eps / dt) M v = f_g + J^T lam  (force balance; eps / dt M = regularizing damping, no inertia carried)
+    # Positions update as before (p+ = p + dt v+). The velocity entries of x hold v+ of the last step only.
+    quasi_dynamic: bool = False
+    qd_k_ee: float = 1000.0          # pusher stiffness in the plan [N/m] (horizontal and vertical)
+    qd_eps: float = 1.0              # object regularization: damping eps M / dt [kg/s] per body
     # residual friction of the real ARM at the pusher (2026-11-20): the FR3 keeps ~0.74-0.9 N breakaway at the tip with
     # the controller's friction compensation on (push_ci_mpc F_s), while the plan's pusher is an ideal 57 g point mass ->
     # C3+ planned |f_xy| ~0.02 N on pins and the arm never broke away. > 0: Coulomb friction on the pusher's horizontal
@@ -488,6 +499,12 @@ class LCSFactory:
             pos_idx += list(range(sq.start, sq.stop)) + list(range(sp_.start, sp_.stop))
         Minv = np.linalg.inv(Ms)
         Tv_inv = np.linalg.inv(Tv)
+        qd = bool(getattr(pp, "quasi_dynamic", False))
+        if qd:   # mobility instead of dt M^-1: pusher 1 / (dt K), objects dt / eps M^-1; pusher gravity held by the controller
+            W = (dt / pp.qd_eps) * Minv
+            W[0:3, 0:3] = np.eye(3) / (dt * pp.qd_k_ee)
+            Minv = W / dt                                  # so that dt * Minv below is the mobility W
+            fg[0:3] = 0.0
         Bu = np.zeros((nv, 3))
         Bu[0:3] = np.eye(3)
         if pp.ee_friction > 0:
@@ -529,6 +546,8 @@ class LCSFactory:
         Jn_s = Jn @ Tv
         Mi_s = Tv_inv @ Minv
         Vu = dt * Mi_s @ Bu
+        if qd:                                             # v_e = u / dt (+ compliance term in Vl): u = displacement
+            Vu = Tv_inv @ np.vstack([np.eye(3) / dt, np.zeros((nv - 3, 3))])
         Vl = dt * Mi_s @ Jrows.T
         Vc = dt * Mi_s @ fg
         A = np.zeros((nx, nx))
@@ -536,7 +555,7 @@ class LCSFactory:
         D = np.zeros((nx, nl))
         d = np.zeros(nx)
         vi = np.array(vel_idx)
-        A[np.ix_(vi, vi)] = np.eye(nv)
+        A[np.ix_(vi, vi)] = 0.0 if qd else np.eye(nv)     # quasi-dynamic: no velocity carried
         B[vi] = Vu
         D[vi] = Vl
         d[vi] = Vc
@@ -544,7 +563,8 @@ class LCSFactory:
         lin = [(IPE, slice(0, 3))] + [(body_slices(b)[1], slice(3 + 6 * b + 3, 3 + 6 * b + 6)) for b in range(nb)]
         for rows, vsl in lin:
             A[rows, rows] += np.eye(3)
-            A[rows, vi] += dt * np.eye(nv)[vsl]
+            if not qd:
+                A[rows, vi] += dt * np.eye(nv)[vsl]
             B[rows] += dt * Vu[vsl]
             D[rows] += dt * Vl[vsl]
             d[rows] += dt * Vc[vsl]
@@ -552,7 +572,8 @@ class LCSFactory:
             sq = body_slices(b)[0]
             wsl = slice(3 + 6 * b, 3 + 6 * b + 3)
             A[sq, sq] += np.eye(4)
-            A[sq, vi] += dt / 2 * Xq[b] @ np.eye(nv)[wsl]
+            if not qd:
+                A[sq, vi] += dt / 2 * Xq[b] @ np.eye(nv)[wsl]
             B[sq] += dt / 2 * Xq[b] @ Vu[wsl]
             D[sq] += dt / 2 * Xq[b] @ Vl[wsl]
             d[sq] += dt / 2 * Xq[b] @ Vc[wsl]
@@ -567,7 +588,7 @@ class LCSFactory:
         Jpos = np.repeat(Jn_s, 4, axis=0) @ Npos
         E = np.zeros((nl, nx))
         E[:, pi] = Jpos / dt
-        E[:, vi] = J
+        E[:, vi] = 0.0 if qd else J
         F = J @ Vl
         H = J @ Vu
         c = np.repeat(phi, 4) / dt - Jpos @ x0[pi] / dt + J @ Vc

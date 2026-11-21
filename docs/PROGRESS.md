@@ -5,6 +5,26 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-21 ~13:30 quasi-dynamic C3+ model: physics right, plans honest, neighbour phantom gone; needs a mode seed (src-f1)
+- lcs.py PlannerParams.quasi_dynamic (default off; Pang et al. T-RO 2023 eq. 2): pusher impedance K (dt v - u) = J^T lam,
+  u = commanded displacement per step; objects (eps/dt) M v = f_g + J^T lam, no velocity carried. Offline only.
+- Physics (qd_physics.py, re-linearized exact LCP): no motion before contact, pin follows the pusher (3 cm/s: pin 17.9 mm
+  over 0.9 s, off-centre push -> sideways + 54 deg rotation), tip force 0.08 N ~ mu m g, table normal 0.222 N = m g,
+  no penetration / runaway; insensitive to K 300-3000, eps 0.1-10.
+- C3+ cold start on it (qd_plan.py): converged (viol 3.6e-6, ADMM 32) plan still commands ~0.5 mm, pin 0; R x1e2..1e6
+  no effect. True cost (qd_warm.py): constant 3 cm/s push 6995 vs C3+ plan 11705 -> ADMM is in a LOCAL minimum
+  (no-contact mode), the cost wants the push.
+- Push-seeded warm start (delta from the exact rollout of the 3 cm/s push): single pin plan +16.5 / true +14.8 mm (ADMM 8),
+  +10.8 / +10.6 (ADMM 32), true cost 7650 / 9264; pin + neighbour +19.6 / +15.6 and +18.2 / +15.7 mm, neighbour 0.0 mm
+  in plan AND rollout, QP ok at 32 rounds (cold: QP fails). Dynamic model with the same seed: the best constant force
+  already costs 118960 (runaway), plans dishonest (93.7 planned vs 7.5 true), QP fails at 32.
+- => Root = TWO things: (1) dynamic model has no good push for a 22 g pin -> quasi-dynamic fixes it (honest plans, no
+  phantom neighbour); (2) C3+'s ADMM is local and cold-starts in no-contact -> needs a contact-mode seed (MPC warm start
+  from the previous plan + a push primitive toward the goal for the first solve). ADMM still drifts from the seed
+  (seed 6995 better than every result) -> also score the seed itself among the candidates.
+- Next: SamplingC3 integration behind options (model + seed + displacement-scaled bounds), runner sends planned pusher
+  positions, then e2e / Isaac A/B vs the current stack.
+
 ### 2026-11-21 ~12:30 per-contact LCS scaling does NOT fix C3+ on light pins; root = dynamic model of a 22 g body (src-f1)
 - Hypothesis (user: tackle the root, not patches): C3+'s light-pin failure (single pin: ~0.02 N plans; + neighbour:
   unconverged, phantom motion; identical in DAIRLab pyc3, 11-19) is conditioning from ONE scalar LCS scale
