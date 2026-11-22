@@ -5,6 +5,18 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-22 ~22:00 Isaac calibration round 1: near pass, stall-off 14 points high; refinement running (src-f1)
+- isaac_calib --fs-only (m_ee 1.5), env/Isaac on fit scenes 0-7 (98 pushes):
+  f_s 0.8: stall off 75/71, reached off 90/55, stall on 43/50, reached on 98/82, ff gain +8/+27 (fail)
+  f_s 1.4: stall off 85/71, reached off 69/55, progress 24/25, stall on 50/50, reached on 94/82, gain +24/+27 -> fails
+           ONLY stall-off (14 > 10 points); held-out (scenes 8-10): stall off 82/57 (Isaac 8 pushes), reached off
+           50/62, stall on 48/46, reached on 93/93, gain +43/+31
+  f_s 2.0: stall off 92/71, reached off 10/55 (fail)
+- f_s trades stall-off against reached-off; Isaac's own fit vs held-out stall-off differ by 14 points (71 vs 57 %),
+  the held-out ff-off check rests on 8 pushes. CMA not started (pre-set rule).
+- Refinement chain running (chain_calib_cma_r2.sh): f_s 1.2 / 1.6 at m_ee 1.5, f_s 1.4 at m_ee 3.0; CMA-ES starts only
+  on a strict pass. Log ~/ci_mpc_runs/rl/chain_r2.out.
+
 ### 2026-11-22 ~20:30 RL env plant fixed (LCS pin contact + tracked tip height); calibration -> CMA-ES chain running (src-f1)
 - User chose: fix the env plant before RL. Two changes in scripts/rl/push_env.py:
   1. plant="lcs" (default): pin-tip-table contact by the validated quasi-dynamic LCS (exact LCP, rebuilt every 10 ms;
