@@ -85,7 +85,7 @@ def _rect_sd(p, pose):
 
 
 def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, dt=0.001, record=False, start_tip=None,
-            nb_resist=True, planner=None, stop_rules=True, clutter_aware=True):
+            nb_resist=True, planner=None, stop_rules=True, clutter_aware=True, plant="lcs", contact_dt=0.01):
     """scene: dict(pins=[(x, y, yaw)...], pin=index, target=(x, y, yaw)). Returns a metrics dict."""
     from ci_mpc_planner import declutter as DC
     from ci_mpc_planner.c3plus.c3plus import C3Options
@@ -130,6 +130,22 @@ def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, d
     ffa = pc.ForceAdapt(**ffa_kw) if ffa_kw is not None else None
     h = geom.h
     qs = QSPin(r=r_tool)
+    # PLANT (2026-11-22): "lcs" = pin-tip-table contact by the validated quasi-dynamic LCS (exact LCP, rebuilt every
+    # contact_dt around the current state: pin rigid body on 3 support points, Coulomb table friction mu_g m g, tip
+    # friction mu_ee, off-centre pushes rotate; the arm's tip motion over the step is the commanded pusher displacement,
+    # the contact force is the arm's reaction for the next step). "qs" = the former kinematic QSPin + penalty contact,
+    # which let pins slide / rotate off far too freely vs Isaac (isaac_calib smoke: env reached 0-6 % vs 56-84 %).
+    if plant == "lcs":
+        from ci_mpc_planner.c3plus.lcs import LCSFactory, yaw_of
+        from ci_mpc_planner.c3plus.c3plus import solve_lcp
+        ppp = PlannerParams(m_obj=r["m_pin"], inertia=None, mu_ee=0.2, mu_ground=r["mu_g"], ee_radius=r_tool, dt=contact_dt)
+        ppp.n_obstacle = 0
+        ppp.quasi_dynamic, ppp.qd_k_ee, ppp.qd_eps = True, 1000.0, 1.0
+        pgeom = ObjectGeometry(make_object("pin", r["m_pin"]), ppp.n_ground)
+        pfac = LCSFactory(pgeom, ppp)
+        n_c = max(1, int(round(contact_dt / dt)))
+        p_c = None                                    # tip position at the last contact step
+        F_c = np.zeros(2)
 
     # ---- pusher state (planar; z held at z_push = flat push), start 4 cm behind the pin along the push, at push height
     d_ = target[:2] - W[k][:2]
@@ -140,6 +156,11 @@ def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, d
     v = np.zeros(2)
     sp = start.copy()
     vmax = 0.10
+    # tip height (2026-11-22): a real state, tracking the set-point z at the runner's --max-speed-z 0.05 m/s. Formerly
+    # reset to z_push at every replan -> each repositioning plan restarted its lift phase and the tip never moved
+    # sideways (C3+ parked in repos mode; isaac_calib debug PDGc8d1p64/s4 push 0)
+    pz = float(start_tip[2]) if (start_tip is not None and len(start_tip) > 2) else z_push
+    vz_max, z_touch = 0.05, 0.012                     # tip centre below z_touch can touch the pin (pin top ~10 mm + r_tool)
     F_res0 = r["mu_g"] * r["m_pin"] * G
     n_touch = 0                                       # neighbours the pushed pin drove in the last shove (chains incl.)
     hist, trk, next_track, next_plan, cmd, t = [], None, 0.0, 0.0, None, 0.0
@@ -170,7 +191,7 @@ def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, d
                 stop, success = dict(reason=st_, gap_mm=float(1e3 * gap_), t=float(t)), st_ == "graspable"
                 break
             x = np.zeros(NX)
-            x[IPE] = np.r_[sp if cmd is None else p - tool_off, z_push]
+            x[IPE] = np.r_[sp if cmd is None else p - tool_off, pz]
             x[IVE] = np.r_[v, 0.0]
             x[IQ] = quat_yaw(trk[2])
             x[IPO] = [trk[0], trk[1], h]
@@ -202,6 +223,7 @@ def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, d
                 step *= vmax * dt / n_
             sp = sp + step
             v_sp = step / dt
+            pz += float(np.clip(pd[2] - pz, -vz_max * dt, vz_max * dt))
             if ffa is not None and trk is not None:
                 act_ = cmd.mode == "c3"
                 if cmd.mode == "repos":
@@ -213,11 +235,37 @@ def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, d
                     nf = float(np.linalg.norm(F_ff))
                     if nf > ffa.kmax:
                         F_ff *= ffa.kmax / nf
-        # contact force on the tip (pin footprint penalty) and pin motion
+        # contact force on the tip and pin motion
         sd, nrm = _rect_sd(p, W[k])
         pen = r_tool - sd
-        F_c = np.zeros(2)
-        if pen > 0:
+        if plant == "lcs":
+            step_i = int(round(t / dt))
+            if p_c is None:
+                p_c = p.copy()
+            if step_i % n_c == 0:
+                F_c = np.zeros(2)
+                if pz < z_touch and (sd - r_tool < 0.01 or float(np.linalg.norm(p - p_c)) > 0.01):   # contact possible
+                    ppp.mu_ground = r["mu_g"] * (1 + (n_touch if nb_resist else 0))   # neighbours add their friction
+                    xq = np.zeros(NX)
+                    xq[IPE] = [p_c[0], p_c[1], z_push]
+                    xq[IQ] = quat_yaw(W[k][2])
+                    xq[IPO] = [W[k][0], W[k][1], pgeom.h]
+                    Lq = pfac.build(xq)
+                    uq = np.r_[p - p_c, 0.0]
+                    lam = solve_lcp(Lq.F, Lq.E @ xq + Lq.H @ uq + Lq.c)
+                    xn = Lq.A @ xq + Lq.B @ uq + Lq.D @ lam + Lq.d
+                    lam_ee = lam[:4]
+                    if lam_ee.sum() > 1e-9:            # tip in contact: pin moves, tip held where the contact allows
+                        W[k] = np.array([xn[IPO][0], xn[IPO][1], yaw_of(xn[IQ] / np.linalg.norm(xn[IQ]))])
+                        p = xn[IPE][:2].copy()
+                        n0, tq = Lq.normals[0], np.cross(Lq.normals[0], [0, 0, 1.0])
+                        tq = tq / max(np.linalg.norm(tq), 1e-9)
+                        f3 = sum(lam_ee[j] * (n0 + 0.2 * dv) for j, dv in enumerate([tq, -tq, np.cross(n0, tq), -np.cross(n0, tq)]))
+                        F_c = -f3[:2]                  # reaction on the tip (normal points tip -> pin)
+                        m["contact_t"] += contact_dt
+                        m["peak_fc"] = max(m["peak_fc"], float(np.linalg.norm(F_c)))
+                p_c = p.copy()
+        elif pen > 0 and pz < z_touch:
             m["contact_t"] += dt
             fc = r["k_c"] * pen
             # neighbour resistance: pushing the pin into neighbours (and their neighbours) must also overcome THEIR
@@ -229,6 +277,8 @@ def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, d
                 fc = F_res
             F_c = fc * nrm
             m["peak_fc"] = max(m["peak_fc"], fc)
+        else:
+            F_c = np.zeros(2)
         # pusher dynamics with arm stiction
         F_drive = r["k_imp"] * ((sp + tool_off) - p) + r["d_imp"] * (v_sp - v) + F_ff + F_c
         sv = float(np.linalg.norm(v))
@@ -248,7 +298,7 @@ def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, d
             if moved:
                 m["nb_contacts"] += 1
         # metrics: near-pin static share (tip within 6 mm of the pin outline, pin < 3 mm net in 3 s)
-        if cmd is not None and cmd.mode == "c3" and sd - r_tool < 0.006:
+        if cmd is not None and cmd.mode == "c3" and sd - r_tool < 0.006 and pz < 0.02:
             m["near_t"] += dt
             win.append((t, W[k][:2].copy()))
             while win and t - win[0][0] > 3.0:
@@ -258,7 +308,8 @@ def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, d
         nf = float(np.linalg.norm(F_ff))
         m["ff_max"], m["ff_sum"] = max(m["ff_max"], nf), m["ff_sum"] + nf * dt
         if record and int(round(t / dt)) % 20 == 0:
-            rec.append((t, W[k].copy(), p.copy(), sp.copy(), F_ff.copy(), float(np.linalg.norm(F_c))))
+            rec.append((t, W[k].copy(), p.copy(), sp.copy(), F_ff.copy(), float(np.linalg.norm(F_c)),
+                        cmd.mode if cmd is not None else None, (cmd.info.get("reason") if cmd is not None else None)))
         t += dt
     land_err = float(np.linalg.norm(W[k][:2] - target[:2]))
     out = dict(success=bool(success), stop=(stop or {}).get("reason", "timeout"), t=float(t), land_err_mm=1e3 * land_err,

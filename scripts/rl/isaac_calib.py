@@ -83,7 +83,7 @@ def isaac_pushes():
                 tg = np.array(pu["target"][:2]); p0 = np.array(pins[pu["pin"]][:2])
                 out.append(dict(cfg=cfg, ffa=ffa, scene=scene_id, src=f"{cfg}/s{scene_id}/push{gi}",
                                 env_scene=dict(pins=pins, pin=int(pu["pin"]), target=list(map(float, pu["target"]))),
-                                start_tip=z["ee"][c3[0], :2].tolist(),
+                                start_tip=z["ee"][idx[0]].tolist(),     # tip (x, y, z) at the push start
                                 isaac=dict(near_t=near, static_t=static, reached=bool(pu["success"]),
                                            progress_mm=float(1e3 * (np.linalg.norm(p0 - tg) - np.linalg.norm(o[-1, :2] - tg))),
                                            t=float(pu["time"]))))
@@ -140,6 +140,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--workers", type=int, default=32)
     ap.add_argument("--quick", action="store_true")
+    ap.add_argument("--fs-only", action="store_true", help="grid over arm stiction only (m_ee 1.5 kg)")
     ap.add_argument("--out", default=os.path.expanduser("~/ci_mpc_runs/rl/isaac_calib.json"))
     a = ap.parse_args()
     pushes = isaac_pushes()
@@ -148,7 +149,7 @@ def main():
     print(f"isaac_calib: {len(pushes)} Isaac pushes ({sum(P['ffa'] for P in pushes)} ff-on); fit {len(fit)} (scenes 0-7), "
           f"held out {len(held)} (8-10)", flush=True)
     grid = ([dict(f_s=1.4, m_ee=1.5)] if a.quick else
-            [dict(f_s=f, m_ee=m) for f, m in itertools.product((0.8, 1.4, 2.0), (1.5, 3.0))])
+            [dict(f_s=f, m_ee=m) for f, m in itertools.product((0.8, 1.4, 2.0), (1.5,) if a.fs_only else (1.5, 3.0))])
     results = []
     for cfg in grid:
         t0 = time.time()

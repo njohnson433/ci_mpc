@@ -145,8 +145,15 @@ def main():
     ap.add_argument("--no-rand", action="store_true")
     ap.add_argument("--scans", default=os.path.expanduser("~/ci_mpc_runs/real/mpc_free/pinpush_1*/scan_1/pinsee/pins.json"))
     ap.add_argument("--held-out", default="1549,1335", help="scan run ids kept out of training (evaluation only)")
+    ap.add_argument("--calib", default="", help="isaac_calib.py json: centre the plant randomization on its best config")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
+    if a.calib:      # rand dicts are built here (parent) and passed whole to the workers, so updating them here suffices
+        best = json.load(open(a.calib))["best"]["cfg"]
+        E.DEFAULT_RAND.update(best)
+        if "f_s" in best:
+            E.RAND_RANGES["f_s"] = (max(0.2, best["f_s"] - 0.4), best["f_s"] + 0.4)
+        print(f"cma_theta: plant centred on the Isaac calibration {best}", flush=True)
     held = {f"pinpush_{h}" for h in a.held_out.split(",") if h}
     scans = sorted(glob.glob(a.scans))
     train_paths = [p for p in scans if not any(h in p for h in held)]
@@ -165,7 +172,7 @@ def main():
     while es.gen < a.gens:
         g_rng = np.random.default_rng(1000 + es.gen)
         idx = g_rng.choice(len(pool_scenes), a.scenes, replace=len(pool_scenes) < a.scenes)
-        rands = [None if a.no_rand else E.sample_rand(g_rng) for _ in idx]
+        rands = [dict(E.DEFAULT_RAND) if a.no_rand else E.sample_rand(g_rng) for _ in idx]
         seeds = [int(g_rng.integers(1 << 30)) for _ in idx]
         X = es.ask()
         cands = [x0] + list(X)                       # candidate 0 = the default theta (reference)
