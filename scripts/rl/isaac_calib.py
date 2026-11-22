@@ -141,6 +141,8 @@ def main():
     ap.add_argument("--workers", type=int, default=32)
     ap.add_argument("--quick", action="store_true")
     ap.add_argument("--fs-only", action="store_true", help="grid over arm stiction only (m_ee 1.5 kg)")
+    ap.add_argument("--grid", default="", help='JSON list of configs, e.g. [{"f_s": 1.2, "m_ee": 1.5}]')
+    ap.add_argument("--prev", default="", help="earlier isaac_calib json whose grid results are merged before picking the best")
     ap.add_argument("--out", default=os.path.expanduser("~/ci_mpc_runs/rl/isaac_calib.json"))
     a = ap.parse_args()
     pushes = isaac_pushes()
@@ -150,7 +152,9 @@ def main():
           f"held out {len(held)} (8-10)", flush=True)
     grid = ([dict(f_s=1.4, m_ee=1.5)] if a.quick else
             [dict(f_s=f, m_ee=m) for f, m in itertools.product((0.8, 1.4, 2.0), (1.5,) if a.fs_only else (1.5, 3.0))])
-    results = []
+    if a.grid:
+        grid = json.loads(a.grid)
+    results = json.load(open(a.prev))["grid"] if a.prev else []
     for cfg in grid:
         t0 = time.time()
         sc, ok, loss = score(fit, run_config(fit, cfg, a.workers))
