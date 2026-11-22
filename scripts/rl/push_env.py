@@ -85,7 +85,7 @@ def _rect_sd(p, pose):
 
 
 def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, dt=0.001, record=False, start_tip=None,
-            nb_resist=True, planner=None):
+            nb_resist=True, planner=None, stop_rules=True, clutter_aware=True):
     """scene: dict(pins=[(x, y, yaw)...], pin=index, target=(x, y, yaw)). Returns a metrics dict."""
     from ci_mpc_planner import declutter as DC
     from ci_mpc_planner.c3plus.c3plus import C3Options
@@ -124,7 +124,8 @@ def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, d
     geom = ObjectGeometry(make_object("pin", 0.0226), pp.n_ground)
     ctrl = SamplingC3(geom, pp, C3Options(N=pc.DECLUTTER_N, admm_iter=int(pl["admm"]), rho_scale=float(pl["rho"])),
                       ControllerParams(**cp))
-    ctrl.set_obstacles([d for o in others_scan for d in obstacle_discs(make_object("pin"), o[0], o[1], o[2], r_min=0.004)])
+    if clutter_aware:   # False = Isaac PDG configs (no --clutter-aware): C3+ samples without neighbour discs
+        ctrl.set_obstacles([d for o in others_scan for d in obstacle_discs(make_object("pin"), o[0], o[1], o[2], r_min=0.004)])
     ctrl.reset_goal(target[:2], float(target[2]))
     ffa = pc.ForceAdapt(**ffa_kw) if ffa_kw is not None else None
     h = geom.h
@@ -162,7 +163,9 @@ def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, d
             cmd, ee, pending = pending[1], pending[2], None
         # planner (lockstep)
         if t >= next_plan and trk is not None:
-            st_, gap_ = DC.push_status(trk, others_scan, g, start_gap=gap0, stop_buffer=0.002, guard=0.0015, need=need)
+            # stop_rules=False: Isaac per-push rule (target reached or timeout only; no graspable / neighbour stop)
+            st_, gap_ = (DC.push_status(trk, others_scan, g, start_gap=gap0, stop_buffer=0.002, guard=0.0015, need=need)
+                         if stop_rules else (None, None))
             if st_ is not None:
                 stop, success = dict(reason=st_, gap_mm=float(1e3 * gap_), t=float(t)), st_ == "graspable"
                 break

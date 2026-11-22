@@ -5,6 +5,23 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-22 ~19:20 RL env vs Isaac (121 qd2 pushes): calibration FAILS structurally; RL not started (src-f1)
+- scripts/rl/isaac_calib.py: replay every Isaac push (PDGc8d1p64 ff off, PDGffa ff on) in push_env from the same pin
+  poses / pushed pin / target / tip start, Isaac settings (target or 90 s, no graspable / neighbour stop, not
+  clutter-aware, buffer 15 / clearance 12 mm, all faces, perception 0.7 mm / 1 deg / 50 ms / 9 Hz, replan 0.1 s +
+  0.08 s solve, no tool offset). Isaac targets: stall 69 % / 49 % (ff off / on; robot 60-71 / 49-54 %), reached 56 % /
+  84 %, progress median 25 mm.
+- Smoke (f_s 1.4 N, m_ee 1.5 kg), fit scenes 0-7: env reached 0 % / 6 %, progress 2 mm, stall 41 % / 21 % -> fail;
+  held-out the same. 37 min per setting (90 s episodes at 0.1 s replanning).
+- Debug, 4 Isaac pushes that reached in 18-34 s: Isaac settings: env contact only 0-5 s in 40 s, pin 0-20 mm, never at
+  target. Robot-replay settings / 0.2 s replanning: pins shoved 69-140 mm, often AWAY from the target (progress -9 to
+  -92 mm); best case +21 of 26 mm. The env's pin (kinematic QSPin + penalty contact) slides / rotates off far too freely
+  compared with Isaac's rigid-body pin: a model-structure gap, not a friction / mass parameter -> a 2-D grid cannot pass.
+- Not trained on it. Options: (b) replace the env pin plant by the validated quasi-dynamic LCS physics (exact LCP,
+  re-linearized each step: tip force = mu m g, table normal = m g, off-centre pushes rotate) + the impedance / stiction
+  pusher, re-run isaac_calib; (a) policy search directly in Isaac on a reduced parameter set (4 instances, ~20 min per
+  scene run -> hours per generation).
+
 ### 2026-11-21 ~16:40 Isaac A/B qd2: quasi-dynamic C3+ LOSES; force adaptation (5 N) wins again; baseline reproduces (src-f1)
 - ~/ci_mpc_runs/isaac_c3plus/qd2, PDG pin declutter scenes 0-10, 33/33 runs ok (first attempt qd1 discarded: candidate
   pool fell back to serial in every config, fixed in ebd2f0c):
