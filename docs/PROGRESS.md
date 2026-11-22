@@ -5,6 +5,20 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-22 ~20:30 RL env plant fixed (LCS pin contact + tracked tip height); calibration -> CMA-ES chain running (src-f1)
+- User chose: fix the env plant before RL. Two changes in scripts/rl/push_env.py:
+  1. plant="lcs" (default): pin-tip-table contact by the validated quasi-dynamic LCS (exact LCP, rebuilt every 10 ms;
+     arm tip motion = commanded pusher displacement, contact force = arm reaction; neighbours add mu m g each).
+  2. Tip height is a state (set-point z at 0.05 m/s, contact only below 12 mm). ROOT CAUSE of the 0 % reached: the env
+     reset z to z_push at every replan, so each repositioning plan restarted its lift and the tip never moved sideways
+     (C3+ parked in repos mode; debug PDGc8d1p64/s4 push 0).
+- 4 Isaac pushes that reached in 18-34 s: ff off progress 18-24 of 25 mm (1/4 reached in 60 s), ff on 4/4 reached
+  (21-51 s); old QSPin plant with the z fix: pins shoved 59-72 mm, progress -12..-18 mm -> LCS plant kept.
+- Running: ~/ci_mpc_runs/rl/chain_calib_cma.sh -> isaac_calib --fs-only (f_s 0.8 / 1.4 / 2.0 N, all 121 pushes, fit
+  scenes 0-7, held-out 8-10, pre-set thresholds) and ONLY IF fit AND held-out pass: cma_theta (30 gens, lam 16,
+  8 scenes, plant centred on the fit). Log ~/ci_mpc_runs/rl/chain.out. Note: the robot-scan training scenes look easy
+  (graspable in 3-7 s in a smoke) -> check that generations separate candidates.
+
 ### 2026-11-22 ~19:20 RL env vs Isaac (121 qd2 pushes): calibration FAILS structurally; RL not started (src-f1)
 - scripts/rl/isaac_calib.py: replay every Isaac push (PDGc8d1p64 ff off, PDGffa ff on) in push_env from the same pin
   poses / pushed pin / target / tip start, Isaac settings (target or 90 s, no graspable / neighbour stop, not
