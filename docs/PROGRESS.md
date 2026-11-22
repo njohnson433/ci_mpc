@@ -5,6 +5,14 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-23 ~00:00 calibration refinement: stall-off bias is structural (82-89 % vs 71 %); CMA not started (src-f1)
+- f_s 1.2: stall off 82/71, reached off 86/55, gain +10/+27; f_s 1.6: 89/71, 49/55, gain +45/+27; f_s 1.4 m_ee 3.0:
+  85/71, 65/55, gain +31/+27 (all other metrics within thresholds). Best stays f_s 1.4 m_ee 1.5 (loss 0.63).
+- No f_s / m_ee brings stall-off within 10 points without breaking reached-off or the ff gain (f_s 0.8: 75 % but
+  reached 90 %, gain +8): the env holds the tip still next to an unmoving pin ~11-18 points more often than Isaac
+  without adaptation. Everything else (reached, progress, ff-on stall / reached, ff gain) matches on fit and held-out.
+- Waiting for the user's decision (accept with the bias labelled, or search for the missing mechanism first).
+
 ### 2026-11-22 ~22:00 Isaac calibration round 1: near pass, stall-off 14 points high; refinement running (src-f1)
 - isaac_calib --fs-only (m_ee 1.5), env/Isaac on fit scenes 0-7 (98 pushes):
   f_s 0.8: stall off 75/71, reached off 90/55, stall on 43/50, reached on 98/82, ff gain +8/+27 (fail)
