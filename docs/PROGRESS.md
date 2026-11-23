@@ -5,6 +5,22 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-23 LLC tracking in the robot frame (closes the 11-23 "sub-mm LLC error unresolved" item): LLC is NOT too soft
+- scripts/real/llc_track_err.py: rec.npy (200 Hz) sp - p, where p = FK(q + q_off) + R OFF and the command is
+  sp - R_des OFF + dp (dp = FK_nom - FK_true) -> sp - p is exactly the controller's own tip error, no perception /
+  tool-offset confound. 27 pin runs (0933-1549), C3 mode, fresh track; K 2500 (push_gains_Dhalf.yaml), integral off in C3.
+  | C3, tip <= 6 mm from pin | e along pin->goal med (p10/p90) | sideways med | z med | K e along push |
+  | ff off, pin static (880 s) | -0.09 mm (-1.64 / +1.41) | 1.22 mm | +0.32 | -0.22 N (p90 +3.5) |
+  | ff off, pin moving (548 s) | -0.08 (-1.69 / +1.70) | 1.02 | +0.39 | -0.20 N |
+  | ff-adapt, pin static (48 s) | -0.72 (-2.93 / +1.16) | 1.78 | +0.22 | -1.80 N (ff pushes the tip ahead) |
+  Integral-on holds (moves): 0.37-0.77 mm 3D.
+- => Along the push direction the tip reaches its set-point (median within 0.1 mm, slightly AHEAD, not lagging); a
+  stiffness-limited LLC against a resisting pin would show e > 0 (tip held back behind a set-point inside the pin). It
+  does not -> the stall is the plan (set-point parked at the outline, phantom table friction), not the LLC. The
+  earlier 1.7-2.2 mm "free-space static offset" (llc_chain, perceived frame) was the frame / tool correction, not LLC.
+- Real LLC imperfection that remains: ~1.0-1.8 mm SIDEWAYS (perpendicular to the push) and ±1.5 mm jitter (p10/p90)
+  from the replan-rate set-point. Matters for contact location on a 10 mm wide pin, not for push force.
+
 ### 2026-11-23 DAIRLab's own Push-T (their plant, LCSFactory, C3Plus, push_t params): artefact present; MASS drives the pusher path (src-40132)
 - scripts/sim/multi_pin/pa_pusht.py (copy of ~/ext/c3/compare/pa_pusht.py; `bazel run --define=WITH_GUROBI=OFF
   //compare:pa_pusht`, PA_MASS env): dairlib push_anything_dev 9d988c8 end_effector_simple_model (sphere r 19.5 mm,
