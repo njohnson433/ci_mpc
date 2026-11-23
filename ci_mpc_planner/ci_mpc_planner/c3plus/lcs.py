@@ -98,6 +98,23 @@ class PlannerParams:
     # the Anitescu sliding lift (v_z = mu |v_t|) small. 0 = off (ideal pusher, as before).
     ee_friction: float = 0.0
     ee_friction_mu: float = 0.1
+    # GROUND MODEL (2026-11-23, docs/research/planar_multi_pin_c3plus.md). "contact" = each support point is an
+    # Anitescu cone pair whose normal force is a complementarity variable (default, as before). "fixed_load" (needs
+    # quasi_dynamic) = planar quasi-static objects: z, roll, pitch frozen (zero mobility), gravity balanced by the table,
+    # and per support point i a KNOWN normal load N_i = m g / n with planar LCP friction (4 directions d_j in the plane):
+    #     0 <= lam_ij  _|_  gamma_i + d_j . v_i+ >= 0,      0 <= gamma_i  _|_  mu N_i - sum_j lam_ij >= 0
+    # (Stewart-Trinkle friction with a fixed normal; gamma_i = slip speed). N_i from statics (support_loads): sum = m g,
+    # centre of pressure at the COM (an equal split put it at the support centroid: the pin's supports are all on the
+    # head, so a push through the COM spun it, fl_physics.py 2026-11-23). No table normal forces in the LCS. Layout,
+    # 4 lam entries per block as everywhere else: per body one "gf" block per support point (lam_i1..4) and
+    # ceil(n / 4) "gs" blocks holding the gamma_i (unused slots: eta = 1 -> lam = 0).
+    ground_model: str = "contact"
+    # object-object contact points per object pair (2026-11-23): 1 = the nearest witness point (as before); 2 = LINE
+    # contact: two pairs at the ends of the face overlap (vertex-face witnesses within oo_line_tol of the minimum
+    # distance and 15 deg of its normal; one witness -> both pairs at it). Two flush pins touched at ONE corner point
+    # spin each other (chain push A -> B: +-8..45 deg yaw chatter, tip force 0.4 mu m g instead of 2, fl_physics.py).
+    oo_points: int = 1
+    oo_line_tol: float = 0.001
 
 
 def obstacle_discs(spec: ObjectSpec, x: float, y: float, yaw: float, r_min: float = 0.012):
@@ -260,6 +277,75 @@ def object_pair(ga, Ra, pa, gb, Rb, pb):
     dist, _, wb, n = best
     z = min(ga.h, gb.h)
     return dist, np.array([wb[0], wb[1], z]), np.array([n[0], n[1], 0.0])
+
+
+def _rect_faces(ctr, half, yaw):
+    """outward normals, offsets (n . p <= h inside) and end vertices of a rect's 4 faces."""
+    ax, ay = _rect_axes(yaw)
+    out = []
+    for n, h, t, ht in ((ax, half[0], ay, half[1]), (-ax, half[0], -ay, half[1]),
+                        (ay, half[1], -ax, half[0]), (-ay, half[1], ax, half[0])):
+        c = ctr + h * n
+        out.append((n, n @ c, c - ht * t, c + ht * t))
+    return out
+
+
+def _rect_manifold(ra, rb):
+    """Box2D-style polygon manifold (b2CollidePolygons: max-separation reference face, incident face clipped to the
+    reference face's side planes) of two rects, separated or overlapping: [(sep, point on b, normal a->b)] (1-2)."""
+    fa, fb = _rect_faces(*ra[1:]), _rect_faces(*rb[1:])
+    va, vb = _rect_verts(*ra[1:]), _rect_verts(*rb[1:])
+    sa = [(min(vb @ n) - h, i) for i, (n, h, _, _) in enumerate(fa)]
+    sb = [(min(va @ n) - h, i) for i, (n, h, _, _) in enumerate(fb)]
+    sepA, ia = max(sa)
+    sepB, ib = max(sb)
+    flip = sepB > sepA + 1e-5
+    ref, inc = (fb[ib], fa) if flip else (fa[ia], fb)
+    n_ref, h_ref, r1, r2 = ref
+    _, _, v1, v2 = min(inc, key=lambda f: f[0] @ n_ref)
+    t = (r2 - r1) / np.linalg.norm(r2 - r1)
+    lo, hi = t @ r1, t @ r2
+    s1, s2 = t @ v1, t @ v2
+    pts = []
+    a_, b_ = (v1, v2) if s1 <= s2 else (v2, v1)
+    sa_, sb_ = min(s1, s2), max(s1, s2)
+    if sb_ < lo or sa_ > hi or sb_ - sa_ < 1e-12:
+        return []
+    for s_t in (max(sa_, lo), min(sb_, hi)):
+        p = a_ + (b_ - a_) * (s_t - sa_) / (sb_ - sa_)
+        pts.append(p)
+    out = []
+    for p in pts:
+        sep = n_ref @ p - h_ref
+        if flip:      # reference = b, incident points on a: witness on b = p moved onto b's face; normal a->b = -n_ref
+            out.append((float(sep), p - sep * n_ref, -n_ref))
+        else:
+            out.append((float(sep), p, n_ref))
+    return out
+
+
+def object_pair_line(ga, Ra, pa, gb, Rb, pb, tol=0.001):
+    """two contact points of a line (face-face) contact between two resting objects: [(phi, point on b, normal a->b)]
+    x 2 from the polygon manifold (_rect_manifold) of the nearest rect part pair, for separated and overlapping parts;
+    falls back to the nearest pair twice (disc parts, empty clip). tol: unused (kept for the signature)."""
+    phi0, pt0, n0 = object_pair(ga, Ra, pa, gb, Rb, pb)
+    z = pt0[2]
+    best = None
+    for sa in _part_shapes_2d(ga, Ra, pa):
+        for sb in _part_shapes_2d(gb, Rb, pb):
+            if sa[0] != "rect" or sb[0] != "rect":
+                continue
+            d_ = _pair_shape(sa, sb)[0]
+            if best is None or d_ < best[0]:
+                best = (d_, sa, sb)
+    if best is None or best[0] > phi0 + 1e-9:
+        return [(phi0, pt0, n0)] * 2
+    m = _rect_manifold(best[1], best[2])
+    if not m:
+        return [(phi0, pt0, n0)] * 2
+    if len(m) == 1:
+        m = m * 2
+    return [(sep, np.array([q[0], q[1], z]), np.array([n[0], n[1], 0.0])) for sep, q, n in m]
 
 
 # --------------------------------------------------------------------------------------------- geometry
@@ -461,8 +547,13 @@ class LCSFactory:
             out += sorted(obs, key=lambda o: o[0])[:pp.n_obstacle]
         for i in range(len(gs)):                         # one pair per object pair
             for j in range(i + 1, len(gs)):
+                mu_oo = getattr(pp, "mu_oo", 0.0) or pp.mu_ground
+                if getattr(pp, "oo_points", 1) == 2:
+                    for dist, pt, n in object_pair_line(gs[i], Rs[i], ps[i], gs[j], Rs[j], ps[j], pp.oo_line_tol):
+                        out.append((dist, pt, n, mu_oo, "oo", i, j))
+                    continue
                 dist, pt, n = object_pair(gs[i], Rs[i], ps[i], gs[j], Rs[j], ps[j])
-                out.append((dist, pt, n, getattr(pp, "mu_oo", 0.0) or pp.mu_ground, "oo", i, j))
+                out.append((dist, pt, n, mu_oo, "oo", i, j))
         return out
 
     def build(self, x0, u0=None):
@@ -500,9 +591,20 @@ class LCSFactory:
         Minv = np.linalg.inv(Ms)
         Tv_inv = np.linalg.inv(Tv)
         qd = bool(getattr(pp, "quasi_dynamic", False))
+        fl = getattr(pp, "ground_model", "contact") == "fixed_load"
+        if fl and not qd:
+            raise ValueError("ground_model='fixed_load' needs quasi_dynamic=True")
         if qd:   # mobility instead of dt M^-1: pusher 1 / (dt K), objects dt / eps M^-1; pusher gravity held by the controller
             W = (dt / pp.qd_eps) * Minv
             W[0:3, 0:3] = np.eye(3) / (dt * pp.qd_k_ee)
+            if fl:   # planar objects: mobility only in (w_z, v_x, v_y), gravity carried by the table
+                for b in range(nb):
+                    o = 3 + 6 * b
+                    W[o:o + 6, :] = 0.0
+                    W[:, o:o + 6] = 0.0
+                    ix = np.array([o + 2, o + 3, o + 4])
+                    W[np.ix_(ix, ix)] = (dt / pp.qd_eps) * np.linalg.inv(Ms[np.ix_(ix, ix)])
+                    fg[o + 5] = 0.0
             Minv = W / dt                                  # so that dt * Minv below is the mobility W
             fg[0:3] = 0.0
         Bu = np.zeros((nv, 3))
@@ -511,6 +613,30 @@ class LCSFactory:
             Bu[2, 2] = 0.0                               # no vertical pusher input (held by the runner)
 
         cts = self.contacts(x0)
+        gload = {}                                       # fixed_load: block index -> (gamma column, mu N_i) / gs slots
+        if fl:   # replace each body's ground pairs by gf blocks (one per support point) + gs blocks (the gammas)
+            new, done = [], set()
+            for ct in cts:
+                if ct[4] != "ground":
+                    new.append(ct)
+                    continue
+                b = ct[6]
+                if b in done:
+                    continue
+                done.add(b)
+                gpts = [c_ for c_ in cts if c_[4] == "ground" and c_[6] == b]
+                m_b = pp.m_obj if b == 0 else gs[b].obj.mass
+                Nis = support_loads(np.array([c_[1][:2] for c_ in gpts]), com_w[b][:2], m_b * G)
+                i0 = len(new)
+                ngs = -(-len(gpts) // 4)
+                for k, c_ in enumerate(gpts):
+                    gload[i0 + k] = ("gf", 4 * (i0 + len(gpts) + k // 4) + k % 4)
+                    new.append((0.0, c_[1], np.array([0.0, 0, 1]), c_[3], "gf", None, b))
+                for k in range(ngs):
+                    slots = [(4 * (i0 + j), c_[3] * Nis[j]) for j, c_ in enumerate(gpts) if j // 4 == k]
+                    gload[len(new)] = ("gs", slots)
+                    new.append((0.0, np.asarray(x0[body_slices(b)[1]], float).copy(), np.array([0.0, 0, 1]), 0.0, "gs", None, b))
+            cts = new
         nc = len(cts)
         nl = 4 * nc
         Jrows = np.zeros((nl, nv))                       # in [v_e, (w, v_com)] coordinates
@@ -532,6 +658,12 @@ class LCSFactory:
             ph, pt, n, mu, kind = ct[:5]
             a, b = ct[5:7] if len(ct) > 5 else (("ee", 0) if kind == "ee" else (None, 0))
             Jrel = point_jac(b, pt) - point_jac(a, pt)
+            if kind in ("gf", "gs"):                     # fixed-load friction: tangential rows only, no gap term
+                if kind == "gf":
+                    for j, dvec in enumerate(([1.0, 0, 0], [-1.0, 0, 0], [0, 1.0, 0], [0, -1.0, 0])):
+                        Jrows[4 * i + j] = np.array(dvec) @ Jrel
+                pts[i], normals[i] = pt, n
+                continue
             t1 = np.cross(n, [0, 0, 1.0])
             if np.linalg.norm(t1) < 1e-6:
                 t1 = np.array([1.0, 0, 0])
@@ -592,9 +724,36 @@ class LCSFactory:
         F = J @ Vl
         H = J @ Vu
         c = np.repeat(phi, 4) / dt - Jpos @ x0[pi] / dt + J @ Vc
+        for i, (kd, info) in gload.items():
+            if kd == "gf":                               # eta_ij = gamma_i + d_j . v_i+
+                F[4 * i:4 * i + 4, info] += 1.0
+            else:                                        # eta_gamma_i = mu N_i - sum_j lam_ij; unused slots eta = 1
+                c[4 * i:4 * i + 4] = 1.0
+                for k, (col0, muN) in enumerate(info):
+                    F[4 * i + k, col0:col0 + 4] -= 1.0
+                    c[4 * i + k] = muN
         L_ = LCS(A, B, D, d, E, F, H, c, dt, phi, pts, normals)
         L_.kinds = [ct[4] for ct in cts] if "cts" in locals() else None    # contact type per pair (C3 per-type weights)
         return L_
+
+
+def support_loads(P, c, total):
+    """normal loads N_i >= 0 on support points P (n, 2) with sum N = total and sum N_i P_i = total c (moment balance
+    of a body resting on the table, centre of pressure at the COM c). Minimum deviation from the equal split (exact
+    barycentric weights for 3 points); NNLS if that goes negative (COM outside the support hull: clipped balance)."""
+    n = len(P)
+    u = np.full(n, total / n)
+    A = np.vstack([np.ones(n), P.T])
+    b = total * np.r_[1.0, c]
+    try:
+        N = u + A.T @ np.linalg.solve(A @ A.T, b - A @ u)
+    except np.linalg.LinAlgError:
+        return u
+    if N.min() < 0:
+        from scipy.optimize import nnls
+        N = nnls(A, b)[0]
+        N *= total / max(N.sum(), 1e-12)
+    return N
 
 
 def _dxi_w_dq(w):
