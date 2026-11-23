@@ -93,6 +93,12 @@ class ControllerParams:
     # descent guards (pinpush_1749): push 4 descended at a repos target that the moving pin had come within 2-3 mm of;
     # push 10 resumed C3 after a runner hold with the tip at 17 mm and the executor went down + sideways onto the pin
     repos_target_check: bool = True       # re-validate the repos target against the CURRENT object pose every cycle
+    # debounce (pinpush_1826: the tracked pin jittered 2.2 mm std / 48 jumps > 3 mm, the check flipped -> 23 target
+    # drops in one push, the tip never landed): invalid only if the object is repos_check_margin INSIDE the sampler
+    # clearance for repos_check_n consecutive cycles
+    repos_check_margin: float = 0.003
+    repos_check_n: int = 3
+    repos_vertical_descent: bool = True   # short repos moves: over at the current height, then vertically down
     c3_vertical_first: float = 0.002      # C3: tip higher than z_push + this (measured) -> descend vertically, xy held
     c3_z_measured: bool = True            # repos -> C3 height check on the MEASURED tip height (not the prediction)
     # candidate evaluation in a process pool (src-59, 2026-11-16): 0 = serial (default). Each candidate's LCS build +
@@ -291,6 +297,7 @@ class SamplingC3:
         self.goal_yaw = goal_yaw
         self.mode = "repos" if self.cp.start_repos else "c3"
         self.n_infeasible = 0
+        self.n_target_bad = 0
         self.first_decision = bool(self.cp.start_repos)
         self.repos_target = None
         self.repos_finished = False
@@ -705,8 +712,15 @@ class SamplingC3:
                 if tags[ib] == "buffer":
                     self.buffer = [b for b in self.buffer if np.linalg.norm(b[0] - cands[ib]) > 1e-9]
         else:
-            if (cp.repos_target_check and self.repos_target is not None and "target" in tags
-                    and not self._acceptable(self.repos_target, x)):
+            bad = False
+            if cp.repos_target_check and self.repos_target is not None and "target" in tags:
+                dist, _, _ = self.geom.nearest_to_sphere(np.asarray(self.repos_target, float),
+                                                         quat_to_mat(x[IQ] / np.linalg.norm(x[IQ])), x[IPO])
+                bad_now = dist <= cp.sample_clearance - cp.repos_check_margin
+                self.n_target_bad = getattr(self, "n_target_bad", 0) + 1 if bad_now else 0
+                bad = self.n_target_bad >= cp.repos_check_n
+            if bad:
+                self.n_target_bad = 0
                 # the object moved onto / next to the target: drop it, pick the best valid new sample (or keep if none)
                 new_ = [i for i in others if tags[i] != "target" and np.isfinite(costs[i])]
                 if new_:
@@ -831,7 +845,12 @@ class SamplingC3:
         cp = self.cp
         step = cp.repos_speed * self.pp.dt
         if np.linalg.norm(target[:2] - ee[:2]) < cp.repos_straight_xy:
-            wps = [ee, target]
+            if cp.repos_vertical_descent and ee[2] > target[2] + 0.005:
+                # over at the current height, then straight down (pinpush_1749 push 4: the straight line from ~25 mm
+                # down to a nearby target drifted 2-4 mm sideways per step beside the pin and landed on its edge)
+                wps = [ee, np.r_[target[:2], ee[2]], target]
+            else:
+                wps = [ee, target]
         else:
             h = cp.repos_height
             wps = [ee, np.r_[ee[:2], max(h, ee[2])], np.r_[target[:2], h], target]

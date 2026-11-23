@@ -188,6 +188,16 @@ Read this before starting work (and before re-investigating something "new").
   inequality in the QP (f . v <= 0 per body is bilinear; linearize at the previous plan); (c) keep single-object C3+
   for pins (current stack) and handle neighbours in the high-level plan.
 
+### 2026-11-23 ~19:00 robot pinpush_1826 'very bad': repos_target_check flapped on tracker jitter -> debounced (src-f1)
+- src-40132 / user: push 1 56 s, 433 solves, 397 REPOS: 23 'target invalid', 3 'infeasible side', pin moved 1.1 mm.
+  Tracked pin std 2.2 mm, 48 jumps > 3 mm (net motion 1.2 mm): _acceptable(target) against the jittering pose flipped
+  every few cycles -> target dropped, the tip never landed. My error: validated the check on logged landings only.
+- Fix: invalid only if the object is repos_check_margin (3 mm) inside the sampler clearance for repos_check_n (3)
+  consecutive cycles. Replay on 1826 push 1: old rule 23 invalid cycles -> debounced 0 drops (targets 9-11 mm, min 4.9).
+- 1749 push 4 landing re-checked: target-to-pin 6-9 mm there, so neither rule addresses it; the cause was
+  _repos_path's straight line for targets < repos_straight_xy (8 mm) from ~25 mm height -> diagonal descent beside
+  the pin. Fix: cp.repos_vertical_descent (short repos moves go over at the current height, then straight down).
+
 ### 2026-11-23 ~20:30 infeasible-side repositioning loop: mechanism + fix (push cone, pushable switch) (src-f1)
 - 1749 (infeasible_side_1749.py, 40 solves): plans DO move the pin (3-17 mm toward the goal); the tip sits BESIDE the pin
   (side cos ~0), contact normal perpendicular to the goal direction -> rejected correctly. repos_switch_1749.py: 25 of
