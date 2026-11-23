@@ -164,6 +164,20 @@ PYEOF
         LAST_AFTER="$D/push_$i/pins_after.json"; LEARN_FROM="$LAST_AFTER"
         [ "$PU_RC" = 0 ] && { NEED_SCAN=0; PJ="$D/push_$i/pins_after.json";
           pin_plan "$PJ" "$D/push_$i/plan.json" "$(basename "$D") after push $i (tracked list)" --done; PLAN_DONE=0; }
+        # PIN_VERIFY=1 (2026-11-23): pin_update rc 3 = the rescan is only due to a contact -> one wrist look at the
+        # touching pins (tool_session_real.py pinverify, ~10 s) instead of the full scan (~80 s); not verified -> scan
+        if [ "$PU_RC" = 3 ] && [ "${PIN_VERIFY:-0}" = 1 ]; then
+          echo "=== push $i: contact -> quick wrist check of the touching pins instead of a full scan"
+          "${SCAN_CMD[@]}" pinverify --out "$D/push_$i" --tool "$TOOL_ARG" \
+            --verify-pins "$D/push_$i/pins_after.json" 2>&1 | tee -i -a "$LOG/scan.out"
+          VRC=${PIPESTATUS[0]}
+          if [ "$VRC" = 0 ] && [ -f "$D/push_$i/verify/pins.json" ]; then
+            NEED_SCAN=0; PJ="$D/push_$i/verify/pins.json"
+            pin_plan "$PJ" "$D/push_$i/plan.json" "$(basename "$D") after push $i (verified list)" --done; PLAN_DONE=0
+          else
+            echo "=== push $i: not verified (rc $VRC) -> full scan"
+          fi
+        fi
       fi
     done
     if [ -n "$PJ" ] && [ -f "$PJ" ]; then

@@ -310,6 +310,11 @@ def main():
             # 0.0 mm neighbour stop); a 1.1 mm gap (push 5) tracked fine
             sit = "touch"
             notes.append(f"pushed pin ends {end_gap * 1e3:.1f} mm from another pin (tracker may merge them)")
+        touched = sorted(j for j, gg in gap.items() if gg < CONTACT)
+        if sit == "touch" and polys:
+            jn = min(polys, key=lambda j: min(DC.poly_dist(A, B) for A in P_end for B in polys[j]))
+            touched = sorted(set(touched) | {jn})
+        sig0 = list(sig)                                       # before any contact inflation (for the verify check)
         s_i, po_i, so_i = situation_sigma(sit)
         track_obs = dict(pin=i, situation=sit, pose=end.tolist())
         new[i] = dict(pose=end.tolist(), n_views=0, source="tracked", spread_mm=0.0, sigma_mm=round(s_i, 2))
@@ -325,7 +330,7 @@ def main():
                 notes.append(f"{who[j]} came {gg * 1e3:.1f} mm from pin {j} -> sigma {sig[j]:.1f} mm")
         print(f"pin_update: pin {i} tracked to ({end[0]:.4f}, {end[1]:.4f}, {math.degrees(end[2]):.0f} deg)"
               f"{'; ' + '; '.join(notes) if notes else ''}", flush=True)
-    rescan, risk = bool(hard), None
+    rescan, risk, verify = bool(hard), None, None
     if not hard:
         P = [np.asarray(p["pose"], float) for p in new]
         g = DC.Gripper(margin=a.grasp_margin)
@@ -341,6 +346,21 @@ def main():
         rescan = ex > a.max_risk
         msg = f"a scan would change a decision by {ex:.2f} ({what}; max sigma {max(sig):.1f} mm)"
         print(f"pin_update: {'RESCAN: ' if rescan else 'no rescan needed: '}{msg}", flush=True)
+        # contact-caused rescan -> a quick wrist check of the touching pins may do (2026-11-23, pinpush_1658 push 6:
+        # track right, full rescan ~80 s): with the touching pins at their clean-track sigma, would the risk be fine?
+        if rescan and sm is not None and not sm.get("nothing_to_do") and (sit == "touch" or touched):
+            sv = list(sig0)
+            sv[i] = situation_sigma("track")[0]
+            po_v = [pout_of(p) for p in new]
+            po_v[i] = (0.0, po_v[i][1])                       # pout_of: (p_out, out sigma)
+            ex_v, _ = excess_risk(P, sv, g, step, a.ee_radius, a.n, pout=po_v)
+            if ex_v <= a.max_risk:
+                vpins = sorted({i} | set(touched))
+                xy = np.mean([end[:2]] + [np.asarray(new[j]["pose"][:2], float) for j in touched], axis=0) \
+                    if touched else end[:2]
+                verify = dict(pins=vpins, xy=[float(xy[0]), float(xy[1])], risk_if_verified=round(ex_v, 3))
+                print(f"pin_update: VERIFY instead: the risk is the contact (pins {vpins}); with them verified it "
+                      f"would be {ex_v:.2f} <= {a.max_risk}", flush=True)
     else:
         print(f"pin_update: RESCAN: {'; '.join(hard)}", flush=True)
     if not hard and not sm.get("nothing_to_do"):
@@ -349,9 +369,11 @@ def main():
         pj = {k: v for k, v in pj.items() if k != "track_obs"}
     out = dict(pj, pins=new, ok=not rescan, rescan=rescan, why=hard + notes, risk=risk, source="tracked",
                from_pins=a.pins, from_push=a.push)
+    if verify:
+        out["verify"] = verify
     json.dump(out, open(a.out, "w"), indent=1)
     print(f"pin_update: -> {a.out}", flush=True)
-    sys.exit(1 if rescan else 0)
+    sys.exit((3 if verify else 1) if rescan else 0)     # 3 = rescan, but a wrist check of `verify` pins may do
 
 
 if __name__ == "__main__":

@@ -5,6 +5,22 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-23 ~17:50 two planner-side fixes (src-40132; split agreed with src-f1): look-ahead push order, contact verify
+- DECLUTTER_LOOKAHEAD=1 (pin_plan.py plan_lookahead, default off): each pin's best single push is a candidate first step,
+  the rest is completed greedily, the lowest declutter.sequence_cost wins (DECLUTTER_LOOKAHEAD_K candidates, default 5).
+  1658 after push 7 (user: why #9 before the cheap #1?): greedy picked #9 (7 cm, frees 2 pins now: score 423 vs 537);
+  look-ahead picks #1 (sequence 413 vs 427, both 4 pushes, all free). Planning 26 s vs 6 s (6 candidates). e2e A/B
+  pending (needs an idle machine).
+- PIN_VERIFY=1 (declutter_loop.sh, default off): pin_update.py exits 3 instead of 1 when the rescan is only due to a
+  contact (with the touching pins at the clean-track sigma the risk would be <= --max-risk), with verify = {pins, xy}.
+  tool_session_real.py pinverify: one look pose over xy (tip --look-h 6 cm), 3 colour frames per wrist camera,
+  pin_detect_zed.refine warm-started at each pin's track (others masked), median per camera; verified when both cameras
+  fit and agree <= 4 mm and the fit is <= 8 mm / 15 deg from the track -> the 2-camera mean pose (sigma 2.2 mm), no
+  scan; else the full scan. 1658 push 6 offline: decision -> VERIFY pins [1, 4] (risk 0.27 -> 0.09 if verified); fits
+  on the real frames at a raised pose (tip 38 mm): pin 1 2-cam mean 1.1 mm from the scan (track was 3.9 mm off),
+  pin 4 0.8 mm; cameras 3.2 / 1.9 mm apart. At push height (tip 10 mm) the tool hides the pins (fits 2-17 mm off).
+  Not fake-robot tested (the fake has no wrist cameras); the motion is the same go() as look / pinsee.
+
 ### 2026-11-23 ~17:00 Isaac nm1 (nominal 1 kg planner mass) stopped for good by the user; partial result (src-40132)
 - 7 finished runs (scenes 0-2): PDGc8d1p64 2/3 scenes done, 4/15 reached | PDGffa 1/2, 9/12 | PDGM1 (1 kg, no ff)
   s0 0/1, 0/8 reached, 11.2 repos/push, pin moved 3.4 | PDGffaM1 s0 0/1, 0/8, 10.8 repos/push. Consistent with the

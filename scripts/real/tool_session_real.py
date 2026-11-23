@@ -58,7 +58,7 @@ MTS = "move_to_start_example_controller"
 FINGER_END = 0.1129 + 0.003                                  # closed fingertips, flange z [m]
 
 p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-p.add_argument("steps", nargs="+", choices=["grip", "tipcal", "zedtip", "pinscan", "zedcheck", "tipcheck", "look", "push", "zedsolve",
+p.add_argument("steps", nargs="+", choices=["grip", "tipcal", "zedtip", "pinscan", "zedcheck", "tipcheck", "look", "push", "zedsolve", "pinverify",
                                                 "gatecheck", "pinsee", "pinsee_solve"])
 p.add_argument("--out", required=True, help="run dir (the session's <run>; ZED frames in <out>/zed)")
 p.add_argument("--dry-run", action="store_true")
@@ -85,6 +85,10 @@ p.add_argument("--sam-python", default=os.path.expanduser("~/venvs/sam/bin/pytho
 p.add_argument("--check-xy", default="0.50,0.0", help="tipcheck: hover spot x,y [m] (put the ruler there)")
 p.add_argument("--check-h", type=float, default=0.020, help="tipcheck: tip height above the table by the SHORTEST "
                "length estimate [m]")
+p.add_argument("--verify-pins", default="", help="pinverify: pin_update's pins_after.json with a 'verify' entry")
+p.add_argument("--verify-tol", type=float, default=0.008, help="pinverify: sanity bound, max fit-vs-tracked offset [m]")
+p.add_argument("--verify-agree", type=float, default=0.004, help="pinverify: max camera_1 vs camera_2 fit offset [m]")
+p.add_argument("--verify-yaw", type=float, default=15.0, help="pinverify: max fit-vs-tracked yaw difference [deg]")
 p.add_argument("--look-xy", default="", help="look: x,y of the spot to look at [m] (default: the ZED pin cluster centre)")
 p.add_argument("--look-h", type=float, default=0.06, help="look: tip height above the table [m]")
 p.add_argument("--look-yaw", type=float, default=0.0, help="look: hand yaw from home [deg]")
@@ -1269,6 +1273,95 @@ def step_push():
         abort(f"push: {outcome}; the robot is not in Move mode: recover it (error recovery) before anything else")
 
 
+VERIFY_RC = [0]
+
+
+def step_pinverify():
+    """Quick check after a contact stop (2026-11-23, user on pinpush_1658 push 6: the track was right, the full rescan
+    cost ~80 s). pin_update.py --out pins_after.json lists the touching pins + the contact point ("verify"); one look
+    pose over that point (tip --look-h up), 3 colour frames per wrist camera, and the tracker's single-pin fit
+    (pin_detect_zed.refine) warm-started at each listed pin's TRACKED pose (other pins masked), median per camera.
+    Verified when every listed pin fits in BOTH cameras, they agree within --verify-agree, and the fit is within the
+    sanity bounds --verify-tol / --verify-yaw of the track -> <out>/verify/pins.json (the 2-camera mean pose, sigma =
+    the clean-track prior) and exit 0; else exit 3 (the loop then does the full scan).
+    The arm stays at the look pose (the next push starts from there)."""
+    import cv2
+    import pin_detect_zed as PD
+    from tool_tip_calib import load_cams
+    pj = json.load(open(a.verify_pins))
+    ver = pj.get("verify") or {}
+    idx = [int(i) for i in ver.get("pins", [])]
+    if not idx:
+        print("pinverify: nothing to verify", flush=True)
+        VERIFY_RC[0] = 3
+        return
+    poses = [np.asarray(p["pose"], float) for p in pj["pins"]]
+    c = np.asarray(ver.get("xy") or np.mean([poses[i][:2] for i in idx], axis=0), float)
+    t_ = yaml.safe_load(open(TOOL))
+    tip_f, ax_f, rad = (np.array(t_["tip_flange"], float), np.array(t_["axis_flange"], float), float(t_["radius"]))
+    tz = a.pin_table_z
+    d = os.path.join(a.out, "verify")
+    os.makedirs(d, exist_ok=True)
+    pf, Rf = flange_for_tip(c, a.look_h, a.look_yaw)
+    res = {i: [] for i in idx}
+    kern = np.ones((9, 9), np.uint8)
+    for n, q in go([("verify", pf, Rf)]):
+        T_bf = T_flange(q)
+        frames = raw_wrist(n_depth=1, n_col=3)
+        he = load_cams(HANDEYE)
+        for k, fr in frames.items():
+            if not len(fr["color"]) or not np.any(fr["K"]):
+                continue
+            cam = PD.Cam.from_KT(fr["K"], T_bf @ he[k])
+            shape = fr["color"][-1].shape[:2]
+            ign = PD.robot_ignore_mask(cam, shape, T_bf, tip_f, ax_f, rad).astype(bool)
+            cv2.imwrite(os.path.join(d, f"{k}.png"), fr["color"][-1])
+            for i in idx:
+                oth = [poses[j] for j in range(len(poses)) if j != i]
+                om = np.zeros(shape, bool)
+                if oth:
+                    hm, sm = PD.render(cam, oth, tz, shape, np.zeros(2))
+                    om = cv2.dilate((hm | sm).astype(np.uint8), kern).astype(bool)
+                    th, ts = PD.render(cam, [poses[i]], tz, shape, np.zeros(2))
+                    om &= ~cv2.dilate((th | ts).astype(np.uint8), np.ones((5, 5), np.uint8)).astype(bool)
+                fk = []
+                for img in fr["color"]:
+                    try:
+                        pr, inf = PD.refine(img, cam, poses[i], tz, ignore=ign | om)
+                    except Exception as e:                   # noqa: BLE001
+                        print(f"pinverify: {k} pin {i}: fit failed ({e})", flush=True)
+                        continue
+                    if inf.get("ok"):
+                        fk.append(np.asarray(pr, float))
+                if fk:
+                    res[i].append((k, np.median(np.array(fk), axis=0)))
+    ok_all, out_pins, rep = True, [dict(p) for p in pj["pins"]], {}
+    for i in idx:
+        fits = res[i]
+        dxy = [float(np.linalg.norm(p_[:2] - poses[i][:2])) for _, p_ in fits]
+        dyw = [abs(math.degrees(math.atan2(math.sin(p_[2] - poses[i][2]), math.cos(p_[2] - poses[i][2]))))
+               for _, p_ in fits]
+        # the fit is a fresh measurement (1658 push 6, offline: pin 1 track 3.9 mm off the scan, 2-camera fit mean 1.1 mm,
+        # cameras 3.2 mm apart): require BOTH cameras, agreeing within --verify-agree; the distance to the track is only
+        # a sanity bound (--verify-tol)
+        agree = len(fits) == 2 and float(np.linalg.norm(fits[0][1][:2] - fits[1][1][:2])) <= a.verify_agree
+        good = agree and max(dxy) <= a.verify_tol and max(dyw) <= a.verify_yaw
+        rep[i] = dict(cams=[k for k, _ in fits], d_mm=[round(1e3 * v, 2) for v in dxy], dyaw_deg=[round(v, 1) for v in dyw],
+                      agree=agree, ok=good)
+        print(f"pinverify: pin {i}: {len(fits)} camera fit(s), offset {', '.join(f'{1e3 * v:.1f} mm' for v in dxy) or '-'}"
+              f", yaw {', '.join(f'{v:.0f} deg' for v in dyw) or '-'} -> {'OK' if good else 'NOT verified'}", flush=True)
+        if good:
+            pm = np.mean([p_ for _, p_ in fits], axis=0)
+            out_pins[i] = dict(out_pins[i], pose=pm.tolist(), source="verified", sigma_mm=2.2, n_views=len(fits))
+            out_pins[i].pop("p_out", None)
+            out_pins[i].pop("out_mm", None)
+        ok_all &= good
+    json.dump(dict(pj, pins=out_pins, verify=dict(ver, result=rep, ok=ok_all), source="verified"),
+              open(os.path.join(d, "pins.json"), "w"), indent=1)
+    print(f"pinverify: {'VERIFIED' if ok_all else 'NOT verified -> full scan'} -> {d}/pins.json", flush=True)
+    VERIFY_RC[0] = 0 if ok_all else 3
+
+
 def step_look():
     """Hover over the pins and record what the wrist cameras see (user: can the depth map show the pin contours)."""
     from tool_tip_calib import load_cams
@@ -1628,7 +1721,7 @@ for s_ in a.steps:
     print(f"=== {s_}", flush=True)
     {"grip": step_grip, "tipcal": step_tipcal, "zedtip": step_zedtip, "pinscan": step_pinscan,
      "zedcheck": step_zedcheck, "tipcheck": step_tipcheck, "look": step_look, "push": step_push,
-     "zedsolve": step_zedsolve, "pinsee": step_pinsee,
+     "zedsolve": step_zedsolve, "pinsee": step_pinsee, "pinverify": step_pinverify,
      "pinsee_solve": lambda: pinsee_solve(os.path.join(a.out, "pinsee")),
      "gatecheck": lambda: (log.setdefault("tipcal", {}), gate_tipcal(os.path.join(a.out, "tipcal"),
                                                                       os.path.join(a.out, "tipcal", "tool_frames.npz")))}[s_]()
@@ -1636,3 +1729,5 @@ for s_ in a.steps:
 print("RESULT DONE", flush=True)
 if a.steps not in (["zedsolve"], ["gatecheck"], ["pinsee_solve"]):
     rclpy.try_shutdown()
+if "pinverify" in a.steps and VERIFY_RC[0]:
+    sys.exit(VERIFY_RC[0])
