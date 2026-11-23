@@ -198,8 +198,9 @@ Read this before starting work (and before re-investigating something "new").
   above 1 Hz, peak at ~5.8 Hz = the replan rate (zero-mean jitter); the net push is low-frequency, where the LLC tracks.
 
 ### 2026-11-23 ~16:10 robot pinpush_1607 with the cma1 robot-safe candidate: too short to judge; abort = descent onto the pin top (src-f1)
-- Command = 1549 + --ffa up=2.5 --ffa v_hi=0.025, cp.c3_to_repos_frac=0.9, cp.repos_to_repos_frac_pos=0.9,
-  cp.progress_loops=48 (8.2 s at 0.17 s replanning), --ff-max 5 (default). Overrides confirmed in the log.
+- Command (as RUN, from the logged args): 1549 + --ffa up=2.5 --ffa v_hi=0.025, cp.c3_to_repos_frac_POS=0.9 (NOT the
+  learned pose-phase cp.c3_to_repos_frac=0.9; cma1 moved the _pos one DOWN, 0.7 -> 0.56), cp.repos_to_repos_frac_pos=0.9,
+  cp.progress_loops=48 (8.2 s at 0.17 s replanning), --ff-max 5 (default), tool_1555. So not exactly the candidate.
 - 3 pushes: (1) graspable 12.4 s; (2) neighbour stop 12.8 s after ff sat at the 5 N ceiling with the pin static (jam,
   f_ext ~2 N); (3) ABORT external force 8.2 N > 8 N. Pooled stall 46 % (23 s near; 1549: 49 %, 72 s) -> no conclusion.
 - Abort mechanism (push_3 traj): repos -> C3 switch while the tip was still ~22 mm high (ee_z_close allows C3 below
