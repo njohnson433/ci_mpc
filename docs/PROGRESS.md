@@ -30,6 +30,15 @@ Read this before starting work (and before re-investigating something "new").
   47 / 3 / 50 % (identical: the 1 kg plan's force is tiny). Push Anything's recipe = 1 kg without ff in this env (no
   success gain, more timeouts, near-pin static 0 %).
 
+### 2026-11-23 ~18:35 criterion 4 push_env A/B started and STOPPED by the user before any result (ci-mpc-e2)
+- push_env.py episode(): opt-in planner keys ground_model / ls_v_nom / x_rollout / multi K (agreed with src-40132,
+  src-f1 informed; absent keys = unchanged). scripts/rl/exec_env_multi.py: pinpush_1658 starts x 4 seeds, executor
+  stack, planner S (robot) vs SL (limit surface + rollout) vs ML (+ multi 1); guard ~/ci_mpc_runs/rl/exec_multi_guarded.sh.
+  Smoke (1 episode each, 1658 push 1): all graspable in 2.2-2.8 s, solve 307 / 112 / 273 ms. Batch stopped by the
+  user at 18:33 (~7 min in, no results). Rerun: ~/ci_mpc_runs/rl/exec_multi_guarded.sh (not during Isaac night1).
+- src-f1 wired c3.x_from_rollout / relin into controller.py (71d8c12); runner config: --set pp.quasi_dynamic=True
+  --set pp.ground_model=limit_surface --set pp.ls_v_nom=0.1 --set c3.x_from_rollout=True --admm 8 (+ --multi 1).
+
 ### 2026-11-23 ~21:00 limit-surface C3+ with rollout states: criteria 2-3 met except the ADMM-violation item; criterion 4 needs src-f1 / src-40132 (ci-mpc-e2)
 - Stack (all opt-in): pp.quasi_dynamic + pp.ground_model="limit_surface" (+ ls_v_nom 0.1) and C3Options.x_from_rollout
   with C3Plus.relin = LCSFactory.build (plan X = exact re-linearized LCP rollout of C3+'s U). 20 logged pinpush_1724

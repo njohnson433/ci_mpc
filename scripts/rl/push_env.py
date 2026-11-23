@@ -125,9 +125,21 @@ def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, d
     pp = PlannerParams(m_obj=m_plan, inertia=None, mu_ee=0.2, mu_ground=0.46, ee_radius=r_tool)
     pp.n_obstacle = 0
     pp.quasi_dynamic = bool(pl["qd"])
+    # multi-object planner keys (ci-mpc-e2, 2026-11-23, planar_multi_pin_c3plus criterion 4; all opt-in): ground_model /
+    # ls_v_nom (PlannerParams), x_rollout (C3Options.x_from_rollout; SamplingC3 sets relin), multi = K nearest SCAN
+    # neighbours appended to the planner state (static scan poses, as the robot runner's --multi)
+    if "ground_model" in pl:
+        pp.ground_model = str(pl["ground_model"])
+    if "ls_v_nom" in pl:
+        pp.ls_v_nom = float(pl["ls_v_nom"])
+    c3o = C3Options(N=pc.DECLUTTER_N, admm_iter=int(pl["admm"]), rho_scale=float(pl["rho"]))
+    if pl.get("x_rollout"):
+        c3o.x_from_rollout = True
     geom = ObjectGeometry(make_object("pin", m_plan), pp.n_ground)
-    ctrl = SamplingC3(geom, pp, C3Options(N=pc.DECLUTTER_N, admm_iter=int(pl["admm"]), rho_scale=float(pl["rho"])),
-                      ControllerParams(**cp))
+    ctrl = SamplingC3(geom, pp, c3o, ControllerParams(**cp))
+    n_multi = int(pl.get("multi", 0))
+    if n_multi > 0:
+        ctrl.set_extras([ObjectGeometry(make_object("pin", m_plan), pp.n_ground) for _ in range(n_multi)])
     if clutter_aware:   # False = Isaac PDG configs (no --clutter-aware): C3+ samples without neighbour discs
         ctrl.set_obstacles([d for o in others_scan for d in obstacle_discs(make_object("pin"), o[0], o[1], o[2], r_min=0.004)])
     ctrl.reset_goal(target[:2], float(target[2]))
@@ -199,6 +211,14 @@ def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, d
             x[IVE] = np.r_[v, 0.0]
             x[IQ] = quat_yaw(trk[2])
             x[IPO] = [trk[0], trk[1], h]
+            if n_multi > 0:
+                near = sorted(others_scan, key=lambda o: float(np.hypot(o[0] - trk[0], o[1] - trk[1])))[:n_multi]
+                xm = np.zeros(NX + 13 * n_multi)
+                xm[:NX] = x
+                for i_, o_ in enumerate(near):
+                    xm[NX + 13 * i_:NX + 13 * i_ + 4] = quat_yaw(o_[2])
+                    xm[NX + 13 * i_ + 4:NX + 13 * i_ + 7] = [o_[0], o_[1], h]
+                x = xm
             if ctrl.at_goal(x):
                 stop, success = dict(reason="at_goal", t=float(t)), True
                 break
