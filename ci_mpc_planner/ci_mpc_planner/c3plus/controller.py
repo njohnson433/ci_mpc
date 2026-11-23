@@ -78,6 +78,11 @@ class ControllerParams:
     exec_press: float = 0.001
     exec_min_push: float = 0.0005
     exec_infeasible_n: int = 3
+    # approach speed to the contact anchor (pinpush_1658: repos lands the tip 4-9 mm from the pin, the anchor set-point
+    # jumped 5-8 mm ahead -> the tip hit the pin and launched it at 15-37 mm/s (peaks 54-133) off the goal line; ff was
+    # 0 N, not a stick-slip) -> close the gap at this speed, then follow the planned pin motion. <= 0: off (old jump)
+    exec_approach_speed: float = 0.008
+    exec_max_speed: float = 0.025         # cap on the tip speed while following the planned pin motion [m/s]; <= 0: off
     exec_filter_candidates: bool = True   # score unpushable candidates (planned pin motion needs pulling) as unusable
     c3_z_measured: bool = True            # repos -> C3 height check on the MEASURED tip height (not the prediction)
     # candidate evaluation in a process pool (src-59, 2026-11-16): 0 = serial (default). Each candidate's LCS build +
@@ -748,6 +753,21 @@ class SamplingC3:
             yk = yaw_of(X[k][IQ])
             ck, sk = np.cos(yk), np.sin(yk)
             P[k, :2] = X[k][IPO][:2] + np.array([ck * b[0] - sk * b[1], sk * b[0] + ck * b[1]])
+        if cp.exec_approach_speed > 0:
+            tip = x[IPE][:2]
+            d0 = float(np.linalg.norm(P[0, :2] - tip))
+            if d0 > 1e-4:
+                for k in range(len(P)):
+                    a_ = min(1.0, cp.exec_approach_speed * (k + 1) * self.pp.dt / d0)
+                    P[k, :2] = (1.0 - a_) * tip + a_ * P[k, :2]
+        if cp.exec_max_speed > 0:                          # no knot step faster than exec_max_speed (direction kept)
+            prev, lim = x[IPE][:2].copy(), cp.exec_max_speed * self.pp.dt
+            for k in range(len(P)):
+                st = P[k, :2] - prev
+                ns = float(np.linalg.norm(st))
+                if ns > lim:
+                    P[k, :2] = prev + st * (lim / ns)
+                prev = P[k, :2].copy()
         P[:, 2] = cp.z_push
         return P
 
