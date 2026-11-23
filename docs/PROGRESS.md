@@ -26,6 +26,25 @@ Read this before starting work (and before re-investigating something "new").
   Today's frame 0 finds the pins at (0.441, -0.004) as 1612 did. Fix: mpc_free_space_session.sh never reuses an
   existing run dir (suffix _2, _3, ...). The 11-17 pinpush_1627 dir now also holds today's partial files.
 
+### 2026-11-23 ~18:30 robot 1640_2 + root of the hover/jitter: C3+ plans move the pin by PHANTOM forces (src-f1)
+- pinpush_1640_2 (--first-contact c3plus, ffa gap 1.5 mm + normal): push 1 graspable after 53 s (3 progress repos, tip
+  path 359 mm in 43 s near the table, pin 19 mm); push 2 graspable 4.6 s; push 3 ABORT 9.1 N (tip mostly in front of
+  the pin, C3+ gap 4.5 mm, viol 3.8). User: still lots of jitter without contact.
+- Isaac shows the same: qd2 PDGffa tip 9.9 mm/s, tip path 6.1x the pin path, tip in front of the pin 22 % of C3 time
+  (robot 1549 22 %, 1619 62 %, 1640 45 %) -> planner behaviour, not robot noise.
+- Sensitivity ruled out (scripts/sim/multi_pin/plan_honesty_robot.py, 20 logged robot states, 12 perturbations of
+  0.5 mm / 1 deg each): planned tip direction consistency median 0.97.
+- Found instead: every plan predicts the PIN moving +2.5..+17.7 mm toward the goal over the horizon while its own tip
+  moves -2.2..+8 mm (often backing off, or in front of the pin, gap up to 7.7 mm); ADMM violation 0.4-7.4. Phantom
+  contact forces move the pin in the plan; the executed tip path does not push. C3+ believes its plan works -> cost
+  switching never fires, only the measured progress rule (8 s).
+- Why Push Anything works: the residual (unconverged) force is ~fixed; the pin motion it buys scales with 1/m -> at
+  22.6 g ~44x more 'free' motion than at 1 kg (src-40132, DAIRLab Push-T planner: 3.6 vs 52 mm pusher travel per
+  horizon). Converging further gives 'no push' (11-21). Their objects are 0.1-1 kg.
+- Proposed: execute the PLANNED PIN MOTION kinematically (quasi-static: the contact point travels with the pin; tip
+  set-point = contact point + planned pin displacement, ~1 mm press) instead of the plan's tip trajectory; offline check
+  on logged states, then Isaac A/B vs PDGffa, then robot.
+
 ### 2026-11-23 ~17:45 fixes built: C3+ picks the first contact (cp.start_repos / --first-contact c3plus); ForceAdapt gate + normal (src-f1)
 - controller.py: cp.start_repos (default False) -> each goal starts in repos mode, the first decision scores the tip +
   cp.n_samples_first (12) samples and repositions to the best (or pushes from where it is by the repos_to_c3 rule).
