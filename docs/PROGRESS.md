@@ -5,6 +5,13 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-23 CMA-ES run cma1 started on the Isaac-calibrated env (user: option A) (src-f1)
+- User accepted the calibration with the bias labelled: env stall share without adaptation ~14 points above Isaac (85 vs
+  71 %); all other metrics within thresholds on fit and held-out. Plant f_s 1.4 N, m_ee 1.5 kg (randomized f_s 1.0-1.8).
+- cma_theta.py --out ~/ci_mpc_runs/rl/cma1 --gens 30 --lam 16 --scenes 8 --calib isaac_calib.json (robot stack: ff-adapt
+  on, robot stop rules, clutter-aware, 0.2 s replanning, tool offset / perception randomized). Log ~/ci_mpc_runs/rl/cma1.out.
+- Before any use: held-out evaluation (scans 1549 / 1335) of best / mean theta vs default, then Isaac confirmation.
+
 ### 2026-11-23 ~00:00 calibration refinement: stall-off bias is structural (82-89 % vs 71 %); CMA not started (src-f1)
 - f_s 1.2: stall off 82/71, reached off 86/55, gain +10/+27; f_s 1.6: 89/71, 49/55, gain +45/+27; f_s 1.4 m_ee 3.0:
   85/71, 65/55, gain +31/+27 (all other metrics within thresholds). Best stays f_s 1.4 m_ee 1.5 (loss 0.63).
