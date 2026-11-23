@@ -215,6 +215,9 @@ def parse_args():
                     "the pin 9 cm toward the base)")
     ap.add_argument("--away-stop", type=float, default=0.0, help="stop the push (reason 'away') when the object's goal "
                     "error grows this far above its minimum in this push [m]; 0 = off")
+    ap.add_argument("--ffa", action="append", default=[], metavar="KEY=VAL",
+                    help="--ff-adapt: ForceAdapt overrides (up, tau, v_lo, v_hi, gap, win, win_fast), e.g. --ffa up=2.5 "
+                         "(2026-11-23: CMA-ES cma1 learned up 1.9-3.0 N/s, v_hi 23-30 mm/s)")
     ap.add_argument("--ff-max", type=float, default=5.0, help="--ff-force: safety clip of |F_xy| [N], well below "
                     "--max-force (unconverged C3 plans can carry large forces; the abort must not trip on our own push)")
     ap.add_argument("--keep-free", action="store_true", help="declutter: never pick a push that makes a graspable pin "
@@ -1395,7 +1398,11 @@ def main():
                 print(f"push_c3plus_real: blocker step: stops when the {len(dc_need)} pin(s) it frees are graspable "
                       f"(after >= 5 mm)", flush=True)
         t_lim_ = a.blocker_timeout if (zinfo.get("blocker") and a.blocker_timeout > 0) else a.timeout
-        ffa = pc.ForceAdapt(kmax=a.ff_max) if a.ff_adapt == "on" else None
+        ffa_kw = {k: float(v) for k, v in (kv.split("=", 1) for kv in a.ffa)}
+        assert set(ffa_kw) <= {"up", "tau", "v_lo", "v_hi", "gap", "win", "win_fast"}, f"--ffa: unknown keys {set(ffa_kw)}"
+        ffa = pc.ForceAdapt(kmax=a.ff_max, **ffa_kw) if a.ff_adapt == "on" else None
+        if ffa is not None and ffa_kw:
+            print(f"[ff-adapt] overrides {ffa_kw}", flush=True)
         s["ee"], s["err_min"], s["n_gated"] = (None, None), float("inf"), 0
         gi = 0
         pool.submit(w_reset_goal, *goals[0]).result()
