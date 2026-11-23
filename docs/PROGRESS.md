@@ -8705,3 +8705,4 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
 - SotA: singulation systems use straight push primitives + re-observe; none uses CI-MPC.
 - Proposed: option A (5-state push primitive executor) as a new executor / baseline, A/B against the C3+ executor stack. User decision pending (goal = decluttering vs C3+ result).
 - The SotA memo's rolling hypothesis is refuted by the pin geometry (11-17 entry).
+- 22:35 — night2 started (night2_queue.sh, alone, load 0.9): 33 runs (PDGffa / PDGffaMulti / PDGexec × 11 seeds), with BLAS caps (df377ee) and guards opt-in. PDGexec has 3 guards; c3_z_measured was dropped (e0e6c57; push_env: alone 56 vs 94 % reached). Robot command: drop `--set cp.c3_z_measured=True`.
