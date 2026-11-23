@@ -188,6 +188,20 @@ Read this before starting work (and before re-investigating something "new").
   inequality in the QP (f . v <= 0 per body is bilinear; linearize at the previous plan); (c) keep single-object C3+
   for pins (current stack) and handle neighbours in the high-level plan.
 
+### 2026-11-23 ~19:30 night pipeline running: Isaac night1 -> robot replay calibration -> stack choice -> RL level 2 (src-f1)
+- User: learn what attacks today's issues (hard-coded heuristics), go through the steps one after another.
+- Step 4 prepared: learned decision rule in C3+ (controller cp.policy_c / policy_r, default off): linear scores over
+  observed features replace the fixed switching rules (C3 -> repos: 10 features incl. the three rule outputs, cost margin,
+  progress ratio, push-cone cos, gap, time in mode, pin speed; repos -> C3: 6, height check stays hard). Init = the hand
+  rules (policy_equivalence.py: 4/4 episodes identical). scripts/rl/cma_policy.py (16 weights in [-4, 4], logged robot
+  push starts, 16 per candidate, held-out pinpush_1749).
+- Step 3 prepared: scripts/rl/robot_replay_calib.py (each logged push replayed with ITS run's settings; 31 fit / 10
+  held-out pushes; grid restitution 0 / 0.5 / 1 x tracker model on / off; thresholds success +-15, neighbour stop +-10,
+  repositions x0.6-1.6, landing +-10 points).
+- Chain ~/ci_mpc_runs/rl/night_chain.sh (log night_chain.log), all heavy steps under the franka.launch guard: waits for
+  night1 'ALL DONE' (started 19:07, ~5 h), replay calibration, stack = exec if PDGexec >= PDGffa graspable else lean,
+  cma_policy 30 gens with the recalibrated plant. Push-difficulty model for the planner proposed to src-40132.
+
 ### 2026-11-23 ~19:45 RL env recalibration on robot logs, part 1: tracker model, impact launch, landing (src-f1)
 - scripts/rl/tracker_fit.py on 8 robot runs (1549-1826; residual to a +-0.5 s median track): tip < 30 mm from the pin:
   xy jitter 0.90 mm / axis (p95 2.4), yaw 2.8 deg, jumps > 3 mm 0.25 /s; tip >= 50 mm: 0.29 mm, 1.1 deg, no jumps;
