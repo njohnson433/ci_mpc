@@ -5,6 +5,23 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-23 is the pin stall an LLC problem? Plan -> set-point -> tip chain on robot logs: no, the plan stands still (src-40132)
+- Interface: C3+ -> runner sends pose + twist set-points (+ optional ff wrench) to the impedance LLC; no accelerations
+  (F = K (x_d - x) + D (v_d - v) + ff, K 2500). scripts/real/llc_chain.py, C3 mode, tip <= 6 mm from the tracked pin,
+  pin static = < 3 mm in 3 s; runs 1216/1257/1335 (ff off) + 1549 (ff-adapt), 0.05 s samples, along pin -> goal:
+  | | plan v | tip v | plan gap to outline | tip gap |
+  | ff off, pin static (3886) | 0.31 mm/s | 0.22 | -0.63 mm | -1.00 |
+  | ff off, pin moving (1978) | 0.64 | 0.34 | -0.09 | +0.23 |
+  | ff on, pin static (850) | 1.23 | 0.43 | -0.07 | +1.28 |
+  | ff on, pin moving (328) | 2.57 | 2.22 | +0.31 | +0.52 |
+  set-point == plan in all samples (no guard edits). The tip follows the plan's velocity; in stalls the PLAN barely
+  advances (p10 / p90 +-5 mm/s jitter around ~0) and parks the tip at the believed outline (-0.6 mm). The force that
+  would move the pin (pin mu m g 0.1 N + arm residual ~0.8 N) = 0.04-0.4 mm of spring at K 2500, below perception
+  accuracy (tracker 0.7 mm, tool 3-7 mm) -> a position plan cannot specify it; that is why it shows up as "force".
+- NOT checked: LLC torque / commanded wrench (not logged in pin runs); sp vs measured tip has a 1.7-2.2 mm free-space
+  static offset (frame correction dp / tool offset confound) -> sub-mm LLC tracking error unresolved. Clean check =
+  FK(q) vs commanded TCP in the robot frame, or log the controller's error / wrench on the next run.
+
 ### 2026-11-23 CMA-ES run cma1 started on the Isaac-calibrated env (user: option A) (src-f1)
 - User accepted the calibration with the bias labelled: env stall share without adaptation ~14 points above Isaac (85 vs
   71 %); all other metrics within thresholds on fit and held-out. Plant f_s 1.4 N, m_ee 1.5 kg (randomized f_s 1.0-1.8).
