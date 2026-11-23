@@ -172,6 +172,19 @@ Read this before starting work (and before re-investigating something "new").
   inequality in the QP (f . v <= 0 per body is bilinear; linearize at the previous plan); (c) keep single-object C3+
   for pins (current stack) and handle neighbours in the high-level plan.
 
+### 2026-11-23 ~20:30 infeasible-side repositioning loop: mechanism + fix (push cone, pushable switch) (src-f1)
+- 1749 (infeasible_side_1749.py, 40 solves): plans DO move the pin (3-17 mm toward the goal); the tip sits BESIDE the pin
+  (side cos ~0), contact normal perpendicular to the goal direction -> rejected correctly. repos_switch_1749.py: 25 of
+  37 repos -> C3 switches started at unpushable positions, the tip usually at its target (2-5 mm) -> the TARGETS were
+  bad; the candidate test ran 8-10 mm off the pin (corner -> diagonal normal) with an absolute 0.5 mm threshold.
+- Fix (controller.py): cp.exec_push_cone_deg 40 (planned pin motion within 40 deg of the contact normal, candidates
+  and execution) and cp.exec_switch_pushable (repos -> C3 only at a pushable position).
+- Env on the 1749 starts (exec_env_pushcone.py, 8 pushes x 4 seeds): old test success 41 %, repos/push 6.1, stall 50 %,
+  nb stops 19 % | fix 34 %, 2.0, 17 %, 16 %. The loop is gone (3x fewer repositions, stall 50 -> 17 %), success
+  -7 points (noise +-9; pushes 5 / 6 lost: fewer pushable samples -> timeouts). Robot decides.
+- Controller also wired for ci-mpc-e2's honest plans (opt-in): with c3.x_from_rollout, c3.relin = fac.build in the main
+  process and in every pool worker (_worker_init, the worker's own factory). Untested in closed loop.
+
 ### 2026-11-23 ~19:45 robot pinpush_1749 (executor stack + DECLUTTER_LOOKAHEAD, no PIN_VERIFY): lessons (src-f1)
 - 12 pushes, 4 scans (3 rescans with a home move), final scan 7/10 graspable; push 12 aborted before contact (wrist track
   24 mm from the chosen pin). Push outcomes: graspable 1 (31 s), 2 (2 s), 4 (90 s), 5 (30 s), 8 (39 s); neighbour

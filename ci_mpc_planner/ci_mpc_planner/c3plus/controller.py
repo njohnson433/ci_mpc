@@ -78,6 +78,12 @@ class ControllerParams:
     exec_press: float = 0.001
     exec_min_push: float = 0.0005
     exec_infeasible_n: int = 3
+    # pushability as a DIRECTION test (pinpush_1749: 40 'infeasible side' solves had the tip BESIDE the pin, normal
+    # perpendicular to the planned motion (cos ~0); candidates scored at 8-10 mm off the pin saw a corner's diagonal
+    # normal and passed the absolute 0.5 mm test, then failed after landing): the planned pin displacement must lie
+    # within this angle of the contact normal. <= 0: the old absolute test only
+    exec_push_cone_deg: float = 40.0
+    exec_switch_pushable: bool = True     # repos -> C3 only where the planned pin motion is pushable
     # approach speed to the contact anchor (pinpush_1658: repos lands the tip 4-9 mm from the pin, the anchor set-point
     # jumped 5-8 mm ahead -> the tip hit the pin and launched it at 15-37 mm/s (peaks 54-133) off the goal line; ff was
     # 0 N, not a stick-slip) -> close the gap at this speed, then follow the planned pin motion. <= 0: off (old jump)
@@ -210,6 +216,10 @@ class SamplingC3:
         self.fac = LCSFactory(geom, pp)
         fpp = PlannerParams(**{**pp.__dict__, "dt": pp.dt / self.cp.roll_resolution})
         self.fac_fine = LCSFactory(geom, fpp)
+        if getattr(self.c3o, "x_from_rollout", False):
+            # ci-mpc-e2 (1fff48c): plan X = exact LCP rollout of the plan's U, re-linearised every step on THIS factory
+            # (set_extras / set_obstacles update it; a pickled relin would point at a stale copy -> re-set in workers)
+            self.c3.relin = self.fac.build
         self.rng = np.random.default_rng(self.cp.seed)
         self.faces = self._side_faces()
         lo_, hi_ = np.full(2, np.inf), np.full(2, -np.inf)          # footprint bounding box of the primary object
@@ -717,7 +727,10 @@ class SamplingC3:
                     best += f_rr * repos_cost
                     self.repos_target = cands[ib].copy()
                     self.repos_finished = False
-            if best > curr + f_rc3 * best and (not cp.ee_z_close or
+            # executor: start pushing only where the planned pin motion is pushable (pinpush_1749: 25 of 37 repos -> C3
+            # switches started at unpushable positions -> 'infeasible side' within 3 solves -> repos again)
+            push_ok = (not (cp.exec_pin_motion and cp.exec_switch_pushable)) or self._pin_motion_path(x, plans[0]) is not None
+            if push_ok and best > curr + f_rc3 * best and (not cp.ee_z_close or
                                                                   x[IPE][2] < cp.z_push + cp.c3_min_clearance
                                                                   and (not cp.c3_z_measured
                                                                        or z_meas < cp.z_push + cp.c3_min_clearance)):
@@ -755,8 +768,11 @@ class SamplingC3:
             return None
         n /= nn
         disp = X[-1][IPO][:2] - x[IPO][:2]
-        if float(disp @ n[:2]) < cp.exec_min_push:        # pin would have to move toward / along the tip: pulling
+        along = float(disp @ n[:2])
+        if along < cp.exec_min_push:                      # pin would have to move toward / along the tip: pulling
             return None
+        if cp.exec_push_cone_deg > 0 and along < float(np.linalg.norm(disp)) * np.cos(np.radians(cp.exec_push_cone_deg)):
+            return None                                   # planned motion outside the push cone of this side
         anchor_w = np.asarray(pt, float) - n * (self.pp.ee_radius - cp.exec_press)
         y0 = yaw_of(x[IQ])
         c0, s0 = np.cos(y0), np.sin(y0)
@@ -887,6 +903,8 @@ _W = {}
 
 
 def _worker_init(fac, fac_fine, c3, cp):
+    if getattr(c3.o, "x_from_rollout", False):
+        c3.relin = fac.build              # the worker's own factory (the one its set_extras / obstacles update)
     _W["ev"] = _Evaluator(fac, fac_fine, c3, cp)
 
 
