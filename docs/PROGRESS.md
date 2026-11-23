@@ -5,6 +5,15 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-23 ~17:15 1619 phase 1: mostly NOT in contact per C3+ itself; ForceAdapt ramped across a gap (src-f1)
+- User: did we think we were in contact? C3+'s own contact gap (log ee_gap) in phase 1: push 1 median 4.0 mm (< 1 mm in
+  6 % of solves), push 3 5.6 mm (4 %), push 2 -0.1 mm (85 %, but on the wrong side, cos -0.88), push 4 (good) 2.8 mm.
+  The plans still carried phantom contact forces (median 0.014-0.040 N, > 0.01 N in 89-100 % of solves).
+- ForceAdapt's gate (gap < 6 mm, loose for perception error) counted it as contact in 66-94 % -> ramped to 5 N
+  (2.5 N/s: in 2 s) along the plan's flipping force direction -> drove the tip through free space around the pin.
+- Second flaw next to the start: ForceAdapt should ramp only on believed contact (gap ~<= 1 mm) and push along the
+  contact normal, not the unconverged plan's force direction. Proposed together with C3+ choosing the first contact.
+
 ### 2026-11-23 ~17:00 the hover-then-reposition pattern = the runner's fallback start beside the pin (src-f1)
 - User: tip often hovered / jittered beside the pin, then relocated and pushed from another side. 1619 pushes 1-3:
   phase 1 (7.1-10.3 s, tip within 0-6 mm of the pin, tip path 86-120 mm for 28-51 mm net, pin moved 1-2 mm, ff at 5 N)
