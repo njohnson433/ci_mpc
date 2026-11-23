@@ -8679,3 +8679,5 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   - (a) src-f1's descent guards (c3_z_measured, c3_vertical_first, repos_target_check, repos_vertical_descent) are default-on in every config;
   - (b) load average ~42 on 32 cores from src-f1's concurrent guard_diag.
 - Results kept in night1/ but are not to be used. Restart as night2 alone, after src-f1 decides which guards become opt-in.
+- Correction (src-f1, 21:50): the load came from night1 itself. Load was already 39 before guard_diag started. Each C3+ eval-pool worker had uncapped BLAS (330–460 % CPU); 3 instances × eval_workers 2 oversubscribed the 32 cores (RTF 0.37 vs qd2 0.26).
+- Fixed in df377ee: c3plus_batch ENV now sets OMP/OPENBLAS/MKL_NUM_THREADS=1 for all children.
