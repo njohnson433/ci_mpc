@@ -669,6 +669,26 @@ def step_grip():
     time.sleep(1.0)                                            # let the arm / tool settle after the hand left
 
 
+
+def dump_yaml(t, path):
+    """yaml.safe_dump that survives numpy scalars / arrays and never leaves a truncated file (tool_1555, 2026-11-23:
+    tipcheck wrote np.float64 -> RepresenterError after open(path, "w") had emptied tool_tip.yaml -> zedsolve crashed)."""
+    def plain(v):
+        if isinstance(v, dict):
+            return {k: plain(x) for k, x in v.items()}
+        if isinstance(v, (list, tuple)):
+            return [plain(x) for x in v]
+        if isinstance(v, np.ndarray):
+            return plain(v.tolist())
+        if isinstance(v, np.generic):
+            return v.item()
+        return v
+    txt = yaml.safe_dump(plain(t), sort_keys=False)       # fails BEFORE touching the file
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        f.write(txt)
+    os.replace(tmp, path)
+
 def step_tipcal():
     if np.abs(st["q"] - pik.Q_HOME).max() > 0.05:
         list(go([("home", P_HOME, R_HOME)]))
@@ -738,7 +758,7 @@ def gate_tipcal(d, npz):
     t["sam_tip_z"] = round(z_t, 6)
     t["depth_end_flange_z"] = round(z_d, 6) if z_d == z_d else None
     t["ruler_tip_z"] = a.tip_len if a.tip_len > 0 else None
-    yaml.safe_dump(t, open(os.path.join(d, "tool_tip.yaml"), "w"), sort_keys=False)
+    dump_yaml(t, os.path.join(d, "tool_tip.yaml"))
     if why:
         abort("tool calibration REJECTED (no moves follow):\n  - " + "\n  - ".join(why)
               + "\n  overlays: tipcal/sam_camera_1.png, sam_camera_2.png")
@@ -813,7 +833,7 @@ def step_tipcheck():
             t["tipcheck_gap_mm"] = round(gap * 1000, 2)
             t["tipcheck_table_z"] = round(tz, 5)
             t["tipcheck_estimates"] = {k: round(v, 6) for k, v in est.items()}
-            yaml.safe_dump(t, open(TOOL, "w"), sort_keys=False)
+            dump_yaml(t, TOOL)
             log["tipcheck"] = {"gap": gap, "L_true": L_true, "estimates": est}
     retreat_home()
 
@@ -883,7 +903,7 @@ def step_zedsolve():
         os.makedirs(dc, exist_ok=True)
         json.dump(check, open(os.path.join(dc, "pairs.json"), "w"), indent=1)
         json.dump(fr["calib"], open(os.path.join(dc, "zed_calib.json"), "w"), indent=1)
-        yaml.safe_dump(before, open(os.path.join(dc, "tool_tip.yaml"), "w"), sort_keys=False)
+        dump_yaml(before, os.path.join(dc, "tool_tip.yaml"))
         rc = subprocess.run([sys.executable, "-u", os.path.join(HERE, "tool_tip_zed.py"), "--pairs", dc, "--tool",
                              os.path.join(dc, "tool_tip.yaml"), "--ref-len", str(safe_tip()[2] - a.len_margin)],
                             capture_output=True, text=True, timeout=300)

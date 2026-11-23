@@ -5,6 +5,21 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-23 ~16:10 tool_1555: tip calibration, ZED vs ruler 0.8 mm; tipcheck save crash fixed (src-40132)
+- `tool grip tipcal zedtip tipcheck` (after today's ZED recalibration). tipcheck crashed while saving: yaml.safe_dump
+  on an np.float64 AFTER open(TOOL, "w") had emptied tool_tip.yaml -> zedsolve then crashed on the empty file.
+  Fix: tool_session_real.dump_yaml (numpy -> python, dump to a string first, write tmp + os.replace) for all 3 writes.
+- Rebuilt offline from tipcal/tool_frames.npz (tool_tip_calib.py --npz, tool_tip_sam.py: identical to the live
+  output), gates re-applied (passed), tipcheck re-entered from the terminal output, zedsolve re-run offline (needs
+  /opt/ros/humble + the numpy-1 shim for pinocchio):
+  | estimate | tool length (flange z of the tip) | vs ruler |
+  | ruler (tipcheck, gap 28.0 mm) | 274.58 mm | - |
+  | ZED axial (6 pairs, spread 1.37 mm) -> tip_flange | 275.41 | +0.8 |
+  | SAM two-ray (ray gap 0.98 mm) | 275.88 | +1.3 |
+  | wrist depth end | 279.97 | +5.4 |
+  Lateral tip (-0.35, +2.82) mm, axis 0.71 deg from flange z, radius 2.98 mm. tool_1543 (11-20, used by 1549) was
+  273.25 mm: the new grip holds the tool ~2.2 mm lower. Use --tool ~/ci_mpc_runs/real/mpc_free/tool_1555/tipcal/tool_tip.yaml.
+
 ### 2026-11-23 ~15:55 ZED had turned 6.6 deg since 11-19 -> recalibrated (zedcal_1540 / 1544 / 1549), installed (src-40132)
 - User: recalibrate the ZED. Isaac nm1 paused for it (driver stopped; 2 in-flight runs killed by process group, 6 runs
   kept; resume: c3plus_batch.py --out ~/ci_mpc_runs/isaac_c3plus/nm1 ... skips finished runs).
