@@ -5,6 +5,20 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-23 ~15:55 ZED had turned 6.6 deg since 11-19 -> recalibrated (zedcal_1540 / 1544 / 1549), installed (src-40132)
+- User: recalibrate the ZED. Isaac nm1 paused for it (driver stopped; 2 in-flight runs killed by process group, 6 runs
+  kept; resume: c3plus_batch.py --out ~/ci_mpc_runs/isaac_c3plus/nm1 ... skips finished runs).
+- 3 x `mpc_free_space_session.sh zedcal` (checker 9 x 12 / 30 mm, ZEDCAL_WITH chaining), no faults:
+  | run | board (x, y, yaw) | wrist images cam1 / cam2 | cam1 vs cam2 | hold-out in-plane bias (3-placement fit) |
+  | zedcal_1540 | 0.40, +0.10, 84 deg | 5 / 5 (aimed with the stale pose) | 1.07 mm | 0.57 mm |
+  | zedcal_1544 | 0.43, -0.15, 128 deg | 8 / 8 | 0.99 mm | 1.10 mm |
+  | zedcal_1549 | 0.42, +0.10, 45 deg | 8 / 10 | 0.90 mm | 2.11 mm |
+  Combined pose reprojection 0.330 px; vs the installed zedcal_1121 pose: 6.6 deg, (3, -14, 0) mm -> a table point at
+  (0.45, 0) projected ~10 cm off. Installed in ci_mpc_perception/config/push_cams_real.yaml (backup
+  push_cams_real.pre_zedcal1549.yaml). 1549's 2.1 mm hold-out exceeds the ~0.5-1 mm target: a 4th placement would
+  show whether it is an outlier placement or a position-dependent ZED-vs-wrist bias. Wrist Gemini stalls (pose 12 /
+  15 / 17) recovered by re-subscribing.
+
 ### 2026-11-23 nominal planner mass, quick closed-loop check (push_env, 30 logged robot pushes x 2 seeds): no success gain (src-40132)
 - scripts/rl/mass_ab.py (copy of qd_ab.py; push_env planner option mass, plant pin unchanged 22.6 g), 6 workers next to
   the Isaac nm1 batch (2799 s):

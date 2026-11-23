@@ -45,14 +45,15 @@ depth_noise:
 # Static cameras in the world (= robot base) frame. eye / target [m]; image x is horizontal (up = world +z).
 static_cameras:
   - name: zed
-    # REAL ZED pose in the robot base frame: zedcal_1121 (2026-11-19 11:21, HD720, 1 board placement, wrist hand-eye
-    # + joint offsets as of 11-18; reprojection 0.256 px, wrist cam-vs-cam 0.54 mm). The ZED had turned 2.5 deg /
-    # moved (-15, -10, -2) mm since the 11-18 ~10:35 pose (tool_1112 zedtip: predicted shaft 35-40 px off) [-0.431362
-    # 0.449951 -0.781966 1.162765; 0.900359 0.159677 -0.404793 0.406369; -0.057275 -0.878662 -0.473996 0.478222].
+    # REAL ZED pose in the robot base frame: zedcal_1540 / 1544 / 1549 (2026-11-23 15:40-15:52, HD720, 3 checker
+    # placements, wrist hand-eye + joint offsets as of 11-18; reprojection 0.330 px; wrist cam-vs-cam 0.90-1.07 mm).
+    # Hold-out in-plane ZED-vs-wrist bias 0.57 / 1.10 / 2.11 mm (1549, board at y +0.10 yaw 45 deg, is the weakest).
+    # The ZED had turned 6.6 deg / moved (3, -14, 0) mm since zedcal_1121 (11-19): a table point at (0.45, 0) was ~10 cm
+    # off with that pose. Previous file: push_cams_real.pre_zedcal1549.yaml.
     T_base_optical:
-      - [-0.392414,  0.453302, -0.800330, 1.147639]
-      - [ 0.918247,  0.142705, -0.369403, 0.396207]
-      - [-0.053240, -0.879859, -0.472242, 0.476065]
+      - [-0.492899,  0.450371, -0.744457, 1.150527]
+      - [ 0.868105,  0.196839, -0.455684, 0.382706]
+      - [-0.058689, -0.870873, -0.487991, 0.475340]
       - [ 0.0, 0.0, 0.0, 1.0]
     width: 640               # what zed_publisher.py --decimate 2 publishes (the tracker uses camera_info)
     height: 360
