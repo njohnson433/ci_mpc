@@ -38,7 +38,7 @@ TRAIN_RUNS = ["pinpush_1216", "pinpush_1257", "pinpush_1335", "pinpush_1549", "p
 HELD_RUNS = ["pinpush_1749"]
 T_LIM, T_FAIL, W_NB = 40.0, 60.0, 2.0
 FIXED = dict(start_repos=True, exec_pin_motion=True, c3_min_clearance=0.003, buffer_distance=0.010,
-             sample_clearance=0.008, c3_z_measured=True, c3_vertical_first=0.002, repos_target_check=True,
+             sample_clearance=0.008, c3_vertical_first=0.002, repos_target_check=True,
              repos_vertical_descent=True)          # descent guards opt-in since 2026-11-23 21:50
 FFA_FIXED = dict(gap=0.0015, normal_dir=1.0)
 # name, default (today's robot command), lo, hi, log-scale?, kind

@@ -117,6 +117,21 @@ Read this before starting work (and before re-investigating something "new").
   stack has none, no phantom neighbour, 2-3x faster solve. Criterion 4 needs controller.py (src-f1), push_env multi
   (src-40132), Isaac + robot time: not started. ls_v_nom default left 0.03 (0.1 only measured on this dev set).
 
+### 2026-11-23 ~22:40 night1 invalid; guards made opt-in; c3_z_measured breaks pushing -> dropped (src-f1)
+- night1 (PDGffa / PDGffaMulti / PDGexec) stopped at 15/33 by src-40132: s0-s4 PDGffa 18/29 graspable, 0-1 of 8 pushes
+  reached per scene (qd2 PDGffa 26/29, 3-6 reached). Two causes: my descent guards were DEFAULT ON for every config, and
+  the Isaac runners' eval-pool workers ran multi-threaded BLAS (330-460 % CPU each, load ~40; fixed by src-40132 in
+  df377ee: thread caps in the batch ENV).
+- e36e7b8: c3_z_measured, c3_vertical_first, repos_target_check, repos_vertical_descent default OFF (PDGffa = qd2 again);
+  PDGexec / cma_exec enable them explicitly. Robot command needs the flags (sent to src-40132 for the user).
+- scripts/rl/guard_diag.py (push_env, Isaac settings, 16 Isaac ff-on pushes, no load): all ON 50 % reached (median 90 s),
+  all OFF 94 % (47 s); one at a time: c3_z_measured 56 % (84 s), c3_vertical_first 100 %, repos_target_check 94 %,
+  repos_vertical_descent 94 %. Mechanism (likely): long repos moves hover at repos_zmin 19 mm; the measured-height rule
+  allows C3 only below z_push + c3_min_clearance (18 mm in the Isaac config) -> the switch to C3 often never comes.
+  Its purpose (no diagonal descent when C3 starts high) is covered by c3_vertical_first -> c3_z_measured dropped from
+  PDGexec, cma_exec and the robot command. Lesson: these guards were each validated on one logged failure, never
+  together in closed loop (src-40132's step-back review 4db7061 describes this stacking pattern).
+
 ### 2026-11-23 ~19:30 option (a): table friction OUT of the complementarity (limit-surface mobility) (ci-mpc-e2)
 - User chose (a) after the fixed_load result. Built lcs.py PlannerParams.ground_model="limit_surface" (needs
   quasi_dynamic; opt-in, defaults bit-identical): no table pairs in the LCS; each body planar with the linear mobility of

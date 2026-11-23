@@ -343,7 +343,7 @@ CONFIGS["PDGffaMulti"], CONFIG_ENV["PDGffaMulti"] = CONFIGS["PDGffa"] + ["--mult
 CONFIGS["PDGexec"], CONFIG_ENV["PDGexec"] = CONFIGS["PDGffa"] + [
     "--set", "cp.progress_loops=80", "--set", "cp.c3_to_repos_frac=0.9", "--set", "cp.repos_to_repos_frac_pos=0.9",
     "--set", "cp.c3_min_clearance=0.003", "--set", "cp.start_repos=True", "--set", "cp.exec_pin_motion=True",
-    "--set", "cp.c3_z_measured=True", "--set", "cp.c3_vertical_first=0.002", "--set", "cp.repos_target_check=True", "--set", "cp.repos_vertical_descent=True",   # descent guards: opt-in since 2026-11-23 21:50 (night1)
+    "--set", "cp.c3_vertical_first=0.002", "--set", "cp.repos_target_check=True", "--set", "cp.repos_vertical_descent=True",   # descent guards: opt-in since 2026-11-23 21:50 (night1); c3_z_measured dropped (push_env: alone 56 vs 94 % reached)
     "--ffa", "up=2.5", "--ffa", "v_hi=0.025", "--ffa", "gap=0.0015", "--ffa", "normal_dir=1"], PIN_ENV
 CONFIGS["PDGqd"], CONFIG_ENV["PDGqd"] = CONFIGS["PDGc8d1p64"] + ["--set", "pp.quasi_dynamic=True"], PIN_ENV
 # phased (user: position cost first, pose cost at the end, as Push Anything): switch at 8 mm instead of 5 cm
