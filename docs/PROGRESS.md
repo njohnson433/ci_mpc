@@ -188,6 +188,17 @@ Read this before starting work (and before re-investigating something "new").
   inequality in the QP (f . v <= 0 per body is bilinear; linearize at the previous plan); (c) keep single-object C3+
   for pins (current stack) and handle neighbours in the high-level plan.
 
+### 2026-11-23 ~19:45 RL env recalibration on robot logs, part 1: tracker model, impact launch, landing (src-f1)
+- scripts/rl/tracker_fit.py on 8 robot runs (1549-1826; residual to a +-0.5 s median track): tip < 30 mm from the pin:
+  xy jitter 0.90 mm / axis (p95 2.4), yaw 2.8 deg, jumps > 3 mm 0.25 /s; tip >= 50 mm: 0.29 mm, 1.1 deg, no jumps;
+  track age 51 ms, update 18.4 Hz (env so far: 0.7 mm / 1 deg everywhere, no jumps, 80 ms, 10 Hz).
+  -> ~/ci_mpc_runs/rl/tracker_model.json.
+- push_env (opt-in): rand trk_near / trk_near_yaw / trk_jump_rate (near-pin tracker regime + jumps); rand
+  restitution e (a still pin struck by the tip takes (1+e) x the tip's normal speed, slides on with mu g deceleration);
+  episode(landing=True) (tip descending onto the pin top -> stop 'landing', failure).
+- Check (1658 pushes 3 / 6 / 7, e = 1, fitted tracker): without the approach limit peak pin speed 70-87 mm/s (robot
+  54-133), push 6 neighbour stop as on the robot; with 8 mm/s approach 24-41 mm/s. e to be fitted in the replay.
+
 ### 2026-11-23 ~19:20 robot pinpush_1837: nothing pushed = MY bug in 52301d5 (repos_zmin clamp); fixed + closed-loop checked (src-f1)
 - Both pushes 120 s, 100 % REPOS, tip never below 18.7 mm. repos_vertical_descent made short repos moves 3 waypoints;
   _repos_path clamps z >= repos_zmin (19 mm) for len(wps) > 2 -> the final descent could never reach push height ->

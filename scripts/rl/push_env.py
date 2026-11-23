@@ -85,7 +85,7 @@ def _rect_sd(p, pose):
 
 
 def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, dt=0.001, record=False, start_tip=None,
-            nb_resist=True, planner=None, stop_rules=True, clutter_aware=True, plant="lcs", contact_dt=0.01):
+            nb_resist=True, planner=None, stop_rules=True, clutter_aware=True, plant="lcs", contact_dt=0.01, landing=False):
     """scene: dict(pins=[(x, y, yaw)...], pin=index, target=(x, y, yaw)). Returns a metrics dict."""
     from ci_mpc_planner import declutter as DC
     from ci_mpc_planner.c3plus.c3plus import C3Options
@@ -186,10 +186,24 @@ def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, d
     win = []                                          # (t, pin xy) for the near-pin static share (3 mm / 3 s rule)
     stop, success = None, False
     rec = [] if record else None
+    # robot-log recalibration (2026-11-23, opt-in): impact launch (rand "restitution" e: a still pin struck by the tip
+    # takes (1 + e) x the tip's normal speed and slides on with table friction once it leaves the tip) and landing
+    # (landing=True: the tip descending onto the pin's top ends the push as a failure, the runner's force abort)
+    v_pin, in_contact_prev, pz_prev = np.zeros(2), False, pz
+    e_rest = float(r.get("restitution", 0.0))
     while t < t_lim:
         # tracker
         if t >= next_track:
-            hist.append((t, W[k] + np.r_[rng.normal(0, r["trk_pos"], 2), rng.normal(0, r["trk_yaw"])]))
+            if "trk_near" in r:      # fitted robot tracker (tracker_model.json): noisier with the tip near the pin, jumps
+                near_ = float(np.linalg.norm(p - W[k][:2])) < 0.03
+                noise = np.r_[rng.normal(0, r["trk_near"] if near_ else r["trk_pos"], 2),
+                              rng.normal(0, r["trk_near_yaw"] if near_ else r["trk_yaw"])]
+                if near_ and rng.random() < r.get("trk_jump_rate", 0.0) / r["trk_rate"]:
+                    a_, mag_ = rng.uniform(0, 2 * math.pi), rng.uniform(0.003, 0.006)
+                    noise[:2] += mag_ * np.array([math.cos(a_), math.sin(a_)])
+                hist.append((t, W[k] + noise))
+            else:
+                hist.append((t, W[k] + np.r_[rng.normal(0, r["trk_pos"], 2), rng.normal(0, r["trk_yaw"])]))
             next_track = t + 1.0 / r["trk_rate"]
         av = [s_ for s_ in hist if s_[0] <= t - r["latency"]]
         if av:
@@ -274,6 +288,11 @@ def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, d
                 p_c = p.copy()
             if step_i % n_c == 0:
                 F_c = np.zeros(2)
+                if landing and pz > z_push + 0.0015 and pz < z_touch + 0.001 and pz < pz_prev - 1e-6 and sd < r_tool:
+                    stop, success = dict(reason="landing", t=float(t)), False      # came down onto the pin
+                    break
+                pz_prev = pz
+                touched = False
                 if pz < z_touch and (sd - r_tool < 0.01 or float(np.linalg.norm(p - p_c)) > 0.01):   # contact possible
                     ppp.mu_ground = r["mu_g"] * (1 + (n_touch if nb_resist else 0))   # neighbours add their friction
                     xq = np.zeros(NX)
@@ -294,6 +313,17 @@ def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, d
                         F_c = -f3[:2]                  # reaction on the tip (normal points tip -> pin)
                         m["contact_t"] += contact_dt
                         m["peak_fc"] = max(m["peak_fc"], float(np.linalg.norm(F_c)))
+                        touched = True
+                        if e_rest > 0 and not in_contact_prev:          # impact on a still pin: launch
+                            vn_ = max(0.0, float(v @ n0[:2]))
+                            v_pin = (1.0 + e_rest) * vn_ * n0[:2]
+                        elif e_rest > 0:
+                            v_pin = np.zeros(2)
+                if not touched and float(np.linalg.norm(v_pin)) > 1e-6:  # launched pin slides on, friction decelerates
+                    W[k][:2] = W[k][:2] + v_pin * contact_dt
+                    sp_ = float(np.linalg.norm(v_pin))
+                    v_pin = v_pin * max(0.0, sp_ - r["mu_g"] * G * contact_dt) / sp_
+                in_contact_prev = touched
                 p_c = p.copy()
         elif pen > 0 and pz < z_touch:
             m["contact_t"] += dt
