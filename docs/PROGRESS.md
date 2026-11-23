@@ -5,6 +5,17 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-23 ~16:35 robot pinpush_1630 stopped by the user: one jammed pin pushed 3x in a 10-pin dense pack (src-40132)
+- Scan: 10 pins, 0/10 graspable, all clearances 0.0 (much denser than 1612). Plan step 1: pin 6, 7.0 cm.
+  | push | pin 6 to goal | toward goal | ff | stop |
+  | 1 | 71 mm | +6.2 mm in 33.6 s | 3.0 N (cap) | neighbour < 1 mm |
+  | 2 | 50 mm (start gap 1.2 mm) | +2.0 mm in 11.3 s | 3.0 N | neighbour 0.0 mm |
+  | 3 | 32 mm (start gap 0.0) | -8.9 mm, 36 mm sideways, yaw +294 deg (track swap?) | 3.0 N | Ctrl-C |
+  Tip at push height (7.5 mm), so not the new tool / ZED calibration. pin_update skipped rescans (max sigma 6.9 mm).
+- Failure modes (known open items, now on the robot together): the planner re-picks the pin that just failed (no
+  memory; DECLUTTER_AVOID=1 exists, opt-in, sim-neutral); a push held at the ff cap with no progress runs ~30 s to the
+  timeout; pushes start with the pin already touching a neighbour (guard trips at once, 1549: 5 of 14).
+
 ### 2026-11-23 ~16:30 robot pinpush_1612 (fresh ZED + tool_1555, ff-adapt 3 N): 3 pushes ok, then two tooling stops (src-40132)
 - 1612: pins #7 / #4 / #5 graspable after 16.1 / 7.4 / 30.4 s (0 -> 3 of 10 graspable), no neighbour stop, no rescan.
   Push 4 REFUSED by the ZED table check: tilt 1.0003 deg > --table-tilt-max 1.0 (z 3.9 mm, rms 1.1 mm fine). The ZED
