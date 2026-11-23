@@ -5,6 +5,13 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-23 ~18:35 robot pinpush_1826 stopped by the user: repos_target_check thrashes on pin-track jitter (src-40132)
+- Push 1 (pin 1, 5 cm): 56 s, 433 solves (397 repos), reasons 23x 'target invalid', 3x 'infeasible side', 3x 'at
+  target'; pin 1.1 mm toward the goal. Tracked pin std 1.8 mm (tip low, near) / 2.8 mm (tip within 3 cm and above 2 cm,
+  repos hover), 40 steps > 3 mm while the pin's net motion was 1.2 mm. cp.repos_target_check (45e262a, default on)
+  re-validates the repos target against that jittering pose every cycle -> drops it, picks another sample, never lands.
+  Sent to src-f1 (debounce: N consecutive failures or > track noise; meanwhile --set cp.repos_target_check=False).
+
 ### 2026-11-23 ~20:10 push order outside-in (DECLUTTER_SELECT) + Push Anything recipe in push_env (src-40132)
 - pin_plan.py DECLUTTER_SELECT=centroid|hybrid (default score; overrides DECLUTTER_LOOKAHEAD, keeps the greedy plan in
   the best planner). User (via src-f1, pinpush_1749): pushes went inside -> out, wants outside -> in. Planner-only
