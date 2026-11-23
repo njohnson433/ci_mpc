@@ -5,6 +5,21 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-23 propulsion artefact quantified: the plan's pin slides with 0.5 % of the table friction (src-40132)
+- scripts/real/propulsion_budget.py: logged robot states replayed through the run's planner config (reproduces the
+  logged plans: pin travel over the horizon 5.5 vs 5.4 mm), final-QP lam split by contact type with the frozen LCS:
+  dv_pin = [(A - I) x + B u + d]_v + D_v,pusher lam_pusher + D_v,table lam_table (residual 4e-8 m/s, exact); F = m dv / dt.
+- 120 plans (1216 p5, 1257 p4, 1335 p7, 1549 p1 / p3), along the goal direction, medians:
+  | | pusher force | table force | pin velocity after knot 1 |
+  | plan, first knot | +0.000 N | +0.003 N (p90 +0.027; toward the goal in 83 % of plans) | +11.6 mm/s |
+  | exact LCP, same input | +0.000 | -0.000 | 0.0 |
+  On knots where the planned pin slides (> 1 mm/s): table friction against the motion = 0.005 x mu m g (p90 0.04;
+  physics 1.0), table normal = 1.000 m g (correct).
+- => The artefact is a missing kinetic friction: the table carries the pin's weight but its friction edges are
+  balanced (zero net tangential force), which violates lam_j eta_j = 0 on the edges facing the motion. Plan vs physics
+  difference = +0.995 mu m g = ~0.10 N along the pin's motion, i.e. ~5x the plan's typical pusher force (0.02 N). A
+  ~0.003 N nudge at knot 0 then gives 11.6 mm/s because nothing brakes it (static friction would hold to 0.10 N).
+
 ### 2026-11-23 planned horizons vs actual (robot logs): plans predict ~5 mm pin travel per 0.9 s, the pin does ~0.1 mm (src-40132)
 - scripts/real/plan_vs_actual.py: every C3 plan's logged horizon (dash.jsonl "plan": pin pose + pusher xy per knot,
   13 knots x 0.075 s) vs the tracked pin / measured tip at the same times; C3 plans with the tip <= 6 mm from the pin.
