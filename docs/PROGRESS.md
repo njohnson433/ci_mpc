@@ -126,6 +126,27 @@ Read this before starting work (and before re-investigating something "new").
   inequality in the QP (f . v <= 0 per body is bilinear; linearize at the previous plan); (c) keep single-object C3+
   for pins (current stack) and handle neighbours in the high-level plan.
 
+### 2026-11-23 ~19:45 robot pinpush_1749 (executor stack + DECLUTTER_LOOKAHEAD, no PIN_VERIFY): lessons (src-f1)
+- 12 pushes, 4 scans (3 rescans with a home move), final scan 7/10 graspable; push 12 aborted before contact (wrist track
+  24 mm from the chosen pin). Push outcomes: graspable 1 (31 s), 2 (2 s), 4 (90 s), 5 (30 s), 8 (39 s); neighbour
+  stops 3, 6, 7; 9 / 10 / 11 no stop reason (short).
+- Repositioning: 'infeasible side' switches 9 / 7 / 14 / 3 / 11 in pushes 1 / 4 / 5 / 6 / 8 (44 in total) + matching
+  'at target' -> the executor's pushability test fires after landing although the candidate scored pushable; the long
+  pushes (30-90 s) are these cycles. Open: why a candidate that scored pushable is unpushable after landing.
+- Landings on the pin (f_z < -4 N above 9.5 mm), both below the 8 N abort: push 4 (t 86.8, -7.8 N) during a REPOS
+  descent at a target the moving pin had come within 2-3 mm of, with 2-4 mm sideways set-point steps during the descent;
+  push 10 (t 20.0, -7.2 N): runner hold (mode -1) lifted the tip, C3 resumed at 17 mm (no repos -> C3 height check on
+  that path), the executor went down + sideways onto the pin.
+  Fixes (controller.py, default on): cp.repos_target_check (re-validate the repos target with _acceptable against the
+  current object pose every cycle, retarget to the best valid sample) and cp.c3_vertical_first (C3 with the measured
+  tip > z_push + 2 mm: set-point xy held at the tip -> vertical descent first).
+- Rescans: pin_update RESCAN after pushes 4 / 8 / 11 (decision change 0.34-0.42, touch sigma 3.6-7.5 mm); PIN_VERIFY was
+  not set -> full scans + home moves. src-40132's quick verify exists (PIN_VERIFY=1).
+- Push order (user: inside -> out instead of outside -> in): pin_plan lookahead / search order; pushed pins at 23-61 mm
+  from the cluster centroid, push 4 (pin 6) was the innermost (8 of 9 others further out), 90 s, 15 switches, a
+  landing. The runner has --declutter-select centroid (furthest-first) but the session plan comes from pin_plan.py
+  (src-40132's area: outside-in ordering option to add there).
+
 ### 2026-11-23 ~18:00 robot pinpush_1724: multi-object C3+ (--multi 1, baseline stack otherwise): 1/4, tip wanders (src-f1)
 - Command: 1549-like stack + --ff-adapt on --ff-max 3 --table-tilt-max 1.5 --multi 1 (no executor, runner start, ffa
   defaults; 'IN_LOOP=16' typo -> default push count).

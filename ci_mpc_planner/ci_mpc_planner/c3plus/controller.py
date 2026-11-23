@@ -84,6 +84,10 @@ class ControllerParams:
     exec_approach_speed: float = 0.008
     exec_max_speed: float = 0.025         # cap on the tip speed while following the planned pin motion [m/s]; <= 0: off
     exec_filter_candidates: bool = True   # score unpushable candidates (planned pin motion needs pulling) as unusable
+    # descent guards (pinpush_1749): push 4 descended at a repos target that the moving pin had come within 2-3 mm of;
+    # push 10 resumed C3 after a runner hold with the tip at 17 mm and the executor went down + sideways onto the pin
+    repos_target_check: bool = True       # re-validate the repos target against the CURRENT object pose every cycle
+    c3_vertical_first: float = 0.002      # C3: tip higher than z_push + this (measured) -> descend vertically, xy held
     c3_z_measured: bool = True            # repos -> C3 height check on the MEASURED tip height (not the prediction)
     # candidate evaluation in a process pool (src-59, 2026-11-16): 0 = serial (default). Each candidate's LCS build +
     # C3 solve + rollout is independent and deterministic, so the plans are identical to serial; the caller's process
@@ -607,6 +611,7 @@ class SamplingC3:
     def step(self, x, t):
         cp = self.cp
         z_meas = float(x[IPE][2])     # MEASURED tip height: the repos -> C3 height check must not use the prediction
+        self._z_meas = z_meas
         x = self.predict_x0(x, t)      # (pinpush_1658 push 9: predicted ~11 mm while the tip was at 19 mm -> C3 started high,
                                        #  the diagonal descent landed on the pin top, 9.5 N abort; 1607 push 3 the same)
         xg = self._goal_state(x)
@@ -690,6 +695,15 @@ class SamplingC3:
                 if tags[ib] == "buffer":
                     self.buffer = [b for b in self.buffer if np.linalg.norm(b[0] - cands[ib]) > 1e-9]
         else:
+            if (cp.repos_target_check and self.repos_target is not None and "target" in tags
+                    and not self._acceptable(self.repos_target, x)):
+                # the object moved onto / next to the target: drop it, pick the best valid new sample (or keep if none)
+                new_ = [i for i in others if tags[i] != "target" and np.isfinite(costs[i])]
+                if new_:
+                    ib = int(new_[np.argmin(costs[new_])])
+                    self.repos_target = cands[ib].copy()
+                    self.repos_finished = False
+                    reason = "target invalid"
             if "target" in tags:
                 it = tags.index("target")
                 repos_cost = costs[it]
@@ -784,6 +798,8 @@ class SamplingC3:
                 Pm = self._pin_motion_path(x, plan_curr)
                 if Pm is not None:
                     P = Pm[:N]
+            if cp.c3_vertical_first > 0 and getattr(self, "_z_meas", x[IPE][2]) > cp.z_push + cp.c3_vertical_first:
+                P[:, :2] = x[IPE][:2]                      # still above push height: straight down first
             cmd = Command("c3", tk, P, plan_curr["U"][:N].copy(), {"plan": plan_curr})
         else:
             P = self._repos_path(x[IPE], self.repos_target, N)
