@@ -21,6 +21,11 @@ Read this before starting work (and before re-investigating something "new").
 - NOT checked: LLC torque / commanded wrench (not logged in pin runs); sp vs measured tip has a 1.7-2.2 mm free-space
   static offset (frame correction dp / tool offset confound) -> sub-mm LLC tracking error unresolved. Clean check =
   FK(q) vs commanded TCP in the robot frame, or log the controller's error / wrench on the next run.
+- Accelerations / LLC bandwidth (200 Hz rec.npy, set-point vs measured tip; derivatives cancel the frame offset):
+  1216 push 5, 34-56 s: tip within ~1 mm of the plan, acceleration RMS planned 0.20 / executed 0.12 m/s^2 (m_pin x a
+  = 4.5 mN, irrelevant vs the 0.1 N pin friction). Planned -> executed velocity gain over all C3 segments >= 10 s
+  (1216 / 1257 / 1335): 1.02 at 0.2 Hz, 0.92 at 1 Hz, 0.60 at 3 Hz, 0.25 at 6 Hz. 69 % of the plan's velocity power is
+  above 1 Hz, peak at ~5.8 Hz = the replan rate (zero-mean jitter); the net push is low-frequency, where the LLC tracks.
 
 ### 2026-11-23 CMA-ES run cma1 started on the Isaac-calibrated env (user: option A) (src-f1)
 - User accepted the calibration with the bias labelled: env stall share without adaptation ~14 points above Isaac (85 vs
