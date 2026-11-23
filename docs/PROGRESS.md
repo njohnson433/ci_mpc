@@ -8681,3 +8681,4 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
 - Results kept in night1/ but are not to be used. Restart as night2 alone, after src-f1 decides which guards become opt-in.
 - Correction (src-f1, 21:50): the load came from night1 itself. Load was already 39 before guard_diag started. Each C3+ eval-pool worker had uncapped BLAS (330–460 % CPU); 3 instances × eval_workers 2 oversubscribed the 32 cores (RTF 0.37 vs qd2 0.26).
 - Fixed in df377ee: c3plus_batch ENV now sets OMP/OPENBLAS/MKL_NUM_THREADS=1 for all children.
+- 22:05: since e36e7b8 the robot executor stack must pass the four descent guards explicitly: cp.c3_z_measured=True, cp.c3_vertical_first=0.002, cp.repos_target_check=True, cp.repos_vertical_descent=True. src-f1 chose explicit flags (opt-in) over a robot-side default.
