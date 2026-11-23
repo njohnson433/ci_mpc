@@ -332,6 +332,9 @@ CONFIGS["PDGsafe"], CONFIG_ENV["PDGsafe"] = CONFIGS["PDGc8d1p64"] + ["--conv-gat
 # 22.6 g. --mass is the PLANNER's model only; the Isaac pin stays PUSH_MASS 0.0226. One lever each vs PDGc8d1p64 / PDGffa.
 CONFIGS["PDGM1"], CONFIG_ENV["PDGM1"] = CONFIGS["PDGc8d1p64"] + ["--mass", "1.0"], PIN_ENV
 CONFIGS["PDGffaM1"], CONFIG_ENV["PDGffaM1"] = CONFIGS["PDGffa"] + ["--mass", "1.0"], PIN_ENV
+# multi-object C3+ (Push Anything multi LCS, 2026-11-23 user: neighbour awareness): the nearest other pin as a free body
+# in the planner state; never closed-loop tested (11-19 offline: unconverged, phantom neighbour motion). One lever vs PDGffa.
+CONFIGS["PDGffaMulti"], CONFIG_ENV["PDGffaMulti"] = CONFIGS["PDGffa"] + ["--multi", "1"], PIN_ENV
 # quasi-dynamic C3+ planner model (src-f1 2026-11-21, lcs.py PlannerParams.quasi_dynamic: pusher impedance, no object
 # inertia carried; u = commanded displacement); same ADMM 8 as the base
 CONFIGS["PDGqd"], CONFIG_ENV["PDGqd"] = CONFIGS["PDGc8d1p64"] + ["--set", "pp.quasi_dynamic=True"], PIN_ENV
