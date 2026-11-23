@@ -327,6 +327,11 @@ CONFIGS["PDGc8d1p64"], CONFIG_ENV["PDGc8d1p64"] = CONFIGS["PDGc8"] + ["--set", "
 # checks (hold on unconverged C3 plans; stop when the pin moves 2 cm away from its best goal error), each vs PDGc8d1p64
 CONFIGS["PDGffa"], CONFIG_ENV["PDGffa"] = CONFIGS["PDGc8d1p64"] + ["--ff-adapt", "on"], PIN_ENV
 CONFIGS["PDGsafe"], CONFIG_ENV["PDGsafe"] = CONFIGS["PDGc8d1p64"] + ["--conv-gate", "on", "--away-stop", "0.02"], PIN_ENV
+# nominal planner mass (2026-11-23, src-40132): DAIRLab's Push Anything controller models every "anything" object at
+# 1.0 kg; on their own Push-T (pa_pusht.py) the planned pusher path drops from ~52 to ~3.6 mm per horizon at the pin's
+# 22.6 g. --mass is the PLANNER's model only; the Isaac pin stays PUSH_MASS 0.0226. One lever each vs PDGc8d1p64 / PDGffa.
+CONFIGS["PDGM1"], CONFIG_ENV["PDGM1"] = CONFIGS["PDGc8d1p64"] + ["--mass", "1.0"], PIN_ENV
+CONFIGS["PDGffaM1"], CONFIG_ENV["PDGffaM1"] = CONFIGS["PDGffa"] + ["--mass", "1.0"], PIN_ENV
 # quasi-dynamic C3+ planner model (src-f1 2026-11-21, lcs.py PlannerParams.quasi_dynamic: pusher impedance, no object
 # inertia carried; u = commanded displacement); same ADMM 8 as the base
 CONFIGS["PDGqd"], CONFIG_ENV["PDGqd"] = CONFIGS["PDGc8d1p64"] + ["--set", "pp.quasi_dynamic=True"], PIN_ENV
