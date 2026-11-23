@@ -793,6 +793,8 @@ def main():
                     "(horizontal) as MpcCommand.wrench (controller F_ff_), as push_c3plus_real --ff-force; C3 mode at push "
                     "height only")
     ap.add_argument("--ff-max", type=float, default=5.0, help="--ff-force / --ff-adapt safety clip of |F_xy| [N]")
+    ap.add_argument("--ffa", action="append", default=[], metavar="KEY=VAL", help="--ff-adapt: ForceAdapt overrides "
+                    "(up, tau, v_lo, v_hi, gap, win, win_fast, normal_dir), as the real runner's --ffa")
     ap.add_argument("--ff-adapt", choices=["off", "on"], default="off", help="push force from the observed object motion "
                     "(ForceAdapt), as push_c3plus_real --ff-adapt; replaces --ff-force when on")
     ap.add_argument("--conv-gate", choices=["off", "on"], default="off", help="hold instead of executing a C3 plan whose "
@@ -1215,7 +1217,9 @@ def main():
     pool.submit(w_reset_goal, *goals[0]).result()
     send_progress()
     t_goal0 = now()
-    ffa = ForceAdapt(kmax=a.ff_max) if a.ff_adapt == "on" else None
+    ffa_kw = {k: float(v) for k, v in (kv.split("=", 1) for kv in a.ffa)}
+    assert set(ffa_kw) <= {"up", "tau", "v_lo", "v_hi", "gap", "win", "win_fast", "normal_dir"}, f"--ffa: {set(ffa_kw)}"
+    ffa = ForceAdapt(kmax=a.ff_max, **ffa_kw) if a.ff_adapt == "on" else None
     ffs = dict(ee=(None, None), err_min=float("inf"), n_gated=0)
     clutter0 = clutter_poses()
     if clutter0 is not None:

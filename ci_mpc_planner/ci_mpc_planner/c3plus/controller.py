@@ -78,6 +78,8 @@ class ControllerParams:
     exec_press: float = 0.001
     exec_min_push: float = 0.0005
     exec_infeasible_n: int = 3
+    exec_filter_candidates: bool = True   # score unpushable candidates (planned pin motion needs pulling) as unusable
+    c3_z_measured: bool = True            # repos -> C3 height check on the MEASURED tip height (not the prediction)
     # candidate evaluation in a process pool (src-59, 2026-11-16): 0 = serial (default). Each candidate's LCS build +
     # C3 solve + rollout is independent and deterministic, so the plans are identical to serial; the caller's process
     # evaluates the first candidate itself. Workers are spawned with OMP/OPENBLAS/MKL threads = 1.
@@ -599,7 +601,9 @@ class SamplingC3:
 
     def step(self, x, t):
         cp = self.cp
-        x = self.predict_x0(x, t)
+        z_meas = float(x[IPE][2])     # MEASURED tip height: the repos -> C3 height check must not use the prediction
+        x = self.predict_x0(x, t)      # (pinpush_1658 push 9: predicted ~11 mm while the tip was at 19 mm -> C3 started high,
+                                       #  the diagonal descent landed on the pin top, 9.5 N abort; 1607 push 3 the same)
         xg = self._goal_state(x)
         Q, R = self._costs(x, xg)
         self._prune_buffer(x)
@@ -635,6 +639,14 @@ class SamplingC3:
             costs.append(c)
             plans.append(plan)
         costs = np.array(costs)
+        if cp.exec_pin_motion and cp.exec_filter_candidates:
+            # the executor's physics in the candidate scoring too: a candidate whose planned pin motion would need
+            # PULLING from that tip position cannot be executed (pinpush_1658 push 2: the sampler kept choosing positions
+            # in front of the pin, 44 'infeasible side' switches in 51 s) -> it only wins if nothing else is pushable
+            for i in range(1, len(costs)):
+                if (np.isfinite(costs[i]) and isinstance(plans[i], dict) and "X" in plans[i]
+                        and self._pin_motion_path(xss[i], plans[i]) is None):
+                    costs[i] += cp.finished_repos_cost
         # buffer: every non-current candidate (dairlib keeps them with the object pose they were scored at)
         for pe, c, tag in zip(cands[1:], costs[1:], tags[1:]):
             if np.isfinite(c) and tag != "target":
@@ -687,7 +699,9 @@ class SamplingC3:
                     self.repos_target = cands[ib].copy()
                     self.repos_finished = False
             if best > curr + f_rc3 * best and (not cp.ee_z_close or
-                                                                  x[IPE][2] < cp.z_push + cp.c3_min_clearance):
+                                                                  x[IPE][2] < cp.z_push + cp.c3_min_clearance
+                                                                  and (not cp.c3_z_measured
+                                                                       or z_meas < cp.z_push + cp.c3_min_clearance)):
                 self.mode = "c3"
                 self.unsucc.append(x[IPE].copy())
                 self.progress.clear()

@@ -32,6 +32,21 @@ Read this before starting work (and before re-investigating something "new").
   Today's frame 0 finds the pins at (0.441, -0.004) as 1612 did. Fix: mpc_free_space_session.sh never reuses an
   existing run dir (suffix _2, _3, ...). The 11-17 pinpush_1627 dir now also holds today's partial files.
 
+### 2026-11-23 ~20:00 robot pinpush_1658 (executor): 5/9 graspable; two C3+ decisions fixed; PDGexec queued for Isaac (src-f1)
+- Run: --first-contact c3plus, exec_pin_motion, ffa gap 1.5 mm + normal. Pushes 1 / 3 / 5 / 6: 1.8-3.2 s, tip behind the
+  pin 52-100 %, no hover (3 and 6 ended by neighbour stops after a fast breakaway; src-40132 analyses push 6).
+  Push 2: 51 s, 44 'infeasible side' + 32 progress switches, tip in FRONT 93 %: C3+'s sampler kept choosing front
+  positions (phantom-force plans rate them good), the executor rejected them -> loop. Push 9: ABORT 9.5 N: C3+ switched
+  repos -> C3 with the measured tip at 18.4 mm (the check used the PREDICTED state, ~0.17 s ahead), the executor's
+  path then went down and sideways and landed on the pin top (10.5 mm, f_ext z -9.6 N); 1607 push 3 the same.
+- Fixes (controller.py, switchable): cp.c3_z_measured (descent check on the measured tip height) and
+  cp.exec_filter_candidates (candidates whose planned pin motion needs pulling scored + finished_repos_cost).
+- Env on the 1658 starts (exec_env_1658.py, 9 pushes x 4 seeds): off 44 % / on 42 % success, nb stops 19 / 22 % ->
+  no measurable effect in the env (it models neither the landing on a pin nor the front loop); kept on as fixes of
+  logged robot failures. (An earlier 'before' run via a package copy was invalid: push_env workers import the repo copy.)
+- Isaac: c3plus_batch PDGexec (= PDGffa + this robot stack; progress_loops 80 ~ 8 s at Isaac's ~0.1 s replanning),
+  push_c3plus.py --ffa. Joins src-40132's night1 batch (PDGffa / PDGffaMulti / PDGexec, scenes 0-10).
+
 ### 2026-11-23 ~19:00 planned-pin-motion executor built (cp.exec_pin_motion); PA's execution = 1 kg + planned-force feed-forward (src-f1)
 - controller.py: cp.exec_pin_motion (default off): C3-mode tip set-points = contact anchor (nearest pin surface point,
   tip exec_press 1 mm inside) carried by the planned pin pose per knot; planned pin motion with < 0.5 mm along the contact

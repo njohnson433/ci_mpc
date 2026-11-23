@@ -337,6 +337,13 @@ CONFIGS["PDGffaM1"], CONFIG_ENV["PDGffaM1"] = CONFIGS["PDGffa"] + ["--mass", "1.
 CONFIGS["PDGffaMulti"], CONFIG_ENV["PDGffaMulti"] = CONFIGS["PDGffa"] + ["--multi", "1"], PIN_ENV
 # quasi-dynamic C3+ planner model (src-f1 2026-11-21, lcs.py PlannerParams.quasi_dynamic: pusher impedance, no object
 # inertia carried; u = commanded displacement); same ADMM 8 as the base
+# robot stack of 2026-11-23 (src-f1): cma1 learned values (ForceAdapt up 2.5 / v_hi 25 mm/s, commitment), C3+ picks the
+# first contact (start_repos), planned-pin-motion executor (+ unpushable-candidate filter, measured-z descent check),
+# ForceAdapt on believed contact along the normal; progress window ~8 s at Isaac's ~0.1 s replanning = 80 loops
+CONFIGS["PDGexec"], CONFIG_ENV["PDGexec"] = CONFIGS["PDGffa"] + [
+    "--set", "cp.progress_loops=80", "--set", "cp.c3_to_repos_frac=0.9", "--set", "cp.repos_to_repos_frac_pos=0.9",
+    "--set", "cp.c3_min_clearance=0.003", "--set", "cp.start_repos=True", "--set", "cp.exec_pin_motion=True",
+    "--ffa", "up=2.5", "--ffa", "v_hi=0.025", "--ffa", "gap=0.0015", "--ffa", "normal_dir=1"], PIN_ENV
 CONFIGS["PDGqd"], CONFIG_ENV["PDGqd"] = CONFIGS["PDGc8d1p64"] + ["--set", "pp.quasi_dynamic=True"], PIN_ENV
 # phased (user: position cost first, pose cost at the end, as Push Anything): switch at 8 mm instead of 5 cm
 CONFIGS["PDGcp"], CONFIG_ENV["PDGcp"] = PDG + ["--declutter-cost", "phased", "--set", "cp.ang_tol=0.35"], PIN_ENV
