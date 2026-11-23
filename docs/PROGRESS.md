@@ -197,6 +197,18 @@ Read this before starting work (and before re-investigating something "new").
   (1216 / 1257 / 1335): 1.02 at 0.2 Hz, 0.92 at 1 Hz, 0.60 at 3 Hz, 0.25 at 6 Hz. 69 % of the plan's velocity power is
   above 1 Hz, peak at ~5.8 Hz = the replan rate (zero-mean jitter); the net push is low-frequency, where the LLC tracks.
 
+### 2026-11-23 ~16:10 robot pinpush_1607 with the cma1 robot-safe candidate: too short to judge; abort = descent onto the pin top (src-f1)
+- Command = 1549 + --ffa up=2.5 --ffa v_hi=0.025, cp.c3_to_repos_frac=0.9, cp.repos_to_repos_frac_pos=0.9,
+  cp.progress_loops=48 (8.2 s at 0.17 s replanning), --ff-max 5 (default). Overrides confirmed in the log.
+- 3 pushes: (1) graspable 12.4 s; (2) neighbour stop 12.8 s after ff sat at the 5 N ceiling with the pin static (jam,
+  f_ext ~2 N); (3) ABORT external force 8.2 N > 8 N. Pooled stall 46 % (23 s near; 1549: 49 %, 72 s) -> no conclusion.
+- Abort mechanism (push_3 traj): repos -> C3 switch while the tip was still ~22 mm high (ee_z_close allows C3 below
+  z_push + 10 mm = 18 mm, plus latency); the C3 plan then moved the tip down AND sideways (~2 mm per 50 ms) and it
+  landed on the pushed pin's end (tip 16 mm from the tracked pin centre along a 39 mm pin; tip z 10.2 mm = pin top) ->
+  f_ext z -10.2 N. Force adaptation was 0 N at that moment: NOT the learned faster ramp. Contributing: the pin track
+  flickered between two poses ~7 mm apart (x 404 <-> 410 mm) right before.
+- Later folders pinpush_1620-1652 are not from this session.
+
 ### 2026-11-23 ~14:40 CMA-ES cma1 + held-out eval: modest REAL gain in the env, partly from tight clearances (src-f1)
 - 30 gens (lam 16, 8 scenes): per-gen 'candidate mean - default' noisy (+-20), sigma never shrank (0.15 -> 0.26).
 - eval_theta.py (paired, same scenes / plant draws; held-out 2 scans x 32 seeds, train 27 scans x 4), cost diff vs
