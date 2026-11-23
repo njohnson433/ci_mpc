@@ -188,6 +188,14 @@ Read this before starting work (and before re-investigating something "new").
   inequality in the QP (f . v <= 0 per body is bilinear; linearize at the previous plan); (c) keep single-object C3+
   for pins (current stack) and handle neighbours in the high-level plan.
 
+### 2026-11-23 ~19:20 robot pinpush_1837: nothing pushed = MY bug in 52301d5 (repos_zmin clamp); fixed + closed-loop checked (src-f1)
+- Both pushes 120 s, 100 % REPOS, tip never below 18.7 mm. repos_vertical_descent made short repos moves 3 waypoints;
+  _repos_path clamps z >= repos_zmin (19 mm) for len(wps) > 2 -> the final descent could never reach push height ->
+  C3+ never switched to C3. Fix: clamp only the 4-waypoint lift-over-lower path. Env check on the 1749 starts (2 seeds):
+  pushes run again, success 38 %, repos/push 2.4 (cf. 34-41 % for the earlier variants).
+- Process failure: 45e262a (target check flapping, 1826) and 52301d5 (this) went to the robot without a closed-loop
+  env check on logged starts; from now on every controller change gets that check before a robot command.
+
 ### 2026-11-23 ~19:00 robot pinpush_1826 'very bad': repos_target_check flapped on tracker jitter -> debounced (src-f1)
 - src-40132 / user: push 1 56 s, 433 solves, 397 REPOS: 23 'target invalid', 3 'infeasible side', pin moved 1.1 mm.
   Tracked pin std 2.2 mm, 48 jumps > 3 mm (net motion 1.2 mm): _acceptable(target) against the jittering pose flipped

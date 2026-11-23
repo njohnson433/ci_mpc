@@ -864,8 +864,8 @@ class SamplingC3:
             a = 0.0 if seg[i] < 1e-12 else (s - cum[i]) / seg[i]
             out.append(wps[i] + a * (wps[i + 1] - wps[i]))
         out = np.array(out)
-        if len(wps) > 2:
-            out[:, 2] = np.maximum(out[:, 2], cp.repos_zmin)
+        if len(wps) == 4:          # only the lift-over-lower path (not the short over-then-down one: its final descent
+            out[:, 2] = np.maximum(out[:, 2], cp.repos_zmin)   # must reach the target; 52301d5 clamped it -> pinpush_1837 hovered)
         return out
 
 
