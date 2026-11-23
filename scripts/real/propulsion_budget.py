@@ -69,6 +69,7 @@ def main():
     ap.add_argument("--every", type=int, default=4)
     ap.add_argument("--max", type=int, default=60)
     ap.add_argument("--set", nargs="*", default=[], help="planner overrides: cp.w_Q=80 c3.rho_scale=3 admm=3 N=7")
+    ap.add_argument("--dump", default="", help="save per-knot force / velocity arrays of every plan (npz)")
     ap.add_argument("--mass", type=float, default=0.0, help="override the object mass [kg] (mass test); 0 = the run's")
     a = ap.parse_args()
     rows = []
@@ -129,6 +130,17 @@ def main():
                     Nrat.append(Nn / (m * 9.81))
                     fric.append(float(-(m * dvg / dt) @ (vmid / np.linalg.norm(vmid))) / (c.pp.mu_ground * m * 9.81))
             Fe, Fg = np.array(Fe), np.array(Fg)
+            # per-knot along the planned pin motion direction (unit vector of the knot velocity, else the goal dir)
+            ser = []
+            xr = x.copy()
+            for j in range(len(U)):
+                vm = 0.5 * (X[j][IV] + X[j + 1][IV])
+                vh = vm / np.linalg.norm(vm) if np.linalg.norm(vm) > 1e-4 else u_g
+                lt = solve_lcp(L.F, L.E @ xr + L.H @ U[j] + L.c)
+                xr = L.A @ xr + L.B @ U[j] + (L.D @ lt if lt is not None else 0) + L.d
+                ser.append([float(Fe[j] @ vh), float(Fg[j] @ vh), float(np.linalg.norm(vm)),
+                            float(c.pp.mu_ground * m * 9.81) if np.linalg.norm(vm) > 1e-3 else 0.0,
+                            float(X[j + 1][IV] @ u_g), float(xr[IV] @ u_g)])
             # the same model's physics for the plan's first input: exact LCP
             lam_t = solve_lcp(L.F, L.E @ x + L.H @ U[0] + L.c)
             fg_true = fe_true = np.nan
@@ -139,7 +151,7 @@ def main():
                 v_true = (L.A @ x + L.B @ U[0] + L.D @ lam_t + L.d)[IV]
             # reproduction check against the logged plan (pin travel over the horizon)
             obj = np.asarray(pl["data"]["obj"], float)
-            rows.append(dict(push=os.path.basename(os.path.dirname(pdir)) + "/" + os.path.basename(pdir),
+            rows.append(dict(ser=np.array(ser), push=os.path.basename(os.path.dirname(pdir)) + "/" + os.path.basename(pdir),
                              fe0=float(Fe[0] @ u_g), fg0=float(Fg[0] @ u_g), fe=float(np.mean(Fe @ u_g)),
                              fg=float(np.mean(Fg @ u_g)), pg_pos=float(np.mean(np.array(Pg) > 1e-9)),
                              v0=float(X[1][IV] @ u_g), ve0=float((X[1, 0:2] - X[0, 0:2]) @ u_g / dt), v_true=float(v_true @ u_g), fg_true=fg_true, fe_true=fe_true,
@@ -151,6 +163,9 @@ def main():
     if not rows:
         print("no plans")
         return
+    if a.dump:
+        np.savez(a.dump, ser=np.array([r["ser"] for r in rows], dtype=object), push=[r["push"] for r in rows],
+                 fric=[r["fric"] for r in rows], fe0=[r["fe0"] for r in rows], mumg=rows[0]["mumg"], mass=a.mass)
     g = lambda k: np.array([r[k] for r in rows])  # noqa: E731
     q = lambda v: f"med {np.nanmedian(v):+.3f}  (p10 {np.nanpercentile(v, 10):+.3f}, p90 {np.nanpercentile(v, 90):+.3f})"  # noqa: E731
     print(f"\n{len(rows)} replayed C3 plans; forces on the pin along the goal direction [N] "

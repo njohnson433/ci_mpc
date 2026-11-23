@@ -24,6 +24,12 @@ Read this before starting work (and before re-investigating something "new").
   it geometrically. Hypothesis (not tested on their system): that is how Push Anything "presses" - through the pusher
   path, not planned contact force. Caveats: pin geometry / 3 cm goals / our cost kept; not a reproduction of their
   objects or tasks.
+- RETRACTED (user review): the earlier "mass magnifies the phantom forces / Push Anything works because its objects
+  are 10-100x heavier / multi-object failure = light-pin dead zone" story (11-19 .. 11-23 answers) - not supported:
+  a 1 kg object gets the same ~1-2 % table friction. Mass only changes the planned pusher PATH.
+- Figure docs/figures/propulsion_artefact.png (scripts/real/propulsion_plot.py on a --dump of 60 plans): one plan's
+  pin velocity (plan 11 -> 1 mm/s vs exact physics 0), its forces (pusher ~2 mN, table ~2-3 mN vs -102 mN of
+  required sliding friction), and the friction ratio over all plans (median 0.005).
 
 ### 2026-11-23 propulsion artefact quantified: the plan's pin slides with 0.5 % of the table friction (src-40132)
 - scripts/real/propulsion_budget.py: logged robot states replayed through the run's planner config (reproduces the
