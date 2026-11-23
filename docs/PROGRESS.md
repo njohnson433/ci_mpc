@@ -29,6 +29,10 @@ Read this before starting work (and before re-investigating something "new").
   goal direction (1549: pusher down, pin planned up-left) -> no pushing contact can produce that motion. The measured
   tip circle overlaps the tracked pin outline by ~2-4 mm in most snapshots (impossible at push height if both
   estimates were right) = the plan-vs-tip offset / hover question, visible.
+- First executed step only (each plan from knot 0 until the next plan arrives, ~165 ms), velocity toward the goal,
+  median: pusher planned 0.5 / tip actual 0.4 mm/s (1549: 1.5 / 0.9) = execution follows; pin planned 10.3 / actual
+  0.0 mm/s (1549: 9.2 / 0.6). Not a "horizon not reached" effect: the plan's first step already predicts the pin moving
+  ~10 mm/s with a pusher that is nearly still.
 
 
 ### 2026-11-23 final-QP x1000 (final_augmented_cost) does not reach the table contacts, in DAIRLab or our port (src-40132)
