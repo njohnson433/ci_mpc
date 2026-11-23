@@ -72,6 +72,11 @@ class C3Options:
     # (10-22 mm for kappa 1-1000); only kappa 100 at ADMM 32 was honest (0.55 s). Kept opt-in. Overrides u_lam_oo.
     u_lam_mode: str = "const"
     u_lam_kappa: float = 1.0
+    # honest states (2026-11-23, multi-pin follow-up, agreed with src-f1): C3+ supplies the inputs; X / Lam are replaced
+    # by the exact LCP rollout of U through the (frozen, unscaled) LCS, X_full / Lam_full by that of U_full. The ADMM
+    # result is kept as X_admm / X_full_admm. C3+'s own states moved an untouched neighbour 10-30 mm at ADMM 3 / 8 while
+    # every exact rollout of its inputs moved it 0 (fl_plan.py).
+    x_from_rollout: bool = False
     # workspace_limits x [0.23, 0.8], y [-0.507, 0.507], z [-0.04, 0.3] (dairlib frame, table at -0.029)
     # widened by workspace_margins 0.03, z shifted by +0.029 to our frame (table at 0); EE and object xyz
     ws_lo: np.ndarray = field(default_factory=lambda: np.array([0.20, -0.537, -0.041]))
@@ -96,6 +101,7 @@ def project(a, b, u_lam, u_eta):
 class C3Plus:
     def __init__(self, opts: C3Options | None = None):
         self.o = opts or C3Options()
+        self.relin = None        # x_from_rollout: optional x -> LCS (e.g. LCSFactory.build) to re-linearize every step
 
     def solve(self, lcs: LCS, x0, Q, R, QN, xg, slab=None, warm=None):
         """Q / R may be (N, nx, nx) / (N, nu, nu) stacks or single matrices; xg (nx,) or (N+1, nx).
@@ -284,11 +290,41 @@ class C3Plus:
         u_full = u_delta if o.admm_iter > 0 else U
         x_full_N = lcs.A @ X[N - 1] + lcs.B @ u_full[N - 1] + lcs.D @ lam_full[N - 1] + lcs.d
         X_full = np.vstack([X[:N], x_full_N])
-        return {"ok": ok, "X": X, "U": U, "Lam": Lam, "Eta": Eta, "cost": float(cost), "viol": viol,
+        out_extra = {}
+        if o.x_from_rollout:
+            out_extra = {"X_admm": X, "X_full_admm": X_full, "Lam_admm": Lam}
+            X, Lam = lcs_rollout(lcs, x0, U, self.relin)
+            X_full, lam_full = lcs_rollout(lcs, x0, u_full, self.relin)
+            Eta = np.stack([lcs.E @ X[k] + lcs.F @ Lam[k] + lcs.H @ U[k] + lcs.c for k in range(N)])
+            cost = sum((X[k] - xgs[k]) @ Qs[k] @ (X[k] - xgs[k]) + U[k] @ Rs[k] @ U[k] for k in range(N))
+            cost += (X[N] - xgs[N]) @ QN @ (X[N] - xgs[N])
+            t = time.perf_counter() - t0
+        return {**out_extra, "ok": ok, "X": X, "U": U, "Lam": Lam, "Eta": Eta, "cost": float(cost), "viol": viol,
                 "warm": (delta.copy(), w.copy()),
                 "X_full": X_full, "U_full": u_full, "Lam_full": lam_full,
                 "comp": float(np.abs(Lam / s * Eta).max()), "scale": s, "time": t,
                 "dec_contact": dec_contact, "dec_k0": dec_k0}
+
+
+def lcs_rollout(lcs: LCS, x0, U, relin=None):
+    """exact LCP rollout of inputs U (N, nu): through the frozen LCS, or re-linearized each step with relin(x) -> LCS
+    (quaternions renormalized; lam then from the step's own LCS, same size as long as the contact list size is fixed).
+    Returns (X (N+1, nx), Lam (N, n_lam))."""
+    X, L = [np.asarray(x0, float).copy()], []
+    for k, u in enumerate(U):
+        x = X[-1]
+        if relin is not None and k > 0:
+            lcs = relin(x)
+        lam = solve_lcp(lcs.F, lcs.E @ x + lcs.H @ u + lcs.c)
+        L.append(lam)
+        xn = lcs.A @ x + lcs.B @ u + lcs.D @ lam + lcs.d
+        if relin is not None:
+            nb = 1 + (len(xn) - 19) // 13
+            for b in range(nb):
+                q0 = 3 if b == 0 else 19 + 13 * (b - 1)
+                xn[q0:q0 + 4] /= np.linalg.norm(xn[q0:q0 + 4])
+        X.append(xn)
+    return np.stack(X), np.stack(L)
 
 
 # --------------------------------------------------------------------------------------------- LCP for rollouts

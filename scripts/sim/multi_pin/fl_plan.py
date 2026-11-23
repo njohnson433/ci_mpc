@@ -23,6 +23,8 @@ MODELS = {"qd": dict(ground_model="contact", oo_points=1), "fl": dict(ground_mod
           "ls+line+nn": dict(ground_model="limit_surface", oo_points=2, c3_lam_nonneg=True),
           "ls+fa": dict(ground_model="limit_surface", oo_points=1, c3_final_idx="all"),
           "ls+line+fa": dict(ground_model="limit_surface", oo_points=2, c3_final_idx="all")}
+MODELS["ls+ro"] = dict(ground_model="limit_surface", oo_points=1, c3_x_from_rollout=True)
+MODELS["ls+line+ro"] = dict(ground_model="limit_surface", oo_points=2, c3_x_from_rollout=True)
 for _k in (1.0, 10.0, 100.0, 1000.0):
     MODELS[f"ls+F{_k:g}"] = dict(ground_model="limit_surface", oo_points=1, c3_u_lam_mode="F", c3_u_lam_kappa=_k)
     MODELS[f"ls+line+F{_k:g}"] = dict(ground_model="limit_surface", oo_points=2, c3_u_lam_mode="F", c3_u_lam_kappa=_k)

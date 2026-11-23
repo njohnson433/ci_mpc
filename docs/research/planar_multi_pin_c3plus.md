@@ -106,3 +106,9 @@ PlannerParams.ground_model="fixed_load", oo_points=2 (line contact, needed for t
 ground_model="limit_surface": physics passes and tracks the Coulomb model; single-pin C3+ now pushes when converged and
 no QP fails; two pins: C3+'s predicted states still move the untouched neighbour 10-30 mm at ADMM 3 / 8 (true: 0),
 although its inputs are good. Criterion 2 still fails. PROGRESS 2026-11-23 ~19:30 has the table and options.
+
+## Honest states + criterion 3 (2026-11-23 ~21:00, ci-mpc-e2)
+
+limit_surface + C3Options.x_from_rollout (+ C3Plus.relin): criteria 2 and 3 met except "viol <= ~2"; on 20 logged
+pinpush_1724 states true pin progress 4-5 mm (Coulomb 6-7) vs 0 for the robot stack, untouched neighbour 0.00 mm,
+16/20 within 3 mm of Coulomb, solve 60 ms. Criterion 4 not started (needs src-f1 / src-40132 code paths). PROGRESS ~21:00.

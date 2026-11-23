@@ -5,12 +5,14 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
-### 2026-11-23 ~19:30 option (a) limit-surface multi-pin C3+: single pin fixed, neighbour phantom remains in C3+'s states (ci-mpc-e2)
-- lcs.py ground_model="limit_surface" (opt-in): no table contacts, linear ellipsoidal-limit-surface mobility per body.
-  Physics passes and tracks Coulomb (median 1.6 mm / 3.7 deg). C3+: single pin now PUSHES when converged (was "no push"),
-  no QP failures; two pins: plan states still move the untouched neighbour 10-30 mm at ADMM 3 / 8 (true rollouts: 0),
-  while the plan's INPUTS are good. Criterion 2 still fails. Options in the log entry below; user decision.
-- (earlier, ~18:05) fixed_load: physics criterion 1 passes, C3+ criterion 2 fails (neighbour's own friction variables).
+### 2026-11-23 ~21:00 limit-surface C3+ with rollout states: criteria 2-3 met except the ADMM-violation item; criterion 4 needs src-f1 / src-40132 (ci-mpc-e2)
+- Stack (all opt-in): pp.quasi_dynamic + pp.ground_model="limit_surface" (+ ls_v_nom 0.1) and C3Options.x_from_rollout
+  with C3Plus.relin = LCSFactory.build (plan X = exact re-linearized LCP rollout of C3+'s U). 20 logged pinpush_1724
+  states: true pin progress median 3.8-4.8 mm (Coulomb 6.2-6.8) vs 0.0 mm in ALL 20 for the robot stack; untouched
+  neighbour planned 0.00 mm; plan vs Coulomb within 3 mm in 16/20 (misses: plans that shove the 11 mm neighbour at
+  ~10 cm/s, 12-31 mm); 0 QP failures; solve 60 ms median (robot stack 120 ms here). ADMM violation still 9-48.
+- Next = criterion 4 (closed loop): controller integration of the flags (src-f1 agreed to an opt-in x_from_rollout;
+  _pin_motion_path reads X, _rollout_cost X_full / U_full), push_env multi path (src-40132), Isaac A/B, robot. User decides.
 
 ### 2026-11-23 ~17:50 two planner-side fixes (src-40132; split agreed with src-f1): look-ahead push order, contact verify
 - DECLUTTER_LOOKAHEAD=1 (pin_plan.py plan_lookahead, default off): each pin's best single push is a candidate first step,
@@ -54,6 +56,32 @@ Read this before starting work (and before re-investigating something "new").
   11-17 pinpush_1627; its 69 old zed_*.png stayed, pinsee took the highest-numbered one (an 11-17 frame, ZED elsewhere).
   Today's frame 0 finds the pins at (0.441, -0.004) as 1612 did. Fix: mpc_free_space_session.sh never reuses an
   existing run dir (suffix _2, _3, ...). The 11-17 pinpush_1627 dir now also holds today's partial files.
+
+### 2026-11-23 ~21:00 honest states (x_from_rollout) + criterion 3 on robot states (ci-mpc-e2)
+- c3plus.py (opt-in, agreed with src-f1): C3Options.x_from_rollout: X / Lam = exact LCP rollout of the final-QP U,
+  X_full / Lam_full = rollout of U_full (keys and shapes kept; ADMM states kept as X_admm / X_full_admm / Lam_admm);
+  C3Plus.relin (x -> LCS, e.g. LCSFactory.build) re-linearizes every rollout step (default None = frozen LCS).
+- 1345 two-pin case (fl_plan.py ls+ro, frozen rollout, ~1 ms extra): plan vs re-linearized rollout 0.1-2.5 mm, neighbour
+  planned / true 0 / 0 at every ADMM count, 0 QP failures, 30 / 46 / 88 / 415 ms at ADMM 3 / 8 / 16 / 32; Coulomb pin
+  +25.0 / +22.8 / +15.5 / +10.8 of 30 mm. Criterion 2 met except "viol <= ~2" (9.6 / 3.9 at ADMM 3 / 8: the ADMM's own
+  consistency, bypassed by the rollout).
+- Criterion 3 (fl_robot.py, 20 C3-mode states of pinpush_1724 = 5 per push, runner settings N 12 / rho 1.73 / declutter
+  cost / q_extra default (no neighbour stay cost) / multi 1, one C3+ solve each; TRUE = own model re-linearized,
+  COULOMB = fixed_load):
+  | config | viol | QP fail | true pin (median) | COULOMB | plan vs COULOMB within 3 mm | untouched nb planned | solve |
+  | robot stack (dynamic, cones, ADMM 8) | 17.9 | 0 | 0.0 (0.0 in all 20; plan claims +7.8) | - | - | 7.9 max (phantom) | 120-200 ms |
+  | ls + rollout frozen, ADMM 8 | 7.7 | 0 | 4.4 | 6.8 | (frozen vs re-lin up to 33 mm) | - | 44 ms |
+  | ls + rollout re-lin, ADMM 3 / 8 | 45 / 7.7 | 0 | 4.4 / 4.4 | 6.3 / 6.8 | 14 / 14 of 20 (median 1.9 / 2.5) | 0.24 / 0.33 mm | 38 / 52 ms |
+  | + ls_v_nom 0.1, ADMM 3 / 8 | 48 / 8.9 | 0 | 4.8 / 3.8 | 6.7 / 6.2 | 14 / 16 of 20 (median 1.5 / 1.9) | 0.00 / 0.00 mm | 40 / 60 ms |
+  (untouched = true neighbour motion < 0.5 mm: 8 of 20 states.) The frozen rollout is wrong for long motions (push 3:
+  +76 planned vs +47 re-linearized) -> relin needed. Remaining misses vs Coulomb (12-31 mm) = states where the plan
+  shoves the 11 mm neighbour at ~10 cm/s: the linear LS model is rate dependent (pin "heavier" vs the tip friction at
+  speed >> ls_v_nom) and two-body pushes amplify it; v_nom 0.1 fixes the fast single-body pushes of push 3 (+97 vs +98),
+  not the shoves. Push 4 states (neighbour 11 mm): plans DO push the neighbour 9-31 mm (real contact in every rollout)
+  because the runner gives neighbours no stay cost (q_extra default) - a cost choice, not a phantom.
+- Result: the honest-state multi-pin C3+ meets criteria 2-3 except the ADMM-violation item: progress where the robot
+  stack has none, no phantom neighbour, 2-3x faster solve. Criterion 4 needs controller.py (src-f1), push_env multi
+  (src-40132), Isaac + robot time: not started. ls_v_nom default left 0.03 (0.1 only measured on this dev set).
 
 ### 2026-11-23 ~19:30 option (a): table friction OUT of the complementarity (limit-surface mobility) (ci-mpc-e2)
 - User chose (a) after the fixed_load result. Built lcs.py PlannerParams.ground_model="limit_surface" (needs
