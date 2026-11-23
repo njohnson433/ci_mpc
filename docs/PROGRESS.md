@@ -5,6 +5,21 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-23 ~17:00 the hover-then-reposition pattern = the runner's fallback start beside the pin (src-f1)
+- User: tip often hovered / jittered beside the pin, then relocated and pushed from another side. 1619 pushes 1-3:
+  phase 1 (7.1-10.3 s, tip within 0-6 mm of the pin, tip path 86-120 mm for 28-51 mm net, pin moved 1-2 mm, ff at 5 N)
+  -> progress-rule reposition (1.2 s) -> phase 2 pushes the pin 7-19 mm in 0.4-1.5 s -> graspable.
+- Side (cos of tip->pin vs pin->target): phase 1 starts at +0.32 / +0.35 / +0.01 (beside the pin) and C3+ walks the tip
+  to the FRONT (-0.45 / -0.95 / -0.94); ff direction flips > 60 deg 59-76 times, median cos vs the target -0.96 / +0.01 /
+  -0.75. Phase 2: +0.99 / +0.99 / +1.00 (C3+'s own sample, directly behind). Push 4: +0.98 from the start, no repos.
+- Cause: the RUNNER picks the first contact point. Pushes 1-3 logged "no clear start behind a head face -> start behind
+  the pin" (fallback: >= 15 mm from every other pin, else turned up to 90 deg from the push direction) -> beside the pin;
+  push 4 "start behind the head face (push alignment 0.99)". C3+ starts in C3 mode there without a sampling decision.
+  Cost switching never fires: best/curr median 0.79-0.97 (never < 0.4) in 1619 AND in 1549 (default fractions), C3+'s
+  model predicts the current plan works -> only the progress rule (8 s) ends it. Not caused by the cma1 values.
+- Proposed: start each push in repos mode so C3+'s sampler / cost picks the first contact (Push Anything mechanism);
+  runner keeps only safety checks. Offline replay of the 1619 starts, Isaac A/B, then robot.
+
 ### 2026-11-23 ~16:40 robot pinpush_1619 with the corrected cma1 candidate + descent fix: 4/4 graspable, no aborts in contact (src-f1)
 - Args confirmed: cp.c3_to_repos_frac=0.9, repos_to_repos_frac_pos=0.9, progress_loops=48, c3_min_clearance=0.003,
   --ff-adapt on --ffa up=2.5 v_hi=0.025, ff_max 5, tool_1555.
