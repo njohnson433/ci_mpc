@@ -224,7 +224,9 @@ def plan_sequence(P, ids, g, a, max_steps=12):
         # pushes / 4 left, search 4 pushes / 0 left)
         a.planner = "greedy"
         sg, fg = plan_sequence(P, ids, g, a, max_steps)
-        if fg:                           # greedy frees every pin: search never had a cheaper plan there (34 clusters)
+        if fg or os.environ.get("DECLUTTER_SELECT", "score") != "score":
+            # greedy frees every pin (search never had a cheaper plan there, 34 clusters), or an order rule is set
+            # (outside-in: plan_search would reorder) -> keep greedy
             a.planner, a.chosen = "best", "greedy"
             return sg, fg
         a.planner = "search"
@@ -247,11 +249,15 @@ def plan_sequence(P, ids, g, a, max_steps=12):
             steps.append(d)
             Q[s_.pin] = np.asarray(s_.target, float)
         return steps, all(DC.graspable(Q, g))
-    if os.environ.get("DECLUTTER_LOOKAHEAD", "0") == "1":
+    # DECLUTTER_SELECT=centroid (user 2026-11-23, pinpush_1749: pins were pushed inside -> out; wants outside -> in, the
+    # original design "furthest-first"): every step = the outermost not-yet-graspable pin with a valid push
+    # (declutter.plan_push select="centroid"); takes precedence over DECLUTTER_LOOKAHEAD. hybrid = score + centroid terms.
+    sel = os.environ.get("DECLUTTER_SELECT", "score")
+    if os.environ.get("DECLUTTER_LOOKAHEAD", "0") == "1" and sel == "score":
         return plan_lookahead(P, ids, g, a, max_steps)
     Q, steps = [np.array(p) for p in P], []
     for _ in range(max_steps):
-        pl = plan_next(Q, g, REGION, a.tool_r, a.near_miss, a.w_sep, a.sep_cap)
+        pl = plan_next(Q, g, REGION, a.tool_r, a.near_miss, a.w_sep, a.sep_cap, select=sel)
         if pl is None:
             break
         steps.append(dict(pin=int(pl.pin), id=int(ids[pl.pin]), target=[float(v) for v in pl.target], n_left=int(pl.n_left),

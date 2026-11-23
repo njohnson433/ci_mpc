@@ -5,6 +5,24 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-23 ~20:10 push order outside-in (DECLUTTER_SELECT) + Push Anything recipe in push_env (src-40132)
+- pin_plan.py DECLUTTER_SELECT=centroid|hybrid (default score; overrides DECLUTTER_LOOKAHEAD, keeps the greedy plan in
+  the best planner). User (via src-f1, pinpush_1749): pushes went inside -> out, wants outside -> in. Planner-only
+  comparison on 5 real scans (pushes / blocked at the end):
+  | scan | score | lookahead | centroid (outside-in) | hybrid |
+  | 1749 s1 | 5 / 5 | 5 / 5 | 2 / 7 | 2 / 7 |
+  | 1742 s2 | 6 / 0 | 5 / 0 | 9 / 0 | 5 / 0 |
+  | 1658 s1 | 6 / 0 | 6 / 0 | 7 / 0 | 6 / 0 |
+  | 1630 s1 | 7 / 0 | 7 / 0 | 8 / 0 | 7 / 0 |
+  | 1612 s1 | 8 / 0 | 8 / 0 | 6 / 4 | 8 / 0 |
+  Strict outside-in needs 1-3 more pushes or dead-ends (1612: 4 blocked, 1749: 7) by the planner's own model; hybrid
+  ~ score. The model has no execution difficulty (inner pins fail more on the robot: 1749 push 4, 1630, 1742 push 1),
+  so this does not settle what is better on the robot -> push-risk fit from the robot logs proposed.
+- push_env MASS_AB_SET=ffplan (240 episodes, 4029 s, frozen during robot runs): current + ff-adapt 45 % success, nb
+  stops 20 %, timeouts 35 % | 22.6 g + planned-force ff 5 N 43 / 20 / 37 % | 1 kg + planned-force ff 3 N and 5 N
+  47 / 3 / 50 % (identical: the 1 kg plan's force is tiny). Push Anything's recipe = 1 kg without ff in this env (no
+  success gain, more timeouts, near-pin static 0 %).
+
 ### 2026-11-23 ~21:00 limit-surface C3+ with rollout states: criteria 2-3 met except the ADMM-violation item; criterion 4 needs src-f1 / src-40132 (ci-mpc-e2)
 - Stack (all opt-in): pp.quasi_dynamic + pp.ground_model="limit_surface" (+ ls_v_nom 0.1) and C3Options.x_from_rollout
   with C3Plus.relin = LCSFactory.build (plan X = exact re-linearized LCP rollout of C3+'s U). 20 logged pinpush_1724
