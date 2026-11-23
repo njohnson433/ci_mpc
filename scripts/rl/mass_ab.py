@@ -13,6 +13,12 @@ sys.argv = sys.argv[:1] + sys.argv[1:]
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import replay_calib as RC, push_env as E, glob, re
 
+SET2 = {   # MASS_AB_SET=ffplan (src-f1: Push Anything = 1 kg model + planned-force OSC feed-forward)
+    "current + ff-adapt": dict(planner=dict(qd=False, admm=8), ffa=dict(kmax=5.0)),
+    "22.6 g + planned-force ff 5 N": dict(planner=dict(qd=False, admm=8), ffa=None, ff_plan=5.0),
+    "1 kg + planned-force ff 3 N": dict(planner=dict(qd=False, admm=8, mass=1.0), ffa=None, ff_plan=3.0),
+    "1 kg + planned-force ff 5 N": dict(planner=dict(qd=False, admm=8, mass=1.0), ffa=None, ff_plan=5.0),
+}
 SETTINGS = {
     "current (22.6 g)": dict(planner=dict(qd=False, admm=8), ffa=None),
     "current + ff-adapt": dict(planner=dict(qd=False, admm=8), ffa=dict(kmax=5.0)),
@@ -22,6 +28,9 @@ SETTINGS = {
 
 
 def main():
+    global SETTINGS
+    if os.environ.get("MASS_AB_SET") == "ffplan":
+        SETTINGS = SET2
     pushes = []
     for rid in "1216,1257,1335,1549".split(","):
         for d in sorted([d for d in glob.glob(f"{RC.RUNS_DIR}/pinpush_{rid}/push_*") if re.search(r"push_\d+$", d)],
@@ -35,7 +44,7 @@ def main():
             for sd in range(SEEDS):
                 ang = np.random.default_rng(1000 * pi + sd).uniform(0, 2 * math.pi)
                 rand = dict(E.DEFAULT_RAND, tool_off=(0.005 * math.cos(ang), 0.005 * math.sin(ang)))
-                jobs.append(dict(scene=P["scene"], theta=dict(ffa=S["ffa"]), rand=rand, seed=sd, t_lim=30.0,
+                jobs.append(dict(scene=P["scene"], theta=dict(ffa=S["ffa"], **({"ff_plan": S["ff_plan"]} if S.get("ff_plan") else {})), rand=rand, seed=sd, t_lim=30.0,
                                  start_tip=P["start_tip"], planner=S["planner"]))
                 meta.append((name, pi, sd))
     print(f"qd_ab: {len(pushes)} pushes x {SEEDS} seeds x {len(SETTINGS)} settings = {len(jobs)} episodes", flush=True)
@@ -44,7 +53,7 @@ def main():
     print(f"done in {time.time() - t0:.0f} s", flush=True)
     out = [dict(setting=m[0], push=pushes[m[1]]["src"], seed=m[2], **{k: v for k, v in r.items() if k != "rec"}) for m, r in zip(meta, res)]
     os.makedirs(os.path.expanduser("~/ci_mpc_runs/rl"), exist_ok=True)
-    json.dump(out, open(os.path.expanduser("~/ci_mpc_runs/rl/mass_ab.json"), "w"), indent=1, default=float)
+    json.dump(out, open(os.path.expanduser(f"~/ci_mpc_runs/rl/mass_ab{'_' + os.environ['MASS_AB_SET'] if os.environ.get('MASS_AB_SET') else ''}.json"), "w"), indent=1, default=float)
     print(f"{'setting':20s} {'success':>8s} {'graspable':>9s} {'neighbour stop':>14s} {'timeout':>8s} {'errors':>6s} {'t succ med':>10s} {'static':>7s} {'land mm':>8s} {'peak N':>7s} {'nb cont':>7s} {'solve ms':>8s}")
     for name in SETTINGS:
         R = [o for o in out if o["setting"] == name]

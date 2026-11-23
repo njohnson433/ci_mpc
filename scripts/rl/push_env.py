@@ -99,6 +99,9 @@ def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, d
 
     theta = dict(theta or {})
     ffa_kw = theta.pop("ffa", None)
+    # planned-force feed-forward (runner --ff-force, Push Anything's OSC feed-forward; src-f1 / src-40132 2026-11-23):
+    # C3+'s planned pusher force in C3 mode, clipped to this many N; None = off. Exclusive with ffa (ffa wins).
+    ff_plan_max = theta.pop("ff_plan", None)
     r = dict(DEFAULT_RAND, **(rand or {}))
     rng = np.random.default_rng(seed)
     W = [np.asarray(q, float).copy() for q in scene["pins"]]
@@ -236,6 +239,12 @@ def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, d
                     nf = float(np.linalg.norm(F_ff))
                     if nf > ffa.kmax:
                         F_ff *= ffa.kmax / nf
+            elif ff_plan_max is not None and cmd.mode == "c3" and getattr(cmd, "f", None) is not None and len(cmd.f):
+                i_f = int(np.clip(np.searchsorted(cmd.t, t, side="right") - 1, 0, len(cmd.f) - 1))
+                F_ff = np.asarray(cmd.f[i_f], float)[:2].copy()
+                nf = float(np.linalg.norm(F_ff))
+                if nf > float(ff_plan_max):
+                    F_ff *= float(ff_plan_max) / nf
         # contact force on the tip and pin motion
         sd, nrm = _rect_sd(p, W[k])
         pen = r_tool - sd

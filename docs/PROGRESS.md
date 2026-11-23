@@ -5,6 +5,12 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-23 ~17:00 Isaac nm1 (nominal 1 kg planner mass) stopped for good by the user; partial result (src-40132)
+- 7 finished runs (scenes 0-2): PDGc8d1p64 2/3 scenes done, 4/15 reached | PDGffa 1/2, 9/12 | PDGM1 (1 kg, no ff)
+  s0 0/1, 0/8 reached, 11.2 repos/push, pin moved 3.4 | PDGffaM1 s0 0/1, 0/8, 10.8 repos/push. Consistent with the
+  push_env check (no gain, more timeouts) -> 1 kg alone dropped. Open (src-f1): 1 kg + planned-force feed-forward (the
+  Push Anything recipe), push_env MASS_AB_SET=ffplan running, frozen while the robot runs.
+
 ### 2026-11-23 ~16:35 robot pinpush_1630 stopped by the user: one jammed pin pushed 3x in a 10-pin dense pack (src-40132)
 - Scan: 10 pins, 0/10 graspable, all clearances 0.0 (much denser than 1612). Plan step 1: pin 6, 7.0 cm.
   | push | pin 6 to goal | toward goal | ff | stop |
