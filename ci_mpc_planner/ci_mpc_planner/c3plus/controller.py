@@ -98,7 +98,15 @@ class ControllerParams:
     # clearance for repos_check_n consecutive cycles
     repos_check_margin: float = 0.003
     repos_check_n: int = 3
-    repos_vertical_descent: bool = True   # short repos moves: over at the current height, then vertically down
+    repos_vertical_descent: bool = True
+    # LEARNED DECISION RULE (RL level 2, src-f1 2026-11-23; empty = off = the hand rules): linear scores over observed
+    # features replace the fixed switching rules. C3 -> repos if policy_c . F_c > 0, F_c = [1, cheaper-sample rule,
+    # progress rule, infeasible rule, cost margin (curr-best)/curr, progress ratio, push-cone cos, gap/10 mm,
+    # time in mode/10 s, pin speed/(10 mm/s)]; repos -> C3 if policy_r . F_r > 0 (height check stays HARD),
+    # F_r = [1, repos->C3 rule, push-cone cos, margin (best-curr)/best, gap/10 mm, time in mode/10 s].
+    # Init = the rules: policy_c (-1, 2, 2, 2, 0..), policy_r (-1, 2, 0..).
+    policy_c: tuple = ()
+    policy_r: tuple = ()   # short repos moves: over at the current height, then vertically down
     c3_vertical_first: float = 0.002      # C3: tip higher than z_push + this (measured) -> descend vertically, xy held
     c3_z_measured: bool = True            # repos -> C3 height check on the MEASURED tip height (not the prediction)
     # candidate evaluation in a process pool (src-59, 2026-11-16): 0 = serial (default). Each candidate's LCS build +
@@ -297,6 +305,7 @@ class SamplingC3:
         self.goal_yaw = goal_yaw
         self.mode = "repos" if self.cp.start_repos else "c3"
         self.n_infeasible = 0
+        self.t_mode0, self.obj_hist = None, deque(maxlen=64)
         self.n_target_bad = 0
         self.first_decision = bool(self.cp.start_repos)
         self.repos_target = None
@@ -698,13 +707,24 @@ class SamplingC3:
                 prog_fail = (cfg - c_old) / max(c_old, 1e-12) > -cp.progress_drop
             pm = self._pin_motion_path(x, plans[0]) if cp.exec_pin_motion else None
             self.n_infeasible = (self.n_infeasible + 1) if (cp.exec_pin_motion and pm is None) else 0
+            f_inf = cp.exec_pin_motion and self.n_infeasible >= cp.exec_infeasible_n
+            f_cheap = curr > best + f_c3r * curr
             if prog_fail:
                 reason = "progress"
-            elif cp.exec_pin_motion and self.n_infeasible >= cp.exec_infeasible_n:
+            elif f_inf:
                 reason = "infeasible side"
                 self.n_infeasible = 0
-            elif curr > best + f_c3r * curr:
+            elif f_cheap:
                 reason = "cheaper sample"
+            if len(cp.policy_c):
+                c_old_ = self.progress[0] if len(self.progress) == self.progress.maxlen else cfg
+                Fc = np.array([1.0, float(f_cheap), float(prog_fail), float(f_inf),
+                               (curr - best) / max(curr, 1e-9) if np.isfinite(best) else 0.0,
+                               (cfg - c_old_) / max(c_old_, 1e-12), self._push_cos(x, plans[0]), self._gap10(x),
+                               self._t_mode(t) / 10.0, self._pin_speed(t) / 0.01])
+                reason = "policy" if float(np.dot(cp.policy_c, Fc)) > 0 else ""
+                if reason:
+                    self.n_infeasible = 0
             if reason and len(others):
                 self.mode = "repos"
                 self.repos_target = cands[ib].copy()
@@ -744,7 +764,13 @@ class SamplingC3:
             # executor: start pushing only where the planned pin motion is pushable (pinpush_1749: 25 of 37 repos -> C3
             # switches started at unpushable positions -> 'infeasible side' within 3 solves -> repos again)
             push_ok = (not (cp.exec_pin_motion and cp.exec_switch_pushable)) or self._pin_motion_path(x, plans[0]) is not None
-            if push_ok and best > curr + f_rc3 * best and (not cp.ee_z_close or
+            rule_rc3 = push_ok and best > curr + f_rc3 * best
+            if len(cp.policy_r):
+                Fr = np.array([1.0, float(rule_rc3), self._push_cos(x, plans[0]),
+                               (best - curr) / max(best, 1e-9) if np.isfinite(best) else 0.0, self._gap10(x),
+                               self._t_mode(t) / 10.0])
+                rule_rc3 = float(np.dot(cp.policy_r, Fr)) > 0
+            if rule_rc3 and (not cp.ee_z_close or
                                                                   x[IPE][2] < cp.z_push + cp.c3_min_clearance
                                                                   and (not cp.c3_z_measured
                                                                        or z_meas < cp.z_push + cp.c3_min_clearance)):
@@ -761,11 +787,41 @@ class SamplingC3:
                     self.mode = "c3"
                     self.progress.clear()
         self.first_decision = False
+        if self.mode != prev_mode or self.t_mode0 is None:
+            self.t_mode0 = t
+        self.obj_hist.append((t, x[IPO][:2].copy()))
         cmd = self._command(x, t, plans[0])
         cmd.info.update(dict(costs=costs, tags=tags, cands=np.array(cands), curr=curr, best=best,
                              mode_prev=prev_mode, reason=reason, xg=xg, crossed=self.crossed, cfg_cost=cfg,
                              solve_ms=np.array([p.get("time", np.nan) for p in plans]) * 1e3))
         return cmd
+
+    # ---- features of the learned decision rule
+    def _push_cos(self, x, plan):
+        """cos of the angle between the planned pin displacement and the contact normal (1 = straight push, <0 = pull)."""
+        try:
+            X = np.asarray(plan["X"])
+            _, pt, n = self.geom.nearest_to_sphere(x[IPE], quat_to_mat(x[IQ] / np.linalg.norm(x[IQ])), x[IPO])
+            n = np.asarray(n, float)[:2]
+            d = X[-1][IPO][:2] - x[IPO][:2]
+            nn, nd = float(np.linalg.norm(n)), float(np.linalg.norm(d))
+            return float(d @ n / (nn * nd)) if nn > 1e-9 and nd > 1e-5 else 0.0
+        except Exception:
+            return 0.0
+
+    def _gap10(self, x):
+        dist, _, _ = self.geom.nearest_to_sphere(x[IPE], quat_to_mat(x[IQ] / np.linalg.norm(x[IQ])), x[IPO])
+        return float(np.clip((dist - self.pp.ee_radius) / 0.01, -1.0, 3.0))
+
+    def _t_mode(self, t):
+        return 0.0 if getattr(self, "t_mode0", None) is None else float(t - self.t_mode0)
+
+    def _pin_speed(self, t):
+        h = getattr(self, "obj_hist", None)
+        if not h or len(h) < 2:
+            return 0.0
+        old = next(((tt, p) for tt, p in h if t - tt <= 1.0), h[0])
+        return float(np.linalg.norm(h[-1][1] - old[1]) / max(h[-1][0] - old[0], 1e-3))
 
     def _pin_motion_path(self, x, plan):
         """Tip set-points (N, 3) that carry the contact anchor with the PLANNED pin pose per knot, or None when the
