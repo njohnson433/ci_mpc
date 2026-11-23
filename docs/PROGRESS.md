@@ -8672,3 +8672,10 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   Rescans: fixed 15 | learned causal 20 (start-up transient with 3 samples + 0.22-0.23 borderline cases) | learned steady 14.
 - Verdict: the constants were already right; the model's value is adaptivity (calibration / lighting / tool drift), not
   fewer rescans today. Recording always on; use opt-in after ~20 observations on the current setup.
+
+### 2026-11-23 21:43 — night1 Isaac batch stopped (tainted)
+- Stopped after 15/33 runs (s0–s4 of PDGffa / PDGffaMulti / PDGexec). src-f1: on scenes 0–4, PDGffa gets 18/29 graspable with 0–1 of 8 pushes reached, vs qd2 PDGffa 26/29 with 3–6 reached; most stops are 'push / time limit'.
+- Two confounds:
+  - (a) src-f1's descent guards (c3_z_measured, c3_vertical_first, repos_target_check, repos_vertical_descent) are default-on in every config;
+  - (b) load average ~42 on 32 cores from src-f1's concurrent guard_diag.
+- Results kept in night1/ but are not to be used. Restart as night2 alone, after src-f1 decides which guards become opt-in.
