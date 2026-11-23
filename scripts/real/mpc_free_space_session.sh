@@ -103,6 +103,12 @@ PARAMS=${PARAMS:-~/franka_ros2_ws/src/cartesian_impedance_control/config/real_ro
 OUT=~/ci_mpc_runs/real/mpc_free; mkdir -p "$OUT"
 LOG=$OUT/session_$(date +%Y%m%d_%H%M%S); mkdir -p "$LOG"
 D=$OUT/${PRESET}_$(date +%H%M)
+# never reuse a run dir from another day with the same HHMM (2026-11-23 pinpush_1627: the 11-17 run of that name left
+# 69 old zed_*.png; pinsee took the highest-numbered one = an 11-17 frame from another ZED placement -> scan aborted)
+if [ -e "$D" ]; then
+  n=2; while [ -e "${D}_$n" ]; do n=$((n + 1)); done; D="${D}_$n"
+  echo "--- run dir exists already (older run): using $D"
+fi
 
 source /opt/ros/humble/setup.bash
 source ~/franka_ros2_ws/install/setup.bash

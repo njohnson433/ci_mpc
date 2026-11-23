@@ -5,6 +5,16 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-23 ~16:30 robot pinpush_1612 (fresh ZED + tool_1555, ff-adapt 3 N): 3 pushes ok, then two tooling stops (src-40132)
+- 1612: pins #7 / #4 / #5 graspable after 16.1 / 7.4 / 30.4 s (0 -> 3 of 10 graspable), no neighbour stop, no rescan.
+  Push 4 REFUSED by the ZED table check: tilt 1.0003 deg > --table-tilt-max 1.0 (z 3.9 mm, rms 1.1 mm fine). The ZED
+  table tilt is 0.84-1.0 today and was 0.89-1.23 deg on 11-20 (1549 ran at 1.04): normal, not a stale pose (that is
+  6.6 deg). Rerun with --table-tilt-max 1.5 (proposed as default, not changed yet).
+- pinpush_1627 scan aborted ("no scan pose sees the whole cluster"): the run dir name (HHMM only) collided with the
+  11-17 pinpush_1627; its 69 old zed_*.png stayed, pinsee took the highest-numbered one (an 11-17 frame, ZED elsewhere).
+  Today's frame 0 finds the pins at (0.441, -0.004) as 1612 did. Fix: mpc_free_space_session.sh never reuses an
+  existing run dir (suffix _2, _3, ...). The 11-17 pinpush_1627 dir now also holds today's partial files.
+
 ### 2026-11-23 ~17:15 1619 phase 1: mostly NOT in contact per C3+ itself; ForceAdapt ramped across a gap (src-f1)
 - User: did we think we were in contact? C3+'s own contact gap (log ee_gap) in phase 1: push 1 median 4.0 mm (< 1 mm in
   6 % of solves), push 3 5.6 mm (4 %), push 2 -0.1 mm (85 %, but on the wrong side, cos -0.88), push 4 (good) 2.8 mm.
