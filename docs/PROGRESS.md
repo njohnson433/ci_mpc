@@ -138,6 +138,26 @@ Read this before starting work (and before re-investigating something "new").
   (1216 / 1257 / 1335): 1.02 at 0.2 Hz, 0.92 at 1 Hz, 0.60 at 3 Hz, 0.25 at 6 Hz. 69 % of the plan's velocity power is
   above 1 Hz, peak at ~5.8 Hz = the replan rate (zero-mean jitter); the net push is low-frequency, where the LLC tracks.
 
+### 2026-11-23 ~14:40 CMA-ES cma1 + held-out eval: modest REAL gain in the env, partly from tight clearances (src-f1)
+- 30 gens (lam 16, 8 scenes): per-gen 'candidate mean - default' noisy (+-20), sigma never shrank (0.15 -> 0.26).
+- eval_theta.py (paired, same scenes / plant draws; held-out 2 scans x 32 seeds, train 27 scans x 4), cost diff vs
+  default [95 % bootstrap CI], success:
+  | theta | held-out | succ | train | succ |
+  | default | - | 69 % | - | 64 % |
+  | final mean | -7.3 [-14.6, +0.7] | 77 % | -11.4 [-17.9, -5.1] | 76 % |
+  | final mean, clearances 10 / 8 mm | -5.5 [-12.4, +2.5] | 73 % | -6.1 [-12.4, 0.0] | 69 % |
+  | best gen 11 | -10.6 [-18.0, -2.8] | 81 % | -6.1 [-11.2, -0.6] | 69 % |
+  | best gen 6 | -9.4 [-17.7, -1.0] | 78 % | -7.2 [-13.8, -0.6] | 70 % |
+  | best gen 7 | -9.0 [-17.6, +0.1] | 77 % | -6.3 [-12.4, 0.0] | 69 % |
+- Consistent in all winners: ForceAdapt up 1.9-3.0 N/s (default 0.5), v_hi 23-30 mm/s (10); c3_to_repos_frac 0.85-0.95
+  (0.6); repos_to_repos_frac(_pos) 0.9-0.95 (0.7); progress window 6-9 s (12.8); sample_clearance 3 mm (= lower bound)
+  and small buffer -> about half the gain; with robot-safe 10 / 8 mm clearances not significant.
+- Caveats: held-out = 2 scans; 'best of gen' picked on training scenes (best of 3 reported); env stalls ~14 points more
+  than Isaac without adaptation. My mid-run prediction 'no significant gain' was too pessimistic.
+- Next: robot-safe candidate (clearances 10 / 8 mm + the consistent ForceAdapt / commitment / progress-window values),
+  env check, then Isaac A/B vs PDGffa. Waiting: src-40132's nm1 Isaac batch (3 instances, ~5 h from 14:33) occupies the
+  machine; no heavy runs alongside it.
+
 ### 2026-11-23 CMA-ES run cma1 started on the Isaac-calibrated env (user: option A) (src-f1)
 - User accepted the calibration with the bias labelled: env stall share without adaptation ~14 points above Isaac (85 vs
   71 %); all other metrics within thresholds on fit and held-out. Plant f_s 1.4 N, m_ee 1.5 kg (randomized f_s 1.0-1.8).
