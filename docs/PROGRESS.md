@@ -48,6 +48,18 @@ Read this before starting work (and before re-investigating something "new").
   Today's frame 0 finds the pins at (0.441, -0.004) as 1612 did. Fix: mpc_free_space_session.sh never reuses an
   existing run dir (suffix _2, _3, ...). The 11-17 pinpush_1627 dir now also holds today's partial files.
 
+### 2026-11-23 ~18:00 robot pinpush_1724: multi-object C3+ (--multi 1, baseline stack otherwise): 1/4, tip wanders (src-f1)
+- Command: 1549-like stack + --ff-adapt on --ff-max 3 --table-tilt-max 1.5 --multi 1 (no executor, runner start, ffa
+  defaults; 'IN_LOOP=16' typo -> default push count).
+- push 1 graspable after 84.9 s (3 progress repos; tip path 469 mm near the table for 14 mm of pin motion);
+  push 2 timeout 120 s (tip path 757 mm, pin 3 mm); push 3 neighbour stop after 0.7 s; push 4 timeout 120 s (tip path
+  1131 mm, pin 1 mm, tip in FRONT of the pin 89 % of C3 time). C3+'s own gap 0.5-2.3 mm (believes contact), ff at the
+  3 N ceiling, solve 316-346 ms wall (single-object ~170 ms per cycle on the robot).
+- vs single-object runs (1549: 7/12 graspable / at goal; 1658 executor: 5/9 with 2-3 s pushes): clearly worse. Fits
+  11-19 (multi-object ADMM unconverged, phantom neighbour motion; DAIRLab pyc3 identical) and the phantom-force root:
+  with a second light body in the LCS the plans are even further from physical. Isaac night1 (PDGffa / PDGffaMulti /
+  PDGexec) gives the controlled comparison.
+
 ### 2026-11-23 ~20:00 robot pinpush_1658 (executor): 5/9 graspable; two C3+ decisions fixed; PDGexec queued for Isaac (src-f1)
 - Run: --first-contact c3plus, exec_pin_motion, ffa gap 1.5 mm + normal. Pushes 1 / 3 / 5 / 6: 1.8-3.2 s, tip behind the
   pin 52-100 %, no hover (3 and 6 ended by neighbour stops after a fast breakaway; src-40132 analyses push 6).
