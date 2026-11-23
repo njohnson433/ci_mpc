@@ -5,6 +5,25 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-23 planned horizons vs actual (robot logs): plans predict ~5 mm pin travel per 0.9 s, the pin does ~0.1 mm (src-40132)
+- scripts/real/plan_vs_actual.py: every C3 plan's logged horizon (dash.jsonl "plan": pin pose + pusher xy per knot,
+  13 knots x 0.075 s) vs the tracked pin / measured tip at the same times; C3 plans with the tip <= 6 mm from the pin.
+  Figures: docs/figures/plan_vs_actual_1216_p5.png (40-50 s), plan_vs_actual_1549_p3.png (16-32 s).
+  | runs | plans | planned pin / 0.9 s | actual pin | planned tip | actual tip | plans > 2 mm pin, actual < 1 mm |
+  | 1216 / 1257 / 1335 (ff off) | 2171 | 5.35 mm | 0.08 | 2.64 | 0.15 | 97 % -> 83 % |
+  | 1549 (ff-adapt) | 457 | 4.80 | 0.19 | 3.48 | 0.28 | 96 % -> 74 % |
+  (medians along pin -> goal). Direction agreement planned vs actual pin (both > 1 mm): median cos 0.25 / 0.45.
+- Mechanism: (1) planned pin travel > planned pusher travel (5.4 vs 2.6 mm): the pin outruns the pusher = phantom table
+  forces (as finalqp_consist.py). Bias is systematic (same direction, every plan), MPC re-anchors to the measured pin each
+  solve, so the error never accumulates but the plan's progress is never realised ("waterfall" in the figures).
+  (2) Only the first ~170 ms of each plan runs; consecutive plans disagree, so near the pin the set-point travels
+  forward / back 454 / 331 mm (1216), 110 / 119 (1335), 201 / 181 (1549): 10-30 % net. Checked a stale-start artefact
+  (new plan from the tip 170 ms ago): not systematic (set-point change in the 120 ms after arrival median -0.01 mm,
+  pull-back > 0.3 mm in 26-32 % of cycles, similar share forward).
+- Open: plan start vs measured tip differs by median 1.8-2.1 mm (frame / tool correction, cf. the 1.7-2.2 mm
+  free-space offset in llc_chain) -> contact geometry in the planner may be off by the size of the hover question;
+  1549 push 3: pin track y jumps ~2 mm in step with the tip motion (occlusion artefact?).
+
 ### 2026-11-23 final-QP x1000 (final_augmented_cost) does not reach the table contacts, in DAIRLab or our port (src-40132)
 - Q: does Push Anything's final QP (final_augmented_cost_contact_scaling 1000, indices [0, 1, 2, 3]) suppress the phantom
   table forces that our runs showed? Code check: our port (c3plus.py final QP, C3Options.final_scaling 1000 /
