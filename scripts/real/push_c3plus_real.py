@@ -88,6 +88,9 @@ def parse_args():
     ap.add_argument("--set", action="append", default=[], metavar="cp.KEY=VAL", help="planner overrides (after defaults)")
     ap.add_argument("--N", type=int, default=7)
     ap.add_argument("--admm", type=int, default=3)
+    ap.add_argument("--multi", type=int, default=0, help="Push Anything multi-object C3+ (2026-11-23, user: robot data on "
+                    "neighbour awareness): the K nearest other pins (static, from the scan) as free bodies in the planner "
+                    "state; 0 = off (sampler keep-out only). Never closed-loop validated (11-19 offline: unconverged)")
     ap.add_argument("--declutter-cost", nargs="?", const="position", default="", choices=["", "position", "phased"],
                     help="position: position-only, slight spin penalty, tip-velocity weight 3, N 12; phased: position "
                     "phase until 8 mm from the goal, then a light pose phase (push_c3plus.DECLUTTER_*_CP)")
@@ -1342,7 +1345,7 @@ def main():
         # ---- planner (solver in a spawned process, as in Isaac)
         cfg = dict(object=a.object, mass=a.mass, mu_ee=a.mu_ee, mu_ground=a.mu_ground, ee_radius=a.ee_radius, N=a.N,
                    admm=a.admm, samples=a.samples, seed=a.seed, g_scale=a.g_scale, over=over, aware=bool(other_polys),
-                   route=False, route_mode="pose", multi=0, table_z=table_z, obs_r_min=0.004)
+                   route=False, route_mode="pose", multi=int(a.multi), table_z=table_z, obs_r_min=0.004)
         # the other pins (static, from the scan / ZED) as planner obstacles: sampler rejects touch-downs on them, the LCS
         # sees them as fixed discs
         if other_polys and not any(v.startswith("cp.obstacle_clearance") for v in a.set):
@@ -1353,7 +1356,11 @@ def main():
             # neighbours only as a sampler keep-out (+ the set-point guard), NOT as fixed walls in the LCS: fake robot on
             # the pinpush_1114 scan, pin 1: LCS walls -> TIMEOUT (27-34 repositions), sampler-only -> reached 23 s, 5 repos
             over["pp"]["n_obstacle"] = 0
-        clutter = [dict(kind="pin", pos=[o_[0], o_[1], 0.0], quat_wxyz=[math.cos(o_[2] / 2), 0.0, 0.0, math.sin(o_[2] / 2)])
+        # --multi needs full body states (push_c3plus._multi_state: pos incl. height, velocities, mass): the scan pins are
+        # static -> zero velocity, centre at table + the pin's half height (5 mm), the planner's object mass
+        clutter = [dict(kind="pin", pos=[o_[0], o_[1], table_z + 0.005 if a.multi > 0 else 0.0],
+                        quat_wxyz=[math.cos(o_[2] / 2), 0.0, 0.0, math.sin(o_[2] / 2)],
+                        lin_vel=[0.0, 0.0, 0.0], ang_vel=[0.0, 0.0, 0.0], mass=float(a.mass))
                    for o_ in zinfo.get("others", [])] if other_polys else None
         pool = cf.ProcessPoolExecutor(max_workers=1, mp_context=mp.get_context("spawn"), initializer=w_init,
                                       initargs=(cfg,))
