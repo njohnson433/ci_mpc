@@ -1713,7 +1713,9 @@ if a.steps not in (["zedsolve"], ["gatecheck"], ["pinsee_solve"]):
         time.sleep(0.1)
     if st["q"] is None:
         abort("no /joint_states")
-    if np.abs(st["q"] - pik.Q_HOME).max() > 0.05 and a.steps != ["pinsee"]:
+    # pinsee / pinverify start wherever the declutter loop left the arm (pinpush_1742: pinverify after push 1 aborted
+    # here and the loop fell back to the full scan)
+    if np.abs(st["q"] - pik.Q_HOME).max() > 0.05 and a.steps not in (["pinsee"], ["pinverify"]):
         abort("start is not at home: run it from the session script")
     # pinsee alone may start anywhere (the declutter loop: after a push, at the clear pose): go() plan-checks the whole
     # chain from the measured q and ends at home
