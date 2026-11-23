@@ -5,6 +5,17 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-23 final-QP x1000 (final_augmented_cost) does not reach the table contacts, in DAIRLab or our port (src-40132)
+- Q: does Push Anything's final QP (final_augmented_cost_contact_scaling 1000, indices [0, 1, 2, 3]) suppress the phantom
+  table forces that our runs showed? Code check: our port (c3plus.py final QP, C3Options.final_scaling 1000 /
+  final_idx (0..3), default since the 11-09 port) = DAIRLab c3_plus.cc AddAugmentedCost; no robot run overrode it
+  (1549 args; 1214 used defaults). lam 0-3 = the FIRST contact pair x 4 cone edges = pusher-object in both (ours:
+  lcs.py ee pair first; DAIRLab: resolve_contacts_to_lists [0, 1, 12, ...], type 1 = EE-object mu 0.42 -> 1 contact,
+  num_friction_directions 2). Object-ground contacts get only the ordinary G (x27 after 3 rounds at rho 3) in both.
+- Executed path: runner Command uses plan["X"] = final-QP states (controller.py 683); DAIRLab's half step rebuilds x
+  from the final QP's own x, u, lam = the same states. => no hidden difference here; matches the 11-19 pyc3 test.
+- Unchecked side difference: DAIRLab's type-2 group lists 12 contacts (object-ground?) vs our 3 support points per pin.
+
 ### 2026-11-23 is the pin stall an LLC problem? Plan -> set-point -> tip chain on robot logs: no, the plan stands still (src-40132)
 - Interface: C3+ -> runner sends pose + twist set-points (+ optional ff wrench) to the impedance LLC; no accelerations
   (F = K (x_d - x) + D (v_d - v) + ff, K 2500). scripts/real/llc_chain.py, C3 mode, tip <= 6 mm from the tracked pin,
