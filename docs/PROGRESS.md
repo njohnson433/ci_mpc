@@ -5,6 +5,28 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-23 DAIRLab's own Push-T (their plant, LCSFactory, C3Plus, push_t params): artefact present; MASS drives the pusher path (src-40132)
+- scripts/sim/multi_pin/pa_pusht.py (copy of ~/ext/c3/compare/pa_pusht.py; `bazel run --define=WITH_GUROBI=OFF
+  //compare:pa_pusht`, PA_MASS env): dairlib push_anything_dev 9d988c8 end_effector_simple_model (sphere r 19.5 mm,
+  57 g) + ground + push_t_control.sdf, contacts [EE-nearest link, 3 sphere-ground], anitescu, 2 dirs, mu 0.42 / 0.46,
+  N 10, dt 0.075, ADMM 3, rho 3, their position cost / G / U, final x1000 on lam 0-3, |u| and |v_ee| 0.14 limits.
+  9 cold single solves (T yaw 0 / 0.6 / -0.9 x pusher on stem tip / bar back / stem side, goal 15 cm along the push).
+- Their controller models: every "anything" object is 1.0 kg (book, eraser, tape, letters ...), push_t 1.0 kg
+  (2 x 0.5), jack 52 g. Medians:
+  | T mass | planned T v1 | pusher v1 | pusher travel / 0.75 s | pusher F / mu m g | table friction vs sliding | exact T |
+  | 1.0 kg (theirs) | 211 mm/s | 195 mm/s (at the 0.14 per-axis limit) | 52 mm | 0.45 | 0.096 | 0.0 |
+  | 0.1 kg | 121 | 128 | 43 | 0.27 | 0.057 | 0.0 |
+  | 0.0226 kg (pin) | 7.9 | 14.5 | 3.6 | 0.05 | 0.044 | 0.0 |
+- => Push Anything's plans have the propulsion artefact too (table friction 4-10 % of physical; exact LCP with the
+  plan's inputs: object 0 mm). They push on hardware because at their model mass the plan drives the pusher forward
+  ~50 mm per horizon (velocity limit) and the OSC tracks it. At the pin's mass the SAME planner plans 3.6 mm of pusher
+  travel - like ours. Mass does not make the plan physical (earlier retraction stands), but it IS what makes the
+  pusher path aggressive. Mechanism (hypothesis, consistent with pusher F 0.05 -> 0.27 -> 0.45 mu m g): phantom table
+  force needed for a given object motion scales with m and is penalised by G, so for a light object the table
+  "cheats" for ~free and the pusher is not needed; for a heavy one the pusher (x1000-pinned final contact) must carry it.
+- Lever this suggests: a nominal planner mass (DAIRLab uses 1 kg for all anything objects); our pin replay at 1 kg
+  gave pusher +105 mm/s. To be judged in Isaac (one lever), not on the robot first.
+
 ### 2026-11-23 mass test: a 1 kg "pin" does NOT get honest pushes either; mass changes the pusher PATH, not the physics (src-40132)
 - propulsion_budget.py --mass / --set on the same 60 logged states (1216 p5, 1257 p4, 1549 p1 / p3), first knot, medians:
   | variant | planned pin v | planned pusher v | pusher force / mu m g | table friction vs motion / mu m g |
@@ -26,7 +48,8 @@ Read this before starting work (and before re-investigating something "new").
   objects or tasks.
 - RETRACTED (user review): the earlier "mass magnifies the phantom forces / Push Anything works because its objects
   are 10-100x heavier / multi-object failure = light-pin dead zone" story (11-19 .. 11-23 answers) - not supported:
-  a 1 kg object gets the same ~1-2 % table friction. Mass only changes the planned pusher PATH.
+  a 1 kg object gets the same ~1-2 % table friction. Mass only changes the planned pusher PATH (and that turns
+  out to be what matters: see the DAIRLab Push-T entry above).
 - Figure docs/figures/propulsion_artefact.png (scripts/real/propulsion_plot.py on a --dump of 60 plans): one plan's
   pin velocity (plan 11 -> 1 mm/s vs exact physics 0), its forces (pusher ~2 mN, table ~2-3 mN vs -102 mN of
   required sliding friction), and the friction ratio over all plans (median 0.005).
