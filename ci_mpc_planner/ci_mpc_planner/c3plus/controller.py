@@ -92,13 +92,13 @@ class ControllerParams:
     exec_filter_candidates: bool = True   # score unpushable candidates (planned pin motion needs pulling) as unusable
     # descent guards (pinpush_1749): push 4 descended at a repos target that the moving pin had come within 2-3 mm of;
     # push 10 resumed C3 after a runner hold with the tip at 17 mm and the executor went down + sideways onto the pin
-    repos_target_check: bool = True       # re-validate the repos target against the CURRENT object pose every cycle
+    repos_target_check: bool = False       # re-validate the repos target against the CURRENT object pose every cycle
     # debounce (pinpush_1826: the tracked pin jittered 2.2 mm std / 48 jumps > 3 mm, the check flipped -> 23 target
     # drops in one push, the tip never landed): invalid only if the object is repos_check_margin INSIDE the sampler
     # clearance for repos_check_n consecutive cycles
     repos_check_margin: float = 0.003
     repos_check_n: int = 3
-    repos_vertical_descent: bool = True
+    repos_vertical_descent: bool = False
     # LEARNED DECISION RULE (RL level 2, src-f1 2026-11-23; empty = off = the hand rules): linear scores over observed
     # features replace the fixed switching rules. C3 -> repos if policy_c . F_c > 0, F_c = [1, cheaper-sample rule,
     # progress rule, infeasible rule, cost margin (curr-best)/curr, progress ratio, push-cone cos, gap/10 mm,
@@ -107,8 +107,8 @@ class ControllerParams:
     # Init = the rules: policy_c (-1, 2, 2, 2, 0..), policy_r (-1, 2, 0..).
     policy_c: tuple = ()
     policy_r: tuple = ()   # short repos moves: over at the current height, then vertically down
-    c3_vertical_first: float = 0.002      # C3: tip higher than z_push + this (measured) -> descend vertically, xy held
-    c3_z_measured: bool = True            # repos -> C3 height check on the MEASURED tip height (not the prediction)
+    c3_vertical_first: float = 0.0      # C3: tip higher than z_push + this (measured) -> descend vertically, xy held
+    c3_z_measured: bool = False            # repos -> C3 height check on the MEASURED tip height (not the prediction)
     # candidate evaluation in a process pool (src-59, 2026-11-16): 0 = serial (default). Each candidate's LCS build +
     # C3 solve + rollout is independent and deterministic, so the plans are identical to serial; the caller's process
     # evaluates the first candidate itself. Workers are spawned with OMP/OPENBLAS/MKL threads = 1.
