@@ -166,6 +166,56 @@ def merge_same_pin(P, steps, g, tool_r):
     return out
 
 
+def _greedy_rest(Q, g, a, n):
+    """greedy completion (plan_next per step) of the poses Q: [(pin, target, n_left)]."""
+    Q, out = [np.array(p) for p in Q], []
+    for _ in range(n):
+        pl = plan_next(Q, g, REGION, a.tool_r, a.near_miss, a.w_sep, a.sep_cap)
+        if pl is None:
+            break
+        out.append((int(pl.pin), np.asarray(pl.target, float), int(pl.n_left)))
+        Q[pl.pin] = np.asarray(pl.target, float)
+    return out
+
+
+def plan_lookahead(P, ids, g, a, max_steps=12, k_max=None):
+    """DECLUTTER_LOOKAHEAD=1 (2026-11-23, user on pinpush_1658 at 458 s): the greedy step picks the push that frees
+    the most pins NOW (100 per blocked pin vs 10 per cm), so a 7 cm push of an inner pin (#9) beat a 3 cm push of the
+    outer pin just pushed (#1), although the whole plan starting with #1 costs less (413 vs 427, same 4 pushes, all
+    free). Here every pin's best single push (same rules / validity as plan_next) is a candidate first step, the rest is
+    completed greedily, and the full sequence with the lowest declutter.sequence_cost wins (k_max best-scored
+    candidates). Only the first step changes vs greedy; the robot replans after every push anyway."""
+    inreg = [i for i, p in enumerate(P) if REGION[0] <= p[0] <= REGION[1] and REGION[2] <= p[1] <= REGION[3]]
+    clr = [DC.grasp_clearance(i, P, g)[0] for i in range(len(P))]
+    blocked = [i for i in inreg if clr[i] < g.margin - a.near_miss]
+    mov = [i for i in inreg if clr[i] >= g.margin or i in blocked] if blocked else inreg
+    kw = dict(reach=((REGION[0], REGION[1]), (REGION[2], REGION[3])), tool_r=a.tool_r, w_sep=a.w_sep, r_cap=a.sep_cap,
+              avoid=AVOID)
+    cands = [pu for pu in (DC.plan_push(P, g, movable=[i], **kw) for i in mov) if pu is not None]
+    if not cands and blocked and mov != inreg:
+        cands = [pu for pu in (DC.plan_push(P, g, movable=[i], **kw) for i in inreg) if pu is not None]
+    if not cands:
+        return [], all(DC.graspable(P, g))
+    k_max = k_max or int(os.environ.get("DECLUTTER_LOOKAHEAD_K", "5"))   # each candidate = one greedy completion (~3-4 s)
+    cands = sorted(cands, key=lambda pu: pu.score)[:k_max]
+    best = None
+    for pu in cands:
+        Q = [np.array(p) for p in P]
+        Q[pu.pin] = np.asarray(pu.target, float)
+        seq = [(int(pu.pin), np.asarray(pu.target, float), int(pu.n_left))] + _greedy_rest(Q, g, a, max_steps - 1)
+        cost = DC.sequence_cost(P, [(i, t) for i, t, _ in seq], g, w_sep=a.search_w_sep)
+        if best is None or cost < best[0]:
+            best = (cost, seq)
+    greedy_first = cands[0].pin
+    print(f"pin_plan: lookahead over {len(cands)} first pushes: #{ids[best[1][0][0]]} (sequence cost {best[0]:.0f}"
+          f"{'' if best[1][0][0] == greedy_first else f'; greedy would start with #{ids[greedy_first]}'})", flush=True)
+    Q, steps = [np.array(p) for p in P], []
+    for i, t, nl in best[1]:
+        steps.append(dict(pin=i, id=int(ids[i]), target=[float(v) for v in t], n_left=nl, kind="free"))
+        Q[i] = t
+    return steps, all(DC.graspable(Q, g))
+
+
 def plan_sequence(P, ids, g, a, max_steps=12):
     if a.planner == "best":
         # greedy first; only if it leaves pins blocked also plan_search, and the cheaper plan by the same total cost
@@ -197,6 +247,8 @@ def plan_sequence(P, ids, g, a, max_steps=12):
             steps.append(d)
             Q[s_.pin] = np.asarray(s_.target, float)
         return steps, all(DC.graspable(Q, g))
+    if os.environ.get("DECLUTTER_LOOKAHEAD", "0") == "1":
+        return plan_lookahead(P, ids, g, a, max_steps)
     Q, steps = [np.array(p) for p in P], []
     for _ in range(max_steps):
         pl = plan_next(Q, g, REGION, a.tool_r, a.near_miss, a.w_sep, a.sep_cap)
