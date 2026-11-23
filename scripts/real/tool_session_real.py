@@ -274,7 +274,15 @@ def pinsee_plan(Ks, shape, zimg_path=None):
             _die("pinsee: no ZED frame in <out>/zed")
         zimg_path = os.path.join(zdir, imgs[-1])
     calib = os.path.join(os.path.dirname(zimg_path), "zed_calib.json")
-    zimg, zcam = cv2.imread(zimg_path), PD.Cam(calib)
+    zimg = cv2.imread(zimg_path)
+    for _ in range(10):                  # a frame still being written reads as None (pinpush_1722): retry briefly
+        if zimg is not None:
+            break
+        time.sleep(0.1)
+        zimg = cv2.imread(zimg_path)
+    if zimg is None:
+        _die(f"pinsee: cannot read the ZED frame {zimg_path}")
+    zcam = PD.Cam(calib)
     region = [float(v) for v in a.pin_region.split(",")]
     clusters, _ = PS.coarse_region(zimg, zcam, a.pin_table_z, region)
     if not clusters:

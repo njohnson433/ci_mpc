@@ -134,7 +134,11 @@ while not stop["flag"]:
         g = save["mat"].get_data()
         g = g[:, :, 0] if g.ndim == 3 else g
         fn = f"zed_{len(save['frames']):04d}.png"
-        cv2.imwrite(os.path.join(a.save_dir, fn), g)
+        # write + rename (atomic): readers take the newest zed_*.png as soon as it appears; a half-written PNG read
+        # as None crashed pinsee (pinpush_1722, 2026-11-23)
+        tmp_ = os.path.join(a.save_dir, ".tmp_" + fn)
+        cv2.imwrite(tmp_, g)
+        os.replace(tmp_, os.path.join(a.save_dir, fn))
         save["frames"].append({"img": fn, "stamp": zed.get_timestamp(sl.TIME_REFERENCE.IMAGE).get_nanoseconds() * 1e-9,
                                "wall": time.time()})
     if vid is not None and now >= vid["t_next"]:                # run video (replay.html)
