@@ -8682,3 +8682,11 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
 - Correction (src-f1, 21:50): the load came from night1 itself. Load was already 39 before guard_diag started. Each C3+ eval-pool worker had uncapped BLAS (330–460 % CPU); 3 instances × eval_workers 2 oversubscribed the 32 cores (RTF 0.37 vs qd2 0.26).
 - Fixed in df377ee: c3plus_batch ENV now sets OMP/OPENBLAS/MKL_NUM_THREADS=1 for all children.
 - 22:05: since e36e7b8 the robot executor stack must pass the four descent guards explicitly: cp.c3_z_measured=True, cp.c3_vertical_first=0.002, cp.repos_target_check=True, cp.repos_vertical_descent=True. src-f1 chose explicit flags (opt-in) over a robot-side default.
+
+### 2026-11-23 ~22:40 — pipeline review (user: "step back, real issues vs patches, SotA")
+- docs/PIPELINE_REVIEW_2026-11-23.md, plus docs/research/pin_patch_inventory_2026-11-23.md and pin_pushing_sota_2026-11-23.md.
+- ~145 patches; ~44 compensate for a C3+ plan that is not physical for a light pin (RC1 + RC2), ~38 for tip/pin geometry near contact plus the approach (RC3 + RC5).
+- The only repeated closed-loop win is ForceAdapt (it puts the set-point into the pin).
+- SotA: singulation systems use straight push primitives + re-observe; none uses CI-MPC.
+- Proposed: option A (5-state push primitive executor) as a new executor / baseline, A/B against the C3+ executor stack. User decision pending (goal = decluttering vs C3+ result).
+- The SotA memo's rolling hypothesis is refuted by the pin geometry (11-17 entry).
