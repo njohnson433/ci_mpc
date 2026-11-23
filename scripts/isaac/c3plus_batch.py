@@ -365,7 +365,10 @@ ENV = dict(PUSH="1", PUSH_PUSHER="fingers", PUSH_SIZE="0.10,0.10,0.06", PUSH_MAS
            CAMERA_CONFIG=os.path.join(ROOT, "ci_mpc_perception/config/wrist_mount_2x_gemini_sim.yaml"),
            CAMERA_NO_RENDER="1",
            CONTROLLER_CONFIG=os.path.join(HERE, "controller_configs/isaac_sim_controllers_spacer3.yaml"),
-           CHECKER=os.path.join(HERE, "push_c3plus.py"))
+           CHECKER=os.path.join(HERE, "push_c3plus.py"),
+           # night1 (2026-11-23): uncapped BLAS in the C3+ eval-pool workers ran each at 330-460 % CPU, load 39 on
+           # 32 cores with 3 instances (RTF 0.37 vs qd2 0.26) -> one BLAS / OpenMP thread per process
+           OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1", MKL_NUM_THREADS="1")
 
 
 def main():
