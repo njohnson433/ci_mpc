@@ -5,6 +5,26 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-23 mass test: a 1 kg "pin" does NOT get honest pushes either; mass changes the pusher PATH, not the physics (src-40132)
+- propulsion_budget.py --mass / --set on the same 60 logged states (1216 p5, 1257 p4, 1549 p1 / p3), first knot, medians:
+  | variant | planned pin v | planned pusher v | pusher force / mu m g | table friction vs motion / mu m g |
+  | pin 22.6 g, run cost (w_Q 8000) | +11 mm/s | -8 | 0.000 | 0.005 |
+  | 0.1 kg | +77 | +49 | 0.000 | 0.024 |
+  | 0.3 kg | +185 | +84 | 0.001 | 0.019 |
+  | 1 kg | +229 | +105 | 0.001 | 0.013 |
+  | pin, w_Q 80 / w_Q_pos 50 (unscaled) | +0.3 | -18 | 0.000 | 0.001 |
+  | pin, + Push Anything ADMM 3 / rho 3 / N 7 | +0.5 | -22 | 0.000 | 0.003 |
+  | 1 kg, w_Q 80 | +72 | +34 | 0.000 | 0.020 |
+  | 1 kg, + Push Anything ADMM 3 / rho 3 / N 7 | +71 | +46 | 0.000 | 0.020 |
+  Exact LCP with the plan's first input: pin 0.0 mm/s in every variant. Table supplies 98-108 % of the forward force.
+- => In no variant does the plan push with the pusher (force ~0 x mu m g); it either glides the object on missing
+  friction (scaled cost, or any heavy object) or plans no pin motion (unscaled cost, light pin). Mass is not the
+  root cause. What mass changes: heavy objects get a plan whose pusher moves FORWARD 34-105 mm/s (light pin: -8..-22,
+  backing off); on hardware the impedance controller tracks that path, so the tip drives into the object and pushes
+  it geometrically. Hypothesis (not tested on their system): that is how Push Anything "presses" - through the pusher
+  path, not planned contact force. Caveats: pin geometry / 3 cm goals / our cost kept; not a reproduction of their
+  objects or tasks.
+
 ### 2026-11-23 propulsion artefact quantified: the plan's pin slides with 0.5 % of the table friction (src-40132)
 - scripts/real/propulsion_budget.py: logged robot states replayed through the run's planner config (reproduces the
   logged plans: pin travel over the horizon 5.5 vs 5.4 mm), final-QP lam split by contact type with the frozen LCS:

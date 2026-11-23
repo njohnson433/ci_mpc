@@ -35,11 +35,19 @@ from ci_mpc_planner.c3plus.c3plus import solve_lcp  # noqa: E402
 IV = slice(16, 18)           # pin planar velocity in x
 
 
-def setup(summary):
+def setup(summary, mass=0.0, sets=()):
     S = json.load(open(summary))
-    A = S["args"]
+    A = dict(S["args"])
+    if mass > 0:
+        A["mass"] = mass
+    sets = list(sets)
+    for kv in list(sets):                       # admm=, N= go to the runner args, the rest are group.field=
+        k, v = kv.split("=", 1)
+        if k in ("admm", "N"):
+            A[k] = int(v)
+            sets.remove(kv)
     over = {"cp": {}, "c3": {}, "pp": {}}
-    for kv in S["planner_sets"]:
+    for kv in list(S["planner_sets"]) + sets:
         k, v = kv.split("=", 1)
         g, f = k.split(".")
         try:
@@ -60,10 +68,12 @@ def main():
     ap.add_argument("push", nargs="+")
     ap.add_argument("--every", type=int, default=4)
     ap.add_argument("--max", type=int, default=60)
+    ap.add_argument("--set", nargs="*", default=[], help="planner overrides: cp.w_Q=80 c3.rho_scale=3 admm=3 N=7")
+    ap.add_argument("--mass", type=float, default=0.0, help="override the object mass [kg] (mass test); 0 = the run's")
     a = ap.parse_args()
     rows = []
     for pdir in a.push:
-        c, A = setup(os.path.join(pdir, "summary.json"))
+        c, A = setup(os.path.join(pdir, "summary.json"), a.mass, a.set)
         m = float(A["mass"])
         D_ = [json.loads(l) for l in open(os.path.join(pdir, "dash.jsonl"))]
         states = [d for d in D_ if d["type"] == "state"]
@@ -132,7 +142,7 @@ def main():
             rows.append(dict(push=os.path.basename(os.path.dirname(pdir)) + "/" + os.path.basename(pdir),
                              fe0=float(Fe[0] @ u_g), fg0=float(Fg[0] @ u_g), fe=float(np.mean(Fe @ u_g)),
                              fg=float(np.mean(Fg @ u_g)), pg_pos=float(np.mean(np.array(Pg) > 1e-9)),
-                             v0=float(X[1][IV] @ u_g), v_true=float(v_true @ u_g), fg_true=fg_true, fe_true=fe_true,
+                             v0=float(X[1][IV] @ u_g), ve0=float((X[1, 0:2] - X[0, 0:2]) @ u_g / dt), v_true=float(v_true @ u_g), fg_true=fg_true, fe_true=fe_true,
                              res=float(max(res)), fric=float(np.median(fric)) if fric else np.nan,
                              nrat=float(np.median(Nrat)) if Nrat else np.nan, trav=float((X[-1, 7:9] - X[0, 7:9]) @ u_g),
                              trav_log=float((obj[-1, :2] - obj[0, :2]) @ u_g), mumg=float(c.pp.mu_ground * m * 9.81)))
@@ -150,6 +160,8 @@ def main():
     print(f"  PLAN, first knot:   pusher {q(g('fe0'))}   table {q(g('fg0'))}")
     print(f"  PLAN, horizon mean: pusher {q(g('fe'))}   table {q(g('fg'))}")
     print(f"  EXACT LCP, same first input: pusher {q(g('fe_true'))}   table {q(g('fg_true'))}")
+    print(f"  pusher velocity, first knot (plan): {q(1e3 * g('ve0'))} mm/s; pusher force / mu m g (first knot): "
+          f"{q(g('fe0') / rows[0]['mumg'])}")
     print(f"  pin velocity after the first knot: plan {q(1e3 * g('v0'))} mm/s vs exact {q(1e3 * g('v_true'))} mm/s")
     print(f"  share of plans whose table force points TOWARD the goal (propulsive): {np.mean(g('fg0') > 1e-4):.0%}; "
           f"knots with positive table power (friction doing positive work): median share {np.median(g('pg_pos')):.0%}")
