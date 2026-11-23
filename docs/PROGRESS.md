@@ -5,6 +5,19 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-23 ~16:40 robot pinpush_1619 with the corrected cma1 candidate + descent fix: 4/4 graspable, no aborts in contact (src-f1)
+- Args confirmed: cp.c3_to_repos_frac=0.9, repos_to_repos_frac_pos=0.9, progress_loops=48, c3_min_clearance=0.003,
+  --ff-adapt on --ffa up=2.5 v_hi=0.025, ff_max 5, tool_1555.
+- Pushes 1-4: all STOP graspable after 12.5 / 9.2 / 10.7 / 6.8 s, 1 / 1 / 1 / 0 repositions, no neighbour stop, no
+  force abort; |f_ext| max 4.6-4.8 N (abort 8 N). Push 5: ABORT before contact, "wrist track 17 mm from the chosen pin"
+  (perception lock-on safety check), ended the session at 4/10 graspable.
+- vs 1549 (same stack without the learned values, 3 N ceiling): graspable/at-goal 4/4 vs 7/12, neighbour stops 0 vs 5;
+  pooled stall 60 % (30 s near) vs 49 % (72 s near). Force adaptation at the 5 N ceiling 7.5 / 4.0 / 2.0 / 0 s per push
+  (pins moved only 8 / 8 / 19 / 58 mm, still graspable).
+- Reading: encouraging (no failures, no neighbour stops, faster stops), but 4 pushes; higher stall share + long time at
+  the 5 N ceiling say the pin often does not yield even at 5 N (jam / wedge), the success came from small motions that
+  were enough for graspable. Needs a longer run before claiming a gain.
+
 ### 2026-11-23 ~16:10 tool_1555: tip calibration, ZED vs ruler 0.2 mm; tipcheck save crash fixed (src-40132)
 - `tool grip tipcal zedtip tipcheck` (after today's ZED recalibration). tipcheck crashed while saving: yaml.safe_dump
   on an np.float64 AFTER open(TOOL, "w") had emptied tool_tip.yaml -> zedsolve then crashed on the empty file.
