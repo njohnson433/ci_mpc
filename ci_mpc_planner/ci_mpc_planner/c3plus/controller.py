@@ -68,6 +68,16 @@ class ControllerParams:
     # start beside the pin, 7-10 s hovering until the progress rule repositioned behind it)
     start_repos: bool = False
     n_samples_first: int = 12
+    # PLANNED-PIN-MOTION executor (src-f1, 2026-11-23): C3+ plans for a light pin move the pin by phantom forces (the
+    # planned pin moves 2.5-18 mm toward the goal while the planned tip stays, backs off or sits in front; logged robot
+    # states, plan_honesty_robot.py). In C3 mode the tip set-point then follows the CONTACT POINT carried by the planned
+    # pin pose at every knot (anchor = nearest pin surface point, tip centre exec_press inside it): quasi-static
+    # pushing, the contact travels with the pin. If the planned pin motion needs PULLING from this side (its
+    # displacement along the contact normal < exec_min_push) for exec_infeasible_n solves in a row -> reposition.
+    exec_pin_motion: bool = False
+    exec_press: float = 0.001
+    exec_min_push: float = 0.0005
+    exec_infeasible_n: int = 3
     # candidate evaluation in a process pool (src-59, 2026-11-16): 0 = serial (default). Each candidate's LCS build +
     # C3 solve + rollout is independent and deterministic, so the plans are identical to serial; the caller's process
     # evaluates the first candidate itself. Workers are spawned with OMP/OPENBLAS/MKL threads = 1.
@@ -259,6 +269,7 @@ class SamplingC3:
         self.goal_xy = None if goal_xy is None else np.asarray(goal_xy, float)
         self.goal_yaw = goal_yaw
         self.mode = "repos" if self.cp.start_repos else "c3"
+        self.n_infeasible = 0
         self.first_decision = bool(self.cp.start_repos)
         self.repos_target = None
         self.repos_finished = False
@@ -646,8 +657,13 @@ class SamplingC3:
             if len(self.progress) == self.progress.maxlen:
                 c_old = self.progress[0]
                 prog_fail = (cfg - c_old) / max(c_old, 1e-12) > -cp.progress_drop
+            pm = self._pin_motion_path(x, plans[0]) if cp.exec_pin_motion else None
+            self.n_infeasible = (self.n_infeasible + 1) if (cp.exec_pin_motion and pm is None) else 0
             if prog_fail:
                 reason = "progress"
+            elif cp.exec_pin_motion and self.n_infeasible >= cp.exec_infeasible_n:
+                reason = "infeasible side"
+                self.n_infeasible = 0
             elif curr > best + f_c3r * curr:
                 reason = "cheaper sample"
             if reason and len(others):
@@ -691,6 +707,36 @@ class SamplingC3:
                              solve_ms=np.array([p.get("time", np.nan) for p in plans]) * 1e3))
         return cmd
 
+    def _pin_motion_path(self, x, plan):
+        """Tip set-points (N, 3) that carry the contact anchor with the PLANNED pin pose per knot, or None when the
+        planned pin motion cannot be pushed from the current side (needs pulling) or the plan does not move the pin."""
+        cp = self.cp
+        X = np.asarray(plan["X"])
+        g = self.geom
+        R0 = quat_to_mat(x[IQ] / np.linalg.norm(x[IQ]))
+        _, pt, n = g.nearest_to_sphere(x[IPE], R0, x[IPO])
+        n = np.asarray(n, float).copy()
+        n[2] = 0.0
+        nn = float(np.linalg.norm(n))
+        if nn < 1e-9:
+            return None
+        n /= nn
+        disp = X[-1][IPO][:2] - x[IPO][:2]
+        if float(disp @ n[:2]) < cp.exec_min_push:        # pin would have to move toward / along the tip: pulling
+            return None
+        anchor_w = np.asarray(pt, float) - n * (self.pp.ee_radius - cp.exec_press)
+        y0 = yaw_of(x[IQ])
+        c0, s0 = np.cos(y0), np.sin(y0)
+        rel = anchor_w[:2] - x[IPO][:2]
+        b = np.array([c0 * rel[0] + s0 * rel[1], -s0 * rel[0] + c0 * rel[1]])     # anchor in the pin's body frame
+        P = np.zeros((len(X), 3))
+        for k in range(len(X)):
+            yk = yaw_of(X[k][IQ])
+            ck, sk = np.cos(yk), np.sin(yk)
+            P[k, :2] = X[k][IPO][:2] + np.array([ck * b[0] - sk * b[1], sk * b[0] + ck * b[1]])
+        P[:, 2] = cp.z_push
+        return P
+
     def _command(self, x, t, plan_curr):
         """N knots x_sol[0..N-1] at t + filtered_solve_time + i dt (planar_demo: z = z_height); forces u_sol[i].
         Repos: piecewise-linear knots, zero force (here f = m_ee g so the OSC feed-forward J^T (f - m_ee g) = 0)."""
@@ -700,6 +746,10 @@ class SamplingC3:
         if self.mode == "c3":
             P = plan_curr["X"][:N, IPE].copy()
             P[:, 2] = cp.z_push
+            if cp.exec_pin_motion:
+                Pm = self._pin_motion_path(x, plan_curr)
+                if Pm is not None:
+                    P = Pm[:N]
             cmd = Command("c3", tk, P, plan_curr["U"][:N].copy(), {"plan": plan_curr})
         else:
             P = self._repos_path(x[IPE], self.repos_target, N)

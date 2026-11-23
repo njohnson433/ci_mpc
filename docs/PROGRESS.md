@@ -26,6 +26,22 @@ Read this before starting work (and before re-investigating something "new").
   Today's frame 0 finds the pins at (0.441, -0.004) as 1612 did. Fix: mpc_free_space_session.sh never reuses an
   existing run dir (suffix _2, _3, ...). The 11-17 pinpush_1627 dir now also holds today's partial files.
 
+### 2026-11-23 ~19:00 planned-pin-motion executor built (cp.exec_pin_motion); PA's execution = 1 kg + planned-force feed-forward (src-f1)
+- controller.py: cp.exec_pin_motion (default off): C3-mode tip set-points = contact anchor (nearest pin surface point,
+  tip exec_press 1 mm inside) carried by the planned pin pose per knot; planned pin motion with < 0.5 mm along the contact
+  normal (needs pulling) for 3 solves -> reposition ("infeasible side").
+- Offline on 20 logged robot states (exec_check_robot.py): tip behind the pin (7/7, cos >= +0.85) -> new tip +3..+12 mm
+  toward the goal (old plan tip often backed off -0.8..-1.7 mm); beside / in front (11/12, cos < 0) -> reposition.
+- Env on the 1619 starts (exec_env_1619.py, 32 episodes each): D (last robot) success 56 %, nb stops 19 %, repos 2.1
+  | E executor, ffa off 56 %, 9 %, repos 6.5 | F executor + ffa (gap 1.5 mm, normal) 66 %, 6 %, repos 5.9, t succ 6.5 s.
+  +10 points is at the noise level (+-9); repositions roughly triple (infeasible-side switches).
+- Push Anything check (user: does the fix coincide with PA?): NO. PA (§IV, 'assuming the same mass and inertia' for
+  every object = 1 kg in DAIRLab's params) computes EE trajectories tracked by an OSC; the dairlib C3 output carries the
+  planned EE force as OSC feed-forward (our controller docstring: f incl. m_ee g, OSC J^T (f - m_ee g)). Our 1 kg tests
+  (robot pinpush_1647: --mass 1.0 --ff-force off --ff-adapt on; push_env mass_ab) did NOT apply the planned force, and
+  the earlier --ff-force test used 22.6 g plans (~0.02 N). PA's actual recipe (1 kg + planned force feed-forward) is
+  untested here.
+
 ### 2026-11-23 ~18:30 robot 1640_2 + root of the hover/jitter: C3+ plans move the pin by PHANTOM forces (src-f1)
 - pinpush_1640_2 (--first-contact c3plus, ffa gap 1.5 mm + normal): push 1 graspable after 53 s (3 progress repos, tip
   path 359 mm in 43 s near the table, pin 19 mm); push 2 graspable 4.6 s; push 3 ABORT 9.1 N (tip mostly in front of
