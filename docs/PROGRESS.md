@@ -5,6 +5,20 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-23 nominal planner mass, quick closed-loop check (push_env, 30 logged robot pushes x 2 seeds): no success gain (src-40132)
+- scripts/rl/mass_ab.py (copy of qd_ab.py; push_env planner option mass, plant pin unchanged 22.6 g), 6 workers next to
+  the Isaac nm1 batch (2799 s):
+  | setting | success | graspable | neighbour stop | timeout | t succ | near-pin static | peak N |
+  | current 22.6 g | 43 % | 38 % | 22 % | 35 % | 3.1 s | 63 % | 0.28 |
+  | + ff-adapt | 45 % | 40 % | 20 % | 35 % | 3.3 | 60 % | 0.27 |
+  | planner 1 kg | 45 % | 42 % | 5 % | 50 % | 1.9 | 7 % | 0.29 |
+  | planner 1 kg + ff-adapt | 47 % | 43 % | 5 % | 48 % | 2.1 | 10 % | 0.29 |
+  n = 60 per setting (success +-6 points): no success difference. 1 kg changes the behaviour as predicted (tip no longer
+  parks static next to the pin: 63 -> 7 %; fewer neighbour stops 22 -> 5 %) but more pushes time out (35 -> 50 %): the
+  tip keeps moving without landing the pin. Isaac nm1 scene 0 agrees in direction (PDGM1 0/8 reached, 90 progress
+  switches vs 39). The env shows no ff-adapt gain (known: its stall share is biased vs Isaac). Not a robot candidate;
+  wait for the full Isaac nm1 result.
+
 ### 2026-11-23 LLC tracking in the robot frame (closes the 11-23 "sub-mm LLC error unresolved" item): LLC is NOT too soft
 - scripts/real/llc_track_err.py: rec.npy (200 Hz) sp - p, where p = FK(q + q_off) + R OFF and the command is
   sp - R_des OFF + dp (dp = FK_nom - FK_true) -> sp - p is exactly the controller's own tip error, no perception /

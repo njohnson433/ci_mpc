@@ -118,10 +118,11 @@ def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, d
     cp.update(pc.DECLUTTER_CP)
     cp.update(theta)
     pl = dict(dict(qd=False, admm=8, rho=1.73), **(planner or {}))     # planner model / ADMM (2026-11-21 qd A/B)
-    pp = PlannerParams(m_obj=0.0226, inertia=None, mu_ee=0.2, mu_ground=0.46, ee_radius=r_tool)
+    m_plan = float(pl.get("mass", 0.0226))   # PLANNER's pin mass only (2026-11-23 nominal-mass test); plant keeps r["m_pin"]
+    pp = PlannerParams(m_obj=m_plan, inertia=None, mu_ee=0.2, mu_ground=0.46, ee_radius=r_tool)
     pp.n_obstacle = 0
     pp.quasi_dynamic = bool(pl["qd"])
-    geom = ObjectGeometry(make_object("pin", 0.0226), pp.n_ground)
+    geom = ObjectGeometry(make_object("pin", m_plan), pp.n_ground)
     ctrl = SamplingC3(geom, pp, C3Options(N=pc.DECLUTTER_N, admm_iter=int(pl["admm"]), rho_scale=float(pl["rho"])),
                       ControllerParams(**cp))
     if clutter_aware:   # False = Isaac PDG configs (no --clutter-aware): C3+ samples without neighbour discs
