@@ -174,6 +174,11 @@ def parse_args():
                     "descend onto the box, descend-first, pin keep-out, height-first): auto = off for --object pin (user "
                     "2026-11-20: too many heuristics; pinpush_1016 descend-first held C3+ back 100-700 times per push), on "
                     "for boxes. The safety aborts (force, table, lag, joint limit, watchdog) are not affected")
+    ap.add_argument("--first-contact", choices=["runner", "c3plus"], default="runner", help="who picks the first contact: "
+                    "runner = descend at the runner's start point and start C3 there (head-face start, else a fallback "
+                    "that may be turned up to 90 deg from the push: pinpush_1619 pushes 1-3 started beside the pin and "
+                    "hovered 7-10 s); c3plus = wait at reposition height above that point, C3+ (cp.start_repos) scores "
+                    "its own samples and repositions to the best one before the first contact")
     ap.add_argument("--flat-push", choices=["auto", "on", "off"], default="auto", help="hold the tip at z_push while C3+ "
                     "is in contact mode (planar pushing; lift / descend only in C3+'s reposition path, which lands at "
                     "sample points that clear every pin outline): auto = on for --object pin")
@@ -337,6 +342,8 @@ def main():
         a.sp_guards = "off" if a.object == "pin" else "on"
     if a.flat_push == "auto":
         a.flat_push = "on" if a.object == "pin" else "off"
+    if a.first_contact == "c3plus":
+        a.set = list(a.set) + ["cp.start_repos=True"]
     if a.sp_guards == "off":
         a.z_first = 0.0                  # height-first edit off for pins (C3+'s reposition path orders up / over / down)
     if a.hand_yaw == "auto":
@@ -1306,7 +1313,13 @@ def main():
         p_, *_ = ee()
         move_to(np.r_[p_[:2], max(p_[2], start[2])], R_yaw(psi))
         move_to(start, R_yaw(psi))
-        if a.flat_push == "on" and start[2] > table_z + z_push + 0.001:
+        if a.first_contact == "c3plus":
+            # C3+ picks the first contact: hover at reposition height (its repos path lands at a sample that clears
+            # every pin outline), no descent here
+            rh = float(over["cp"].get("repos_height", 0.04))
+            start = np.r_[start[:2], table_z + max(rh, start[2] - table_z)]
+            move_to(start, R_yaw(psi))
+        elif a.flat_push == "on" and start[2] > table_z + z_push + 0.001:
             # planned vertical descent at the start point (clear of every pin: start_clear) instead of the descend-first
             # guard: C3+ then starts at push height and only moves in x, y
             move_to(np.r_[start[:2], table_z + z_push], R_yaw(psi), speed=0.03)
@@ -1399,7 +1412,8 @@ def main():
                       f"(after >= 5 mm)", flush=True)
         t_lim_ = a.blocker_timeout if (zinfo.get("blocker") and a.blocker_timeout > 0) else a.timeout
         ffa_kw = {k: float(v) for k, v in (kv.split("=", 1) for kv in a.ffa)}
-        assert set(ffa_kw) <= {"up", "tau", "v_lo", "v_hi", "gap", "win", "win_fast"}, f"--ffa: unknown keys {set(ffa_kw)}"
+        assert set(ffa_kw) <= {"up", "tau", "v_lo", "v_hi", "gap", "win", "win_fast", "normal_dir"}, \
+            f"--ffa: unknown keys {set(ffa_kw)}"
         ffa = pc.ForceAdapt(kmax=a.ff_max, **ffa_kw) if a.ff_adapt == "on" else None
         if ffa is not None and ffa_kw:
             print(f"[ff-adapt] overrides {ffa_kw}", flush=True)

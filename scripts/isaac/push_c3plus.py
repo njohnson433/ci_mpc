@@ -282,8 +282,13 @@ class ForceAdapt:
     contact and on reset() (repositioning / new goal); 0 <= k <= kmax. Offline replay of 23 real pushes: k passed the
     FR3's ~0.8 N breakaway 2.3-6.3 s into every long stall and stayed ~0 on the pushes that worked."""
 
-    def __init__(self, up=0.5, tau=0.2, kmax=5.0, v_lo=0.001, v_hi=0.010, gap=0.006, win=1.0, win_fast=0.3):
+    def __init__(self, up=0.5, tau=0.2, kmax=5.0, v_lo=0.001, v_hi=0.010, gap=0.006, win=1.0, win_fast=0.3,
+                 normal_dir=0.0):
         self.up, self.tau, self.kmax, self.v_lo, self.v_hi, self.gap, self.win = up, tau, kmax, v_lo, v_hi, gap, win
+        # normal_dir > 0 (2026-11-23, pinpush_1619): push along C3+'s CONTACT NORMAL, not its planned force direction
+        # (unconverged plans carried phantom forces across 4-6 mm gaps whose direction flipped 59-76 times in 6-9 s;
+        # with the loose 6 mm gate k ramped to 5 N and dragged the tip around the pin). Use with a tight gap (~1.5 mm).
+        self.normal_dir = float(normal_dir)
         self.win_fast = win_fast                      # short window for the breakaway cut (1 s lagged ~0.5 s)
         self.reset()
 
@@ -321,7 +326,10 @@ class ForceAdapt:
     def force(self, f_plan_xy, normal):
         """k along C3+'s planned push direction, or the contact normal when the planned force is ~0. (3,) base frame."""
         f = np.asarray(f_plan_xy, float)[:2]
-        d = f if np.linalg.norm(f) > 5e-3 else (np.asarray(normal, float)[:2] if normal is not None else np.zeros(2))
+        if self.normal_dir > 0:
+            d = np.asarray(normal, float)[:2] if normal is not None else np.zeros(2)
+        else:
+            d = f if np.linalg.norm(f) > 5e-3 else (np.asarray(normal, float)[:2] if normal is not None else np.zeros(2))
         nd = float(np.linalg.norm(d))
         return np.r_[self.k * d / nd, 0.0] if nd > 1e-9 and self.k > 0 else np.zeros(3)
 

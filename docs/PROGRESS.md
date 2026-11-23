@@ -15,6 +15,18 @@ Read this before starting work (and before re-investigating something "new").
   Today's frame 0 finds the pins at (0.441, -0.004) as 1612 did. Fix: mpc_free_space_session.sh never reuses an
   existing run dir (suffix _2, _3, ...). The 11-17 pinpush_1627 dir now also holds today's partial files.
 
+### 2026-11-23 ~17:45 fixes built: C3+ picks the first contact (cp.start_repos / --first-contact c3plus); ForceAdapt gate + normal (src-f1)
+- controller.py: cp.start_repos (default False) -> each goal starts in repos mode, the first decision scores the tip +
+  cp.n_samples_first (12) samples and repositions to the best (or pushes from where it is by the repos_to_c3 rule).
+  push_c3plus_real.py --first-contact c3plus: sets it, hovers at repos height above the runner's start (no descent).
+- ForceAdapt normal_dir (push_c3plus.py; --ffa normal_dir=1): push along C3+'s contact normal; with --ffa gap=0.0015
+  it ramps only on believed contact (1619: 6 mm gate ramped to 5 N across 4-6 mm gaps along flipping phantom forces).
+- Env ablation on the 1619 push starts (scripts/rl/fix_check_1619.py, 4 pushes x 8 seeds, calibrated plant):
+  A as run: success 53 %, t succ median 13.2 s, neighbour stops 34 %, repos 0.8 | B C3+ start: 56 %, 3.9 s, 22 %, 2.1
+  | C ffa fix: 56 %, 13.2 s, 31 % | D both: 56 %, 3.9 s, 19 %, 2.1, peak contact 0.24 N. Start fix removes the hover
+  (3.4x faster successful pushes); success unchanged within noise; ffa fix neutral in the env (does not model the
+  phantom-force drag) -> robot test.
+
 ### 2026-11-23 ~17:15 1619 phase 1: mostly NOT in contact per C3+ itself; ForceAdapt ramped across a gap (src-f1)
 - User: did we think we were in contact? C3+'s own contact gap (log ee_gap) in phase 1: push 1 median 4.0 mm (< 1 mm in
   6 % of solves), push 3 5.6 mm (4 %), push 2 -0.1 mm (85 %, but on the wrong side, cos -0.88), push 4 (good) 2.8 mm.

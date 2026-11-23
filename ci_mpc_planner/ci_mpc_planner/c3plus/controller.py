@@ -62,6 +62,12 @@ class ControllerParams:
     # sampling
     n_samples_c3: int = 4
     n_samples_repos: int = 3
+    # C3+ chooses the FIRST contact (src-f1, 2026-11-23): each goal starts in repos mode; the first decision scores the
+    # current tip + n_samples_first samples and repositions to the best one (or pushes from where it is if that wins by
+    # the repos_to_c3 rule). Without it the runner's own start point decided the first contact (pinpush_1619: fallback
+    # start beside the pin, 7-10 s hovering until the progress rule repositioned behind it)
+    start_repos: bool = False
+    n_samples_first: int = 12
     # candidate evaluation in a process pool (src-59, 2026-11-16): 0 = serial (default). Each candidate's LCS build +
     # C3 solve + rollout is independent and deterministic, so the plans are identical to serial; the caller's process
     # evaluates the first candidate itself. Workers are spawned with OMP/OPENBLAS/MKL threads = 1.
@@ -252,7 +258,8 @@ class SamplingC3:
     def reset_goal(self, goal_xy, goal_yaw):
         self.goal_xy = None if goal_xy is None else np.asarray(goal_xy, float)
         self.goal_yaw = goal_yaw
-        self.mode = "c3"
+        self.mode = "repos" if self.cp.start_repos else "c3"
+        self.first_decision = bool(self.cp.start_repos)
         self.repos_target = None
         self.repos_finished = False
         self.crossed = False
@@ -592,6 +599,8 @@ class SamplingC3:
             cands.append(self.repos_target.copy())
             tags.append("target")
         n_new = cp.n_samples_c3 if self.mode == "c3" else cp.n_samples_repos
+        if getattr(self, "first_decision", False):
+            n_new = max(n_new, cp.n_samples_first)
         for _ in range(n_new):
             s = self._sample_point(x)
             if s is not None:
@@ -667,6 +676,15 @@ class SamplingC3:
                 self.unsucc.append(x[IPE].copy())
                 self.progress.clear()
                 reason = "at target"
+            if self.mode == "repos" and self.repos_target is None:     # first decision (start_repos): go to the best
+                if len(others):
+                    self.repos_target = cands[ib].copy()
+                    self.repos_finished = False
+                    reason = reason or "first contact"
+                else:                                                     # no valid sample: push from here
+                    self.mode = "c3"
+                    self.progress.clear()
+        self.first_decision = False
         cmd = self._command(x, t, plans[0])
         cmd.info.update(dict(costs=costs, tags=tags, cands=np.array(cands), curr=curr, best=best,
                              mode_prev=prev_mode, reason=reason, xg=xg, crossed=self.crossed, cfg_cost=cfg,
