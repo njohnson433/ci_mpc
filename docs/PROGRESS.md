@@ -15,6 +15,12 @@ Read this before starting work (and before re-investigating something "new").
 - Executed path: runner Command uses plan["X"] = final-QP states (controller.py 683); DAIRLab's half step rebuilds x
   from the final QP's own x, u, lam = the same states. => no hidden difference here; matches the 11-19 pyc3 test.
 - Unchecked side difference: DAIRLab's type-2 group lists 12 contacts (object-ground?) vs our 3 support points per pin.
+- Measured (scripts/sim/multi_pin/finalqp_consist.py, 1345 push-1 start, single pin, pusher at contact, N 12): the
+  final QP's max lam*eta: pusher pair 9e-4 -> 5e-6 (ADMM 3) and 2e-4 -> 5e-7 (ADMM 8) with x1000; ground pairs 0.42
+  (ADMM 3) / 0.16 (ADMM 8) with or without it, eta < 0 there (violated). Plan pin travel +12.3 mm (ADMM 3) / +5.3 mm
+  (ADMM 8) vs 0.00 mm when the plan's own inputs are rolled out through the same frozen LCS with the exact LCP; the
+  x1000 changes neither. Pusher force sum 0.006-0.016 N (< mu m g 0.10 N). (Runner executes X positions, not U:
+  11-21 15:00 caveat.)
 
 ### 2026-11-23 is the pin stall an LLC problem? Plan -> set-point -> tip chain on robot logs: no, the plan stands still (src-40132)
 - Interface: C3+ -> runner sends pose + twist set-points (+ optional ff wrench) to the impedance LLC; no accelerations
