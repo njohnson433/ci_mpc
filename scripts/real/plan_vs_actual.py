@@ -33,6 +33,8 @@ def load(pdir):
             if len(obj) >= 2 and len(ee) >= 2:
                 P.append((float(d["t"]), obj, ee))
     S = np.array(S, float)
+    if len(S):
+        S[:, 3] = np.unwrap(S[:, 3])        # yaw near +-pi: interpolating across the wrap rotated the drawn pin
     goal = None
     sf = os.path.join(pdir, "summary.json")
     if os.path.exists(sf):
@@ -167,8 +169,92 @@ def plot(run, push, t0, t1, out, every):
     print("wrote", out)
 
 
+PIN_PARTS = (((0.006, 0.0), (0.010, 0.005)), ((-0.0135, 0.0), (0.0095, 0.004)))   # objects.make_object("pin"): head, shank
+TIP_R = 0.003
+
+
+def pin_outline(pose):
+    """Head and shank rectangles of the pin at (x, y, yaw), as closed (5, 2) polygons [m]."""
+    c, s = np.cos(pose[2]), np.sin(pose[2])
+    R = np.array([[c, -s], [s, c]])
+    out = []
+    for (ox, oy), (hx, hy) in PIN_PARTS:
+        loc = np.array([[-hx, -hy], [hx, -hy], [hx, hy], [-hx, hy], [-hx, -hy]]) + [ox, oy]
+        out.append((R @ loc.T).T + pose[:2])
+    return out
+
+
+def snapshots(run, push, t0, t1, out, n):
+    """Small multiples, each zoomed on the pin at one plan: where the pin and the tip ARE, where the plan says they
+    will be after the horizon, and where they actually ended up."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.patches import Circle, Polygon
+    S, P, goal = load(os.path.join(run, f"push_{push}"))
+    ts0 = S[0, 0]
+    Pw = [p for p in P if t0 <= p[0] - ts0 <= t1 and p[0] + DT * (len(p[1]) - 1) <= S[-1, 0]]
+    pick = [Pw[int(i)] for i in np.linspace(0, len(Pw) - 1, n)]
+    C = dict(now="#52514e", act="#0b0b0b", plan="#2a78d6", tip="#eb6834", ptip="#e87ba4")
+    cols = 4
+    rows = int(np.ceil(n / cols))
+    fig, axs = plt.subplots(rows, cols, figsize=(4.2 * cols, 4.4 * rows + 1.0), facecolor="#fcfcfb")
+    for ax, (t, obj, ee) in zip(np.ravel(axs), pick):
+        T = t + DT * (len(obj) - 1)
+        a0, a1 = at(S, t), at(S, T)
+        mm = lambda v: 1e3 * np.asarray(v)  # noqa: E731
+        for poly in pin_outline(a0[:3]):                       # pin now
+            ax.add_patch(Polygon(mm(poly), closed=True, fc="#c3c2b7", ec=C["now"], lw=1.2, alpha=0.8))
+        for poly in pin_outline(obj[-1]):                      # pin where the plan says it will be
+            ax.add_patch(Polygon(mm(poly), closed=True, fill=False, ec=C["plan"], lw=2))
+        for poly in pin_outline(a1[:3]):                       # pin where it actually is after the horizon
+            ax.add_patch(Polygon(mm(poly), closed=True, fill=False, ec=C["act"], lw=1.5, ls="--"))
+        ax.plot(mm(obj[:, 0]), mm(obj[:, 1]), c=C["plan"], lw=1.2)
+        ax.plot(*mm(obj[-1, :2]), "o", c=C["plan"], ms=3)
+        # tip: now (filled circle), planned path, actual path over the same horizon
+        k = (S[:, 0] >= t) & (S[:, 0] <= T)
+        ax.plot(mm(ee[:, 0]), mm(ee[:, 1]), c=C["ptip"], lw=2)
+        ax.add_patch(Circle(mm(ee[-1]), 1e3 * TIP_R, fill=False, ec=C["ptip"], lw=1.5))
+        ax.plot(mm(S[k, 4]), mm(S[k, 5]), c=C["tip"], lw=2)
+        ax.add_patch(Circle(mm(a0[3:5]), 1e3 * TIP_R, fc=C["tip"], ec="none", alpha=0.9))
+        ax.add_patch(Circle(mm(a1[3:5]), 1e3 * TIP_R, fill=False, ec=C["tip"], lw=1.5, ls="--"))
+        if goal is not None:
+            d = goal - a0[:2]
+            d = d / (np.linalg.norm(d) + 1e-9)
+            ax.annotate("", xy=mm(a0[:2] + 0.016 * d), xytext=mm(a0[:2]),
+                        arrowprops=dict(arrowstyle="->", color="#1baf7a", lw=2))
+        u = (goal - a0[:2]) / (np.linalg.norm(goal - a0[:2]) + 1e-9) if goal is not None else np.zeros(2)
+        ax.set_title(f"t = {t - ts0:.1f} s   pin toward goal: planned {1e3 * (obj[-1, :2] - obj[0, :2]) @ u:+.1f} mm, "
+                     f"actual {1e3 * (a1[:2] - a0[:2]) @ u:+.1f} mm", fontsize=8.5)
+        cx, cy = mm(a0[:2])
+        ax.set_xlim(cx - 28, cx + 28)
+        ax.set_ylim(cy - 28, cy + 28)
+        ax.set_aspect("equal")
+        ax.grid(alpha=0.25)
+        ax.set_facecolor("#fcfcfb")
+        ax.tick_params(labelsize=7)
+    for ax in np.ravel(axs)[len(pick):]:
+        ax.axis("off")
+    from matplotlib.lines import Line2D
+    from matplotlib.patches import Patch
+    h = [Patch(fc="#c3c2b7", ec=C["now"], label="pin now (tracked)"),
+         Patch(fill=False, ec=C["plan"], lw=2, label="pin after 0.9 s: PLANNED"),
+         Patch(fill=False, ec=C["act"], ls="--", label="pin after 0.9 s: ACTUAL"),
+         Line2D([], [], marker="o", ls="", mfc=C["tip"], mec="none", ms=9, label="pusher tip now (3 mm radius)"),
+         Line2D([], [], c=C["ptip"], lw=2, label="pusher path: PLANNED (circle = end)"),
+         Line2D([], [], c=C["tip"], lw=2, label="pusher path: ACTUAL (dashed circle = end)"),
+         Line2D([], [], c="#1baf7a", lw=2, label="direction to the pin's goal")]
+    fig.legend(handles=h, loc="upper center", ncol=4, frameon=False, fontsize=9, bbox_to_anchor=(0.5, 0.985))
+    fig.suptitle(f"{os.path.basename(run)} push {push}: what each C3+ plan predicts for the next 0.9 s vs what happened "
+                 f"(top view, mm, zoomed on the pin)", fontsize=11, y=0.995)
+    fig.tight_layout(rect=(0, 0, 1, 0.93))
+    fig.savefig(out, dpi=100)
+    print("wrote", out)
+
+
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("--snapshots", type=int, default=0, help="small multiples of n plans, zoomed on the pin")
     ap.add_argument("run", nargs="*")
     ap.add_argument("push", nargs="?", type=int)
     ap.add_argument("--stats", nargs="+")
@@ -179,6 +265,8 @@ def main():
     a = ap.parse_args()
     if a.stats:
         stats(a.stats)
+    elif a.snapshots:
+        snapshots(a.run[0], int(a.run[1]), a.t0, a.t1, a.out, a.snapshots)
     else:
         plot(a.run[0], int(a.run[1]), a.t0, a.t1, a.out, a.every)
 

@@ -23,6 +23,13 @@ Read this before starting work (and before re-investigating something "new").
 - Open: plan start vs measured tip differs by median 1.8-2.1 mm (frame / tool correction, cf. the 1.7-2.2 mm
   free-space offset in llc_chain) -> contact geometry in the planner may be off by the size of the hover question;
   1549 push 3: pin track y jumps ~2 mm in step with the tip motion (occlusion artefact?).
+- Zoomed snapshots (plan_vs_actual.py --snapshots 8; docs/figures/plan_snap_1216_p5.png, plan_snap_1549_p3.png): pin
+  outline now / planned after 0.9 s / actual after 0.9 s, tip circle, planned and actual pusher path. Every plan shifts
+  the whole pin ~4-5 mm toward the goal while its pusher moves only 1-3 mm, often ALONG the pin edge or away from the
+  goal direction (1549: pusher down, pin planned up-left) -> no pushing contact can produce that motion. The measured
+  tip circle overlaps the tracked pin outline by ~2-4 mm in most snapshots (impossible at push height if both
+  estimates were right) = the plan-vs-tip offset / hover question, visible.
+
 
 ### 2026-11-23 final-QP x1000 (final_augmented_cost) does not reach the table contacts, in DAIRLab or our port (src-40132)
 - Q: does Push Anything's final QP (final_augmented_cost_contact_scaling 1000, indices [0, 1, 2, 3]) suppress the phantom
