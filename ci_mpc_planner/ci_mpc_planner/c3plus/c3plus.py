@@ -64,6 +64,14 @@ class C3Options:
     u_lam_oo: float = 0.0            # projection weight u_lam of object-object pairs (0 = u_lam); DAIRLab Push Anything
                                      # multi-object: u_lambda 1 (x w_U 0.5) on object-object vs 1000 on pusher / ground
     lam_off_gap: float = 0.0
+    # per-index projection weight from the LCS (2026-11-23, planar_multi_pin_c3plus follow-up): "const" = u_lam for every
+    # index (DAIRLab); "F" = u_lam_i = u_lam_kappa * u_eta * F_ii^2, so the projection's switching line
+    # eta sqrt(u_eta) = lam sqrt(u_lam_i) is eta = sqrt(kappa) F_ii lam (the pair's own response: units consistent). With
+    # the constant 1000:1 weights on a 22 g limit-surface pin (F_ii ~0.3 m/s/N) a pair 16 mm from contact was projected
+    # ACTIVE (lam 0.22 N). Tested 2026-11-23 (fl_plan.py ls+F*): does NOT remove the phantom neighbour motion at ADMM 3 / 8
+    # (10-22 mm for kappa 1-1000); only kappa 100 at ADMM 32 was honest (0.55 s). Kept opt-in. Overrides u_lam_oo.
+    u_lam_mode: str = "const"
+    u_lam_kappa: float = 1.0
     # workspace_limits x [0.23, 0.8], y [-0.507, 0.507], z [-0.04, 0.3] (dairlib frame, table at -0.029)
     # widened by workspace_margins 0.03, z shifted by +0.029 to our frame (table at 0); EE and object xyz
     ws_lo: np.ndarray = field(default_factory=lambda: np.array([0.20, -0.537, -0.041]))
@@ -218,6 +226,8 @@ class C3Plus:
         if o.u_lam_oo > 0 and getattr(lcs, "kinds", None):
             per = nl // len(lcs.kinds)
             ul[np.repeat(np.array([k_ == "oo" for k_ in lcs.kinds]), per)[:nl]] = o.u_lam_oo
+        if o.u_lam_mode == "F":
+            ul = o.u_lam_kappa * o.u_eta * np.maximum(np.abs(np.diag(F)), 1e-9) ** 2
         nc = len(cons)
         delta = np.zeros(nc)
         w = np.zeros(nc)

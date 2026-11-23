@@ -8,7 +8,7 @@ Pins: 22.6 g steel, mu_ground 0.46 -> mu m g = 0.102 N. Checks:
   c) off-centre push rotates the pin
   d) chain: A pushed into B (gap 5 mm): B moves only after A touches it, tip force ~ 2 mu m g after contact
   e) untouched neighbour (beside the path) never moves
-Run: python3 scripts/sim/multi_pin/fl_physics.py
+Run: python3 scripts/sim/multi_pin/fl_physics.py [fixed_load | limit_surface]
 """
 import os
 import sys
@@ -25,7 +25,11 @@ from ci_mpc_planner.c3plus.objects import make_object  # noqa: E402
 M_PIN = 0.0226
 
 
-def factory(n_extra, ground_model="fixed_load", k=1000.0, eps=1.0, oo_points=2):
+GM = sys.argv[1] if len(sys.argv) > 1 and __name__ == "__main__" else "fixed_load"
+
+
+def factory(n_extra, ground_model=None, k=1000.0, eps=1.0, oo_points=2):
+    ground_model = ground_model or GM
     pp = PlannerParams(m_obj=M_PIN, inertia=None, mu_ee=0.2, mu_ground=0.46, ee_radius=0.0029,
                        quasi_dynamic=True, qd_k_ee=k, qd_eps=eps, ground_model=ground_model, oo_points=oo_points)
     pp.n_obstacle = 0

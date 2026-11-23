@@ -100,3 +100,9 @@ correct physics (fl_physics.py) and removes the QP failures, but C3+ plans still
 at ADMM 3 / 8, by the neighbour's own FRICTION variables acting as propulsion (fl_diag.py). The hypothesis "the
 normal-force variables are the problem" is refuted; the friction complementarity is. Implementation kept opt-in:
 PlannerParams.ground_model="fixed_load", oo_points=2 (line contact, needed for the chain physics).
+
+## Result of option (a), limit-surface mobility (2026-11-23 ~19:30, ci-mpc-e2)
+
+ground_model="limit_surface": physics passes and tracks the Coulomb model; single-pin C3+ now pushes when converged and
+no QP fails; two pins: C3+'s predicted states still move the untouched neighbour 10-30 mm at ADMM 3 / 8 (true: 0),
+although its inputs are good. Criterion 2 still fails. PROGRESS 2026-11-23 ~19:30 has the table and options.

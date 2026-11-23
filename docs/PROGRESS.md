@@ -5,10 +5,12 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
-### 2026-11-23 ~18:05 fixed-load multi-pin C3+: physics OK, C3+ still phantom -> stopped at criterion 2, user decision (ci-mpc-e2)
-- lcs.py ground_model="fixed_load" + oo_points=2 (opt-in, committed): physics criterion 1 passes; C3+ criterion 2 fails
-  (phantom neighbour 11-35 mm at ADMM 3 / 8, from the neighbour's OWN table-friction variables). Details + options
-  (a)-(c) in the log entry below. Next step needs the user's choice; nothing changed in runner / controller / Isaac.
+### 2026-11-23 ~19:30 option (a) limit-surface multi-pin C3+: single pin fixed, neighbour phantom remains in C3+'s states (ci-mpc-e2)
+- lcs.py ground_model="limit_surface" (opt-in): no table contacts, linear ellipsoidal-limit-surface mobility per body.
+  Physics passes and tracks Coulomb (median 1.6 mm / 3.7 deg). C3+: single pin now PUSHES when converged (was "no push"),
+  no QP failures; two pins: plan states still move the untouched neighbour 10-30 mm at ADMM 3 / 8 (true rollouts: 0),
+  while the plan's INPUTS are good. Criterion 2 still fails. Options in the log entry below; user decision.
+- (earlier, ~18:05) fixed_load: physics criterion 1 passes, C3+ criterion 2 fails (neighbour's own friction variables).
 
 ### 2026-11-23 ~17:50 two planner-side fixes (src-40132; split agreed with src-f1): look-ahead push order, contact verify
 - DECLUTTER_LOOKAHEAD=1 (pin_plan.py plan_lookahead, default off): each pin's best single push is a candidate first step,
@@ -52,6 +54,43 @@ Read this before starting work (and before re-investigating something "new").
   11-17 pinpush_1627; its 69 old zed_*.png stayed, pinsee took the highest-numbered one (an 11-17 frame, ZED elsewhere).
   Today's frame 0 finds the pins at (0.441, -0.004) as 1612 did. Fix: mpc_free_space_session.sh never reuses an
   existing run dir (suffix _2, _3, ...). The 11-17 pinpush_1627 dir now also holds today's partial files.
+
+### 2026-11-23 ~19:30 option (a): table friction OUT of the complementarity (limit-surface mobility) (ci-mpc-e2)
+- User chose (a) after the fixed_load result. Built lcs.py PlannerParams.ground_model="limit_surface" (needs
+  quasi_dynamic; opt-in, defaults bit-identical): no table pairs in the LCS; each body planar with the linear mobility of
+  the ellipsoidal limit surface (Goyal 1991 / Lynch 1992; Hogan & Rodriguez 2016): V = ls_v_nom f_max A F,
+  A = diag(1/f_max^2, 1/f_max^2, 1/m_max^2), f_max = mu m g, m_max = sum mu N_i |r_i| (statics loads; pin: 0.102 N,
+  7.4e-4 Nm). V's direction = the quasi-static LS sliding direction (rate independent); ls_v_nom (3 cm/s) only sets the
+  force scale (no stiction threshold). Complementarity is left only for tip-pin / pin-pin.
+- Physics (fl_physics.py limit_surface): all 5 checks pass (tip 0.96 mu m g at v_nom, chain 1.83, neighbour 0).
+  vs the Coulomb fixed_load physics on the same pusher paths (ls_vs_fl.py, 18 pushes: 1/3/6 cm/s x offset 0/6/12 mm x
+  0/30 deg, 0.9 s): pin pose diff median 1.6 mm / 3.7 deg, max 4.3 mm / 14 deg (1 cm/s 30 deg); chain 0.6 mm; oblique
+  2-pin contact 2.8-3.9 mm / 6 deg; untouched neighbour 0 in both. Forces differ off-normal (rate dependence), as expected.
+- C3+ (fl_plan.py, 1345 two-pin case, cold, rho 1.73, N 12; TRUE = own-model rollout, COULOMB = fixed_load rollout):
+  | variant | ADMM 3 / 8 / 16 / 32: plan nb [mm] | QP bad | COULOMB pin [mm] (goal 30) | viol 3 / 32 |
+  | ls | 26.2 / 26.6 / 18.0 / 6.2 | 0 | +25.0 / +22.8 / +15.5 / +10.8 | 9.6 / 0.15 |
+  | ls + line contact | 29.6 / 27.6 / 14.7 / 9.8 | 0 | +24.4 / +22.7 / +12.4 / +4.1 | 20.7 / 0.63 |
+  | ls + lam >= 0 | 5.3 / 5.8 / 7.9 / 0 | 0/0/0/12 | +19.5 / +15.0 / +6.5 / 0 | 18.5 / 0 |
+  | ls + final-QP pinning on all pairs | 28.1 / 23.4 / 0.2 / 0.5 | 0 | +24.7 / +9.8 / +10.4 / +8.8 | 9.6 / 0.15 |
+  | ls + F-scaled projection, kappa 100 | 17.7 / 11.3 / 3.1 / 0.13 | 0 | +13.6 / +15.6 / +18.4 / +17.1 | 10.1 / 0.45 |
+  | ls, neighbour stay weight x100 | 8.2 / 11.4 / 17.7 / - | 0 | +18.0 / +16.8 / +17.0 | 10.3 / - |
+  True neighbour motion is 0.00 mm in EVERY variant and rollout (except F kappa 1 at ADMM 16 / 32: 3-8 mm, real contact).
+  Single pin (ls): plan +29.3 / +28.3 / +28.5 / +24.0, COULOMB +10.5 / +23.8 / +24.5 / +21.4: converged C3+ now pushes
+  (qd and fixed_load converged to "no push"); |plan - true| 1.7-4.2 mm from ADMM 8 on, 17.8 at ADMM 3.
+- Result: (a) fixes the single-pin root (phantom propulsion / converged "no push") and the QP failures, and the
+  INPUTS C3+ plans for two pins are physically good (Coulomb pin +22-25 mm of 30 at ADMM 3 / 8, neighbour untouched).
+  Criterion 2 still FAILS: C3+'s own predicted states move the untouched neighbour 10-30 mm at ADMM 3 / 8. Mechanism
+  (fl_diag.py ls): no table variables left; the neighbour is moved by the pusher-neighbour and pin-pin pair forces of
+  the QP, negative (pulling, down to -0.19 N) or projected ACTIVE across a 16 mm gap (0.22 N); the limit-surface mobility
+  (0.3 m/s/N) makes those small unconverged forces cm of motion. Four levers on that (lam >= 0, final-QP pinning on all
+  pairs, LCS-scaled projection weights, stay weight) each reduce it at some ADMM count but none at 3 / 8; the only
+  honest point (kappa 100, ADMM 32) costs 0.55 s (target <= 0.35 s).
+- Kept opt-in: lcs ground_model "limit_surface" / ls_v_nom; c3plus C3Options.u_lam_mode "F" / u_lam_kappa.
+- Options: (1) honest states by construction: C3+ supplies U, the plan's X = an exact LCP rollout of U (n_lam 12 for 2
+  pins: cheap); then judge on true progress (criterion 2's |plan - true| becomes 0 by construction, so it would need
+  restating: true pin progress + untouched neighbour). Executor / costs would read the re-simulated X (src-f1's code).
+  (2) kappa 100 + ADMM 32, speed it up (OSQP warm start between rounds, smaller N). (3) stop multi-object and keep the
+  limit-surface model for SINGLE-object C3+ (it fixes the single-pin "no push" root): criterion 3 / 4 on single pins.
 
 ### 2026-11-23 ~18:05 planar fixed-load multi-pin C3+ (spec planar_multi_pin_c3plus.md): physics PASS, C3+ criterion 2 FAILS (ci-mpc-e2)
 - Built (lcs.py, opt-in, defaults bit-identical to HEAD): PlannerParams.ground_model="fixed_load" (needs quasi_dynamic):

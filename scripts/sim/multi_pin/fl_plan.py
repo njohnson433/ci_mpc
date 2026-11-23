@@ -17,7 +17,15 @@ exec(open('scale_pair_test.py').read().split('def scalings')[0])
 from ci_mpc_planner.c3plus.lcs import body_slices  # noqa: E402
 
 MODELS = {"qd": dict(ground_model="contact", oo_points=1), "fl": dict(ground_model="fixed_load", oo_points=1),
-          "fl+line": dict(ground_model="fixed_load", oo_points=2)}
+          "fl+line": dict(ground_model="fixed_load", oo_points=2),
+          "ls": dict(ground_model="limit_surface", oo_points=1), "ls+line": dict(ground_model="limit_surface", oo_points=2),
+          "ls+nn": dict(ground_model="limit_surface", oo_points=1, c3_lam_nonneg=True),
+          "ls+line+nn": dict(ground_model="limit_surface", oo_points=2, c3_lam_nonneg=True),
+          "ls+fa": dict(ground_model="limit_surface", oo_points=1, c3_final_idx="all"),
+          "ls+line+fa": dict(ground_model="limit_surface", oo_points=2, c3_final_idx="all")}
+for _k in (1.0, 10.0, 100.0, 1000.0):
+    MODELS[f"ls+F{_k:g}"] = dict(ground_model="limit_surface", oo_points=1, c3_u_lam_mode="F", c3_u_lam_kappa=_k)
+    MODELS[f"ls+line+F{_k:g}"] = dict(ground_model="limit_surface", oo_points=2, c3_u_lam_mode="F", c3_u_lam_kappa=_k)
 
 
 def model_problem(multi, model, k=1000.0, eps=1.0):
@@ -25,8 +33,16 @@ def model_problem(multi, model, k=1000.0, eps=1.0):
     pp = c.fac.pp
     pp.quasi_dynamic, pp.qd_k_ee, pp.qd_eps = True, k, eps
     for kk, v in MODELS[model].items():
-        setattr(pp, kk, v)
-    return c, x, xg, Q, Rm, c.fac.build(x)
+        if kk == "c3_final_idx" and v == "all":       # final-QP mode pinning on every contact index
+            continue
+        if kk.startswith("c3_"):
+            setattr(c.c3.o, kk[3:], v)
+        else:
+            setattr(pp, kk, v)
+    L = c.fac.build(x)
+    if MODELS[model].get("c3_final_idx") == "all":
+        c.c3.o.final_idx = tuple(range(L.D.shape[1]))
+    return c, x, xg, Q, Rm, L
 
 
 def true_rollout(fac, x, U):
@@ -55,9 +71,13 @@ def run(multi, model, admm, rho=1.73):
     nbp = 1e3 * np.linalg.norm(X[-1][NX + 4:NX + 6] - x[NX + 4:NX + 6]) if multi else 0.0
     nbp_max = max(1e3 * np.linalg.norm(Xk[NX + 4:NX + 6] - x[NX + 4:NX + 6]) for Xk in X) if multi else 0.0
     pr, nbr = true_rollout(c.fac, x, U)
+    gm0 = c.fac.pp.ground_model                      # Coulomb physics (fixed_load exact LCP, criterion 1) as the truth
+    c.fac.pp.ground_model = "fixed_load"
+    prc, nbrc = true_rollout(c.fac, x, U)
+    c.fac.pp.ground_model = gm0
     qpbad = sum(1 for s_, _ in c.c3.qp_status if s_ not in (1, 2))
     return dict(viol=plan["viol"][-1] if plan["viol"] else 0.0, ok=plan["ok"], qpbad=qpbad, nq=len(c.c3.qp_status),
-                plan=pp_, nb=nbp, nb_max=nbp_max, true=pr, nb_true=nbr, cmd=1e3 * U[:, :2].sum(0) @ d,
+                plan=pp_, nb=nbp, nb_max=nbp_max, true=pr, nb_true=nbr, true_c=prc, nb_true_c=nbrc, cmd=1e3 * U[:, :2].sum(0) @ d,
                 ms=plan["time"] * 1e3, nl=L.D.shape[1], nx=L.A.shape[0])
 
 
@@ -70,5 +90,5 @@ if __name__ == "__main__":
                 r = run(multi, model, admm)
                 print(f"{model:8s} {'pin+nb' if multi else 'single'} admm {admm:2d} | viol {r['viol']:7.2f} | qp bad {r['qpbad']}/{r['nq']}"
                       f" | plan pin {r['plan']:+6.1f} mm, nb {r['nb']:5.2f} (max {r['nb_max']:5.2f}) | TRUE pin {r['true']:+6.1f}, nb "
-                      f"{r['nb_true']:5.2f} | |plan-true| {abs(r['plan'] - r['true']):4.1f} | pusher cmd {r['cmd']:+6.1f} mm | "
+                      f"{r['nb_true']:5.2f} | |plan-true| {abs(r['plan'] - r['true']):4.1f} | COULOMB pin {r['true_c']:+6.1f}, nb {r['nb_true_c']:5.2f} | pusher cmd {r['cmd']:+6.1f} mm | "
                       f"{r['ms']:5.0f} ms (nx {r['nx']}, n_lam {r['nl']})", flush=True)

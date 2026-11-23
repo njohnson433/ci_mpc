@@ -6,7 +6,7 @@ import os, sys
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
 exec(open('fl_plan.py').read().split('if __name__')[0])
 
-for model in ("fl", "fl+line"):
+for model in (sys.argv[1].split(",") if len(sys.argv) > 1 else ("fl", "fl+line")):
     for admm in (3, 8, 16):
         c, x, xg, Q, Rm, L = model_problem(1, model)
         o = c.c3.o; o.u_xy_max, o.u_z_max = 0.14 * L.dt, 0.003; o.admm_iter, o.rho_scale = admm, 1.73

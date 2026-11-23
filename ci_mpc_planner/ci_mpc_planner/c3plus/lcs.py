@@ -109,6 +109,15 @@ class PlannerParams:
     # 4 lam entries per block as everywhere else: per body one "gf" block per support point (lam_i1..4) and
     # ceil(n / 4) "gs" blocks holding the gamma_i (unused slots: eta = 1 -> lam = 0).
     ground_model: str = "contact"
+    # "limit_surface" (needs quasi_dynamic; 2026-11-23, after fixed_load's friction variables acted as propulsion in the
+    # C3+ QP): NO table contacts in the LCS. Each object is planar with a linear mobility from the ELLIPSOIDAL LIMIT
+    # SURFACE (Goyal et al. 1991, Lynch et al. 1992; Hogan & Rodriguez 2016 pusher-slider MPC): twist about the COM
+    #     V = ls_v_nom * f_max * A * F,   A = diag(1/f_max^2, 1/f_max^2, 1/m_max^2),
+    # f_max = mu m g, m_max = sum mu N_i |r_i - com| (support_loads). V's direction (parallel to A F) is the quasi-static
+    # sliding direction of the ellipsoidal limit surface, rate independent; the speed is set by the pusher / contact
+    # kinematics, ls_v_nom only scales the force (|F| = f_max at ls_v_nom; no stiction threshold). With no friction
+    # variables an untouched body cannot be propelled by its own table friction.
+    ls_v_nom: float = 0.03
     # object-object contact points per object pair (2026-11-23): 1 = the nearest witness point (as before); 2 = LINE
     # contact: two pairs at the ends of the face overlap (vertex-face witnesses within oo_line_tol of the minimum
     # distance and 15 deg of its normal; one witness -> both pairs at it). Two flush pins touched at ONE corner point
@@ -556,6 +565,23 @@ class LCSFactory:
                 out.append((dist, pt, n, mu_oo, "oo", i, j))
         return out
 
+    def ls_params(self, b, x0, com_w):
+        """(f_max, m_max) of body b's ellipsoidal limit surface: mu m g and sum mu N_i |r_i - com| (statics loads)."""
+        pp = self.pp
+        g = self.geoms()[b]
+        sq, sp_, _, _ = body_slices(b)
+        R = quat_to_mat(x0[sq] / np.linalg.norm(x0[sq]))
+        P = (x0[sp_] + (R @ g.ground_pts.T).T)[:, :2]
+        m_b = pp.m_obj if b == 0 else g.obj.mass
+        N = support_loads(P, com_w[:2], m_b * G)
+        return pp.mu_ground * m_b * G, float(pp.mu_ground * N @ np.linalg.norm(P - com_w[:2], axis=1))
+
+    def _ls_mobility(self, b, x0, com_w):
+        """3x3 mobility in (w_z, v_x, v_y) [com coordinates]: ls_v_nom f_max diag(1/m_max^2, 1/f_max^2, 1/f_max^2)."""
+        f_max, m_max = self.ls_params(b, x0, com_w)
+        v = self.pp.ls_v_nom
+        return np.diag([v * f_max / m_max ** 2, v / f_max, v / f_max])
+
     def build(self, x0, u0=None):
         pp = self.pp
         dt = pp.dt
@@ -591,19 +617,23 @@ class LCSFactory:
         Minv = np.linalg.inv(Ms)
         Tv_inv = np.linalg.inv(Tv)
         qd = bool(getattr(pp, "quasi_dynamic", False))
-        fl = getattr(pp, "ground_model", "contact") == "fixed_load"
-        if fl and not qd:
-            raise ValueError("ground_model='fixed_load' needs quasi_dynamic=True")
+        gm = getattr(pp, "ground_model", "contact")
+        fl, ls = gm == "fixed_load", gm == "limit_surface"
+        if (fl or ls) and not qd:
+            raise ValueError(f"ground_model='{gm}' needs quasi_dynamic=True")
         if qd:   # mobility instead of dt M^-1: pusher 1 / (dt K), objects dt / eps M^-1; pusher gravity held by the controller
             W = (dt / pp.qd_eps) * Minv
             W[0:3, 0:3] = np.eye(3) / (dt * pp.qd_k_ee)
-            if fl:   # planar objects: mobility only in (w_z, v_x, v_y), gravity carried by the table
+            if fl or ls:   # planar objects: mobility only in (w_z, v_x, v_y), gravity carried by the table
                 for b in range(nb):
                     o = 3 + 6 * b
                     W[o:o + 6, :] = 0.0
                     W[:, o:o + 6] = 0.0
                     ix = np.array([o + 2, o + 3, o + 4])
-                    W[np.ix_(ix, ix)] = (dt / pp.qd_eps) * np.linalg.inv(Ms[np.ix_(ix, ix)])
+                    if fl:
+                        W[np.ix_(ix, ix)] = (dt / pp.qd_eps) * np.linalg.inv(Ms[np.ix_(ix, ix)])
+                    else:
+                        W[np.ix_(ix, ix)] = self._ls_mobility(b, x0, com_w[b])
                     fg[o + 5] = 0.0
             Minv = W / dt                                  # so that dt * Minv below is the mobility W
             fg[0:3] = 0.0
@@ -613,6 +643,8 @@ class LCSFactory:
             Bu[2, 2] = 0.0                               # no vertical pusher input (held by the runner)
 
         cts = self.contacts(x0)
+        if ls:
+            cts = [ct for ct in cts if ct[4] != "ground"]
         gload = {}                                       # fixed_load: block index -> (gamma column, mu N_i) / gs slots
         if fl:   # replace each body's ground pairs by gf blocks (one per support point) + gs blocks (the gammas)
             new, done = [], set()
