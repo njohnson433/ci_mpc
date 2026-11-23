@@ -92,3 +92,11 @@ complementarity variables, although for flat-lying pins the normal load is known
 - Isaac: max ~3-4 instances, compare configs only within one batch (RTF depends on load); runs ~3-5 h for 11 scenes.
 - User: no fixed offsets / per-object mass tuning; generalizable fixes; record every result + mechanism in PROGRESS.md;
   honest negative results; commit working states, push only when asked.
+
+## Result (2026-11-23 ~18:05, ci-mpc-e2)
+
+Criterion 1 PASS, criterion 2 FAIL -> stopped. See PROGRESS 2026-11-23 ~18:05. Short: fixed-load table friction gives
+correct physics (fl_physics.py) and removes the QP failures, but C3+ plans still move the untouched neighbour 11-35 mm
+at ADMM 3 / 8, by the neighbour's own FRICTION variables acting as propulsion (fl_diag.py). The hypothesis "the
+normal-force variables are the problem" is refuted; the friction complementarity is. Implementation kept opt-in:
+PlannerParams.ground_model="fixed_load", oo_points=2 (line contact, needed for the chain physics).

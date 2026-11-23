@@ -5,6 +5,11 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-23 ~18:05 fixed-load multi-pin C3+: physics OK, C3+ still phantom -> stopped at criterion 2, user decision (ci-mpc-e2)
+- lcs.py ground_model="fixed_load" + oo_points=2 (opt-in, committed): physics criterion 1 passes; C3+ criterion 2 fails
+  (phantom neighbour 11-35 mm at ADMM 3 / 8, from the neighbour's OWN table-friction variables). Details + options
+  (a)-(c) in the log entry below. Next step needs the user's choice; nothing changed in runner / controller / Isaac.
+
 ### 2026-11-23 ~17:50 two planner-side fixes (src-40132; split agreed with src-f1): look-ahead push order, contact verify
 - DECLUTTER_LOOKAHEAD=1 (pin_plan.py plan_lookahead, default off): each pin's best single push is a candidate first step,
   the rest is completed greedily, the lowest declutter.sequence_cost wins (DECLUTTER_LOOKAHEAD_K candidates, default 5).
@@ -47,6 +52,40 @@ Read this before starting work (and before re-investigating something "new").
   11-17 pinpush_1627; its 69 old zed_*.png stayed, pinsee took the highest-numbered one (an 11-17 frame, ZED elsewhere).
   Today's frame 0 finds the pins at (0.441, -0.004) as 1612 did. Fix: mpc_free_space_session.sh never reuses an
   existing run dir (suffix _2, _3, ...). The 11-17 pinpush_1627 dir now also holds today's partial files.
+
+### 2026-11-23 ~18:05 planar fixed-load multi-pin C3+ (spec planar_multi_pin_c3plus.md): physics PASS, C3+ criterion 2 FAILS (ci-mpc-e2)
+- Built (lcs.py, opt-in, defaults bit-identical to HEAD): PlannerParams.ground_model="fixed_load" (needs quasi_dynamic):
+  objects planar (mobility only w_z, v_x, v_y; gravity on the table), per support point Stewart-Trinkle friction with a
+  KNOWN normal load (lam_ij _|_ gamma_i + d_j.v_i, gamma_i _|_ mu N_i - sum lam_ij; "gf" / "gs" blocks of 4). N_i from
+  statics (sum m g, centre of pressure at the COM): the equal split put the COP at the support centroid (pin supports
+  are all on the head) and a push through the COM spun the pin -71 deg. PlannerParams.oo_points=2: pin-pin LINE contact
+  (Box2D-style manifold, 2 points, separated or overlapping): one corner witness point spun flush pins (+-8..45 deg,
+  7 mm penetration), tip force 0.4 instead of 2 mu m g.
+- Criterion 1 PASS (scripts/sim/multi_pin/fl_physics.py, re-linearized exact LCP): no motion before contact; tip force
+  1.08 mu m g (K 300-3000, eps 0.1-1: 0.98-1.09; eps 10: 1.7-1.9); off-centre push +72 deg in 0.9 s; chain A -> B (gap
+  10 mm): B starts only when A closes the gap, tip 1.08 -> 2.16 mu m g, B = A - 10 mm, no yaw; untouched neighbour 0.
+- Criterion 2 FAIL (fl_plan.py, 1345 push-1 two-pin case, cold, rho 1.73, N 12):
+  | model | ADMM | viol | QP bad | plan pin / TRUE pin [mm] | plan nb [mm] | ms |
+  | qd (11-21 baseline) | 3 / 8 / 16 / 32 | 52 / 37 / 0 / 0 | 0 / 0 / 7 / 23 | +8.5/+2.5, -5.4/0, 0/0, 0/0 | 20.9, 8.4, 0, 0 | 54-299 |
+  | fl | 3 / 8 / 16 / 32 | 37 / 4.1 / 1.4 / 1.1 | 0 / 0 / 0 / 0 | +26.1/+14.5, +5.3/+1.0, -3.1/0, -2.4/0 | 34.9, 11.5, 3.4, 2.5 | 27-1669 |
+  | fl + line | 3 / 8 / 16 / 32 | 37 / 19 / 0 / 0 | 0 / 0 / 3 / 19 | +23.7/+18.8, +2.4/+1.0, 0/0, 0/0 | 34.3, 11.6, 0, 0 | 37-936 |
+  Single pin fl: ADMM 3 plan +29.0 / true +21.1 (qd +20.2 / +16.1), ADMM 8 +15.5 / +11.0, >= 16 no push (as qd).
+  Gains: point-contact fl has no QP failures and viol 1.1-1.4 at 16 / 32 (qd: 7/17, 23/33 QP failures). Not met: plan
+  vs true pin 4-12 mm at ADMM 3 / 8, phantom neighbour 11-35 mm (ADMM 3 / 8) and 2.5-3.4 mm (16 / 32), converged
+  plans still "no push" (pin planned backwards 2-3 mm).
+- Mechanism (fl_diag.py, neighbour displacement split by D columns): the phantom neighbour motion comes from the
+  NEIGHBOUR'S OWN table-friction variables (gf:nb, 11-26 mm, all lam >= 0, the largest violation 19-37); the pin's own
+  gf also propels it (16 of 26 mm at ADMM 3, only 9 from the tip). Friction lam_ij > 0 is only physical with the slip
+  opposite d_j; in the QP (no complementarity, cold delta = 0) a friction variable is a free propulsive force, and the
+  projection does not remove it in 3-8 rounds. So fixing the normal load removed the normal-force variables (QP
+  conditioning better) but NOT the source: the phantom force lives in the FRICTION complementarity (non-monotone F
+  block: +1 gamma / -1 sum lam), the same artefact src-40132 measured as "plan friction 0.005 mu m g" on single pins.
+- Stopped per spec (criteria 3-4 not run, no runner / controller / Isaac change). Options for the user: (a) friction
+  out of the complementarity: quasi-static planar friction is a convex problem (body velocity = argmin of damping +
+  dissipation, a limit surface), e.g. a smoothed / ellipsoidal limit-surface mobility linear in the pusher force inside
+  the contact-free regime, complementarity only for tip-pin / pin-pin normals; (b) lam >= 0 plus a dissipation
+  inequality in the QP (f . v <= 0 per body is bilinear; linearize at the previous plan); (c) keep single-object C3+
+  for pins (current stack) and handle neighbours in the high-level plan.
 
 ### 2026-11-23 ~18:00 robot pinpush_1724: multi-object C3+ (--multi 1, baseline stack otherwise): 1/4, tip wanders (src-f1)
 - Command: 1549-like stack + --ff-adapt on --ff-max 3 --table-tilt-max 1.5 --multi 1 (no executor, runner start, ffa
