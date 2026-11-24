@@ -154,6 +154,24 @@ Read this before starting work (and before re-investigating something "new").
   stack has none, no phantom neighbour, 2-3x faster solve. Criterion 4 needs controller.py (src-f1), push_env multi
   (src-40132), Isaac + robot time: not started. ls_v_nom default left 0.03 (0.1 only measured on this dev set).
 
+### 2026-11-24 ~11:10 problem 2: designed approach module (opt-in), parameters derived from measurements (src-f1)
+- User: no new heuristics; parameters must come from measured quantities. controller.py cp.approach_designed (default
+  off): geometric standoff behind the push face (outward normal opposing the push; clearance to other pins) -> repos
+  there (lift, over, vertical descent) -> approach into the face until the gap <= approach_gap -> C3. New module
+  ci_mpc_planner/c3plus/approach.py derives ALL its parameters: sigma = sqrt(2 tracker_near^2 + tool_spread^2)
+  (0.9 mm/axis, 0.73 mm -> 1.46 mm); standoff_clear = standoff_dist = 3 sigma (4.4 mm); approach_gap = sigma;
+  approach_speed = min(sigma / (plan period + tracker latency), impact-launch bound) = 6.6 mm/s on the robot; push
+  cone = any face opposing the push. (First hand-picked 5 mm / 15 mm / 10 mm/s / 60 deg dropped.)
+- Geometry on 27 logged robot states: standoff found 23 / 27, behind the pin (side cos median 0.96, min 0.69).
+- push_env checks (approach_check.py, 4 lean runs, 87 episodes / variant): (1) with the env's old 3-7 mm tool offset
+  both variants looked bad; with the MEASURED 0.73 mm the baseline rises to 67 % success (robot 61 %) -> the old tool
+  offset range was a main source of the env's pessimism. (2) derived speed from the launch bound only (57 mm/s): launch
+  60 % - the derivation missed the detection latency (contact noticed only at the next plan) -> corrected bound.
+- Isaac night2 taxonomy (same classifier): PDGffa wrong side 16 % (from its fixed start 47 %, after repos 11 %), no
+  contact 0 %, launch 1 %; robot: wrong side 28 % (after repos 34 %), no contact 17 %, launch 8 %. Isaac reproduces the
+  start-side and executor no-contact failures, not the robot's post-repos wrong side / launches; env shows wrong side 8 %
+  only -> final validation of the module needs the robot (after an Isaac A/B).
+
 ### 2026-11-24 ~10:30 problem 2 (approach near contact): failure taxonomy of 189 robot approaches (src-f1)
 - User: stop patching; this session takes problem 2 (approach / geometry near contact), another session problem 1
   (handoff docs/research/problem1_honest_c3plus_handoff.md, 7d95d8a).

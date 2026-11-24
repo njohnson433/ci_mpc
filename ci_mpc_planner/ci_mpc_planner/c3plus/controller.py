@@ -109,6 +109,18 @@ class ControllerParams:
     # to 19 mm sideways on 30 mm pushes, out of the corridor pin_plan checked): the goal is projected onto the line
     # pin start -> target and the cross-track pin error gets line_track x the pin position weight. 0 = off.
     line_track: float = 0.0
+    # DESIGNED APPROACH (problem 2, src-f1 2026-11-24; approach_taxonomy.py: of 189 robot approaches 28 % first touched
+    # the pin beside / in front, 17 % never touched it, 5 % landed on it - C3+'s sampler picks spots by its phantom-force
+    # cost). The approach is geometric: standoff behind the push face (outward normal opposing the push to the goal,
+    # within approach_cone), standoff_dist from the face, clearance-checked (_acceptable) -> repos there (lift, over,
+    # vertical descent) -> approach into the face at approach_speed until the gap <= approach_gap (or the travel limit)
+    # -> C3. C3+ still decides WHEN to reposition; WHERE and HOW come from here. Off = C3+'s own targets.
+    approach_designed: bool = False
+    standoff_dist: float = 0.015
+    approach_speed: float = 0.010
+    approach_gap: float = 0.001
+    approach_cone: float = 0.5
+    standoff_clear: float = 0.005     # tip surface -> every OTHER pin outline at the standoff (3 sigma tracker + tool)
     policy_c: tuple = ()
     policy_r: tuple = ()   # short repos moves: over at the current height, then vertically down
     c3_vertical_first: float = 0.0      # C3: tip higher than z_push + this (measured) -> descend vertically, xy held
@@ -720,7 +732,9 @@ class SamplingC3:
                               else (cp.c3_to_repos_frac_pos, cp.repos_to_c3_frac_pos, cp.repos_to_repos_frac_pos))
 
         cfg = self._config_cost(x, xg, Q)
-        if self.mode == "c3":
+        if self.mode == "approach":
+            pass                                      # designed approach: handled below, no C3+ switching meanwhile
+        elif self.mode == "c3":
             self.progress.append(cfg)
             prog_fail = False
             if len(self.progress) == self.progress.maxlen:
@@ -785,7 +799,7 @@ class SamplingC3:
             # executor: start pushing only where the planned pin motion is pushable (pinpush_1749: 25 of 37 repos -> C3
             # switches started at unpushable positions -> 'infeasible side' within 3 solves -> repos again)
             push_ok = (not (cp.exec_pin_motion and cp.exec_switch_pushable)) or self._pin_motion_path(x, plans[0]) is not None
-            rule_rc3 = push_ok and best > curr + f_rc3 * best
+            rule_rc3 = push_ok and best > curr + f_rc3 * best and not cp.approach_designed
             if len(cp.policy_r):
                 Fr = np.array([1.0, float(rule_rc3), self._push_cos(x, plans[0]),
                                (best - curr) / max(best, 1e-9) if np.isfinite(best) else 0.0, self._gap10(x),
@@ -807,6 +821,8 @@ class SamplingC3:
                 else:                                                     # no valid sample: push from here
                     self.mode = "c3"
                     self.progress.clear()
+        if cp.approach_designed:
+            reason = self._approach_step(x, t, z_meas) or reason
         self.first_decision = False
         if self.mode != prev_mode or self.t_mode0 is None:
             self.t_mode0 = t
@@ -892,12 +908,83 @@ class SamplingC3:
         P[:, 2] = cp.z_push
         return P
 
+    # ---- designed approach (problem 2)
+    def _designed_standoff(self, x):
+        """(standoff point (3,), approach direction (2,)) behind the push face, or None."""
+        cp = self.cp
+        R = quat_to_mat(x[IQ] / np.linalg.norm(x[IQ]))
+        p_o = x[IPO]
+        d = np.asarray(self.goal_xy, float) - p_o[:2]
+        nd = float(np.linalg.norm(d))
+        if nd < 1e-6:
+            return None
+        d /= nd
+        cand = []
+        for f in self.faces:
+            if f[0] != "plane":
+                continue
+            _, c, n, _half, _w = f
+            nw = (R @ np.asarray(n, float))[:2]
+            nn = float(np.linalg.norm(nw))
+            if nn < 1e-9:
+                continue
+            nw /= nn
+            score = -float(nw @ d)                    # 1 = pushing on this face moves the pin straight to the goal
+            if score >= cp.approach_cone:
+                cand.append((score, (p_o + R @ np.asarray(c, float))[:2], nw))
+        tw = lambda nw: np.array([-nw[1], nw[0]])           # noqa: E731  face tangent
+        for score, cw, nw in sorted(cand, key=lambda c_: -c_[0]):
+            for lat in (0.0, 0.003, -0.003):
+                for k in (1.0, 0.8, 1.4, 1.8):
+                    pw = np.r_[cw + lat * tw(nw) + nw * (self.pp.ee_radius + k * cp.standoff_dist), cp.z_push]
+                    if self._acceptable(pw, x) and self._clear_of_others(pw, cp.standoff_clear):
+                        return pw, -nw
+        return None
+
+    def _clear_of_others(self, pw, clear):
+        """tip surface at pw keeps `clear` from every obstacle disc (the other pins)."""
+        return all(np.linalg.norm(pw[:2] - np.asarray(c)) - r - self.pp.ee_radius >= clear for c, r in self.obstacles)
+
+    def _approach_step(self, x, t, z_meas):
+        """Update the designed approach; returns a reason string on a phase change."""
+        cp = self.cp
+        tip = x[IPE][:2]
+        if self.mode == "repos":
+            so = self._designed_standoff(x)
+            if so is not None:
+                if self.repos_target is None or np.linalg.norm(so[0][:2] - self.repos_target[:2]) > 0.004:
+                    self.repos_target = so[0].copy()
+                    self.repos_finished = False
+                self.app_dir = so[1]
+            if (getattr(self, "app_dir", None) is not None and self.repos_target is not None
+                    and np.linalg.norm(tip - self.repos_target[:2]) < 0.002 and z_meas < cp.z_push + 0.003):
+                self.mode = "approach"
+                self.app_p0 = tip.copy()
+                return "approach"
+        elif self.mode == "approach":
+            dist, _, _ = self.geom.nearest_to_sphere(x[IPE], quat_to_mat(x[IQ] / np.linalg.norm(x[IQ])), x[IPO])
+            gap = float(dist - self.pp.ee_radius)
+            travelled = float(np.linalg.norm(tip - self.app_p0))
+            if gap <= cp.approach_gap or travelled >= 1.8 * cp.standoff_dist + 0.008:
+                self.mode = "c3"
+                self.progress.clear()
+                return "contact"
+        return ""
+
     def _command(self, x, t, plan_curr):
         """N knots x_sol[0..N-1] at t + filtered_solve_time + i dt (planar_demo: z = z_height); forces u_sol[i].
         Repos: piecewise-linear knots, zero force (here f = m_ee g so the OSC feed-forward J^T (f - m_ee g) = 0)."""
         cp, dt = self.cp, self.pp.dt
         N = self.c3o.N
         tk = t + self.fst + dt * np.arange(N)
+        if self.mode == "approach":                  # straight into the push face at approach_speed (runner: repos)
+            k_ = np.arange(1, N + 1)[:, None]
+            P = np.c_[x[IPE][:2] + self.app_dir * cp.approach_speed * dt * k_, np.full(N, cp.z_push)]
+            F = np.zeros((N, 3))
+            F[:, 2] = self.pp.m_ee * 9.81
+            cmd = Command("repos", tk, P, F, {"plan": plan_curr, "phase": "approach"})
+            self.last_cmd = cmd
+            return cmd
         if self.mode == "c3":
             P = plan_curr["X"][:N, IPE].copy()
             P[:, 2] = cp.z_push
