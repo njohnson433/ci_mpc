@@ -8755,3 +8755,23 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
 - **pinsee fallback crash (KeyError 'camera_1'):** wrist camera_1 stopped answering over USB at 09:03:09, 70 s into the session ('Device response size(0)', 255 errors in camera_1.log). The scan planner then indexed its missing intrinsics.
   - Now pinsee aborts with the reason (which camera, see its log, replug).
   - The camera drop itself is hardware or USB; it needs a replug or restart.
+
+### 2026-11-24 ~10:15 — line-executor robot port; planner outcome model; 0937 fixes (src-40132)
+- **Line executor (user-approved reference baseline; C3+ stays):** `push_c3plus_real.py --executor line` (324b1f0) runs push_c3plus._line_step (Isaac PDGc8L).
+  - Robot additions, opt-in; Isaac defaults are byte-identical over 300 steps vs the old code:
+    - set-point lead cap `--line-lead 0.002` (≈ 5 N at K 2500);
+    - standoff landing check `--line-clear 0.002` against all pin footprints, own pin included (3.5 / 4.5 / 2.5 / 5.5 cm behind; else the roomiest).
+  - ForceAdapt / ff-force are forced off; the runner skips its own descent (the line does standoff → vertical descent).
+  - push_env `planner=dict(executor="line")`.
+  - Closed-loop check `scripts/rl/line_check.py` (logged robot starts, C3+ robot settings vs line) is queued under the robot guard. No robot command until it passes and a fake-robot run checks the runner path.
+- **Push outcomes on the robot** (`scripts/real/push_outcome_fit.py`, 130 pushes, 30 runs; `~/ci_mpc_runs/real/push_outcomes.json`):
+  - the pin covers a median 0.42 of the planned distance; 38 % stop before half of the first-graspable point;
+  - |side| median 5.1 / p75 11 / p90 19 mm;
+  - end error vs target 24 mm median; vs the first graspable point on the line 18 mm.
+- **pin_plan opt-ins (dfef9b5):**
+  - DECLUTTER_REALISTIC=1: plans with landings at the first graspable point and scores fragility (±12 mm sideways, early stop at 50 %, W_FRAG 40); forces the lookahead, now parallel (5 forked workers: 0853 scan 18.6 s).
+  - DECLUTTER_COMMIT=1: a step whose later steps need its target becomes 'loosen' (runner pushes to the target). 0937: pins 5 / 1 were re-pushed as blockers, 49 / 79 s each.
+  - A/B: `scripts/real/plan_outcome_sim.py`, the real pin_plan loop on 48 robot first scans, outcomes from the robot data. Running under the guard.
+  - A smoke test before a sim fix had blocker steps not moving; that test is void.
+- **0937 abort 'no /joint_states'** in the full-scan fallback is the DDS discovery miss at process start; the robot was fine. declutter_loop now retries the scan once, as the push runner already did (8 past sessions).
+- **0901 PIN_VERIFY abort:** fixed earlier (ed6611a). camera_1 USB reset at 09:03:08; the device is present again.
