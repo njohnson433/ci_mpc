@@ -82,9 +82,9 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
     <div class="ex-row"><span class="chip" style="--c:var(--actual)">black</span><p><b>The real pin</b>, from the camera tracker. The orange dot is the real tool tip.</p></div>
     <div class="ex-row"><span class="chip" style="--c:var(--pusher)">pink</span><p><b>The plan's tip path</b> for the next 0.9 s. This is what the robot actually executes.</p></div>
     <div class="ex-row"><span class="chip" style="--c:var(--plan)">blue</span><p><b>Where the plan thinks the pin will be</b> after 0.9 s, if the robot follows the pink path.</p></div>
-    <div class="ex-row"><span class="chip" style="--c:var(--phys)">green</span><p><b>Check:</b> the same pink path simulated with correct table friction. Where the pin really should end up.</p></div>
+    <div class="ex-row"><span class="chip" style="--c:var(--phys)">green</span><p><b>Check:</b> the same pink path in the planner's own model (same pin, same μ = 0.46), with the friction rules enforced exactly instead of relaxed. This is not measured friction.</p></div>
     <p class="ex-main">Blue ahead of black is expected: it is the plan's prediction. <b>The problem is blue vs green.</b>
-      Both use the same pink tip path. Blue is the plan's own model, green is the same path with real friction. In the
+      Both use the same pink tip path. Blue is the plan's relaxed solution, green is the same model solved exactly. In the
       plan's model the table friction is almost gone (about 1 % of the real value). So the plan thinks a 3 mN touch moves
       the pin, when the real pin needs about 100 mN before it moves at all. This is the <b>propulsion artefact</b>. Because
       the plan believes the pin moves anyway, it never plans to press into it: the pink path stays at the pin's edge. Green
@@ -313,7 +313,7 @@ function drawScope() {
     poly(pinPoly(oN[0], oN[1], oN[2], half), css("--plan"), null, null, 2.4);
     labels.push([oN[0], oN[1], `PLAN: pin in 0.9 s (${p.plan >= 0 ? "+" : ""}${p.plan.toFixed(1)} mm)`, "--plan"]);
     if ($("L-phys").checked && p.phys) { const f = p.phys[p.phys.length - 1]; poly(pinPoly(f[0], f[1], f[2], half), css("--phys"), null, [6, 4], 2.4);
-      labels.push([f[0], f[1], `CHECK: same tip path, real friction (${p.physv >= 0 ? "+" : ""}${p.physv.toFixed(1)} mm)`, "--phys"]); }
+      labels.push([f[0], f[1], `CHECK: same tip path, exact friction (${p.physv >= 0 ? "+" : ""}${p.physv.toFixed(1)} mm)`, "--phys"]); }
     if ($("L-future").checked) { const a1 = stAt(D, p.t + H);
       if (a1) { poly(pinPoly(a1.x, a1.y, a1.yaw, half), css("--actual"), null, [2, 3], 1.6);
         labels.push([a1.x, a1.y, `REAL pin 0.9 s later (${p.act >= 0 ? "+" : ""}${(p.act || 0).toFixed(1)} mm)`, "--actual"]); } }
