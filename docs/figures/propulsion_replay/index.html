@@ -83,12 +83,14 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
     <div class="ex-row"><span class="chip" style="--c:var(--pusher)">pink</span><p><b>The plan's tip path</b> for the next 0.9 s. This is what the robot actually executes.</p></div>
     <div class="ex-row"><span class="chip" style="--c:var(--plan)">blue</span><p><b>Where the plan thinks the pin will be</b> after 0.9 s, if the robot follows the pink path.</p></div>
     <div class="ex-row"><span class="chip" style="--c:var(--phys)">green</span><p><b>Check:</b> the same pink path simulated with correct table friction. Where the pin really should end up.</p></div>
-    <p class="ex-main"><b>The problem:</b> blue sits ahead of the pin, toward the goal, while green stays on the black pin.
-      The plan believes the pin slides forward on its own, even though the pink path hardly presses into it. This is the
-      <b>propulsion artefact</b>: the planner leaves out almost all of the table friction (it keeps about 1 % of it).
-      In the plan a 3 mN nudge moves the pin, but the real pin needs about 100 mN. So the robot follows a path that never
-      pushes hard enough. The pin stays put, the next plan says the same thing, and the push stalls.
-      On the timeline below, look for <b>flat black stretches with blue ticks pointing down</b>.</p>
+    <p class="ex-main">Blue ahead of black is expected: it is the plan's prediction. <b>The problem is blue vs green.</b>
+      Both use the same pink tip path. Blue is the plan's own model, green is the same path with real friction. In the
+      plan's model the table friction is almost gone (about 1 % of the real value). So the plan thinks a 3 mN touch moves
+      the pin, when the real pin needs about 100 mN before it moves at all. This is the <b>propulsion artefact</b>. Because
+      the plan believes the pin moves anyway, it never plans to press into it: the pink path stays at the pin's edge. Green
+      shows what that path really does, which is nothing. The real pin (black) agrees with green, the next plan starts from
+      the same place, and the push stalls. On the timeline below, look for <b>flat black stretches with blue ticks
+      pointing down</b>.</p>
     <button type="button" id="stall">Jump to a typical stall</button>
   </section>
 
