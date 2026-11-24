@@ -115,6 +115,9 @@ p.add_argument("--zed-img", default="", help="pinsee --dry-run: ZED still for th
 p.add_argument("--zed-dir", default="", help="pinsee: ZED stills dir (default <out>/zed; the pinpush loop: <run>/zed)")
 p.add_argument("--zed-fresh", type=float, default=0.0, help="pinsee: wait up to this long [s] for a ZED still newer than "
                "the start (the arm just left the ZED's view)")
+p.add_argument("--grip-countdown", type=float, default=0.0, help="grip: > 0 = no Enter before the grasp: after the "
+               "gripper opens, count down this many seconds (insert and hold the screwdriver), then grasp (user 2026-11-24). "
+               "The Enter after the grasp (hand away before calibrating) stays. 0 = Enter as before.")
 p.add_argument("--grip-force", type=float, default=70.0, help="[N] Franka Hand: 70 N continuous rating (user, tool_1336: "
                "50 N may let the screwdriver move); > 70 warns, > 100 refused")
 p.add_argument("--settle", type=float, default=1.0)
@@ -674,10 +677,22 @@ def step_grip():
                   "{width: 0.08, speed: 0.05}"], 30)
     if rc != 0 or "SUCCEEDED" not in out:
         abort(f"gripper open failed: {out[-200:]}")
-    print("\n>>> Insert the screwdriver: handle between the fingers, shaft straight DOWN along the hand, tip free.\n"
-          ">>> Hold it in place, then press Enter (the gripper closes at %.0f N)." % a.grip_force, flush=True)
-    if wait_enter() is None:
-        abort("stopped by Ctrl-C before the grasp")
+    if a.grip_countdown > 0:
+        print("\n>>> Insert the screwdriver: handle between the fingers, shaft straight DOWN along the hand, tip free.\n"
+              ">>> Hold it in place: the gripper closes at %.0f N in %.0f s (Ctrl-C to stop)." % (a.grip_force, a.grip_countdown),
+              flush=True)
+        for k_ in range(int(np.ceil(a.grip_countdown)), 0, -1):  # Ctrl-C only sets flags["sigint"] (handler above)
+            print(f"    closing in {k_} s", flush=True)
+            for _ in range(10):
+                if flags["sigint"]:
+                    flags["sigint"] = False
+                    abort("stopped by Ctrl-C before the grasp")
+                time.sleep(0.1)
+    else:
+        print("\n>>> Insert the screwdriver: handle between the fingers, shaft straight DOWN along the hand, tip free.\n"
+              ">>> Hold it in place, then press Enter (the gripper closes at %.0f N)." % a.grip_force, flush=True)
+        if wait_enter() is None:
+            abort("stopped by Ctrl-C before the grasp")
     rc, out = sh(["ros2", "action", "send_goal", "/franka_gripper/grasp", "franka_msgs/action/Grasp",
                   "{width: 0.02, epsilon: {inner: 0.02, outer: 0.06}, speed: 0.03, force: %.1f}" % a.grip_force], 30)
     time.sleep(0.5)
