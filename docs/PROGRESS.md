@@ -10,7 +10,7 @@ Read this before starting work (and before re-investigating something "new").
   | config | scenes cleared | pushes reached | median sim time / scene | repos / push |
   | PDGffa (baseline) | 6/11 | 56/64 (88 %) | 307 s | 5.2 |
   | PDGls (honest, no ForceAdapt) | 8/11 | 60/68 (88 %) | 188 s | 3.5 |
-  | PDGlsffa | 9/11 | 51/61 (84 %) | 235 s | 4.2 |
+  | PDGlsffa | 8/11 | 51/65 (78 %) | 243 s | 4.7 |
   | PDGc8L (line executor) | 10/11 | 47/52 (90 %) | 49 s | 2.0 |
   Without s8: PDGls 59/60 pushes (98 %) vs PDGffa 55/63 (87 %). Solve 93 vs 217 ms wall.
 - s8 (honest configs only) = ISAAC RUNNER BUG, not the planner: joint 7 sits at its limit (-3.05) in s8 for every config; the
