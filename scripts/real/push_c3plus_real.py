@@ -229,6 +229,10 @@ def parse_args():
                     "planned force is dropped and the tip only pushes with K x set-point lag (2026-11-20: median ~1 N toward "
                     "the pin, about the FR3's residual breakaway 0.74-0.9 N; the pin static 57 %% of the C3 contact time). "
                     "Only in C3 mode with the tip at push height; zero in every other publish (moves, holds, lifts, aborts)")
+    ap.add_argument("--sp-bias-comp", type=float, default=0.0, help="[m] opt-in (ci-mpc-45 11-24): estimate the steady "
+                    "set-point - measured tip offset in FREE space (tip >= 15 mm from the pin, set-point slow; robot ~2.3 mm "
+                    "in +x, the impedance never integrates it out) and add it to every command, so the tip goes where the "
+                    "planner sends it; the estimate is clipped to this norm. 0 = off")
     ap.add_argument("--ff-adapt", choices=["off", "on"], default="off", help="push force from the OBSERVED object "
                     "motion (push_c3plus.ForceAdapt): k rises while in contact (C3+'s contact gap) and the object makes "
                     "no progress, falls fast when it moves faster than 10 mm/s; sent as the controller feed-forward along "
@@ -1071,8 +1075,22 @@ def main():
             leashed = (s["sp"] < lo) | (s["sp"] > hi)
             s["sp"] = np.clip(s["sp"], lo, hi)
             vv_[leashed] = 0.0
-        _, _, _, dp, dR = ee()
+        p_m, _, _, dp, dR = ee()
         tcp_true = s["sp"] - R_des @ OFF
+        if a.sp_bias_comp > 0:
+            # free-space estimate of the equilibrium offset (EMA, tau 1 s), frozen near the pin / while the set-point moves
+            far = s.get("box") is None or np.linalg.norm(p_m[:2] - np.asarray(s["box"][0])[:2]) > 0.015
+            slow = float(np.linalg.norm(step)) / dt < 0.01
+            b_ = s.get("sp_bias", np.zeros(2))
+            if far and slow:
+                # the command already carries b_: integrate the REMAINING error (sp - measured), gain 1/s ->
+                # b_ converges to the offset with the tip on the set-point
+                b_ = b_ + min(1.0, dt / 1.0) * (s["sp"] - p_m)[:2]
+                nb_ = float(np.linalg.norm(b_))
+                if nb_ > a.sp_bias_comp:
+                    b_ = b_ * a.sp_bias_comp / nb_
+            s["sp_bias"] = b_
+            tcp_true = tcp_true + np.r_[b_, 0.0]
         tcp_cmd, R_cmd = tcp_true + dp, dR @ R_des
         m_ = MpcCommand()
         m_.header.stamp = node.get_clock().now().to_msg()
@@ -1579,6 +1597,8 @@ def main():
                                                  track_age=age,
                                                  viol=(float(r["viol"][-1]) if r.get("viol") else None),
                                                  sw=r.get("sw"), ee_gap=r.get("ee_gap"),
+                                                 sp_bias=(np.round(s["sp_bias"], 5).tolist() if s.get("sp_bias") is not None
+                                                          else None),
                                                  ffa_k=(round(float(ffa.k), 3) if ffa is not None else None),
                                                  f_plan=([round(float(c), 4) for c in np.asarray(r["f"])[0]]
                                                          if r.get("f") is not None and len(r["f"]) else None))) + "\n")

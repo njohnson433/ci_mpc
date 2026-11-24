@@ -40,6 +40,29 @@ Read this before starting work (and before re-investigating something "new").
   set-point lag); near the pin it points TOWARD the pin (median +1.1 / +1.8 mm) -> C3's contact state optimistic by ~2 mm
   when behind, the mirror of the approach bug. ci-mpc-45 checks a measured-anchored x0 in push_env / Isaac.
 
+### 2026-11-24 ~19:30 tip offset found; LLC switch to Franka position control (user); night plan
+- Robot pinpush_1905 (honest, held-out for push_env): 3 pushes logged + 1 skipped, 1 graspable / 2 neighbour; push 5 aborted
+  before contact (wrist track 16 mm from the chosen pin: safety check). Static near pin 30 %; tip side mostly beside (81 %).
+- Tip model (src-f1, free-space windows of the honest runs): the measured tip sits a CONSTANT ~2.3 mm short of the set-point,
+  mostly +x (every run since 11-23, sd 0.25-0.6 mm), + ~1 mm friction dead band (fit RMS 1.02 mm, held 0.98; tip = set-point
+  3.2 mm). Real controller: friction_compensation none (since 11-16); runner integral only in 'hold'; the controller integral
+  is capped at 2.5 N (= 1 mm at K 2500). Isaac reproduces the side split (PDGls hab1: behind/beside/front 16/29/55 %, static
+  40 %) but has fewer flat repos cost sets (16 vs 57 %).
+- Code (opt-in, defaults unchanged):
+  - cp.repos_eval_contact (controller.py, uncommitted, shared with src-f1's approach fix): repos candidates within 30 mm scored
+    with the tip moved onto the face (1 mm in). Isaac A/B rc1 = PDGls vs PDGlsRC, hab1 scenes 0-10.
+  - push_c3plus_real --sp-bias-comp (free-space offset estimate added to commands) + fake_push_robot --tip-bias /
+    --tip-deadband; fake check stopped (machine load starved the fake robot: 'no /joint_states'). Fallback only.
+  - cartesian_impedance_controller llc_mode: joint_position (user: swap the LLC for Franka's position controller):
+    set-point -> DLS IK at the target joints (+ posture nullspace) -> jerk-limited joint filter -> real: joint POSITION
+    interfaces; Isaac: Franka joint impedance emulated in effort mode (Kj libfranka default, Dj ~critical). Compiled in a
+    scratch build; installed after rc1. Isaac config isaac_sim_controllers_spacer3_posture20_jointpos.yaml, batch configs
+    PDGlsJP / PDGlsRCJP. Isaac can only show the mode works (emulation tracks by construction), not real precision.
+  - scripts/real/honest_run_stats.py (committed): per-push robot metrics = push_env targets.
+- Night: rc1 -> jp_queue.sh (install, jp_val PDGlsJP scenes 0-2) -> review -> hab1 A/B PDGls vs PDGlsJP. src-f1: push_env
+  plant calibration with a swappable tip model (impedance fit / position tip), CMA held until the LLC choice.
+- Next robot session: joint_position free-space test (hold, slow lines, tip error, discontinuity reflexes) before pushes.
+
 ### 2026-11-24 ~19:00 robot baseline pinpush_1852 (Push Anything C3+ + ForceAdapt, same settings otherwise; user stopped it)
 - 5 pushes: 2 graspable / 2 neighbour / 1 stopped (push 5: 120 s, pin moved 4 mm, 88 s static next to the pin).
 - vs honest (1754/1757/1809, 14 pushes; different clutter layouts, small n):

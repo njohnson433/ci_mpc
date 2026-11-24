@@ -41,6 +41,10 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 ARM = [f"fr3_joint{i}" for i in range(1, 8)]
 
 p = argparse.ArgumentParser()
+p.add_argument("--tip-bias", default="0,0", help="x,y [m]: the arm settles this far SHORT of the commanded position (robot "
+               "impedance equilibrium offset, src-f1 fit 11-24: ~ +0.0023,-0.0005 in base x,y; default none)")
+p.add_argument("--tip-deadband", type=float, default=0.0, help="[m] position errors below this are not corrected "
+               "(joint friction against K; robot fit 11-24 ~0.001; default 0)")
 p.add_argument("--box", default="0.50,0.0,10", help="x,y,yaw_deg (with --pin: the pin's COM pose, +x = towards the head)")
 p.add_argument("--pin", action="store_true", help="the object is a pin (2026-11-17): footprint 39 x 10 x 10 mm, its centre "
                "3.5 mm from the COM towards the shank (objects.make_object('pin'))")
@@ -216,6 +220,7 @@ def push_box(pc):
 rclpy.init()
 node = rclpy.create_node("fake_push_robot")
 target = {"p": None, "R": None}
+TIP_BIAS = np.array([float(v) for v in a.tip_bias.split(",")])
 
 
 def on_cmd(m):
@@ -254,9 +259,14 @@ while rclpy.ok():
         rclpy.spin_once(node, timeout_sec=0.0005)
     t_next = max(t_next + 0.002, time.monotonic())
     if target["p"] is not None:   # the controller's model = nominal kinematics
+        p_eq = target["p"] - np.r_[TIP_BIAS, 0.0]   # robot tip model: equilibrium short of the set-point + dead band
         for _ in range(3):
             M = fk(q)
-            err = np.r_[target["p"] - M.translation, pin.log3(target["R"] @ M.rotation.T)]
+            e_p = p_eq - M.translation
+            n_p = float(np.linalg.norm(e_p))
+            if a.tip_deadband > 0:
+                e_p = e_p * max(0.0, 1.0 - a.tip_deadband / max(n_p, 1e-12))
+            err = np.r_[e_p, pin.log3(target["R"] @ M.rotation.T)]
             pin.computeJointJacobians(model, data, q)
             J = pin.getFrameJacobian(model, data, fid, pin.LOCAL_WORLD_ALIGNED)
             Jp = J.T @ np.linalg.inv(J @ J.T + 1e-6 * np.eye(6))

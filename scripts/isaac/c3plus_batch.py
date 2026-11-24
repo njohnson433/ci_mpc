@@ -367,7 +367,15 @@ CONFIGS["PDGappls"], CONFIG_ENV["PDGappls"] = CONFIGS["PDGls"] + [
 # cost (--declutter-cost) and loop as PDGc8d1p64 / PDGls.
 CONFIGS["PDGpa"], CONFIG_ENV["PDGpa"] = PDG + ["--declutter-cost", "--set", "cp.eval_workers=2", "--mass", "1.0",
                                                "--set", "c3.rho_scale=3.0", "--ff-force", "on"], PIN_ENV
-for _c in ("PDGffa", "PDGls", "PDGlsffa", "PDGc8L", "PDGappls", "PDGc8d1p64", "PDGpa"):
+# repos candidates scored in contact (ci-mpc-45 11-24, robot honest runs: out-of-contact candidate costs are flat ->
+# tip lands in front / beside 70-87 % near the pin): candidates within 30 mm scored with the tip 1 mm into the face
+CONFIGS["PDGlsRC"], CONFIG_ENV["PDGlsRC"] = CONFIGS["PDGls"] + ["--set", "cp.repos_eval_contact=0.001"], PIN_ENV
+# Franka position control as the LLC (user 11-24): same planner as PDGls, controller llc_mode joint_position (emulated
+# Franka joint impedance in Isaac)
+JP_ENV = dict(PIN_ENV, CONTROLLER_CONFIG=os.path.join(CC, "isaac_sim_controllers_spacer3_posture20_jointpos.yaml"))
+CONFIGS["PDGlsJP"], CONFIG_ENV["PDGlsJP"] = list(CONFIGS["PDGls"]), JP_ENV
+CONFIGS["PDGlsRCJP"], CONFIG_ENV["PDGlsRCJP"] = list(CONFIGS["PDGlsRC"]), JP_ENV
+for _c in ("PDGffa", "PDGls", "PDGlsffa", "PDGc8L", "PDGappls", "PDGc8d1p64", "PDGpa", "PDGlsRC"):
     CONFIGS[_c + "G"], CONFIG_ENV[_c + "G"] = CONFIGS[_c] + ["--yaw-q7-guard", "0.15"], PIN_ENV
 # phased (user: position cost first, pose cost at the end, as Push Anything): switch at 8 mm instead of 5 cm
 CONFIGS["PDGcp"], CONFIG_ENV["PDGcp"] = PDG + ["--declutter-cost", "phased", "--set", "cp.ang_tol=0.35"], PIN_ENV
