@@ -356,6 +356,10 @@ LS_SETS = ["--set", "pp.quasi_dynamic=True", "--set", "pp.ground_model=limit_sur
            "--set", "c3.x_from_rollout=True"]
 CONFIGS["PDGls"], CONFIG_ENV["PDGls"] = CONFIGS["PDGc8d1p64"] + LS_SETS, PIN_ENV
 CONFIGS["PDGlsffa"], CONFIG_ENV["PDGlsffa"] = CONFIGS["PDGffa"] + LS_SETS, PIN_ENV
+# problem 2 x problem 1 (src-f1 11-24): designed approach on the HONEST stack (PDGls, no ForceAdapt); push_env with
+# Isaac settings: PDGls 100 % 22 s repos 2.8 vs this 100 % 12 s repos 2.2
+CONFIGS["PDGappls"], CONFIG_ENV["PDGappls"] = CONFIGS["PDGls"] + [
+    "--set", "cp.start_repos=True", "--set", "cp.approach_designed=True", "--set", "cp.repos_vertical_descent=True", "--set", "cp.standoff_clear=0.00297", "--set", "cp.standoff_dist=0.00297", "--set", "cp.approach_gap=0.00099", "--set", "cp.approach_speed=0.00660", "--set", "cp.approach_cone=0.00000"], PIN_ENV
 # phased (user: position cost first, pose cost at the end, as Push Anything): switch at 8 mm instead of 5 cm
 CONFIGS["PDGcp"], CONFIG_ENV["PDGcp"] = PDG + ["--declutter-cost", "phased", "--set", "cp.ang_tol=0.35"], PIN_ENV
 # the old cost with only the object-relative switch (user: same cost, adapted switch): offline a real push still loses
