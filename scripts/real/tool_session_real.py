@@ -115,9 +115,9 @@ p.add_argument("--zed-img", default="", help="pinsee --dry-run: ZED still for th
 p.add_argument("--zed-dir", default="", help="pinsee: ZED stills dir (default <out>/zed; the pinpush loop: <run>/zed)")
 p.add_argument("--zed-fresh", type=float, default=0.0, help="pinsee: wait up to this long [s] for a ZED still newer than "
                "the start (the arm just left the ZED's view)")
-p.add_argument("--grip-countdown", type=float, default=0.0, help="grip: > 0 = no Enter before the grasp: after the "
+p.add_argument("--grip-countdown", type=float, default=10.0, help="grip: > 0 = no Enter before the grasp: after the "
                "gripper opens, count down this many seconds (insert and hold the screwdriver), then grasp (user 2026-11-24). "
-               "The Enter after the grasp (hand away before calibrating) stays. 0 = Enter as before.")
+               "The Enter after the grasp (hand away before calibrating) stays. Default 10 s (user 2026-11-24); 0 = Enter before the grasp.")
 p.add_argument("--grip-force", type=float, default=70.0, help="[N] Franka Hand: 70 N continuous rating (user, tool_1336: "
                "50 N may let the screwdriver move); > 70 warns, > 100 refused")
 p.add_argument("--settle", type=float, default=1.0)
