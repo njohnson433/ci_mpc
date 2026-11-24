@@ -15,6 +15,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import zlib
 
 import numpy as np
 
@@ -32,7 +33,7 @@ MODES = {"base": {}, "lookahead": {"DECLUTTER_LOOKAHEAD": "1"}, "realistic": {"D
 def run(job):
     from declutter_e2e import shove_pins
     scene, mode, seed, cap, resid, d = job
-    rng = np.random.default_rng(seed * 7919 + hash(scene) % 1000)
+    rng = np.random.default_rng(seed * 7919 + zlib.crc32(scene.encode()) % 1000)   # not hash(): per-process salt broke pairing
     g = DC.Gripper(margin=0.012)
     W = [np.asarray(p["pose"], float) for p in json.load(open(scene))["pins"]]
     env = dict(os.environ, OMP_NUM_THREADS="1", **{"DECLUTTER_PLAN_WORKERS": os.environ.get("DECLUTTER_PLAN_WORKERS", "1")}, **MODES[mode])

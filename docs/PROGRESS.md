@@ -8887,3 +8887,13 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
 
   - Paired: +0.54 graspable pins per run [0.23, 0.90]; replans −0.54 [−1.09, 0.00]; pushes −0.22 (n.s.).
   - Commit wins. Candidate for the robot after the line run (one lever per run). REALISTIC A/B running.
+- 12:38 — **Planner A/B, base vs DECLUTTER_REALISTIC** (same harness):
+  | | all graspable | graspable pins | plan time per run |
+  |---|---|---|---|
+  | base | 70 % | 709/804 | 199 s |
+  | realistic | 74 % | 719/804 | 393 s |
+  - Paired: +0.10 graspable pins [−0.24, 0.42]; replans +0.04 [−0.56, 0.69].
+  - **Realistic: no measurable gain at twice the planning time → not recommended.** The landing model does not reduce replans: the robot's residual scatter (|side| p75 11 mm, 38 % early stops) breaks later steps either way, and the fragility term cannot avoid that in dense piles.
+  - Commit (above) is the planner change that helps.
+- Harness note: the outcome RNG was seeded with Python's hash(scene), which is salted per process. Paired runs drew different outcomes (more noise, no bias), which explains base 59 % vs 70 % between the two A/Bs. Fixed (crc32).
+- Process note: my robot guard resumed the frozen realistic sim at 12:23 while Isaac app1 (src-f1) was running, about 15 min at 8 workers. Told src-f1.
