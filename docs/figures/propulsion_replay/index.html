@@ -1,0 +1,380 @@
+<title>Pin Push Replay</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: instrument-style replay. Controls row, then top-view scope + readout column, then a full-width timeline. */
+:root {
+  --bg: #f7f7f4; --panel: #fcfcfb; --ink: #0b0b0b; --ink2: #52514e; --muted: #898781; --grid: #e6e5df; --axis: #c3c2b7;
+  --line: rgba(11,11,11,0.10); --pin-fill: rgba(11,11,11,0.07);
+  --actual: #0b0b0b; --tip: #eb6834; --plan: #2a78d6; --pusher: #c8487a; --phys: #1baf7a; --sp: #898781; --goal: #6250d6;
+  --font-ui: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-head: "Space Grotesk", "Inter", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #121211; --panel: #1a1a19; --ink: #f0efec; --ink2: #c3c2b7; --muted: #898781; --grid: #2c2c2a; --axis: #383835;
+  --line: rgba(255,255,255,0.10); --pin-fill: rgba(240,239,236,0.08);
+  --actual: #f0efec; --tip: #d95926; --plan: #3987e5; --pusher: #d55181; --phys: #199e70; --sp: #898781; --goal: #9085e9;
+  color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #121211; --panel: #1a1a19; --ink: #f0efec; --ink2: #c3c2b7; --muted: #898781; --grid: #2c2c2a; --axis: #383835;
+  --line: rgba(255,255,255,0.10); --pin-fill: rgba(240,239,236,0.08);
+  --actual: #f0efec; --tip: #d95926; --plan: #3987e5; --pusher: #d55181; --phys: #199e70; --sp: #898781; --goal: #9085e9;
+  color-scheme: dark }
+body { background: var(--bg); color: var(--ink); font-family: var(--font-ui); font-size: 14px; line-height: 1.5; }
+.wrap { max-width: 1180px; margin: 0 auto; padding-block: 24px 40px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: grid; gap: 16px; }
+h1 { font-family: var(--font-head); font-weight: 600; font-size: 1.6rem; margin: 0; text-wrap: balance; letter-spacing: -0.01em; }
+.lede { margin: 4px 0 0; color: var(--ink2); max-width: 75ch; }
+.controls { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; }
+select, button { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
+  padding: 6px 10px; }
+button { cursor: pointer; min-width: 44px; }
+button[aria-pressed="true"] { border-color: var(--plan); color: var(--plan); font-weight: 600; }
+button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--plan); outline-offset: 2px; }
+.seg { display: inline-flex; gap: 4px; }
+.time { font-family: var(--font-mono); font-variant-numeric: tabular-nums; color: var(--ink2); min-width: 11ch; }
+#scrub { flex: 1 1 260px; accent-color: var(--plan); }
+.main { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; }
+@media (max-width: 860px) { .main { grid-template-columns: minmax(0, 1fr); } }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px; min-width: 0; }
+.scope { position: relative; aspect-ratio: 1 / 1; max-width: 100%; }
+.scope canvas, .tl canvas { width: 100%; height: 100%; display: block; }
+.label { font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+.readout { display: grid; gap: 10px; align-content: start; }
+.row { display: grid; grid-template-columns: 14px minmax(0,1fr) auto; gap: 8px; align-items: baseline; }
+.sw { width: 14px; height: 3px; border-radius: 2px; align-self: center; }
+.sw.dash { background: none !important; border-top: 2px dashed; height: 0; }
+.sw.dot { width: 10px; height: 10px; border-radius: 50%; }
+.val { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 15px; font-weight: 500; text-align: right; }
+.sub { color: var(--muted); font-size: 12px; }
+.verdict { border-radius: 6px; padding: 8px 10px; font-weight: 600; font-size: 13px; border: 1px solid var(--line); }
+.verdict.phantom { color: var(--plan); border-color: var(--plan); }
+.verdict.honest { color: var(--phys); border-color: var(--phys); }
+.verdict.idle { color: var(--muted); }
+.stats { display: flex; flex-wrap: wrap; gap: 6px 18px; color: var(--ink2); font-size: 13px; }
+.stats b { font-family: var(--font-mono); font-variant-numeric: tabular-nums; color: var(--ink); font-weight: 500; }
+.tl { height: 220px; position: relative; cursor: crosshair; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12px; color: var(--ink2); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.note { color: var(--muted); font-size: 12px; max-width: 90ch; }
+.hidden-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>Pin push replay: what C3+ planned vs what the pin did</h1>
+    <p class="lede">Robot logs, top view, base frame. At every solve the plan predicts where the pin will be 0.9 s later
+      (blue). The exact physics of the plan's own inputs (green) and the real pin 0.9 s later (dashed black) stay put.
+      The pusher path the plan sends to the arm (pink) does not reach into the pin.</p>
+  </header>
+
+  <div class="controls" role="group" aria-label="Replay controls">
+    <label class="label" for="push">Push</label>
+    <select id="push"></select>
+    <button id="play" type="button" aria-label="Play">Play</button>
+    <span class="seg" role="group" aria-label="Speed">
+      <button type="button" class="spd" data-s="1" aria-pressed="false">1×</button>
+      <button type="button" class="spd" data-s="3" aria-pressed="true">3×</button>
+      <button type="button" class="spd" data-s="8" aria-pressed="false">8×</button>
+    </span>
+    <input id="scrub" type="range" min="0" max="1000" value="0" step="1" aria-label="Time">
+    <span class="time" id="tlabel">0.0 s</span>
+  </div>
+
+  <div class="stats" id="stats"></div>
+
+  <div class="main">
+    <div class="card">
+      <div class="scope"><canvas id="scope" aria-label="Top view of pin, tip and the current plan"></canvas></div>
+    </div>
+    <div class="card readout" aria-live="polite">
+      <div class="label">Current solve, along pin → goal, over its 0.9 s horizon</div>
+      <div id="verdict" class="verdict idle">–</div>
+      <div class="row"><span class="sw" style="background:var(--plan)"></span><span>Plan: pin travel</span><span class="val" id="r-plan">–</span></div>
+      <div class="row"><span class="sw dash" style="border-color:var(--phys)"></span><span>Physics of the plan's inputs</span><span class="val" id="r-phys">–</span></div>
+      <div class="row"><span class="sw dash" style="border-color:var(--actual)"></span><span>Real pin, next 0.9 s</span><span class="val" id="r-act">–</span></div>
+      <div class="row"><span class="sw" style="background:var(--pusher)"></span><span>Plan: pusher travel</span><span class="val" id="r-push">–</span></div>
+      <div class="row"><span class="sw dot" style="background:var(--tip)"></span><span>Tip gap to pin outline</span><span class="val" id="r-gap">–</span></div>
+      <div class="row"><span class="sw dot" style="background:var(--muted)"></span><span>Contact force (observer)</span><span class="val" id="r-f">–</span></div>
+      <p class="sub">The pin needs μmg ≈ 0.10 N to start sliding. Planned pin travel larger than planned pusher travel is
+        impossible for a push: the plan moves the pin with table friction that is not there (0.9 % of μN).</p>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="label" style="margin-bottom:6px">Pin distance to goal over the push. Each blue tick is one solve's prediction for 0.9 s later; black is the real pin. Click to jump.</div>
+    <div class="tl"><canvas id="tl" aria-label="Timeline of distance to goal"></canvas></div>
+    <div class="legend" style="margin-top:8px">
+      <span><span class="sw" style="background:var(--actual);width:16px"></span>real pin (tracked)</span>
+      <span><span class="sw" style="background:var(--plan);width:16px"></span>plan: pin after 0.9 s</span>
+      <span><span class="sw" style="background:var(--phys);width:16px"></span>physics of the plan's inputs: pin after 0.9 s</span>
+      <span><span class="sw" style="background:var(--muted);width:16px;opacity:.5"></span>repositioning (no C3 plan)</span>
+    </div>
+  </div>
+
+  <p class="note">Source: <code>dash.jsonl</code> of each push (pin tracker, measured tip, set-point, logged C3+ plans).
+    Physics = each logged state replayed through the run's planner (reproduces the logged plans) and its inputs rolled
+    out with the exact LCP in the same frozen model (<code>scripts/real/propulsion_replay_export.py</code>).
+    Mechanism and proof: <code>docs/research/propulsion_artifact_proof.md</code>.</p>
+</div>
+
+<script>
+const PUSHES = [
+  { file: "p1216_5.json", label: "pinpush_1216 push 5 — timeout after 120 s, ForceAdapt off" },
+  { file: "p1549_3.json", label: "pinpush_1549 push 3 — 47 s, stopped by the neighbour guard, ForceAdapt on" },
+  { file: "p1619_1.json", label: "pinpush_1619 push 1 — graspable after 12.5 s, ForceAdapt on" },
+];
+const H = 0.9;              // plan horizon [s] (12 knots x 0.075)
+let D = null, T = 0, playing = false, speed = 3, lastFrame = null, view = null;
+const cache = {};
+const $ = (id) => document.getElementById(id);
+const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+const sel = $("push");
+PUSHES.forEach((p, i) => { const o = document.createElement("option"); o.value = i; o.textContent = p.label; sel.appendChild(o); });
+
+async function load(i) {
+  const p = PUSHES[i];
+  if (!cache[p.file]) {
+    const r = await fetch(p.file);
+    if (!r.ok) throw new Error(`Could not load ${p.file} (${r.status}).`);
+    cache[p.file] = prep(await r.json());
+  }
+  D = cache[p.file]; T = Math.min(firstC3(D) , D.meta.duration); view = null;
+  stats(); resize(); draw();
+}
+function firstC3(d) {   // open on the first phantom solve near the pin after the first 3 s (else the first solve)
+  const p = d.plans.find(q => q.t > 3 && q.gap < 6 && q.cls === "phantom" && q.phys) || d.plans[0];
+  return p ? p.t + 0.05 : 0;
+}
+
+function prep(d) {
+  d.st = d.states.map(s => ({ t: s[0], x: s[1], y: s[2], yaw: s[3], ex: s[4], ey: s[5], ez: s[6], spx: s[7], spy: s[8], f: s[9], mode: s[10] }));
+  const g = d.meta.goal;
+  d.dist = (x, y) => Math.hypot(g[0] - x, g[1] - y);
+  d.plans.forEach(p => {
+    const a0 = stAt(d, p.t), a1 = stAt(d, p.t + H);
+    const u = unit(g[0] - a0.x, g[1] - a0.y);
+    const o0 = p.obj[0], oN = p.obj[p.obj.length - 1], e0 = p.ee[0], eN = p.ee[p.ee.length - 1];
+    p.plan = 1e3 * ((oN[0] - o0[0]) * u[0] + (oN[1] - o0[1]) * u[1]);
+    p.push = 1e3 * ((eN[0] - e0[0]) * u[0] + (eN[1] - e0[1]) * u[1]);
+    p.act = a1 ? 1e3 * ((a1.x - a0.x) * u[0] + (a1.y - a0.y) * u[1]) : null;
+    if (p.phys) { const f0 = p.phys[0], fN = p.phys[p.phys.length - 1]; p.physv = 1e3 * ((fN[0] - f0[0]) * u[0] + (fN[1] - f0[1]) * u[1]); }
+    p.gap = gap(d, a0);
+    p.cls = p.plan > 2 && p.act !== null && p.act < 1 ? "phantom" : (p.act !== null && p.act >= 1 ? "honest" : "idle");
+    p.dNow = d.dist(a0.x, a0.y); p.dPlan = d.dist(oN[0], oN[1]);
+    p.dPhys = p.phys ? d.dist(p.phys[p.phys.length - 1][0], p.phys[p.phys.length - 1][1]) : null;
+  });
+  return d;
+}
+function unit(x, y) { const n = Math.hypot(x, y) || 1; return [x / n, y / n]; }
+function stAt(d, t) {
+  const s = d.st; if (t <= s[0].t) return s[0]; if (t >= s[s.length - 1].t) return t - s[s.length - 1].t < 0.2 ? s[s.length - 1] : null;
+  let lo = 0, hi = s.length - 1;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (s[m].t <= t) lo = m; else hi = m; }
+  const a = s[lo], b = s[hi], w = (t - a.t) / Math.max(b.t - a.t, 1e-6);
+  const L = (k) => a[k] + w * (b[k] - a[k]);
+  let dy = b.yaw - a.yaw; while (dy > Math.PI) dy -= 2 * Math.PI; while (dy < -Math.PI) dy += 2 * Math.PI;
+  return { t, x: L("x"), y: L("y"), yaw: a.yaw + w * dy, ex: L("ex"), ey: L("ey"), ez: L("ez"), spx: L("spx"), spy: L("spy"), f: L("f"), mode: a.mode };
+}
+function gap(d, s) {
+  const c = Math.cos(s.yaw), sn = Math.sin(s.yaw), dx = s.ex - s.x, dy = s.ey - s.y;
+  const qx = Math.abs(c * dx + sn * dy) - d.meta.half[0], qy = Math.abs(-sn * dx + c * dy) - d.meta.half[1];
+  return 1e3 * (Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - d.meta.tip_r);
+}
+function planAt(t) {
+  const P = D.plans; let lo = -1, hi = P.length;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (P[m].t <= t) lo = m; else hi = m; }
+  return lo >= 0 && t - P[lo].t < 0.6 ? P[lo] : null;
+}
+
+function stats() {
+  const P = D.plans, near = P.filter(p => p.gap < 6 && p.act !== null);
+  const ph = near.filter(p => p.cls === "phantom").length;
+  const med = (a) => { const b = a.filter(v => v !== null && isFinite(v)).sort((x, y) => x - y); return b.length ? b[b.length >> 1] : NaN; };
+  const m = D.meta;
+  $("stats").innerHTML =
+    `<span>Outcome <b>${m.success ? "graspable" : (m.stop || "timeout")}</b> after <b>${m.duration.toFixed(1)} s</b></span>` +
+    `<span>C3 solves <b>${P.length}</b></span>` +
+    `<span>Phantom solves near the pin <b>${near.length ? Math.round(100 * ph / near.length) : 0} %</b></span>` +
+    `<span>Median per solve: plan <b>${med(P.map(p => p.plan)).toFixed(1)} mm</b>, physics <b>${med(P.map(p => p.physv)).toFixed(2)} mm</b>, real <b>${med(P.map(p => p.act)).toFixed(2)} mm</b></span>` +
+    `<span>ForceAdapt <b>${m.ffa}</b> · ADMM <b>${m.admm}</b></span>`;
+}
+
+// ---------- drawing
+const sc = $("scope"), tl = $("tl");
+function resize() {
+  for (const c of [sc, tl]) {
+    const r = c.getBoundingClientRect(), k = window.devicePixelRatio || 1;
+    c.width = Math.max(10, Math.round(r.width * k)); c.height = Math.max(10, Math.round(r.height * k));
+  }
+}
+function pinPoly(x, y, yaw, half) {
+  const c = Math.cos(yaw), s = Math.sin(yaw);
+  return [[1, 1], [-1, 1], [-1, -1], [1, -1]].map(([a, b]) => [x + c * a * half[0] - s * b * half[1], y + s * a * half[0] + c * b * half[1]]);
+}
+function draw() {
+  if (!D) return;
+  drawScope(); drawTimeline(); readouts();
+  $("tlabel").textContent = `${T.toFixed(1)} / ${D.meta.duration.toFixed(1)} s`;
+  $("scrub").value = Math.round(1000 * T / D.meta.duration);
+}
+function drawScope() {
+  const ctx = sc.getContext("2d"), W = sc.width, Hh = sc.height, k = window.devicePixelRatio || 1;
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = css("--panel"); ctx.fillRect(0, 0, W, Hh);
+  const s = stAt(D, T) || D.st[D.st.length - 1];
+  const target = [s.x, s.y];
+  if (!view) view = target.slice(); else { view[0] += 0.15 * (target[0] - view[0]); view[1] += 0.15 * (target[1] - view[1]); }
+  const span = 0.07;                                           // 70 mm field
+  const px = Math.min(W, Hh) / span;
+  const X = (x) => W / 2 + (x - view[0]) * px, Y = (y) => Hh / 2 - (y - view[1]) * px;
+  // grid every 10 mm
+  ctx.strokeStyle = css("--grid"); ctx.lineWidth = 1 * k;
+  const g0x = Math.floor((view[0] - span) / 0.01) * 0.01, g0y = Math.floor((view[1] - span) / 0.01) * 0.01;
+  for (let i = 0; i < 16; i++) {
+    const gx = X(g0x + i * 0.01), gy = Y(g0y + i * 0.01);
+    ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, Hh); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(W, gy); ctx.stroke();
+  }
+  const poly = (pts, stroke, fill, dash, lw) => {
+    ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(X(x), Y(y)) : ctx.moveTo(X(x), Y(y))); ctx.closePath();
+    if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+    ctx.setLineDash(dash ? dash.map(v => v * k) : []); ctx.strokeStyle = stroke; ctx.lineWidth = (lw || 2) * k; ctx.stroke(); ctx.setLineDash([]);
+  };
+  const path = (pts, stroke, lw, dash, alpha) => {
+    ctx.globalAlpha = alpha == null ? 1 : alpha;
+    ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(X(x), Y(y)) : ctx.moveTo(X(x), Y(y)));
+    ctx.setLineDash(dash ? dash.map(v => v * k) : []); ctx.strokeStyle = stroke; ctx.lineWidth = (lw || 2) * k; ctx.stroke();
+    ctx.setLineDash([]); ctx.globalAlpha = 1;
+  };
+  // goal direction
+  const g = D.meta.goal, u = unit(g[0] - s.x, g[1] - s.y);
+  const gin = Math.abs(g[0] - view[0]) < span * 0.45 && Math.abs(g[1] - view[1]) < span * 0.45;
+  ctx.fillStyle = css("--goal"); ctx.strokeStyle = css("--goal"); ctx.lineWidth = 2 * k;
+  if (gin) { const gx = X(g[0]), gy = Y(g[1]); ctx.beginPath(); ctx.moveTo(gx - 6 * k, gy - 6 * k); ctx.lineTo(gx + 6 * k, gy + 6 * k); ctx.moveTo(gx + 6 * k, gy - 6 * k); ctx.lineTo(gx - 6 * k, gy + 6 * k); ctx.stroke(); }
+  else {
+    const ax = W / 2 + u[0] * Math.min(W, Hh) * 0.43, ay = Hh / 2 - u[1] * Math.min(W, Hh) * 0.43;
+    ctx.save(); ctx.translate(ax, ay); ctx.rotate(Math.atan2(-u[1], u[0]));
+    ctx.beginPath(); ctx.moveTo(10 * k, 0); ctx.lineTo(-6 * k, -7 * k); ctx.lineTo(-6 * k, 7 * k); ctx.closePath(); ctx.fill(); ctx.restore();
+    ctx.font = `${12 * k}px Inter, system-ui, sans-serif`; ctx.textAlign = "center";
+    ctx.fillStyle = css("--ink2"); ctx.fillText(`goal ${(1e3 * D.dist(s.x, s.y)).toFixed(0)} mm`, ax - u[0] * 26 * k, ay + u[1] * 26 * k + 4 * k);
+  }
+  // trails: real pin centre (whole push so far), tip (last 3 s)
+  const past = D.st.filter(q => q.t <= T);
+  path(past.map(q => [q.x, q.y]), css("--actual"), 1.2, null, 0.35);
+  path(past.filter(q => q.t > T - 3).map(q => [q.ex, q.ey]), css("--tip"), 1.5, null, 0.55);
+  const p = planAt(T), half = D.meta.half;
+  if (p) {
+    // plan: pin outlines at knots 4, 8, 12 fading, centre path
+    [4, 8, 12].forEach((kk, i) => { const o = p.obj[Math.min(kk, p.obj.length - 1)];
+      ctx.globalAlpha = 0.35 + 0.3 * i; poly(pinPoly(o[0], o[1], o[2], half), css("--plan"), null, i === 2 ? null : [4, 3], i === 2 ? 2.2 : 1.4); ctx.globalAlpha = 1; });
+    path(p.obj.map(o => [o[0], o[1]]), css("--plan"), 2);
+    // physics of the plan's inputs
+    if (p.phys) { const f = p.phys[p.phys.length - 1]; poly(pinPoly(f[0], f[1], f[2], half), css("--phys"), null, [6, 4], 2.2); }
+    // real pin 0.9 s later
+    const a1 = stAt(D, p.t + H);
+    if (a1) poly(pinPoly(a1.x, a1.y, a1.yaw, half), css("--actual"), null, [2, 3], 1.6);
+    // planned pusher path
+    path(p.ee, css("--pusher"), 2.4);
+    const e = p.ee[p.ee.length - 1];
+    ctx.fillStyle = css("--pusher"); ctx.beginPath(); ctx.arc(X(e[0]), Y(e[1]), 4 * k, 0, 2 * Math.PI); ctx.fill();
+  }
+  // real pin now
+  poly(pinPoly(s.x, s.y, s.yaw, half), css("--actual"), css("--pin-fill"), null, 2.2);
+  // set-point and measured tip (true radius + ring)
+  ctx.strokeStyle = css("--sp"); ctx.lineWidth = 1.5 * k;
+  const sx = X(s.spx), sy = Y(s.spy); ctx.beginPath(); ctx.moveTo(sx - 5 * k, sy); ctx.lineTo(sx + 5 * k, sy); ctx.moveTo(sx, sy - 5 * k); ctx.lineTo(sx, sy + 5 * k); ctx.stroke();
+  ctx.fillStyle = css("--tip"); ctx.beginPath(); ctx.arc(X(s.ex), Y(s.ey), Math.max(D.meta.tip_r * px, 3 * k), 0, 2 * Math.PI); ctx.fill();
+  ctx.strokeStyle = css("--panel"); ctx.lineWidth = 2 * k; ctx.stroke();
+  // scale bar + labels
+  ctx.fillStyle = css("--ink2"); ctx.strokeStyle = css("--ink2"); ctx.lineWidth = 2 * k;
+  const bx = 16 * k, by = Hh - 18 * k; ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx + 0.01 * px, by); ctx.stroke();
+  ctx.font = `${12 * k}px Inter, system-ui, sans-serif`; ctx.textAlign = "left"; ctx.fillText("10 mm", bx, by - 6 * k);
+  ctx.textAlign = "right"; ctx.fillStyle = css("--muted");
+  ctx.fillText(s.mode === "c3" ? "C3 mode" : (s.mode ? `${s.mode} mode` : ""), W - 14 * k, 22 * k);
+  // inline legend (top-left)
+  const L = [["--actual", "real pin (now)", null], ["--plan", "plan: pin at 0.9 s", null], ["--phys", "physics of plan inputs at 0.9 s", [6, 4]],
+             ["--actual", "real pin at 0.9 s", [2, 3]], ["--pusher", "plan: pusher path", null], ["--tip", "measured tip  (+ = set-point)", null]];
+  ctx.textAlign = "left"; ctx.font = `${11.5 * k}px Inter, system-ui, sans-serif`;
+  L.forEach(([c, t, dsh], i) => { const yy = (18 + i * 17) * k;
+    ctx.strokeStyle = css(c); ctx.lineWidth = 2 * k; ctx.setLineDash(dsh ? dsh.map(v => v * k) : []);
+    ctx.beginPath(); ctx.moveTo(14 * k, yy - 4 * k); ctx.lineTo(32 * k, yy - 4 * k); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = css("--ink2"); ctx.fillText(t, 38 * k, yy); });
+}
+function drawTimeline() {
+  const ctx = tl.getContext("2d"), W = tl.width, Hh = tl.height, k = window.devicePixelRatio || 1;
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = css("--panel"); ctx.fillRect(0, 0, W, Hh);
+  const m = { l: 46 * k, r: 12 * k, t: 10 * k, b: 26 * k };
+  const dur = D.meta.duration;
+  const ds = D.st.map(q => 1e3 * D.dist(q.x, q.y));
+  const all = ds.concat(D.plans.map(p => 1e3 * p.dPlan));
+  const lo = Math.max(0, Math.min(...all) - 3), hi = Math.max(...ds) + 3;
+  const X = (t) => m.l + (W - m.l - m.r) * t / dur, Y = (v) => m.t + (Hh - m.t - m.b) * (hi - v) / (hi - lo);
+  ctx.strokeStyle = css("--grid"); ctx.lineWidth = 1 * k; ctx.fillStyle = css("--muted");
+  ctx.font = `${11 * k}px Inter, system-ui, sans-serif`;
+  const step = (hi - lo) > 60 ? 20 : (hi - lo) > 25 ? 10 : 5;
+  ctx.textAlign = "right";
+  for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) { ctx.beginPath(); ctx.moveTo(m.l, Y(v)); ctx.lineTo(W - m.r, Y(v)); ctx.stroke(); ctx.fillText(`${v}`, m.l - 6 * k, Y(v) + 4 * k); }
+  const ts = dur > 60 ? 20 : dur > 20 ? 5 : 2; ctx.textAlign = "center";
+  for (let t = 0; t <= dur; t += ts) ctx.fillText(`${t} s`, X(t), Hh - 8 * k);
+  ctx.save(); ctx.translate(12 * k, (m.t + Hh - m.b) / 2); ctx.rotate(-Math.PI / 2); ctx.textAlign = "center"; ctx.fillText("to goal [mm]", 0, 0); ctx.restore();
+  // repositioning shading
+  ctx.fillStyle = css("--muted"); ctx.globalAlpha = 0.12;
+  let r0 = null;
+  D.st.forEach((q, i) => { const isR = q.mode && q.mode !== "c3"; if (isR && r0 === null) r0 = q.t;
+    if ((!isR || i === D.st.length - 1) && r0 !== null) { ctx.fillRect(X(r0), m.t, X(q.t) - X(r0), Hh - m.t - m.b); r0 = null; } });
+  ctx.globalAlpha = 1;
+  // plan predictions: segment from (t, now) to (t + H, planned)
+  const seg = (p, key, col, a) => { if (p[key] === null || p[key] === undefined) return;
+    ctx.strokeStyle = col; ctx.globalAlpha = a; ctx.lineWidth = 1.2 * k;
+    ctx.beginPath(); ctx.moveTo(X(p.t), Y(1e3 * p.dNow)); ctx.lineTo(X(p.t + H), Y(1e3 * p[key])); ctx.stroke(); };
+  const n = D.plans.length, a = n > 400 ? 0.25 : 0.5;
+  D.plans.forEach(p => seg(p, "dPlan", css("--plan"), a));
+  D.plans.forEach(p => seg(p, "dPhys", css("--phys"), a));
+  ctx.globalAlpha = 1;
+  // real pin
+  ctx.strokeStyle = css("--actual"); ctx.lineWidth = 2 * k; ctx.beginPath();
+  D.st.forEach((q, i) => i ? ctx.lineTo(X(q.t), Y(ds[i])) : ctx.moveTo(X(q.t), Y(ds[i]))); ctx.stroke();
+  // cursor
+  ctx.strokeStyle = css("--ink2"); ctx.lineWidth = 1 * k; ctx.setLineDash([3 * k, 3 * k]);
+  ctx.beginPath(); ctx.moveTo(X(T), m.t); ctx.lineTo(X(T), Hh - m.b); ctx.stroke(); ctx.setLineDash([]);
+  tl._map = { X0: m.l, X1: W - m.r, dur };
+}
+function readouts() {
+  const p = planAt(T);
+  const f = (v, d = 1) => (v === null || v === undefined || !isFinite(v)) ? "–" : `${v >= 0 ? "+" : ""}${v.toFixed(d)} mm`;
+  const s = stAt(D, T);
+  $("r-gap").textContent = s ? `${gap(D, s).toFixed(1)} mm` : "–";
+  $("r-f").textContent = s ? `${s.f.toFixed(2)} N` : "–";
+  const v = $("verdict");
+  if (!p) { ["r-plan", "r-phys", "r-act", "r-push"].forEach(id => $(id).textContent = "–"); v.className = "verdict idle"; v.textContent = s && s.mode !== "c3" ? "Repositioning: no C3 plan" : "No C3 plan"; return; }
+  $("r-plan").textContent = f(p.plan); $("r-phys").textContent = f(p.physv, 2); $("r-act").textContent = f(p.act, 2); $("r-push").textContent = f(p.push);
+  v.className = `verdict ${p.cls}`;
+  v.textContent = p.cls === "phantom" ? "Phantom: plan moves the pin, physics and reality do not"
+    : p.cls === "honest" ? "Pin moved ≥ 1 mm" : "Plan predicts ≤ 2 mm";
+}
+
+// ---------- interaction
+$("play").addEventListener("click", () => { playing = !playing; $("play").textContent = playing ? "Pause" : "Play";
+  $("play").setAttribute("aria-label", playing ? "Pause" : "Play"); lastFrame = null; if (playing) requestAnimationFrame(tick); });
+document.querySelectorAll(".spd").forEach(b => b.addEventListener("click", () => {
+  speed = +b.dataset.s; document.querySelectorAll(".spd").forEach(x => x.setAttribute("aria-pressed", String(x === b))); }));
+$("scrub").addEventListener("input", (e) => { if (!D) return; T = D.meta.duration * e.target.value / 1000; view = null; draw(); });
+tl.addEventListener("click", (e) => { if (!D || !tl._map) return; const r = tl.getBoundingClientRect(), k = window.devicePixelRatio || 1;
+  const x = (e.clientX - r.left) * k; T = Math.min(D.meta.duration, Math.max(0, (x - tl._map.X0) / (tl._map.X1 - tl._map.X0) * tl._map.dur)); view = null; draw(); });
+sel.addEventListener("change", () => { playing = false; $("play").textContent = "Play"; load(+sel.value).catch(showErr); });
+document.addEventListener("keydown", (e) => { if (e.target.tagName === "SELECT" || e.target.tagName === "INPUT") return;
+  if (e.code === "Space") { e.preventDefault(); $("play").click(); } });
+function tick(ts) {
+  if (!playing || !D) return;
+  if (lastFrame !== null) { T += speed * (ts - lastFrame) / 1000; if (T >= D.meta.duration) { T = D.meta.duration; playing = false; $("play").textContent = "Play"; } }
+  lastFrame = ts; draw(); if (playing) requestAnimationFrame(tick);
+}
+function showErr(err) { $("stats").textContent = err.message + " Reload the page to try again."; }
+window.addEventListener("resize", () => { resize(); draw(); });
+window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", draw);
+new MutationObserver(draw).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+load(0).catch(showErr);
+</script>
