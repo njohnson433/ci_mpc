@@ -62,6 +62,8 @@ stiffness to the robot's K. Check it in push_env first.
    at push height in x / y, a repositioning-like move. Check: tip vs set-point (expect < 0.5 mm, impedance had 2.3 mm + 1 mm),
    no `discontinuity` / `communication_constraints_violation` reflexes, no ringing. Then gentle single-pin pushes.
 2. **Pin-tracker drift test (no pushing)**: park one pin, move the tool at push height 30-60 mm past it at 20-50 mm/s in 4
-   directions, log /perception/tracks. A still pin must not move. src-f1 11-24: before contact the track moves at 22-29 % of
-   the tip speed and the first "pin motion" comes ~20 mm before contact. Candidate: wrist Gemini 'system time' image stamps
-   (receive time) -> FK at the wrong time; slope of apparent offset vs camera velocity = the stamp error.
+   directions, log /perception/tracks. A still pin must not move. src-f1 11-24 (offline, untouched push prefixes, n 124):
+   the track shifts ALONG the arm motion with a time offset Delta = +14 ms [8, 19] (per run +16..+30 ms in 5/7) =
+   0.4 mm at 30 mm/s, 1.5-3 mm at push-onset speeds (50-100 mm/s). (An earlier "pin moves ~20 mm before contact" was an
+   onset-detector artefact, retracted.) Cause: wrist Gemini 'system time' image stamps (receive time) -> FK at the wrong
+   time. The sweep with camera linear + angular velocity gives Delta; fix = device timestamps or q_at(stamp - Delta).
