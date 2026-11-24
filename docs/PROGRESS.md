@@ -8858,3 +8858,16 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   - The env is pessimistic for C3+ (calibration fail), so compare the two executors with each other, not with the robot.
   - The line executor passes the closed-loop check: no stalls (timeouts 34 → 3 %) and almost no landings (6 → 1 %).
   - Next: fake-robot check of the runner path (`scripts/real/line_fake_check.py`), which waits for the robot to be idle 5 min.
+- 10:55 — **Line executor final checks:**
+  - fake robot 8/8 reached, 0 aborts, tip ≥ 7.9 mm, t 3–17 s. v1 was 5/8 (near-goal re-approach dither, yaw-gated goal) → fixdir + position-only. v2 was 7/8 (parked beside the goal) → re-approach when past it.
+  - line_check v2: line 80 % / landing 0 % / timeouts 2 % / t 3 s vs C3+ 41 % / 6 % / 34 % / 14 s.
+  - → robot command given to the user: `--executor line`, same planner.
+- 10:37 — **Planner A/B, base vs DECLUTTER_COMMIT** (plan_outcome_sim, 48 robot scans × 2 seeds, robot push outcomes):
+
+  | | all graspable | graspable pins | replans per run |
+  |---|---|---|---|
+  | base | 59 % | 674/804 | 4.5 |
+  | commit | **67 %** | 726/804 | 4.0 |
+
+  - Paired: +0.54 graspable pins per run [0.23, 0.90]; replans −0.54 [−1.09, 0.00]; pushes −0.22 (n.s.).
+  - Commit wins. Candidate for the robot after the line run (one lever per run). REALISTIC A/B running.
