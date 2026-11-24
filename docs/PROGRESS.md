@@ -5,6 +5,50 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-24 ~20:30 honest calibration pass 3 FAILED -> honest CMA started as an exploratory proposal generator (Isaac-gated) (src-f1)
+- Pass 3 (~/ci_mpc_runs/rl/honest_replay_calib_pass3.json; plant tip-pin friction mu_ee_plant 0.2 / 0.42 / 0.7 x robot / ideal
+  tip, measured timing, e 1): static near pin 0.34-0.43 env vs 0.16 robot in ALL configs; friction raises robot-tip success
+  0.42 -> 0.65 and ideal-tip behind 0.26 -> 0.35 (robot 0.39) but not the static share; held-out (4 pushes) fails. Per push the
+  env pin pushed at its end slides / turns sideways off the tip and the tip passes, the robot pin translates -> env contact
+  dynamics, not friction / tracking. => push_env does NOT reproduce the robot's placement statistics.
+- Not adopting anything from push_env without Isaac. CMA as proposal generator: cma_policy --stack honest
+  (~/ci_mpc_runs/rl/pol2_honest, 30 gens x 12, 16 scenes, 12 workers, ~10-15 min / gen): 19 weights (policy_c / policy_r
+  switching + policy_s candidate selection), ideal tip, robot tracker, plan 0.07 s / latency 0.045 s, plant tip-pin friction
+  randomised U(0.2, 0.7) per episode (uncalibrated). Next: Isaac A/B of final mean / best gen vs PDGls (hab1 0-10, 2 passes),
+  asked ci-mpc-45 for slots; restart with repos_eval_contact fixed on if rc1 shows a gain.
+- Open env question for later: why the env pin turns off the tip in end-on pushes (pin support model: shank support=False
+  pivots on the head; tracker yaw noise near the tip; LCS quasi-dynamic plant) - a single-push replay of 1809/4 is the test case.
+
+### 2026-11-24 ~20:10 honest calibration pass 2 (measured timing) still fails; pin TRACK moves before contact (src-f1)
+- Pass 2 (each run's measured period 0.07 s + median solve 40-47 ms): repos per push now in band (env 1.7-2.3 vs robot 2.6),
+  but static near pin 0.35-0.39 vs 0.16, near-pin behind 0.25 vs 0.39, landings behind 0.6-0.9 vs 0.51 fail; the robot tip
+  model drops env success to 0.42-0.46 (robot 0.77; ideal tip 0.85). Per-push (1809/4): pushed at its end, the env pin slides
+  sideways off the tip (6 mm along in 0.8 s), the robot pin translates with it (34 mm). Plant tip-pin friction 0.2 -> 0.7 does
+  not change that episode much; pass 3 grids mu_ee_plant 0.2 / 0.42 / 0.7 x tip off / on (push_env rand key, default 0.2).
+- Robot static share is not a tracker-noise artefact (median-filtered track: 0.16 -> 0.18).
+- PERCEPTION (corrected the same evening): the wrist-camera pin track is shifted ALONG the arm motion by v x Delta with
+  Delta = +14 ms [95 % +8, +19] (untouched prefixes of all pushes, reference = pin at push start, n 124; per run +16..+30 ms in
+  5/7). Small at the median 30 mm/s (0.4 mm), 1.5-3 mm in the 50-100 mm/s push-onset acceleration (1809/4: 2.4 mm at
+  ~100 mm/s). A first claim 'the track moves ~20 mm before contact' (onset at +39 mm along the axis) was an artefact of my
+  onset detector (4 mm threshold extrapolated back), retracted. While pushing, the perceived pose is right: tip at +20.8 mm
+  (p10-p90 17-24) vs the head-end geometry 19.1. Likely cause (ci-mpc-45): Gemini 'system time' stamps (host receive, not
+  exposure) with FK at the stamp. Fix: device timestamps or q_at(stamp - Delta); parked-pin sweep in the next robot session.
+
+### 2026-11-24 ~19:35 honest replay calibration pass 1 FAILED (wrong replay timing); CMA honest stack + learned candidate selection prepared (src-f1)
+- User direction (via ci-mpc-45): position control is the robot plan -> RL / sims assume the tip tracks its set-point.
+  So the impedance tip model is used only to explain robot data inside the calibration; the CMA runs with an ideal tip.
+- honest_replay_calib pass 1 (push_env default timing: plan 0.2 s, latency 0.17 s): all 4 configs fail; env/robot repos per
+  push 0.6 / 2.6, static 0.38 / 0.16, landings behind 1.00 / 0.51; the tip model barely changes it (static 0.34). Held-out
+  (best cfg) fails too. Mechanism: the progress rule waits 64 plans = 12.8 s in the env vs 4.5 s on the robot (runner
+  --period 0.07 s; honest solve median 40-47 ms, measured from log.jsonl). Pass 2 replays each run with its measured period
+  + latency ($JOB/tmp/hcalib.out; pass 1 kept in hcalib_pass1_defaulttiming.out).
+- controller.py: opt-in cp.policy_s (learned candidate SELECTION: cost x exp(-w . [side cos, gap / 10 mm, travel / 10 cm]);
+  () = off, zeros = identical). cma_policy.py --stack honest: honest planner + robot hand settings (1757 / 1809 / 1905),
+  ffa off, ideal tip (f_s 0.6 N, no offset), robot tracker model, tool spread 0.73 mm, plan 0.07 s / latency 0.045 s,
+  19 weights (policy_c 10 + policy_r 6 + policy_s 3), --set for fixed extras (repos_eval_contact once rc1 decides),
+  --recal-honest for e; train = all logged push starts + 1757 + 1809, held 1749 + 1754 + 1905. Checked: hand rules vs
+  policy at init identical on 2 pushes. CMA starts only after the calibration passes.
+
 ### 2026-11-24 ~19:55 robot tip model in push_env; approach fix committed (no regression, but the env does not reproduce the bug) (src-f1)
 - Tip fit ($JOB/tmp/tipfit.py, free-space windows, fit 1757 + 1809, held 1754 + 1840 + 1852): the set-point - tip lag is
   mostly a CONSTANT OFFSET: still set-point -> mean (sp - ee) +2.0..+2.7 mm in base x in every run (11-23 too), y -1.3..+2.0

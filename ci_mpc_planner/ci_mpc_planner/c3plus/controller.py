@@ -123,6 +123,11 @@ class ControllerParams:
     standoff_clear: float = 0.005     # tip surface -> every OTHER pin outline at the standoff (3 sigma tracker + tool)
     policy_c: tuple = ()
     policy_r: tuple = ()   # short repos moves: over at the current height, then vertically down
+    # learned candidate SELECTION (src-f1 2026-11-24, opt-in, CMA target): out of contact the honest C3+ costs are flat
+    # (robot: 74 % of repos landings front/side), so each candidate's cost is scaled by exp(-policy_s . F_s), F_s =
+    # [cos(pin -> candidate, goal -> pin) (+1 = behind), candidate gap to the pin / 10 mm, tip travel / 10 cm].
+    # () = off; all-zero weights = identical to off.
+    policy_s: tuple = ()
     c3_vertical_first: float = 0.0      # C3: tip higher than z_push + this (measured) -> descend vertically, xy held
     c3_z_measured: bool = False            # repos -> C3 height check on the MEASURED tip height (not the prediction)
     # candidate evaluation in a process pool (src-59, 2026-11-16): 0 = serial (default). Each candidate's LCS build +
@@ -731,6 +736,8 @@ class SamplingC3:
                 if (np.isfinite(costs[i]) and isinstance(plans[i], dict) and "X" in plans[i]
                         and self._pin_motion_path(xss[i], plans[i]) is None):
                     costs[i] += cp.finished_repos_cost
+        if len(cp.policy_s):
+            costs = costs * np.exp(-np.array([float(np.dot(cp.policy_s, self._sel_features(x, xg, pe))) for pe in cands]))
         # buffer: every non-current candidate (dairlib keeps them with the object pose they were scored at)
         for pe, c, tag in zip(cands[1:], costs[1:], tags[1:]):
             if np.isfinite(c) and tag != "target":
@@ -866,6 +873,16 @@ class SamplingC3:
             return float(d @ n / (nn * nd)) if nn > 1e-9 and nd > 1e-5 else 0.0
         except Exception:
             return 0.0
+
+    def _sel_features(self, x, xg, pe):
+        """features of a candidate tip position pe for the learned selection (policy_s)."""
+        po, pg = np.asarray(x[IPO][:2], float), np.asarray(xg[IPO][:2], float)
+        a_, b_ = np.asarray(pe[:2], float) - po, po - pg
+        cs = float(a_ @ b_ / (np.linalg.norm(a_) * np.linalg.norm(b_) + 1e-9))
+        phi, _, _ = self.geom.nearest_to_sphere(np.asarray(pe, float), quat_to_mat(x[IQ] / np.linalg.norm(x[IQ])), x[IPO])
+        gap = float(phi - self.pp.ee_radius)
+        travel = float(np.linalg.norm(np.asarray(pe[:2], float) - np.asarray(x[IPE][:2], float)))
+        return np.array([cs, gap / 0.01, travel / 0.1])
 
     def _gap10(self, x):
         dist, _, _ = self.geom.nearest_to_sphere(x[IPE], quat_to_mat(x[IQ] / np.linalg.norm(x[IQ])), x[IPO])

@@ -166,7 +166,10 @@ def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, d
     if plant == "lcs":
         from ci_mpc_planner.c3plus.lcs import LCSFactory, yaw_of
         from ci_mpc_planner.c3plus.c3plus import solve_lcp
-        ppp = PlannerParams(m_obj=r["m_pin"], inertia=None, mu_ee=0.2, mu_ground=r["mu_g"], ee_radius=r_tool, dt=contact_dt)
+        # plant tip-pin friction: rand "mu_ee_plant" (2026-11-24 honest calibration: robot pins pushed at their end
+        # translated with the tip, the env pin at 0.2 slid sideways off it); default 0.2 = as before
+        ppp = PlannerParams(m_obj=r["m_pin"], inertia=None, mu_ee=float(r.get("mu_ee_plant", 0.2)), mu_ground=r["mu_g"],
+                            ee_radius=r_tool, dt=contact_dt)
         ppp.n_obstacle = 0
         ppp.quasi_dynamic, ppp.qd_k_ee, ppp.qd_eps = True, 1000.0, 1.0
         pgeom = ObjectGeometry(make_object("pin", r["m_pin"]), ppp.n_ground)

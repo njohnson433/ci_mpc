@@ -16,7 +16,7 @@ Metrics, computed by ONE function on robot traj.npz and env recordings alike (ti
 ACCEPTANCE (pooled over pushes, FIXED BEFORE RUNNING, 2026-11-24 ~19:30):
   |succ| <= 15 pts, |nb| <= 10 pts, repos ratio 0.6..1.6, |land| <= 10 pts   (as robot_replay_calib)
   |static| <= 10 pts, |behind| <= 10 pts, |land_behind| <= 15 pts
-Fit on pinpush_1757 + pinpush_1809, held out pinpush_1754 + pinpush_1905. Grid: robot tip off/on x restitution e 0 / 1.
+Fit on pinpush_1757 + pinpush_1809, held out pinpush_1754 + pinpush_1905. Grid (pass 3): robot tip off/on x plant tip-pin friction mu_ee_plant 0.2 / 0.42 / 0.7, e 1 (passes 1-2: e 0 / 1). Timing = each run's measured plan period + median solve latency.
 No CMA on the honest stack unless the best fit config also passes held-out.
 
     honest_replay_calib.py [--workers 12] [--seeds 2]
@@ -112,6 +112,13 @@ def load(runs):
     for p in P:
         a = json.load(open(os.path.join(RC.RUNS, p["src"], "summary.json"))).get("args") or {}
         p["planner"] = planner_of(a, p["admm"])
+        # MEASURED timing of that run (runner --period, median solve latency from log.jsonl). First pass used push_env's
+        # defaults (plan 0.2 s, latency 0.17 s): progress window 64 x 0.2 = 12.8 s vs the robot's 64 x 0.07 = 4.5 s ->
+        # env repos 0.6 vs robot 2.6 per push, static 0.38 vs 0.16
+        L = [json.loads(l) for l in open(os.path.join(RC.RUNS, p["src"], "log.jsonl")) if l.strip()]
+        sv = [x["solve"] for x in L if x.get("solve")]
+        p["plan_period"] = float(a.get("period") or 0.07)
+        p["plan_lat"] = float(np.median(sv)) if sv else 0.045
         p["robot"].update(robot_shape(p["src"]))
     return P
 
@@ -126,13 +133,14 @@ def replay(pushes, cfg, seeds, workers):
         for sd in range(seeds):
             rng = np.random.default_rng(1000 * pi + sd)
             ang = rng.uniform(0, 2 * math.pi)
-            rand = dict(E.DEFAULT_RAND, f_s=1.4, restitution=cfg["e"], plan_lat=0.17,
+            rand = dict(E.DEFAULT_RAND, f_s=1.4, restitution=cfg["e"], plan_lat=P["plan_lat"],
                         tool_off=(0.00073 * math.cos(ang), 0.00073 * math.sin(ang)), **trk)
             if cfg["tip"]:
                 rand.update(ROBOT_TIP)
+            rand["mu_ee_plant"] = cfg.get("mu", 0.2)
             jobs.append(dict(scene=P["scene"], theta=dict(P["theta"]), rand=rand, seed=sd,
                              t_lim=min(max(P["robot"]["t"], 20.0), 120.0), start_tip=P["start_tip"], landing=True,
-                             planner=dict(P["planner"]), record=True))
+                             planner=dict(P["planner"]), record=True, plan_period=P["plan_period"]))
             meta.append(pi)
     res = E.run_batch(jobs, workers)
     per = collections.defaultdict(list)
@@ -166,6 +174,16 @@ def score(pushes, per):
     return env, rob, checks, float(loss), len(ix)
 
 
+def per_push(pushes, per):
+    """per-push env (seed mean) vs robot, for diagnosing where a pooled mismatch comes from."""
+    rows = []
+    for i, P in enumerate(pushes):
+        if per.get(i):
+            rows.append(dict(src=P["src"], robot={k: P["robot"].get(k) for k in KEYS + ("t",)},
+                             env={k: _mean([e.get(k) for e in per[i]]) for k in KEYS}))
+    return rows
+
+
 def fmt(env, rob, checks):
     return " | ".join(f"{k} {env[k]:.2f}/{rob[k]:.2f}{'' if checks.get(k, True) else '!'}" for k in KEYS)
 
@@ -175,13 +193,25 @@ def main():
     ap.add_argument("--workers", type=int, default=12)
     ap.add_argument("--seeds", type=int, default=2)
     ap.add_argument("--out", default=os.path.expanduser("~/ci_mpc_runs/rl/honest_replay_calib.json"))
+    ap.add_argument("--only", default="", help="diagnose ONE config 'tip,e' (e.g. 0,1.0): per-push table, no held-out")
     a = ap.parse_args()
+    if a.only:
+        tp, e = a.only.split(",")
+        fit = load(FIT_RUNS)
+        mu = float(os.environ.get("MU", "0.2"))
+        per = replay(fit, dict(tip=bool(int(tp)), e=float(e), mu=mu), a.seeds, a.workers)
+        for r in per_push(fit, per):
+            print(f"  {r['src']:22s} t {r['robot']['t']:5.1f} | " + " | ".join(
+                f"{k} {r['env'][k]:.2f}/{r['robot'][k] if r['robot'][k] is not None else float('nan'):.2f}"
+                for k in ("succ", "repos", "static", "behind", "land_behind")), flush=True)
+        return
     fit, held = load(FIT_RUNS), load(HELD_RUNS)
     print(f"honest_replay_calib: {len(fit)} fit pushes ({', '.join(FIT_RUNS)}), {len(held)} held-out ({', '.join(HELD_RUNS)})", flush=True)
     print("  planners:", sorted({json.dumps(p['planner'], sort_keys=True) for p in fit + held}), flush=True)
     print("  env/robot per metric ('!' = outside the acceptance band):", flush=True)
     results = []
-    for cfg in [dict(tip=tp, e=e) for tp in (False, True) for e in (0.0, 1.0)]:
+    # pass 3: e hardly mattered in passes 1-2 (fixed at 1.0, the robot fit); the plant tip-pin friction is gridded instead
+    for cfg in [dict(tip=tp, e=1.0, mu=mu) for tp in (False, True) for mu in (0.2, 0.42, 0.7)]:
         t0 = time.time()
         env, rob, ch, loss, n = score(fit, replay(fit, cfg, a.seeds, a.workers))
         ok = all(ch.values())
