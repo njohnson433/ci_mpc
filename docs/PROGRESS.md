@@ -18,8 +18,15 @@ Read this before starting work (and before re-investigating something "new").
   When behind: push 2 of 1757 +59 mm in 1.3 s.
 - High-level plan issues (1809): pin 6 got a 7 cm target while touching a neighbour (push 2: neighbour guard at 0.8 s, start
   gap 0.0) and was re-picked (push 5, 105 s, neighbour stop again): no memory (DECLUTTER_AVOID opt-in), no execution-risk model.
-- Next: src-f1's designed approach (robot derivation: standoff 4.39 mm, gap 1.46 mm, 6.6 mm/s) on top of the honest stack;
-  fake-robot check running (honest_fake_check.py --configs honest_app).
+- Designed approach (src-f1, robot derivation: standoff 4.39 mm, gap 1.46 mm, 6.6 mm/s) on the honest stack, fake robot
+  (honest_fake_check.py --configs honest_app, ~/ci_mpc_runs/honest_app_fake): 6/8 reached, 0 aborts, tip min 7.9 mm, approaches
+  end with 'contact'; times 0.9 / 49.8 / 2.6 / 78.5 s (yaw 0) vs 1.1 / 25.5 / 1.5 / 14.1 without; yaw-60 +x / +y time out in both.
+  First approach comes from behind and pushes (0 deg +y: +33 mm in 6 s); the later approach -> contact -> progress cycles are
+  near-goal fine positioning (5 mm goal). Declutter pushes stop at graspable -> one robot clutter run with it.
+- Pin detection miss (1809 scan 1): a 9th pin end-to-end with pin 7 at (0.344, 0.066), visible in the ZED image, outside the ZED
+  cluster bbox (x >= 0.370) -> not in the wrist views' fits; the wrist coverage check reported 7/8 views with >= 0.5 pin of
+  unexplained pixels (max 1.09) but the scan was accepted. Fix proposals: coverage warning -> rescan with a widened box; widen
+  the ZED cluster box by ~1 pin length.
 
 ### 2026-11-24 ~17:25 ZED + wrist re-calibration for the robot session: ZED moved 13 cm / 4.4 deg, wrist cameras had shifted ~0.7 deg
 - zedcal (checker) zedcal_1647 / 1652: the ZED had turned 4.4 deg / moved (133, 19, -3) mm vs zedcal_1549 (a table point at
