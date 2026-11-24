@@ -105,6 +105,10 @@ class ControllerParams:
     # time in mode/10 s, pin speed/(10 mm/s)]; repos -> C3 if policy_r . F_r > 0 (height check stays HARD),
     # F_r = [1, repos->C3 rule, push-cone cos, margin (best-curr)/best, gap/10 mm, time in mode/10 s].
     # Init = the rules: policy_c (-1, 2, 2, 2, 0..), policy_r (-1, 2, 0..).
+    # PLANNED-LINE TRACKING (src-f1 2026-11-24, user: the pin does not follow the planned path; pinpush_0853 drifted up
+    # to 19 mm sideways on 30 mm pushes, out of the corridor pin_plan checked): the goal is projected onto the line
+    # pin start -> target and the cross-track pin error gets line_track x the pin position weight. 0 = off.
+    line_track: float = 0.0
     policy_c: tuple = ()
     policy_r: tuple = ()   # short repos moves: over at the current height, then vertically down
     c3_vertical_first: float = 0.0      # C3: tip higher than z_push + this (measured) -> descend vertically, xy held
@@ -304,6 +308,7 @@ class SamplingC3:
         self.goal_xy = None if goal_xy is None else np.asarray(goal_xy, float)
         self.goal_yaw = goal_yaw
         self.mode = "repos" if self.cp.start_repos else "c3"
+        self.line_p0 = None               # pin position at the first step of this goal (line tracking)
         self.n_infeasible = 0
         self.t_mode0, self.obj_hist = None, deque(maxlen=64)
         self.n_target_bad = 0
@@ -342,6 +347,13 @@ class SamplingC3:
         self.last_axis = axis
         angle = min(angle, cp.lookahead_angle)
         q_des = quat_mul(np.r_[np.cos(angle / 2), np.sin(angle / 2) * axis], q_cur)
+        if cp.line_track > 0 and getattr(self, "line_p0", None) is not None:
+            u = self.goal_xy - self.line_p0
+            L = float(np.linalg.norm(u))
+            if L > 1e-6:                  # lookahead goal on the PLANNED line (not re-aimed from the drifted pin)
+                u /= L
+                s_ = float(np.clip(u @ (p_la[:2] - self.line_p0), 0.0, L))
+                p_la = np.r_[self.line_p0 + s_ * u, p_la[2]]
         xg = np.zeros(len(x))
         xg[IPE] = p_la + np.r_[0, 0, cp.ee_goal_z_offset]
         xg[IQ] = q_des
@@ -376,6 +388,13 @@ class SamplingC3:
                 o = 19 + 13 * (b - 1)
                 Qx[o:o + 13, o:o + 13] = cp.w_extra * np.diag(cp.q_extra)
             Q = Qx
+        if cp.line_track > 0 and getattr(self, "line_p0", None) is not None:
+            u = self.goal_xy - self.line_p0
+            L = float(np.linalg.norm(u))
+            if L > 1e-6:
+                nv = np.array([-u[1], u[0]]) / L          # cross-track direction
+                Q = Q.copy()
+                Q[7:9, 7:9] += cp.line_track * float(Q[7, 7]) * np.outer(nv, nv)
         R = (cp.w_R if self.crossed else cp.w_R_pos) * np.diag(cp.r)
         w = (cp.w_G if self.crossed else cp.w_G_pos) * cp.g_scale
         self.c3.o.g_lam, self.c3.o.g_eta = cp.g_ratio * w, w
@@ -636,6 +655,8 @@ class SamplingC3:
 
     def step(self, x, t):
         cp = self.cp
+        if getattr(self, "line_p0", None) is None and self.goal_xy is not None:
+            self.line_p0 = np.asarray(x[IPO][:2], float).copy()
         z_meas = float(x[IPE][2])     # MEASURED tip height: the repos -> C3 height check must not use the prediction
         self._z_meas = z_meas
         x = self.predict_x0(x, t)      # (pinpush_1658 push 9: predicted ~11 mm while the tip was at 19 mm -> C3 started high,

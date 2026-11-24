@@ -117,6 +117,20 @@ Read this before starting work (and before re-investigating something "new").
   stack has none, no phantom neighbour, 2-3x faster solve. Criterion 4 needs controller.py (src-f1), push_env multi
   (src-40132), Isaac + robot time: not started. ls_v_nom default left 0.03 (0.1 only measured on this dev set).
 
+### 2026-11-24 ~09:35 planned-line tracking in C3+ (cp.line_track): no real effect -> stays off (src-f1)
+- User: pins do not follow the planned path (pinpush_0853: pushes reach a median ~50 % of the planned distance, up to
+  19 mm sideways). controller.py cp.line_track (default 0): goal projected onto the line pin start -> target, cross-track
+  pin error weighted line_track x the pin position weight.
+- scripts/rl/line_track_check.py (logged lean pushes 0853 + 1549, 18 pushes x 3 seeds, robot-recalibrated plant):
+  w 0: sideways end median 5.2 mm (p90 17.6), success 48 %, nb stops 26 %, t 9.2 s | w 1: 4.9 (20.9), 41 %, 17 %, 15.1 s
+  | w 3: 5.3 (18.4), 44 %, 30 %, 12.0 s | w 10: 4.2 (12.7), 39 %, 28 %, 14.7 s. Drift barely changes (only the p90 at
+  w 10), success -9 points, slower. (First attempt invalid: start 30 mm above the logged push-height start -> 59 %
+  false 'landings'.)
+- Mechanism: C3+'s cost reshapes its PLAN, but the plans move the pin by phantom forces and the executed tip path is
+  what the plan says, not a pin-steering push -> the cost has little lever on where the pin goes. Steering the pin along
+  a line needs a designed push through the contact (the line executor PDGc8L does this; Isaac 50 / 52 reached).
+  Not for the robot.
+
 ### 2026-11-24 ~08:45 night chain results: replay calibration fails (env pessimistic); RL decision rule +15 points on held-out in the env (src-f1)
 - Isaac night2 (src-40132, 33/33): PDGffa 8/11 scenes, 56/67 pushes reached (= qd2); PDGexec (3 guards) 6/11, 13/68;
   PDGffaMulti 5/11, 8/69 -> chain chose the LEAN stack.
