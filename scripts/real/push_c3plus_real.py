@@ -195,6 +195,9 @@ def parse_args():
                     "measured tip along the push [m] (K 2500 N/m: 2 mm = 5 N, below the force abort); <= 0: no cap (Isaac)")
     ap.add_argument("--line-clear", type=float, default=0.002, help="--executor line: the standoff point's tool disc keeps "
                     "this from every pin footprint (tries 3.5 / 4.5 / 2.5 / 5.5 cm behind) [m]; 0 = always 3.5 cm (Isaac)")
+    ap.add_argument("--line-fixdir", choices=["on", "off"], default="on", help="--executor line: keep the push line it "
+                    "descended on (re-approach recomputes it) and stop pushing once the pin is past the goal along it; off = "
+                    "live pin -> goal direction (Isaac PDGc8L; fake check: 20-40 re-approaches near the goal)")
     ap.add_argument("--flat-push", choices=["auto", "on", "off"], default="auto", help="hold the tip at z_push while C3+ "
                     "is in contact mode (planar pushing; lift / descend only in C3+'s reposition path, which lands at "
                     "sample points that clear every pin outline): auto = on for --object pin")
@@ -364,6 +367,10 @@ def main():
         print("push_c3plus_real: --executor line pushes through its set-point (lead cap --line-lead): ForceAdapt / "
               "ff-force turned OFF", flush=True)
         a.ff_adapt, a.ff_force = "off", "off"
+    if a.executor == "line" and not any(v.startswith("cp.position_only") for v in a.set):
+        # the line pusher steers position only (no yaw control); declutter pushes stop on graspable / loosen tol anyway.
+        # Fake check: 3 of 8 single goals timed out within 5-7 mm with the pin turned 35-60 deg by the transverse push
+        a.set = list(a.set) + ["cp.position_only=True"]
     if a.sp_guards == "off":
         a.z_first = 0.0                  # height-first edit off for pins (C3+'s reposition path orders up / over / down)
     if a.hand_yaw == "auto":
@@ -1365,7 +1372,7 @@ def main():
                    route=False, route_mode="pose", multi=int(a.multi), table_z=table_z, obs_r_min=0.004,
                    executor=a.executor, line_v=a.line_v, line_k=a.line_k, line_lat=a.line_lat, period=a.period,
                    line_lead=(a.line_lead if a.line_lead > 0 else None), line_clear=a.line_clear,
-                   line_others=[list(o_) for o_ in zinfo.get("others", [])])
+                   line_others=[list(o_) for o_ in zinfo.get("others", [])], line_fixdir=a.line_fixdir == "on")
         # the other pins (static, from the scan / ZED) as planner obstacles: sampler rejects touch-downs on them, the LCS
         # sees them as fixed discs
         if other_polys and not any(v.startswith("cp.obstacle_clearance") for v in a.set):

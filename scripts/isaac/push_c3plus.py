@@ -100,7 +100,7 @@ def w_init(cfg):
                           # [m] and landing check of the standoff point vs all pin footprints (clearance [m], others)
                           lead=cfg.get("line_lead"), clear=float(cfg.get("line_clear", 0.0)),
                           others=[np.asarray(o, float) for o in cfg.get("line_others", [])],
-                          tool_r=float(cfg.get("ee_radius", 0.0031)))
+                          tool_r=float(cfg.get("ee_radius", 0.0031)), fixdir=bool(cfg.get("line_fixdir", False)))
     if _C["route_on"]:
         from ci_mpc_planner.c3plus.router import Router
         cpd = ControllerParams(**cfg["over"]["cp"])
@@ -411,6 +411,11 @@ def _line_step(x, t, ep, ea):
     c_ = np.asarray(x[IPO][:2], float)
     g_ = _C["final"][0] - c_
     g_ = g_ / max(np.linalg.norm(g_), 1e-9)
+    if L.get("fixdir") and L.get("g_fix") is not None and L["mode"] in ("down", "push"):
+        # robot port (fake check 2026-11-24): within a few mm of the goal the live pin -> goal direction swings with
+        # every mm of miss / tracker noise and the pusher re-approached 20-40 times until the timeout; a classical
+        # straight push keeps the line it descended on (re-approach recomputes it)
+        g_ = L["g_fix"]
     n_ = np.r_[-g_[1], g_[0]]
     rel = pe[:2] - c_
     e_, a_ = float(n_ @ rel), float(g_ @ rel)
@@ -428,12 +433,15 @@ def _line_step(x, t, ep, ea):
         v_ = np.r_[min(0.08, np.linalg.norm(dv) / dt_) * dv / max(np.linalg.norm(dv), 1e-9), 0.0]
         if np.linalg.norm(dv) < 0.001 and np.linalg.norm(pe[:2] - L["bk"]) < 0.003:
             L["mode"] = "down"
+            L["g_fix"] = g_.copy()
     if L["mode"] == "down":
         v_ = np.r_[0.0, 0.0, -0.05]
         if L["sp"][2] <= zp + 1e-4 and pe[2] <= zp + 0.004:
             L["mode"] = "push"
     if L["mode"] == "push":
         v_ = np.r_[L["v"] * g_ - L["k"] * e_ * n_, 0.0]
+        if L.get("fixdir") and float((_C["final"][0] - c_) @ g_) <= 0.0:
+            v_ = np.r_[-L["k"] * e_ * n_, 0.0]          # the pin is at / past the goal along the line: no further push
         if L.get("lead") is not None and float(g_ @ (L["sp"][:2] - pe[:2])) >= L["lead"]:
             # robot: the integrated set-point runs ahead of a stalled tip and the impedance force grows with the lead
             # (K 2500 N/m: 2 mm = 5 N); hold the along-line part, keep steering
