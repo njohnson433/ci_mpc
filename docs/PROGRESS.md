@@ -5,6 +5,20 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-24 ~18:50 robot pinpush_1840: honest + designed approach WORSE (user stopped): approach hands over ~2 mm short of contact
+- pushes: 6.6 s (clean) / 104 s (20 approach -> contact -> progress cycles) / 79.5 s / 3.7 s / 80 s (stopped, 10-11 cycles).
+- push 2, 20 C3 phases after 'contact': tip BEHIND the pin in 19/20 (cos +0.97) but tracked gap +2.2 mm median: 'contact'
+  is declared at tracked gap < approach_gap 1.46 mm, the real tip stops ~2 mm short; the honest C3 out of contact plans
+  0.0 mm (no gradient across the gap) -> progress repos after 4.4 s -> approach again. The one phase starting in contact (gap
+  -3 mm) pushed +27.8 mm. Not the switching heuristics: two blind spots (approach stops on an estimated gap, C3 cannot see
+  across a real gap) handing the problem back and forth.
+- Fixes: approach endpoint ~2 mm inside the tracked face (approach_gap < 0) or handover on measured contact (sent to src-f1);
+  C3 contact seed (lam_ee active in the initial delta when behind and within a few mm) - planner change, push_env / Isaac
+  first. Robot back to the honest stack without the approach (1757 / 1809 settings).
+- Start-up issues today: stale wrist camera drivers from a force-killed launch held the Geminis ('Color has already been
+  started' in ~/.ros/Log/camera_*/OrbbecSDK_*.log) -> USB replug fixed it; one communication_constraints_violation at the
+  first controller activation (18:38:16, load ~2.5), not repeated.
+
 ### 2026-11-24 ~18:30 FIRST ROBOT RUNS of the honest stack (pinpush_1754 / 1757 / 1809, clutter, ForceAdapt off): propulsion artefact gone; remaining stall = tip on the wrong side
 - Settings: docs/robot_honest_test.md (tool_1746, --table-tilt-max 1.5: the ZED table tilt is 1.03 deg vs the 1.0 default).
   1754 stopped after push 1 on that tilt check (push 1: graspable 7.9 s); 1757: 8 pushes, 6 graspable / 2 neighbour stops, no
