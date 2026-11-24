@@ -30,6 +30,12 @@ def main():
     PS.TOOL = TOOL
     PS.CONFIGS["honest"] = list(PS.V6) + BASE + LS + ["--ff-adapt", "off"]
     PS.CONFIGS["robot"] = list(PS.V6) + BASE + ["--ff-adapt", "on"]
+    # honest + designed approach with the ROBOT derivation (src-f1 11-24, approach.py: tracker near 0.9 mm, tool 0.73 mm,
+    # period 0.17 s)
+    PS.CONFIGS["honest_app"] = PS.CONFIGS["honest"] + [
+        "--set", "cp.start_repos=True", "--set", "cp.approach_designed=True", "--set", "cp.repos_vertical_descent=True",
+        "--set", "cp.standoff_clear=0.00439", "--set", "cp.standoff_dist=0.00439", "--set", "cp.approach_gap=0.00146",
+        "--set", "cp.approach_speed=0.0066", "--set", "cp.approach_cone=0.0"]
     os.makedirs(a.out, exist_ok=True)
     res = []
     for c in a.configs:
@@ -48,11 +54,18 @@ def main():
                 except OSError:
                     pass
                 r["plan_ms_med"] = sorted(ms)[len(ms) // 2] if ms else None
+                try:     # approach phases (designed approach): how they ended
+                    L_ = [json.loads(l_) for l_ in open(os.path.join(d, "dash.jsonl"))]
+                    ph = [x["data"] for x in L_ if x["type"] == "plan"]
+                    r["n_approach"] = sum(1 for x in ph if "approach" in str(x.get("reason", "")) or x.get("phase") == "approach")
+                    r["reasons"] = sorted({str(x.get("reason")) for x in ph if x.get("reason")})
+                except OSError:
+                    pass
                 res.append(r)
                 with open(os.path.join(a.out, "jobs.jsonl"), "a") as f:
                     f.write(json.dumps(r) + "\n")
                 print(json.dumps({k: r.get(k) for k in ("key", "rc", "reached", "t", "err_mm", "true_err_mm", "moved_mm",
-                                                        "pusher_min_z_mm", "aborted", "plan_ms_med", "error")}), flush=True)
+                                                        "pusher_min_z_mm", "aborted", "plan_ms_med", "n_approach", "reasons", "error")}), flush=True)
     for c in a.configs:
         R = [r for r in res if r["config"] == c]
         ok = [r for r in R if r.get("reached")]
