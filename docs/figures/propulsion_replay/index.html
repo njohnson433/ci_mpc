@@ -59,16 +59,38 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12px; color: var(--ink2); }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
 .note { color: var(--muted); font-size: 12px; max-width: 90ch; }
+.explain { display: grid; gap: 8px; }
+.ex-row { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 10px; align-items: baseline; }
+.ex-row p, .ex-main { margin: 0; max-width: 90ch; }
+.chip { display: inline-block; text-align: center; font-size: 12px; font-weight: 600; color: var(--c); border: 2px solid var(--c);
+  border-radius: 4px; padding: 0 6px; }
+.ex-main { padding-top: 6px; border-top: 1px solid var(--line); }
+#stall { justify-self: start; border-color: var(--plan); color: var(--plan); font-weight: 600; }
+.toggles { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; color: var(--ink2); }
+.toggles label { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
 .hidden-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 </style>
 
 <div class="wrap">
   <header>
     <h1>Pin push replay: what C3+ planned vs what the pin did</h1>
-    <p class="lede">Robot logs, top view, base frame. At every solve the plan predicts where the pin will be 0.9 s later
-      (blue). The exact physics of the plan's own inputs (green) and the real pin 0.9 s later (dashed black) stay put.
-      The pusher path the plan sends to the arm (pink) does not reach into the pin.</p>
+    <p class="lede">Real robot logs, seen from above. Every 0.1–0.2 s, C3+ makes a plan for the next 0.9 s: where the
+      pusher tip should go and where that will put the pin. The robot then drives the tip along that plan.</p>
   </header>
+
+  <section class="card explain" aria-label="How to read this">
+    <div class="ex-row"><span class="chip" style="--c:var(--actual)">black</span><p><b>The real pin</b>, from the camera tracker. The orange dot is the real tool tip.</p></div>
+    <div class="ex-row"><span class="chip" style="--c:var(--pusher)">pink</span><p><b>The plan's tip path</b> for the next 0.9 s. This is what the robot actually executes.</p></div>
+    <div class="ex-row"><span class="chip" style="--c:var(--plan)">blue</span><p><b>Where the plan thinks the pin will be</b> after 0.9 s, if the robot follows the pink path.</p></div>
+    <div class="ex-row"><span class="chip" style="--c:var(--phys)">green</span><p><b>Check:</b> the same pink path simulated with correct table friction. Where the pin really should end up.</p></div>
+    <p class="ex-main"><b>The problem:</b> blue sits ahead of the pin, toward the goal, while green stays on the black pin.
+      The plan believes the pin slides forward on its own, even though the pink path hardly presses into it. This is the
+      <b>propulsion artefact</b>: the planner leaves out almost all of the table friction (it keeps about 1 % of it).
+      In the plan a 3 mN nudge moves the pin, but the real pin needs about 100 mN. So the robot follows a path that never
+      pushes hard enough. The pin stays put, the next plan says the same thing, and the push stalls.
+      On the timeline below, look for <b>flat black stretches with blue ticks pointing down</b>.</p>
+    <button type="button" id="stall">Jump to a typical stall</button>
+  </section>
 
   <div class="controls" role="group" aria-label="Replay controls">
     <label class="label" for="push">Push</label>
@@ -86,7 +108,12 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
   <div class="stats" id="stats"></div>
 
   <div class="main">
-    <div class="card">
+    <div class="card" style="display:grid;gap:8px">
+      <div class="toggles" role="group" aria-label="Layers">
+        <label><input type="checkbox" id="L-phys" checked> green check (physics)</label>
+        <label><input type="checkbox" id="L-future"> real pin 0.9 s later</label>
+        <label><input type="checkbox" id="L-knots"> plan's intermediate pin poses</label>
+      </div>
       <div class="scope"><canvas id="scope" aria-label="Top view of pin, tip and the current plan"></canvas></div>
     </div>
     <div class="card readout" aria-live="polite">
@@ -104,13 +131,14 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
   </div>
 
   <div class="card">
-    <div class="label" style="margin-bottom:6px">Pin distance to goal over the push. Each blue tick is one solve's prediction for 0.9 s later; black is the real pin. Click to jump.</div>
+    <div class="label" style="margin-bottom:6px">Pin distance to goal over the push. Black = real pin. Each blue tick = one plan's prediction for 0.9 s later. Blue shading = stall. Click to jump.</div>
     <div class="tl"><canvas id="tl" aria-label="Timeline of distance to goal"></canvas></div>
     <div class="legend" style="margin-top:8px">
       <span><span class="sw" style="background:var(--actual);width:16px"></span>real pin (tracked)</span>
       <span><span class="sw" style="background:var(--plan);width:16px"></span>plan: pin after 0.9 s</span>
       <span><span class="sw" style="background:var(--phys);width:16px"></span>physics of the plan's inputs: pin after 0.9 s</span>
       <span><span class="sw" style="background:var(--muted);width:16px;opacity:.5"></span>repositioning (no C3 plan)</span>
+      <span><span class="sw" style="background:var(--plan);width:16px;height:10px;opacity:.25"></span>stall: plan predicts progress, pin does not move</span>
     </div>
   </div>
 
@@ -146,8 +174,8 @@ async function load(i) {
   stats(); resize(); draw();
 }
 function firstC3(d) {   // open on the first phantom solve near the pin after the first 3 s (else the first solve)
-  const p = d.plans.find(q => q.t > 3 && q.gap < 6 && q.cls === "phantom" && q.phys) || d.plans[0];
-  return p ? p.t + 0.05 : 0;
+  if (d.runs.length) return stallT(d);
+  return d.plans.length ? d.plans[0].t + 0.02 : 0;
 }
 
 function prep(d) {
@@ -167,8 +195,17 @@ function prep(d) {
     p.dNow = d.dist(a0.x, a0.y); p.dPlan = d.dist(oN[0], oN[1]);
     p.dPhys = p.phys ? d.dist(p.phys[p.phys.length - 1][0], p.phys[p.phys.length - 1][1]) : null;
   });
+  // stall runs: consecutive phantom solves near the pin (gaps < 1 s bridged)
+  d.runs = []; let r = null;
+  d.plans.forEach(p => { const ph = p.cls === "phantom" && p.gap < 6;
+    if (ph) { if (r && p.t - r[1] < 1.0) r[1] = p.t + 0.15; else { if (r) d.runs.push(r); r = [p.t, p.t + 0.15]; } } });
+  if (r) d.runs.push(r);
   return d;
 }
+const stallT = (d) => { const r = d.runs.reduce((a, b) => (b[1] - b[0] > a[1] - a[0] ? b : a));
+  const c = d.plans.filter(q => q.t >= r[0] && q.t <= r[1] && q.phys && q.gap < 2 && q.act !== null && q.act < 0.3 && q.push < q.plan);
+  const best = c.length ? c.reduce((a, b) => (b.plan - b.act > a.plan - a.act ? b : a)) : d.plans.find(q => q.t >= 0.5 * (r[0] + r[1]));
+  return best ? best.t + 0.02 : r[0]; };
 function unit(x, y) { const n = Math.hypot(x, y) || 1; return [x / n, y / n]; }
 function stAt(d, t) {
   const s = d.st; if (t <= s[0].t) return s[0]; if (t >= s[s.length - 1].t) return t - s[s.length - 1].t < 0.2 ? s[s.length - 1] : null;
@@ -227,9 +264,9 @@ function drawScope() {
   const s = stAt(D, T) || D.st[D.st.length - 1];
   const target = [s.x, s.y];
   if (!view) view = target.slice(); else { view[0] += 0.15 * (target[0] - view[0]); view[1] += 0.15 * (target[1] - view[1]); }
-  const span = 0.07;                                           // 70 mm field
+  const span = 0.055;                                          // 55 mm field
   const px = Math.min(W, Hh) / span;
-  const X = (x) => W / 2 + (x - view[0]) * px, Y = (y) => Hh / 2 - (y - view[1]) * px;
+  const X = (x) => 0.38 * W + (x - view[0]) * px, Y = (y) => Hh / 2 - (y - view[1]) * px;
   // grid every 10 mm
   ctx.strokeStyle = css("--grid"); ctx.lineWidth = 1 * k;
   const g0x = Math.floor((view[0] - span) / 0.01) * 0.01, g0y = Math.floor((view[1] - span) / 0.01) * 0.01;
@@ -255,7 +292,7 @@ function drawScope() {
   ctx.fillStyle = css("--goal"); ctx.strokeStyle = css("--goal"); ctx.lineWidth = 2 * k;
   if (gin) { const gx = X(g[0]), gy = Y(g[1]); ctx.beginPath(); ctx.moveTo(gx - 6 * k, gy - 6 * k); ctx.lineTo(gx + 6 * k, gy + 6 * k); ctx.moveTo(gx + 6 * k, gy - 6 * k); ctx.lineTo(gx - 6 * k, gy + 6 * k); ctx.stroke(); }
   else {
-    const ax = W / 2 + u[0] * Math.min(W, Hh) * 0.43, ay = Hh / 2 - u[1] * Math.min(W, Hh) * 0.43;
+    const ax = 0.38 * W + u[0] * Math.min(W, Hh) * 0.33, ay = Hh / 2 - u[1] * Math.min(W, Hh) * 0.40;
     ctx.save(); ctx.translate(ax, ay); ctx.rotate(Math.atan2(-u[1], u[0]));
     ctx.beginPath(); ctx.moveTo(10 * k, 0); ctx.lineTo(-6 * k, -7 * k); ctx.lineTo(-6 * k, 7 * k); ctx.closePath(); ctx.fill(); ctx.restore();
     ctx.font = `${12 * k}px Inter, system-ui, sans-serif`; ctx.textAlign = "center";
@@ -263,45 +300,65 @@ function drawScope() {
   }
   // trails: real pin centre (whole push so far), tip (last 3 s)
   const past = D.st.filter(q => q.t <= T);
-  path(past.map(q => [q.x, q.y]), css("--actual"), 1.2, null, 0.35);
+  path(past.filter(q => q.t > T - 5).map(q => [q.x, q.y]), css("--actual"), 1.2, null, 0.35);
   path(past.filter(q => q.t > T - 3).map(q => [q.ex, q.ey]), css("--tip"), 1.5, null, 0.55);
   const p = planAt(T), half = D.meta.half;
+  const labels = [];          // [x, y (world), text, color var] placed after drawing, nudged apart
   if (p) {
-    // plan: pin outlines at knots 4, 8, 12 fading, centre path
-    [4, 8, 12].forEach((kk, i) => { const o = p.obj[Math.min(kk, p.obj.length - 1)];
-      ctx.globalAlpha = 0.35 + 0.3 * i; poly(pinPoly(o[0], o[1], o[2], half), css("--plan"), null, i === 2 ? null : [4, 3], i === 2 ? 2.2 : 1.4); ctx.globalAlpha = 1; });
-    path(p.obj.map(o => [o[0], o[1]]), css("--plan"), 2);
-    // physics of the plan's inputs
-    if (p.phys) { const f = p.phys[p.phys.length - 1]; poly(pinPoly(f[0], f[1], f[2], half), css("--phys"), null, [6, 4], 2.2); }
-    // real pin 0.9 s later
-    const a1 = stAt(D, p.t + H);
-    if (a1) poly(pinPoly(a1.x, a1.y, a1.yaw, half), css("--actual"), null, [2, 3], 1.6);
+    const oN = p.obj[p.obj.length - 1];
+    if ($("L-knots").checked) [4, 8].forEach((kk) => { const o = p.obj[Math.min(kk, p.obj.length - 1)];
+      ctx.globalAlpha = 0.45; poly(pinPoly(o[0], o[1], o[2], half), css("--plan"), null, [4, 3], 1.3); ctx.globalAlpha = 1; });
+    poly(pinPoly(oN[0], oN[1], oN[2], half), css("--plan"), null, null, 2.4);
+    labels.push([oN[0], oN[1], `PLAN: pin in 0.9 s (${p.plan >= 0 ? "+" : ""}${p.plan.toFixed(1)} mm)`, "--plan"]);
+    if ($("L-phys").checked && p.phys) { const f = p.phys[p.phys.length - 1]; poly(pinPoly(f[0], f[1], f[2], half), css("--phys"), null, [6, 4], 2.4);
+      labels.push([f[0], f[1], `CHECK: same tip path, real friction (${p.physv >= 0 ? "+" : ""}${p.physv.toFixed(1)} mm)`, "--phys"]); }
+    if ($("L-future").checked) { const a1 = stAt(D, p.t + H);
+      if (a1) { poly(pinPoly(a1.x, a1.y, a1.yaw, half), css("--actual"), null, [2, 3], 1.6);
+        labels.push([a1.x, a1.y, `REAL pin 0.9 s later (${p.act >= 0 ? "+" : ""}${(p.act || 0).toFixed(1)} mm)`, "--actual"]); } }
+    // arrow: real pin now -> planned pin
+    const ax0 = X(s.x), ay0 = Y(s.y), ax1 = X(oN[0]), ay1 = Y(oN[1]);
+    if (Math.hypot(ax1 - ax0, ay1 - ay0) > 8 * k) {
+      ctx.strokeStyle = css("--plan"); ctx.fillStyle = css("--plan"); ctx.lineWidth = 2.5 * k;
+      ctx.beginPath(); ctx.moveTo(ax0, ay0); ctx.lineTo(ax1, ay1); ctx.stroke();
+      const an = Math.atan2(ay1 - ay0, ax1 - ax0);
+      ctx.beginPath(); ctx.moveTo(ax1, ay1); ctx.lineTo(ax1 - 10 * k * Math.cos(an - 0.45), ay1 - 10 * k * Math.sin(an - 0.45));
+      ctx.lineTo(ax1 - 10 * k * Math.cos(an + 0.45), ay1 - 10 * k * Math.sin(an + 0.45)); ctx.closePath(); ctx.fill();
+    }
     // planned pusher path
-    path(p.ee, css("--pusher"), 2.4);
+    path(p.ee, css("--pusher"), 3);
     const e = p.ee[p.ee.length - 1];
-    ctx.fillStyle = css("--pusher"); ctx.beginPath(); ctx.arc(X(e[0]), Y(e[1]), 4 * k, 0, 2 * Math.PI); ctx.fill();
+    ctx.fillStyle = css("--pusher"); ctx.beginPath(); ctx.arc(X(e[0]), Y(e[1]), 4.5 * k, 0, 2 * Math.PI); ctx.fill();
+    labels.push([e[0], e[1], `PLAN: tip path (${p.push >= 0 ? "+" : ""}${p.push.toFixed(1)} mm)`, "--pusher"]);
   }
   // real pin now
-  poly(pinPoly(s.x, s.y, s.yaw, half), css("--actual"), css("--pin-fill"), null, 2.2);
+  poly(pinPoly(s.x, s.y, s.yaw, half), css("--actual"), css("--pin-fill"), null, 2.6);
+  labels.unshift([s.x, s.y, "REAL pin now", "--actual"]);
   // set-point and measured tip (true radius + ring)
   ctx.strokeStyle = css("--sp"); ctx.lineWidth = 1.5 * k;
   const sx = X(s.spx), sy = Y(s.spy); ctx.beginPath(); ctx.moveTo(sx - 5 * k, sy); ctx.lineTo(sx + 5 * k, sy); ctx.moveTo(sx, sy - 5 * k); ctx.lineTo(sx, sy + 5 * k); ctx.stroke();
-  ctx.fillStyle = css("--tip"); ctx.beginPath(); ctx.arc(X(s.ex), Y(s.ey), Math.max(D.meta.tip_r * px, 3 * k), 0, 2 * Math.PI); ctx.fill();
-  ctx.strokeStyle = css("--panel"); ctx.lineWidth = 2 * k; ctx.stroke();
+  ctx.strokeStyle = css("--tip"); ctx.lineWidth = 2.5 * k; ctx.beginPath(); ctx.arc(X(s.ex), Y(s.ey), Math.max(D.meta.tip_r * px, 3 * k), 0, 2 * Math.PI); ctx.stroke();
+  ctx.fillStyle = css("--tip"); ctx.beginPath(); ctx.arc(X(s.ex), Y(s.ey), 2.5 * k, 0, 2 * Math.PI); ctx.fill();
   // scale bar + labels
   ctx.fillStyle = css("--ink2"); ctx.strokeStyle = css("--ink2"); ctx.lineWidth = 2 * k;
   const bx = 16 * k, by = Hh - 18 * k; ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx + 0.01 * px, by); ctx.stroke();
   ctx.font = `${12 * k}px Inter, system-ui, sans-serif`; ctx.textAlign = "left"; ctx.fillText("10 mm", bx, by - 6 * k);
   ctx.textAlign = "right"; ctx.fillStyle = css("--muted");
-  ctx.fillText(s.mode === "c3" ? "C3 mode" : (s.mode ? `${s.mode} mode` : ""), W - 14 * k, 22 * k);
-  // inline legend (top-left)
-  const L = [["--actual", "real pin (now)", null], ["--plan", "plan: pin at 0.9 s", null], ["--phys", "physics of plan inputs at 0.9 s", [6, 4]],
-             ["--actual", "real pin at 0.9 s", [2, 3]], ["--pusher", "plan: pusher path", null], ["--tip", "measured tip  (+ = set-point)", null]];
-  ctx.textAlign = "left"; ctx.font = `${11.5 * k}px Inter, system-ui, sans-serif`;
-  L.forEach(([c, t, dsh], i) => { const yy = (18 + i * 17) * k;
-    ctx.strokeStyle = css(c); ctx.lineWidth = 2 * k; ctx.setLineDash(dsh ? dsh.map(v => v * k) : []);
-    ctx.beginPath(); ctx.moveTo(14 * k, yy - 4 * k); ctx.lineTo(32 * k, yy - 4 * k); ctx.stroke(); ctx.setLineDash([]);
-    ctx.fillStyle = css("--ink2"); ctx.fillText(t, 38 * k, yy); });
+  ctx.fillText(s.mode === "c3" ? "C3 mode" : (s.mode ? `${s.mode} mode (no plan)` : ""), W - 14 * k, Hh - 14 * k);
+  labels.push([s.ex, s.ey, "REAL tip", "--tip"]);
+  // direct labels: placed in a column on the right edge with a leader line to their shape, sorted by height
+  ctx.font = `600 ${12 * k}px Inter, system-ui, sans-serif`;
+  const items = labels.map(([x, y, t, c]) => ({ x: X(x), y: Y(y), t, c })).sort((a, b) => a.y - b.y);
+  const colX = W - 12 * k, minGap = 20 * k;
+  let prev = -Infinity;
+  items.forEach(it => { it.ly = Math.max(it.y, prev + minGap, 20 * k); prev = it.ly; });
+  const over = prev - (Hh - 40 * k); if (over > 0) items.forEach(it => it.ly -= over);
+  items.forEach(it => {
+    const tw = ctx.measureText(it.t).width;
+    ctx.strokeStyle = css(it.c); ctx.globalAlpha = 0.5; ctx.lineWidth = 1 * k;
+    ctx.beginPath(); ctx.moveTo(it.x, it.y); ctx.lineTo(colX - tw - 8 * k, it.ly - 4 * k); ctx.stroke(); ctx.globalAlpha = 1;
+    ctx.fillStyle = css("--panel"); ctx.globalAlpha = 0.85; ctx.fillRect(colX - tw - 4 * k, it.ly - 14 * k, tw + 6 * k, 18 * k); ctx.globalAlpha = 1;
+    ctx.fillStyle = css(it.c === "--actual" ? "--ink" : it.c); ctx.textAlign = "right"; ctx.fillText(it.t, colX, it.ly);
+  });
 }
 function drawTimeline() {
   const ctx = tl.getContext("2d"), W = tl.width, Hh = tl.height, k = window.devicePixelRatio || 1;
@@ -325,6 +382,10 @@ function drawTimeline() {
   let r0 = null;
   D.st.forEach((q, i) => { const isR = q.mode && q.mode !== "c3"; if (isR && r0 === null) r0 = q.t;
     if ((!isR || i === D.st.length - 1) && r0 !== null) { ctx.fillRect(X(r0), m.t, X(q.t) - X(r0), Hh - m.t - m.b); r0 = null; } });
+  ctx.globalAlpha = 1;
+  // stalls: runs of phantom solves near the pin (plan > 2 mm, real < 1 mm, tip within 6 mm)
+  ctx.fillStyle = css("--plan"); ctx.globalAlpha = 0.10;
+  D.runs.forEach(([a, b]) => ctx.fillRect(X(a), m.t, Math.max(X(b) - X(a), 1 * k), Hh - m.t - m.b));
   ctx.globalAlpha = 1;
   // plan predictions: segment from (t, now) to (t + H, planned)
   const seg = (p, key, col, a) => { if (p[key] === null || p[key] === undefined) return;
@@ -364,6 +425,10 @@ document.querySelectorAll(".spd").forEach(b => b.addEventListener("click", () =>
 $("scrub").addEventListener("input", (e) => { if (!D) return; T = D.meta.duration * e.target.value / 1000; view = null; draw(); });
 tl.addEventListener("click", (e) => { if (!D || !tl._map) return; const r = tl.getBoundingClientRect(), k = window.devicePixelRatio || 1;
   const x = (e.clientX - r.left) * k; T = Math.min(D.meta.duration, Math.max(0, (x - tl._map.X0) / (tl._map.X1 - tl._map.X0) * tl._map.dur)); view = null; draw(); });
+$("stall").addEventListener("click", () => { if (!D || !D.runs.length) return;
+  T = stallT(D); view = null; playing = false; $("play").textContent = "Play"; draw();
+  document.querySelector(".main").scrollIntoView({ behavior: "smooth", block: "start" }); });
+["L-phys", "L-future", "L-knots"].forEach(id => $(id).addEventListener("change", draw));
 sel.addEventListener("change", () => { playing = false; $("play").textContent = "Play"; load(+sel.value).catch(showErr); });
 document.addEventListener("keydown", (e) => { if (e.target.tagName === "SELECT" || e.target.tagName === "INPUT") return;
   if (e.code === "Space") { e.preventDefault(); $("play").click(); } });
