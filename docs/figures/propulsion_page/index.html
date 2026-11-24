@@ -53,6 +53,10 @@ canvas { width: 100%; height: 100%; display: block; }
 .bar .fill { height: 100%; background: var(--c); border-radius: 3px; }
 .bar .val { font-family: var(--mono); text-align: right; font-variant-numeric: tabular-nums; }
 .strips { height: 230px; cursor: crosshair; }
+.choice { margin: 0; display: grid; gap: 6px; }
+.choice h3 { margin: 0; font-size: 15px; }
+.choice p { margin: 0; color: var(--ink2); font-size: 13px; max-width: 110ch; }
+.choice img { width: 100%; max-width: 100%; height: auto; border-radius: 4px; background: #fcfcfb; }
 .foot { color: var(--muted); font-size: 12px; max-width: 95ch; }
 </style>
 
@@ -92,20 +96,14 @@ canvas { width: 100%; height: 100%; display: block; }
     </div>
   </div>
 
-  <div class="card costs">
-    <div>
-      <h3>What C3+ minimises</h3>
-      <p>goal cost + penalty for breaking its contact guess (log scale)</p>
-      <div class="bar"><span>chosen plan</span><div class="track"><div class="fill" id="b-qp-plan" style="--c:var(--plan)"></div></div><span class="val" id="v-qp-plan">–</span></div>
-      <div class="bar"><span>best real push</span><div class="track"><div class="fill" id="b-qp-push" style="--c:var(--push)"></div></div><span class="val" id="v-qp-push">–</span></div>
-    </div>
-    <div>
-      <h3>True cost</h3>
-      <p>goal cost only, on exact physics (same scale)</p>
-      <div class="bar"><span>chosen plan</span><div class="track"><div class="fill" id="b-tr-plan" style="--c:var(--plan)"></div></div><span class="val" id="v-tr-plan">–</span></div>
-      <div class="bar"><span>best real push</span><div class="track"><div class="fill" id="b-tr-push" style="--c:var(--push)"></div></div><span class="val" id="v-tr-push">–</span></div>
-    </div>
-  </div>
+  <figure class="card choice">
+    <h3>Why C3+ plans phantom motion: it is the cheapest plan in its own objective</h3>
+    <p>At 76.8 s (tip directly behind the pin), C3+'s final QP re-solved with its own contact guess and weights, with the planned
+      pin travel forced to d. Top: the objective is lowest at the plan C3+ actually chose (black dot), lower than "pin does not
+      move". Bottom: what each of those plans' tip commands really do in exact physics. For the current planner, nothing, at every d.
+      The honest planner's chosen plan is one its own physics delivers.</p>
+    <img src="phantom_choice.png" alt="Objective versus forced planned pin travel for the current planner at ADMM 3 and 8 and for the honest planner, with the exact-physics pin travel of each plan underneath">
+  </figure>
 
   <div class="card">
     <div class="strips"><canvas id="strips" aria-label="Timeline: pin distance to goal and missing friction in the plan; click to jump"></canvas></div>
@@ -164,7 +162,7 @@ function draw() {
   const lmin = 3, lmax = 8.5, w = (v) => Math.max(2, 100 * (Math.log10(Math.max(v, 1)) - lmin) / (lmax - lmin));
   const C = p ? p.cost : null;
   [["qp-plan", C && C.qp_plan], ["qp-push", C && C.qp_push], ["tr-plan", C && C.true_plan], ["tr-push", C && C.true_push]].forEach(([id, v]) => {
-    $("b-" + id).style.width = v ? w(v) + "%" : "0"; $("v-" + id).textContent = v ? human(v) : "–"; });
+    if (!$("b-" + id)) return; $("b-" + id).style.width = v ? w(v) + "%" : "0"; $("v-" + id).textContent = v ? human(v) : "–"; });
   drawTop(s, p); drawStrips();
 }
 function drawTop(s, p) {

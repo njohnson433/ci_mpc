@@ -103,9 +103,11 @@ class C3Plus:
         self.o = opts or C3Options()
         self.relin = None        # x_from_rollout: optional x -> LCS (e.g. LCSFactory.build) to re-linearize every step
 
-    def solve(self, lcs: LCS, x0, Q, R, QN, xg, slab=None, warm=None):
+    def solve(self, lcs: LCS, x0, Q, R, QN, xg, slab=None, warm=None, final_eq=None):
         """Q / R may be (N, nx, nx) / (N, nu, nu) stacks or single matrices; xg (nx,) or (N+1, nx).
-        slab: optional (a (nx,), lo, hi): lo <= a . x_k <= hi at knots 1..N (face_slab)."""
+        slab: optional (a (nx,), lo, hi): lo <= a . x_k <= hi at knots 1..N (face_slab).
+        final_eq: optional (a (nx,), value): a . x_N = value in the FINAL QP only (diagnostics, 2026-11-24: the final
+        QP's objective as a function of a fixed planned pin travel, with the ADMM's own delta / G; None = unchanged)."""
         t0 = time.perf_counter()
         o = self.o
         N, nx, nu = o.N, lcs.A.shape[0], NU
@@ -203,6 +205,12 @@ class C3Plus:
                 Sr[k - 1, xs(k).start + nzs] = a_s[nzs]
             rows.append(sp.csc_matrix(Sr))
             lo.append(np.full(N, lo_s)); hi.append(np.full(N, hi_s))
+        if final_eq is not None:                   # free (-inf, inf) in the ADMM QPs, set before the final QP
+            a_f = np.asarray(final_eq[0], float)
+            Fr = np.zeros((1, n))
+            Fr[0, xs(N).start + np.flatnonzero(a_f)] = a_f[np.flatnonzero(a_f)]
+            rows.append(sp.csc_matrix(Fr))
+            lo.append(np.array([-np.inf])); hi.append(np.array([np.inf]))
         Acon = sp.vstack(rows, format="csc")
         l_, u_ = np.concatenate(lo), np.concatenate(hi)
 
@@ -271,6 +279,10 @@ class C3Plus:
                     Gf[k, 0, j] *= o.final_scaling
                 else:
                     Gf[k, 1, j] *= o.final_scaling
+        if final_eq is not None and state["setup"]:
+            l2, u2 = l_.copy(), u_.copy()
+            l2[-1] = u2[-1] = float(final_eq[1])
+            solver.update(l=l2, u=u2)
         z = qp(Gf.reshape(-1), delta)
         t = time.perf_counter() - t0
         if z is None:
