@@ -243,6 +243,19 @@ def quat_angle_hessian(q, qg, h=1e-5):
     return H
 
 
+def _rel_margin(a, b):
+    """(a - b) / a for the learned rules, defined for infeasible (inf) costs: a inf, b finite -> 1; b inf, a finite -> -1;
+    both inf -> 0 (formerly inf / inf = NaN, see policy_c)."""
+    fa, fb = bool(np.isfinite(a)), bool(np.isfinite(b))
+    if fa and fb:
+        return (a - b) / max(a, 1e-9)
+    if not fa and fb:
+        return 1.0
+    if fa and not fb:
+        return -1.0
+    return 0.0
+
+
 class SamplingC3:
     def __init__(self, geom: ObjectGeometry, pp: PlannerParams, c3o: C3Options | None = None,
                  cp: ControllerParams | None = None):
@@ -779,10 +792,12 @@ class SamplingC3:
             if len(cp.policy_c):
                 c_old_ = self.progress[0] if len(self.progress) == self.progress.maxlen else cfg
                 Fc = np.array([1.0, float(f_cheap), float(prog_fail), float(f_inf),
-                               (curr - best) / max(curr, 1e-9) if np.isfinite(best) else 0.0,
+                               _rel_margin(curr, best),
                                (cfg - c_old_) / max(c_old_, 1e-12), self._push_cos(x, plans[0]), self._gap10(x),
                                self._t_mode(t) / 10.0, self._pin_speed(t) / 0.01])
-                reason = "policy" if float(np.dot(cp.policy_c, Fc)) > 0 else ""
+                # NaN guard (ci-mpc-45, 2026-11-24): an inf current cost made the margin inf/inf = NaN, and 0 * NaN
+                # poisoned the whole score ('NaN > 0' False: no switch where the hand rules' progress rule fired)
+                reason = "policy" if float(np.dot(cp.policy_c, np.nan_to_num(Fc, posinf=1.0, neginf=-1.0))) > 0 else ""
                 if reason:
                     self.n_infeasible = 0
             if reason and len(others):
@@ -830,9 +845,9 @@ class SamplingC3:
                 cp.approach_designed and getattr(self, "app_dir", None) is not None)
             if len(cp.policy_r):
                 Fr = np.array([1.0, float(rule_rc3), self._push_cos(x, plans[0]),
-                               (best - curr) / max(best, 1e-9) if np.isfinite(best) else 0.0, self._gap10(x),
+                               _rel_margin(best, curr), self._gap10(x),
                                self._t_mode(t) / 10.0])
-                rule_rc3 = float(np.dot(cp.policy_r, Fr)) > 0
+                rule_rc3 = float(np.dot(cp.policy_r, np.nan_to_num(Fr, posinf=1.0, neginf=-1.0))) > 0
             if rule_rc3 and (not cp.ee_z_close or
                                                                   x[IPE][2] < cp.z_push + cp.c3_min_clearance
                                                                   and (not cp.c3_z_measured
