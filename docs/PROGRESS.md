@@ -5,19 +5,26 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
-### 2026-11-24 ~15:40 Isaac hab1 (repeat 1 of 2): honest C3+ without ForceAdapt >= PDGffa, faster, fewer repositionings; one honest-only failure (s8)
-- ~/ci_mpc_runs/isaac_c3plus/hab1, scenes 0-10, parallel 3 (PDGlsffa s10 still running at the time of writing):
+### 2026-11-24 ~15:40 Isaac hab1 (repeat 1 of 2): honest C3+ without ForceAdapt >= PDGffa, faster, fewer repositionings; s8 = Isaac runner bug
+- ~/ci_mpc_runs/isaac_c3plus/hab1, scenes 0-10, parallel 3, 44/44 runs:
   | config | scenes cleared | pushes reached | median sim time / scene | repos / push |
   | PDGffa (baseline) | 6/11 | 56/64 (88 %) | 307 s | 5.2 |
   | PDGls (honest, no ForceAdapt) | 8/11 | 60/68 (88 %) | 188 s | 3.5 |
-  | PDGlsffa | 8/10 | 47/57 (82 %) | 235 s | 4.2 |
+  | PDGlsffa | 9/11 | 51/61 (84 %) | 235 s | 4.2 |
   | PDGc8L (line executor) | 10/11 | 47/52 (90 %) | 49 s | 2.0 |
   Without s8: PDGls 59/60 pushes (98 %) vs PDGffa 55/63 (87 %). Solve 93 vs 217 ms wall.
-- s8 failure, honest configs only: after the first push the REPOSITIONING sends the tip far from the pin (PDGls: (0.19, -0.31),
-  r 0.21 m < radius_lim 0.28; PDGlsffa: y +0.46) and it stays there 589 / 654 s (no other run of any config has > 30 s of
-  repositioning > 60 mm from the pin); every later push times out with the pin untouched; candidate cost 'best' = inf in that
-  phase. Bug in the honest stack's repos target scoring / reachability, not pushing. To debug before any robot use.
-- One repeat only (Isaac flips ~6/11 scenes between repeats): hab2 (+ src-f1's PDGappls) follows automatically.
+- s8 (honest configs only) = ISAAC RUNNER BUG, not the planner: joint 7 sits at its limit (-3.05) in s8 for every config; the
+  honest stack repositions to another pin face, push_c3plus re-yaws the hand to that face (face_yaw picks between the two
+  equivalent yaws by closeness to the START yaw, ignoring q7); the needed wrist turn would put q7 at -3.44 / -4.25, so the
+  impedance controller swings the whole arm (q1 1.3 -> 2.90 limit, or -> 0.0 with the tip at x 0.81) and it stays parked:
+  589 / 654 s of repositioning > 60 mm from the pin, 7 pushes time out. The other face yaw needed q7 -0.30 / -1.11. In 155
+  earlier Isaac runs (hab1, night1/2, qd2, exec1, app1) q1 hit its limit only in these two. The robot runner does not have
+  it (tool tip: hand yaw chosen once by hand_yaw.py cost with a joint-limit barrier; no face re-yaw on repos).
+- Fix (opt-in, default off so hab2 stays consistent): push_c3plus --yaw-q7-guard 0.15: keep only face yaws whose predicted
+  q7 (= q7 - wrap(yaw change), sign from the s8 log) stays 0.15 rad inside +-3.05, else keep the current yaw. Offline on the
+  two s8 switches: picks the reachable yaw (q7 -0.30 / -1.11). c3plus_batch "G" configs (PDGffaG, PDGlsG, PDGlsffaG,
+  PDGc8LG, PDGapplsG). Queued: ~/ci_mpc_runs/isaac_c3plus/s8g_queue.sh reruns s8 with PDGffaG / PDGlsG / PDGlsffaG /
+  PDGapplsG after hab2. If it holds: make the guard default for pin configs in the next batches.
 
 ### 2026-11-24 ~11:00 problem 1: propulsion artefact PROVEN from the C3+ ADMM; honest C3+ wins closed loop in push_env without ForceAdapt
 - Proof + checks: docs/research/propulsion_artifact_proof.md (scripts/sim/multi_pin/propulsion_proof.py on 51 replayed
