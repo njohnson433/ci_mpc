@@ -24,6 +24,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import propulsion_storyboard as SB  # noqa: E402
 import propulsion_budget as PB  # noqa: E402
+import propulsion_costs as PC  # noqa: E402
 
 INK, INK2, MUTED, GRID, SURF = SB.INK, SB.INK2, SB.MUTED, SB.GRID, SB.SURF
 BLUE, PINK, GREEN, ORANGE, RED = SB.BLUE, SB.PINK, SB.GREEN, SB.ORANGE, "#d03b3b"
@@ -71,6 +72,10 @@ def main():
             continue
         k9 = st_at(t + 0.9)
         r.update(t=t, u=u, real=float((pin[k9, :2] - pin[k, :2]) @ u))
+        try:
+            r["cost"] = PC.cost_info(cur, SB.x_of(bx, ee, tz), u)
+        except Exception:                                        # noqa: BLE001
+            r["cost"] = None
         sol.append(r)
     print(f"{len(sol)} solves replayed", flush=True)
     sol_t = np.array([r["t"] for r in sol])
@@ -93,14 +98,14 @@ def main():
     plt.rcParams.update({"font.family": "sans-serif", "font.size": 11, "text.color": INK})
     W, H, dpi = 1920, 1080, 100
     fig = plt.figure(figsize=(W / dpi, H / dpi), dpi=dpi, facecolor=SURF)
-    gs = fig.add_gridspec(3, 2, height_ratios=[3.2, 0.55, 0.55], width_ratios=[1.45, 1], hspace=0.18, wspace=0.06,
-                          left=0.05, right=0.985, top=0.93, bottom=0.06)
+    gs = fig.add_gridspec(3, 2, height_ratios=[3.2, 0.55, 0.55], width_ratios=[1.3, 1], hspace=0.18, wspace=0.06,
+                          left=0.05, right=0.86, top=0.93, bottom=0.06)
     axc = fig.add_subplot(gs[0, 0])
     axt = fig.add_subplot(gs[0, 1])
     axd = fig.add_subplot(gs[1, :])
     axa = fig.add_subplot(gs[2, :], sharex=axd)
-    fig.text(0.035, 0.955, f"Propulsion artefact -> stall   ({a.push.replace('/', ' ')}, real robot, {a.speed:g}x speed)",
-             fontsize=17, fontweight="bold")
+    fig.text(0.035, 0.955, f"Propulsion artefact -> stall\n{a.push.replace('/', ' ')}, real robot, {a.speed:g}x speed",
+             fontsize=15, fontweight="bold")
     mumg = 1e3 * cur.pp.mu_ground * cur.pp.m_obj * 9.81
     # static strips
     w = (ts >= a.window[0]) & (ts <= a.window[1])
@@ -128,6 +133,32 @@ def main():
     im_art = axc.imshow(np.zeros((530, 848, 3), np.uint8))
     tcam = axc.text(0.01, 0.97, "", transform=axc.transAxes, color="white", fontsize=14, fontweight="bold", va="top",
                     bbox=dict(facecolor="black", alpha=0.45, lw=0, pad=4))
+
+    # cost inset (log scale): planner's objective and true cost, chosen plan vs best physical push
+    axk = fig.add_axes([0.875, 0.42, 0.105, 0.2])
+
+    def human(v):
+        return f"{v / 1e6:.1f}M" if v >= 1e6 else (f"{v / 1e3:.1f}k" if v >= 1e3 else f"{v:.0f}")
+
+    def draw_cost(cst):
+        axk.clear()
+        axk.set_facecolor(SURF)
+        axk.set_yscale("log")
+        axk.set_ylim(1e3, 3e8)
+        axk.set_title("cost (log)", fontsize=10, loc="left")
+        axk.spines[["top", "right"]].set_visible(False)
+        axk.tick_params(labelsize=8)
+        axk.set_xticks([0.5, 3.0])
+        axk.set_xticklabels(["planner's\nobjective", "true\ncost"], fontsize=9)
+        if cst is None:
+            return
+        bars = [(0, cst["qp_plan"], BLUE), (1, cst["qp_phys_min"], MUTED), (2.5, cst["true_plan"], BLUE),
+                (3.5, cst["true_best"], MUTED)]
+        for xb, v, col in bars:
+            axk.bar(xb, v, width=0.8, color=col, bottom=1e3)
+            axk.text(xb, v * 1.4, human(v), ha="center", fontsize=8)
+        axk.text(0.0, -0.42, "blue = chosen plan\ngrey = best real push", transform=axk.transAxes, fontsize=8.5,
+                 color=INK2, va="top")
 
     out = os.path.abspath(a.out)
     os.makedirs(os.path.dirname(out), exist_ok=True)
@@ -185,6 +216,7 @@ def main():
             pv, fv, rv = 1e3 * r["plan"], 1e3 * r["physv"], 1e3 * r["real"]
             art_now = 1e3 * A_["art"] if A_["n_slide"] else 0.0
         axt.add_patch(plt.Circle(M(tip[k, :2]), 3.0, fill=False, color=ORANGE, lw=2.6))
+        draw_cost(r.get("cost") if r is not None else None)
         # big numbers
         y0 = 1.02
         if r is not None:
