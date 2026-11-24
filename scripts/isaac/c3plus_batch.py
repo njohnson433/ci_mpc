@@ -362,7 +362,12 @@ CONFIGS["PDGappls"], CONFIG_ENV["PDGappls"] = CONFIGS["PDGls"] + [
     "--set", "cp.start_repos=True", "--set", "cp.approach_designed=True", "--set", "cp.repos_vertical_descent=True", "--set", "cp.standoff_clear=0.00297", "--set", "cp.standoff_dist=0.00297", "--set", "cp.approach_gap=0.00099", "--set", "cp.approach_speed=0.00660", "--set", "cp.approach_cone=0.00000"], PIN_ENV
 # harness fix (2026-11-24, hab1 s8): joint-limit-aware hand yaw on repositioning (push_c3plus --yaw-q7-guard); the robot
 # runner never re-yaws a tool tip on repos. "G" = the same config with the guard on.
-for _c in ("PDGffa", "PDGls", "PDGlsffa", "PDGc8L", "PDGappls"):
+# Push Anything's own recipe on the pin task (user 11-24: compare PDGls with Push Anything, no ForceAdapt): every object
+# modelled at 1 kg, ADMM 3, rho_scale 3, N 7 (runner defaults), the planned contact force sent as feed-forward; same task
+# cost (--declutter-cost) and loop as PDGc8d1p64 / PDGls.
+CONFIGS["PDGpa"], CONFIG_ENV["PDGpa"] = PDG + ["--declutter-cost", "--set", "cp.eval_workers=2", "--mass", "1.0",
+                                               "--set", "c3.rho_scale=3.0", "--ff-force", "on"], PIN_ENV
+for _c in ("PDGffa", "PDGls", "PDGlsffa", "PDGc8L", "PDGappls", "PDGc8d1p64", "PDGpa"):
     CONFIGS[_c + "G"], CONFIG_ENV[_c + "G"] = CONFIGS[_c] + ["--yaw-q7-guard", "0.15"], PIN_ENV
 # phased (user: position cost first, pose cost at the end, as Push Anything): switch at 8 mm instead of 5 cm
 CONFIGS["PDGcp"], CONFIG_ENV["PDGcp"] = PDG + ["--declutter-cost", "phased", "--set", "cp.ang_tol=0.35"], PIN_ENV
