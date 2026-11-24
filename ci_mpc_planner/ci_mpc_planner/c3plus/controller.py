@@ -671,6 +671,7 @@ class SamplingC3:
             self.line_p0 = np.asarray(x[IPO][:2], float).copy()
         z_meas = float(x[IPE][2])     # MEASURED tip height: the repos -> C3 height check must not use the prediction
         self._z_meas = z_meas
+        x_meas = x                     # designed approach: arrival / gap / travel on the MEASURED tip (pinpush_1840)
         x = self.predict_x0(x, t)      # (pinpush_1658 push 9: predicted ~11 mm while the tip was at 19 mm -> C3 started high,
                                        #  the diagonal descent landed on the pin top, 9.5 N abort; 1607 push 3 the same)
         xg = self._goal_state(x)
@@ -828,7 +829,7 @@ class SamplingC3:
                     self.mode = "c3"
                     self.progress.clear()
         if cp.approach_designed:
-            reason = self._approach_step(x, t, z_meas) or reason
+            reason = self._approach_step(x, x_meas, t, z_meas) or reason
         self.first_decision = False
         if self.mode != prev_mode or self.t_mode0 is None:
             self.t_mode0 = t
@@ -965,10 +966,15 @@ class SamplingC3:
         """tip surface at pw keeps `clear` from every obstacle disc (the other pins)."""
         return all(np.linalg.norm(pw[:2] - np.asarray(c)) - r - self.pp.ee_radius >= clear for c, r in self.obstacles)
 
-    def _approach_step(self, x, t, z_meas):
-        """Update the designed approach; returns a reason string on a phase change."""
+    def _approach_step(self, x, x_meas, t, z_meas):
+        """Update the designed approach; returns a reason string on a phase change.
+        x = predicted state (standoff choice), x_meas = measured state: the arrival at the standoff, the gap and the
+        travel use the MEASURED tip. pinpush_1840 (2026-11-24): with the predicted tip (= the last command at t + fst,
+        clamped to measured +- 2 dt^2, dt = min(0.1, fst ~40 ms) -> ~3 mm) the approach set-point ran up to ~3 mm ahead
+        of the lagging real tip and 'contact' was declared
+        at a measured gap of 3.4-4.4 mm in 20/20 approaches -> C3 out of contact planned 0 mm -> progress repos loop."""
         cp = self.cp
-        tip = x[IPE][:2]
+        tip = x_meas[IPE][:2]
         if self.mode == "repos":
             so = self._designed_standoff(x)
             if so is None:
@@ -984,7 +990,8 @@ class SamplingC3:
                 self.app_p0 = tip.copy()
                 return "approach"
         elif self.mode == "approach":
-            dist, _, _ = self.geom.nearest_to_sphere(x[IPE], quat_to_mat(x[IQ] / np.linalg.norm(x[IQ])), x[IPO])
+            dist, _, _ = self.geom.nearest_to_sphere(x_meas[IPE], quat_to_mat(x_meas[IQ] / np.linalg.norm(x_meas[IQ])),
+                                                     x_meas[IPO])
             gap = float(dist - self.pp.ee_radius)
             travelled = float(np.linalg.norm(tip - self.app_p0))
             if gap <= cp.approach_gap or travelled >= 1.8 * cp.standoff_dist + 0.008:

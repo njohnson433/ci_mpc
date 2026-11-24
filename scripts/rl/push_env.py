@@ -203,6 +203,7 @@ def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, d
     # (landing=True: the tip descending onto the pin's top ends the push as a failure, the runner's force abort)
     v_pin, in_contact_prev, pz_prev = np.zeros(2), False, pz
     e_rest = float(r.get("restitution", 0.0))
+    tip_bias = np.asarray(r.get("tip_bias", (0.0, 0.0)), float)
     while t < t_lim:
         # tracker
         if t >= next_track:
@@ -358,7 +359,9 @@ def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, d
         else:
             F_c = np.zeros(2)
         # pusher dynamics with arm stiction
-        F_drive = r["k_imp"] * ((sp + tool_off) - p) + r["d_imp"] * (v_sp - v) + F_ff + F_c
+        # tip_bias (opt-in, 2026-11-24 robot fit): constant offset of the impedance equilibrium (the robot's measured tip
+        # rests ~2.3 mm short of a still set-point in base x, no integral outside hold mode) - the planner sees it
+        F_drive = r["k_imp"] * ((sp + tool_off - tip_bias) - p) + r["d_imp"] * (v_sp - v) + F_ff + F_c
         sv = float(np.linalg.norm(v))
         if sv < 1e-4 and float(np.linalg.norm(F_drive)) <= r["f_s"]:
             v = np.zeros(2)                            # stuck: stiction holds

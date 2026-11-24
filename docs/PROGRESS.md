@@ -5,6 +5,24 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-24 ~19:55 robot tip model in push_env; approach fix committed (no regression, but the env does not reproduce the bug) (src-f1)
+- Tip fit ($JOB/tmp/tipfit.py, free-space windows, fit 1757 + 1809, held 1754 + 1840 + 1852): the set-point - tip lag is
+  mostly a CONSTANT OFFSET: still set-point -> mean (sp - ee) +2.0..+2.7 mm in base x in every run (11-23 too), y -1.3..+2.0
+  run-dependent, f_ext x -1.5..-2.1 N meanwhile (no integral outside hold, no friction comp). Bias removed -> Coulomb dead
+  zone d = 1.0 mm (2.5 N at K 2500); moving set-point: lag along its velocity (cos 0.80). (The '3 mm dead zone' sent first was
+  bias + friction lumped.)
+- push_env opt-in rand keys: tip_bias (impedance equilibrium offset, the planner sees the measured tip) + f_s. With
+  tip_bias (2.3, -0.5) mm + f_s 2.5 N on 1809 starts (honest stack): still lag 2.39 mm, mean (+2.35, -0.33) = robot; moving
+  lag 2.39 vs robot 3.3 (slow-motion stick-slip under-modelled: the robot tip crawled ~1 mm/s at 6.6 mm/s commanded).
+- approach_check.py (ROBOT_TIP=1 HONEST=1, 87 runs each): lean start clean 54 / wrong side 13 / no contact 15 / launch 8 /
+  landing 10 %, success 68 %, t 1.1 s; designed FIXED 59 / 6 / 23 / 6 / 7 %, 67 %, 2.8 s; designed OLD (predicted-tip contact,
+  monkeypatch APPROACH_OLD=1) 59 / 5 / 20 / 9 / 8 %, 66 %, 2.3 s. Fix = no regression, but old ~ fixed: the env still does not
+  reproduce pinpush_1840 (needs the slow-motion stick-slip). Committed on that basis; with the planned joint-position LLC
+  (ci-mpc-45) predicted ~ measured and the fix matters less.
+- New: scripts/rl/honest_replay_calib.py (honest-stack replay: planner from each run's pp./c3. sets, which robot_replay_calib
+  dropped; static / side / landing-side metrics by one function on robot and env; acceptance fixed in its docstring;
+  grid tip off/on x e 0/1; fit 1757 + 1809 (13 pushes), held 1754 + 1905 (4 pushes only)). CMA held until the LLC choice.
+
 ### 2026-11-24 ~19:40 step back on the honest-stack robot pushes (1754 / 1757 / 1809, 13 pushes, 235 s): where the time goes (src-f1)
 - Scripts: $JOB/tmp/stepback.py + stepback2.py (state per sample: repos | C3 tip > 6 mm | C3 near + behind (cos >= 0.3) |
   C3 near + front/side | hold; pin progress toward the declutter target per state).

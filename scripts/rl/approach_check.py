@@ -13,6 +13,17 @@ import push_env as E
 from cma_exec import logged_pushes
 
 RUNS = ["pinpush_0853", "pinpush_1549", "pinpush_0901", "pinpush_0937"]
+# 2026-11-24 evening options (env vars, inherited by the spawn workers):
+#   ROBOT_TIP=1     robot tip tracking: tip_bias (2.3, -0.5) mm + f_s 2.5 N (fit on 1757/1809 free-space samples)
+#   HONEST=1        honest planner stack (quasi_dynamic + limit_surface + ls_v_nom 0.1 + x_from_rollout, ADMM 8)
+#   APPROACH_OLD=1  the designed approach as before the pinpush_1840 fix (contact tested on the PREDICTED tip)
+ROBOT_TIP, HONEST, APPROACH_OLD = (os.environ.get(k) == "1" for k in ("ROBOT_TIP", "HONEST", "APPROACH_OLD"))
+LS = dict(qd=True, ground_model="limit_surface", ls_v_nom=0.1, x_rollout=True, admm=8)
+if APPROACH_OLD:
+    sys.path.insert(0, os.path.expanduser("~/franka_ros2_ws/src/ci_mpc/ci_mpc_planner"))
+    from ci_mpc_planner.c3plus.controller import SamplingC3 as _SC
+    _orig = _SC._approach_step
+    _SC._approach_step = lambda self, x, x_meas, t, z_meas: _orig(self, x, x, t, z_meas)
 
 
 def classify(r, sc):
@@ -62,10 +73,14 @@ def main():
                 rr = E.sample_rand(rng_); rr.update(trk)
                 a_ = rng_.uniform(0, 2 * math.pi)        # tool offset = the measured calibration spread, not 3-7 mm
                 rr["tool_off"] = (TOOL_SPREAD * math.cos(a_), TOOL_SPREAD * math.sin(a_))
+                if ROBOT_TIP:
+                    rr.update(f_s=2.5, tip_bias=(0.0023, -0.0005))
                 start = p["start_logged"] if st == "logged" else p["start_logged"][:2] + [0.04]
-                jobs.append(dict(scene=p["scene"], theta=th, rand=rr, seed=sd, t_lim=40.0, start_tip=start, record=True, landing=True))
+                jobs.append(dict(scene=p["scene"], theta=th, rand=rr, seed=sd, t_lim=40.0, start_tip=start, record=True, landing=True,
+                                 **(dict(planner=dict(LS)) if HONEST else {})))
                 meta.append((vn, pi))
-    res = E.run_batch(jobs, 10)
+    print(f"ROBOT_TIP {ROBOT_TIP} HONEST {HONEST} APPROACH_OLD {APPROACH_OLD}", flush=True)
+    res = E.run_batch(jobs, int(os.environ.get("WORKERS", "10")))
     for vn in V:
         rows = [(P[pi], r) for (v, pi), r in zip(meta, res) if v == vn and r.get("stop") != "error"]
         cls = [classify(r, p["scene"]) for p, r in rows]
