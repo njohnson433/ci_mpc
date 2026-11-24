@@ -5,6 +5,18 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-24 ~16:45 Isaac PAUSED for the robot session (user); honest fake-robot dry run 6/8
+- Stopped by exact PID / process group: hab2 (24/55 runs done; c3plus_batch skips finished runs), s8g and pa_ab queues,
+  the fake dry run. Resume after the robot session (machine idle, no franka.launch):
+  `cd ~/ci_mpc_runs/isaac_c3plus && setsid nohup ./hab_queue.sh > hab_queue2.out 2>&1 &` (hab_go exists, so it starts
+  at once; hab1 is complete and skipped), then `setsid nohup ./s8g_queue.sh ...` (edit its `kill -0 2061470` wait to the new
+  queue PID) and `./pa_ab_queue.sh`.
+- Honest dry run (scripts/real/honest_fake_check.py, real runner vs fake_push_robot --pin, kinematic pin, 3 cm goals): 6/8
+  reached, no aborts, tip min height 7.9 mm (floor 6), solve 170-230 ms with Isaac still loaded. The 2 timeouts are both pin
+  yaw 60 deg: the tip ends at the pin's goal-side end, 11-12 progress repositions, pin rotated 33-46 deg, position error stuck
+  at 15-23 mm. The baseline set did not run (stopped), so it is open whether this is worse than the current stack.
+- Robot test commands / protocol: docs/robot_honest_test.md.
+
 ### 2026-11-24 ~15:40 Isaac hab1 (repeat 1 of 2): honest C3+ without ForceAdapt >= PDGffa, faster, fewer repositionings; s8 = Isaac runner bug
 - ~/ci_mpc_runs/isaac_c3plus/hab1, scenes 0-10, parallel 3, 44/44 runs:
   | config | scenes cleared | pushes reached | median sim time / scene | repos / push |
