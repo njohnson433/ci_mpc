@@ -5,6 +5,22 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-24 ~18:30 FIRST ROBOT RUNS of the honest stack (pinpush_1754 / 1757 / 1809, clutter, ForceAdapt off): propulsion artefact gone; remaining stall = tip on the wrong side
+- Settings: docs/robot_honest_test.md (tool_1746, --table-tilt-max 1.5: the ZED table tilt is 1.03 deg vs the 1.0 default).
+  1754 stopped after push 1 on that tilt check (push 1: graspable 7.9 s); 1757: 8 pushes, 6 graspable / 2 neighbour stops, no
+  aborts; 1809: 6 pushes, 4 graspable / 2 neighbour stops. Solve 38 ms median (robot stack 120-200 ms).
+- phantom_log_sweep (3 runs, 2522 C3 plans): phantom 1 % (old 40 runs: 74 %); near + behind: planned 3.3 vs real 3.9 mm per
+  0.9 s (old 4.3 vs 0.7); tip >= 15 mm away: planned pin 0.0 (old 11.3). The plan is now honest on the robot.
+- Remaining stall: near the pin the tip is IN FRONT 70 % / beside 17 % / behind 7 % of the plans; there the honest plan predicts
+  0 mm and the progress rule repositions after 4.4 s. Repos candidates out of contact get ~equal costs (no gradient across the
+  gap: 1757 push 1 t 22 s, all 6 candidates 8281; t 4.5 s the only behind candidate was the most expensive), so the sampler
+  often picks the wrong side again. 1809 push 5: 105 s, 39 progress repositions, tip in front in 16/17 C3 phases.
+  When behind: push 2 of 1757 +59 mm in 1.3 s.
+- High-level plan issues (1809): pin 6 got a 7 cm target while touching a neighbour (push 2: neighbour guard at 0.8 s, start
+  gap 0.0) and was re-picked (push 5, 105 s, neighbour stop again): no memory (DECLUTTER_AVOID opt-in), no execution-risk model.
+- Next: src-f1's designed approach (robot derivation: standoff 4.39 mm, gap 1.46 mm, 6.6 mm/s) on top of the honest stack;
+  fake-robot check running (honest_fake_check.py --configs honest_app).
+
 ### 2026-11-24 ~17:25 ZED + wrist re-calibration for the robot session: ZED moved 13 cm / 4.4 deg, wrist cameras had shifted ~0.7 deg
 - zedcal (checker) zedcal_1647 / 1652: the ZED had turned 4.4 deg / moved (133, 19, -3) mm vs zedcal_1549 (a table point at
   (0.45, 0) ~16 cm off). But wrist camera_1 vs camera_2 disagreed 4.2 / 3.4 mm (11-23: 0.9-1.1) -> ZED hold-out 2.7 / 2.6 mm.
