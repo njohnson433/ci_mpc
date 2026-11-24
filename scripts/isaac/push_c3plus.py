@@ -95,7 +95,12 @@ def w_init(cfg):
     _C["executor"] = cfg.get("executor", "c3")
     if _C["executor"] == "line":
         _C["line"] = dict(sp=None, mode="up", n=0, bk=None, v=cfg.get("line_v", 0.04), k=cfg.get("line_k", 3.0),
-                          lat=cfg.get("line_lat", 0.006), dt=cfg.get("period", 0.07))
+                          lat=cfg.get("line_lat", 0.006), dt=cfg.get("period", 0.07),
+                          # robot port (2026-11-24, opt-in; Isaac PDGc8L = defaults): set-point lead cap along the push
+                          # [m] and landing check of the standoff point vs all pin footprints (clearance [m], others)
+                          lead=cfg.get("line_lead"), clear=float(cfg.get("line_clear", 0.0)),
+                          others=[np.asarray(o, float) for o in cfg.get("line_others", [])],
+                          tool_r=float(cfg.get("ee_radius", 0.0031)))
     if _C["route_on"]:
         from ci_mpc_planner.c3plus.router import Router
         cpd = ControllerParams(**cfg["over"]["cp"])
@@ -351,6 +356,44 @@ def _switch_features(c, x, inf):
                 shortfall=sf, n_prog=len(c.progress), crossed=bool(inf.get("crossed", False)))
 
 
+def _line_standoff(L, c_, g_, x):
+    """standoff point behind the pin on the push line (3.5 cm, PDGc8L). With line_clear > 0 (robot port): the first of
+    3.5 / 4.5 / 2.5 / 5.5 cm whose tool disc keeps line_clear from every pin footprint (the pushed pin at its observed pose
+    and the scan's others), so the vertical descent never lands on a pin; none clear -> the roomiest of them."""
+    if L.get("clear", 0.0) <= 0.0:
+        return c_ - 0.035 * g_
+    try:
+        from ci_mpc_planner import declutter as DC
+    except Exception:  # noqa: BLE001
+        return c_ - 0.035 * g_
+    me = np.r_[c_, yaw_of(x[IQ])]
+    polys = [q for pose in [me] + list(L.get("others", [])) for q in DC.pin_polys(pose)]
+    best = None
+    for back in (0.035, 0.045, 0.025, 0.055):
+        b = c_ - back * g_
+        dm = min(_pt_poly_dist(b, q) for q in polys)
+        if dm >= L["tool_r"] + L["clear"]:
+            L["back_used"] = back
+            return b
+        best = (dm, back, b) if best is None or dm > best[0] else best
+    L["back_used"] = -best[1]                            # none clear: the roomiest one (negative = flagged in the log)
+    return best[2]
+
+
+def _pt_poly_dist(b, Q):
+    """distance of point b to convex polygon Q (vertices (k, 2)); 0 inside."""
+    Q = np.asarray(Q, float)
+    d, cr = 9.0, []
+    for k in range(len(Q)):
+        a0, a1 = Q[k], Q[(k + 1) % len(Q)]
+        e, w = a1 - a0, b - a0
+        s_ = float(np.clip(w @ e / max(e @ e, 1e-12), 0.0, 1.0))
+        d = min(d, float(np.linalg.norm(w - s_ * e)))
+        cr.append(e[0] * w[1] - e[1] * w[0])
+    inside = all(c >= 0 for c in cr) or all(c <= 0 for c in cr)      # either vertex order
+    return 0.0 if inside else d
+
+
 def _line_step(x, t, ep, ea):
     """--executor line (2026-11-19 executor ablation): classical push-through-the-centre pusher instead of C3+. Drives
     along the line pin -> goal at push height, steers back onto the line through the observed pin centre; when the
@@ -375,12 +418,12 @@ def _line_step(x, t, ep, ea):
         L["mode"] = "up"
         L["n"] += 1
     if L["mode"] == "up":
-        L["bk"] = c_ - 0.035 * g_
+        L["bk"] = _line_standoff(L, c_, g_, x)
         v_ = np.r_[0.0, 0.0, 0.05]
         if L["sp"][2] >= zr - 1e-4:
             L["mode"] = "over"
     if L["mode"] == "over":
-        L["bk"] = c_ - 0.035 * g_                        # follow the pin while above it
+        L["bk"] = _line_standoff(L, c_, g_, x)           # follow the pin while above it
         dv = L["bk"] - L["sp"][:2]
         v_ = np.r_[min(0.08, np.linalg.norm(dv) / dt_) * dv / max(np.linalg.norm(dv), 1e-9), 0.0]
         if np.linalg.norm(dv) < 0.001 and np.linalg.norm(pe[:2] - L["bk"]) < 0.003:
@@ -391,6 +434,10 @@ def _line_step(x, t, ep, ea):
             L["mode"] = "push"
     if L["mode"] == "push":
         v_ = np.r_[L["v"] * g_ - L["k"] * e_ * n_, 0.0]
+        if L.get("lead") is not None and float(g_ @ (L["sp"][:2] - pe[:2])) >= L["lead"]:
+            # robot: the integrated set-point runs ahead of a stalled tip and the impedance force grows with the lead
+            # (K 2500 N/m: 2 mm = 5 N); hold the along-line part, keep steering
+            v_ = np.r_[-L["k"] * e_ * n_, 0.0]
     sp0 = L["sp"].copy()
     L["sp"] = L["sp"] + v_ * dt_
     L["sp"][2] = min(max(L["sp"][2], zp), zr)
@@ -399,7 +446,7 @@ def _line_step(x, t, ep, ea):
     mode = "c3" if L["mode"] == "push" else "repos"
     return dict(at_goal=False, pos_err=ep, ang_err=ea, mode=mode, t=np.array([t, t + dt_, t + 2 * dt_]),
                 p=np.stack([sp0, L["sp"], sp1]), f=np.zeros((3, 3)), dec_contact=None, dec_k0=None, viol=None,
-                lam_ee0=None, repos_target=None, wall_ms=0.0, crossed=False, reason=f"line:{L['mode']}:{L['n']}",
+                lam_ee0=None, repos_target=None, wall_ms=0.0, crossed=False, reason=f"line:{L['mode']}:{L['n']}" + (f":bk{L['back_used']}" if L.get("clear", 0.0) > 0 else ""),
                 curr=float("nan"), best=float("nan"), route_left=None, n_route=0, viz=None)
 
 

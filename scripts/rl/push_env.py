@@ -143,6 +143,17 @@ def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, d
     if clutter_aware:   # False = Isaac PDG configs (no --clutter-aware): C3+ samples without neighbour discs
         ctrl.set_obstacles([d for o in others_scan for d in obstacle_discs(make_object("pin"), o[0], o[1], o[2], r_min=0.004)])
     ctrl.reset_goal(target[:2], float(target[2]))
+    # executor (2026-11-24, robot line-executor port): "line" = push_c3plus._line_step (Isaac PDGc8L / the runner's
+    # --executor line) instead of C3+; line_lead / line_clear as the runner (robot defaults 2 mm / 2 mm)
+    exe = str(pl.get("executor", "c3"))
+    if exe == "line":
+        pc._C.clear()
+        pc._C.update(ctrl=ctrl, final=(target[:2].copy(), float(target[2])), executor="line")
+        pc._C["line"] = dict(sp=None, mode="up", n=0, bk=None, v=float(pl.get("line_v", 0.04)),
+                             k=float(pl.get("line_k", 3.0)), lat=float(pl.get("line_lat", 0.006)), dt=plan_period,
+                             lead=pl.get("line_lead"), clear=float(pl.get("line_clear", 0.0)),
+                             others=[np.asarray(o, float) for o in others_scan], tool_r=r_tool)
+        ffa_kw, ff_plan_max = None, None
     ffa = pc.ForceAdapt(**ffa_kw) if ffa_kw is not None else None
     h = geom.h
     qs = QSPin(r=r_tool)
@@ -239,7 +250,13 @@ def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, d
             if r["plan_lat"] > 0:
                 ctrl.record_solve_time(r["plan_lat"])  # as the real runner: C3+ times its knots for the solve latency
             t_s = time.perf_counter()
-            cmd_new = ctrl.step(x, t)
+            if exe == "line":
+                from types import SimpleNamespace
+                rl_ = pc._line_step(x, t, 0.0, 0.0)
+                cmd_new = SimpleNamespace(mode=rl_["mode"], t=rl_["t"], p=rl_["p"], f=rl_["f"], info=dict(reason=rl_["reason"]))
+                m["line_reason"] = rl_["reason"]
+            else:
+                cmd_new = ctrl.step(x, t)
             m["solve_ms"].append(1e3 * (time.perf_counter() - t_s))
             m["n_plans"] += 1
             if cmd_new.mode == "repos" and m["mode_prev"] != "repos":

@@ -182,6 +182,19 @@ def parse_args():
                     "that may be turned up to 90 deg from the push: pinpush_1619 pushes 1-3 started beside the pin and "
                     "hovered 7-10 s); c3plus = wait at reposition height above that point, C3+ (cp.start_repos) scores "
                     "its own samples and repositions to the best one before the first contact")
+    ap.add_argument("--executor", choices=["c3", "line"], default="c3", help="who executes the push: c3 = C3+ (default); "
+                    "line = REFERENCE baseline (user 2026-11-24; C3+ stays the controller): the classical push-through-the-"
+                    "centre line pusher of Isaac PDGc8L (push_c3plus._line_step: up, over to a standoff 3.5 cm behind the "
+                    "pin on the pin -> goal line, vertical descent, push along the line steering back onto it through the "
+                    "tracked pin centre, re-approach when > --line-lat off or past the pin). Pushes through the set-point: "
+                    "ForceAdapt / ff-force are turned off. The runner's stop rules and safety aborts are unchanged")
+    ap.add_argument("--line-v", type=float, default=0.04, help="--executor line: push speed [m/s] (Isaac PDGc8L 0.04)")
+    ap.add_argument("--line-k", type=float, default=3.0, help="--executor line: lateral steering gain [1/s]")
+    ap.add_argument("--line-lat", type=float, default=0.006, help="--executor line: lateral offset -> re-approach [m]")
+    ap.add_argument("--line-lead", type=float, default=0.002, help="--executor line: max set-point lead ahead of the "
+                    "measured tip along the push [m] (K 2500 N/m: 2 mm = 5 N, below the force abort); <= 0: no cap (Isaac)")
+    ap.add_argument("--line-clear", type=float, default=0.002, help="--executor line: the standoff point's tool disc keeps "
+                    "this from every pin footprint (tries 3.5 / 4.5 / 2.5 / 5.5 cm behind) [m]; 0 = always 3.5 cm (Isaac)")
     ap.add_argument("--flat-push", choices=["auto", "on", "off"], default="auto", help="hold the tip at z_push while C3+ "
                     "is in contact mode (planar pushing; lift / descend only in C3+'s reposition path, which lands at "
                     "sample points that clear every pin outline): auto = on for --object pin")
@@ -345,8 +358,12 @@ def main():
         a.sp_guards = "off" if a.object == "pin" else "on"
     if a.flat_push == "auto":
         a.flat_push = "on" if a.object == "pin" else "off"
-    if a.first_contact == "c3plus":
+    if a.first_contact == "c3plus" and a.executor == "c3":
         a.set = list(a.set) + ["cp.start_repos=True"]
+    if a.executor == "line" and (a.ff_adapt == "on" or a.ff_force == "on"):
+        print("push_c3plus_real: --executor line pushes through its set-point (lead cap --line-lead): ForceAdapt / "
+              "ff-force turned OFF", flush=True)
+        a.ff_adapt, a.ff_force = "off", "off"
     if a.sp_guards == "off":
         a.z_first = 0.0                  # height-first edit off for pins (C3+'s reposition path orders up / over / down)
     if a.hand_yaw == "auto":
@@ -1316,8 +1333,8 @@ def main():
         p_, *_ = ee()
         move_to(np.r_[p_[:2], max(p_[2], start[2])], R_yaw(psi))
         move_to(start, R_yaw(psi))
-        if a.first_contact == "c3plus":
-            # C3+ picks the first contact: hover at reposition height (its repos path lands at a sample that clears
+        if a.first_contact == "c3plus" or a.executor == "line":
+            # C3+ picks the first contact (or the line executor makes its own standoff + vertical descent): hover at reposition height (its repos path lands at a sample that clears
             # every pin outline), no descent here
             rh = float(over["cp"].get("repos_height", 0.04))
             start = np.r_[start[:2], table_z + max(rh, start[2] - table_z)]
@@ -1345,7 +1362,10 @@ def main():
         # ---- planner (solver in a spawned process, as in Isaac)
         cfg = dict(object=a.object, mass=a.mass, mu_ee=a.mu_ee, mu_ground=a.mu_ground, ee_radius=a.ee_radius, N=a.N,
                    admm=a.admm, samples=a.samples, seed=a.seed, g_scale=a.g_scale, over=over, aware=bool(other_polys),
-                   route=False, route_mode="pose", multi=int(a.multi), table_z=table_z, obs_r_min=0.004)
+                   route=False, route_mode="pose", multi=int(a.multi), table_z=table_z, obs_r_min=0.004,
+                   executor=a.executor, line_v=a.line_v, line_k=a.line_k, line_lat=a.line_lat, period=a.period,
+                   line_lead=(a.line_lead if a.line_lead > 0 else None), line_clear=a.line_clear,
+                   line_others=[list(o_) for o_ in zinfo.get("others", [])])
         # the other pins (static, from the scan / ZED) as planner obstacles: sampler rejects touch-downs on them, the LCS
         # sees them as fixed discs
         if other_polys and not any(v.startswith("cp.obstacle_clearance") for v in a.set):
