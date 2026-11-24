@@ -15,8 +15,9 @@ Read this before starting work (and before re-investigating something "new").
     slip. The plan's inputs move the pin 0.000 mm in exact physics.
   - ADMM 3 / 8 / 16 / 32: planned pin 23 / 5.5 / 0.09 / 0.00 mm. More rounds converge to "stick", never to a push.
   - LCS scale s = ||A|| / ||D|| is set by the pin's rotational inertia (s ∝ m: 9.7e-4 vs 0.043 at 1 kg), so the slip
-    penalty is ~1950x stiffer for the pin. At 1 kg (Push Anything) the plan glides the object and drags the pusher
-    path through it, and the OSC presses by position error. Same artefact, accidental kinematic push.
+    penalty is ~1950x stiffer for the pin; a 1 kg model glides the object further offline.
+  - RETRACTED (user, 11-24): "Push Anything works by accident of scale (long pusher path)". Closed loop contradicts it:
+    planner 1 kg in push_env 45 vs 43 % success (timeouts 35 -> 50 %), Isaac PDGM1 0/8. Why PA works: open.
   - Executor: set-point = plan X (controller.py `_command`), so the plan's force never becomes press depth. The stall is
     a closed-loop fixed point.
 - Log sweep (scripts/real/phantom_log_sweep.py, 17 778 C3 plans, 152 pushes, 40 runs):

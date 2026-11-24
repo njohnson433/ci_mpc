@@ -29,14 +29,14 @@ port of DAIRLab `c3_plus.cc`) and `lcs.py` (the Anitescu LCS). Checks:
     can produce.
   - The set-point parks at the pin outline, the pin stays put, and the MPC re-plans from the same state: a closed-loop
     fixed point. The phantom share grows from 35 % in the first 5 s of a push to 57 % after 30 s.
-- **Why Push Anything still works.** Its plans carry the same artefact: in DAIRLab's own code the table friction is
-  4–10 % of physical, and the exact rollout of the plan's inputs moves the object 0 mm.
-  - The difference is the LCS scale s = ‖A‖/‖D‖. It is set by the object's rotational inertia, so s ∝ I ∝ m.
-  - The soft slip penalty scales with 1/s², which makes it ~1950× stiffer for the pin than for their 1 kg model object.
-  - At 1 kg the plan therefore glides the object 29 mm per horizon and drags the pusher path along: 14 mm in our port,
-    52 mm in DAIRLab's.
-  - The real controller tracks that path *through* the real object, so the force comes from the position error. For
-    the pin the plan crawls about 5 mm per horizon, and the pusher path stays at the outline.
+- **Why Push Anything still works: open. The mass explanation is RETRACTED (user review, 11-24).** Their plans carry
+  the same artefact: in DAIRLab's own code the table friction is 4–10 % of physical, and the exact rollout of the
+  plan's inputs moves the object 0 mm. A heavier model mass makes the plan glide the object further and moves the
+  planned pusher path further (§6, offline). But our closed-loop tests with a 1 kg planner mass do not push:
+  - push_env (mass_ab.py, n = 60 per setting): success 45 % vs 43 %; timeouts 35 → 50 %;
+  - Isaac nm1: PDGM1 0/8 pushes reached.
+  So mass is not what makes Push Anything work, at least not in a form that transfers to us. What does is not
+  established (§6).
 - **The fix follows from the proof.** Take table friction out of the complementarity (`ground_model="limit_surface"`),
   so lemmas 1–3 have nothing to act on. Use plan states that are the exact rollout of the plan's inputs
   (`x_from_rollout`), so the plan is honest by construction.
@@ -156,7 +156,7 @@ This is the "dead zone when converged" of the review, now with its mechanism: th
 physical sliding branch cannot be reached through the projection. ADMM count is not a knob that can fix this. Fewer
 rounds give more phantom; more rounds give stick.
 
-## 6. Proposition 3: why the mass changes the plan (and why Push Anything pushes)
+## 6. Mass changes the plan offline, not the closed-loop outcome
 
 ‖D‖_F is dominated by the object's angular-velocity rows, dt·I⁻¹·[r]×. For the pin they are 4740 of ‖D‖ = 4743; the
 pin rows (v_o) are 15 and the pusher rows 2.7. The inertia comes from the geometry with the mass's density, so
@@ -177,12 +177,34 @@ DAIRLab's own Push-T planner (their plant and code, `pa_pusht.py`, 11-23) shows 
 velocity of 195 mm/s next to an object velocity of 211 mm/s, 52 mm of pusher travel per 0.75 s, at the velocity limit.
 At the pin's mass it plans 3.6 mm.
 
-**Push Anything works because the long planned pusher path, tracked by a stiff OSC, runs the set-point through the real
-object.** The force on the real object is K × the position error, and the plan's λ is not needed. The plan acts as a
-kinematic push generator, and it does so because of the artefact. Their pose tolerances (cm) and end-effector sampling
-absorb the rest. For a light model object the same mechanism collapses: the plan crawls, and the set-point stays at the
-outline. (This replaces the retracted "heavier objects suppress phantom forces" story: they do not suppress them, they
-make them drag the pusher.)
+**RETRACTED (user review, 11-24): "Push Anything works because the long planned pusher path runs the set-point
+through the object".** This was inferred from offline plans only. Our closed-loop tests contradict it:
+- **push_env** (scripts/rl/mass_ab.py, planner mass only, plant pin 22.6 g, n = 60 per setting, ±6 points):
+
+  | setting | success | timeouts | tip parked static near the pin |
+  |---|---|---|---|
+  | 22.6 g | 43 % | 35 % | 63 % |
+  | 1 kg | 45 % | 50 % | 7 % |
+  | 1 kg + ForceAdapt | 47 % | 48 % | 10 % |
+
+  The predicted behaviour change does happen: the tip no longer parks next to the pin. But it does not produce pushes:
+  the tip keeps moving without landing on the pin, and more pushes time out.
+- **Isaac nm1:** PDGM1 0/8 pushes reached (scene 0 only), 90 progress switches vs 39.
+
+What stands:
+- s ∝ I ∝ m;
+- the plan's glide length and pusher path grow with the model mass;
+- the artefact is present at every mass.
+
+Why Push Anything succeeds on hardware is open. Candidate differences, none tested:
+- larger objects with wide faces;
+- pose tolerances of 2–5 cm;
+- their real objects' mass and friction;
+- a 19.5 mm sphere pusher;
+- their OSC gains and loop rate;
+- end-effector sampling.
+
+We have not reproduced their pipeline, so no claim about it beyond "the artefact is in their plans too".
 
 ## 7. Proposition 4: the execution fixed point
 
