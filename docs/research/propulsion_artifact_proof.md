@@ -43,6 +43,13 @@ port of DAIRLab `c3_plus.cc`) and `lcs.py` (the Anitescu LCS). Checks:
   - In the plan the pin then moves only where the pusher moves into it, and position tracking turns that into press.
   - Both exist (opt-in). A closed-loop check is running (§8).
 
+Figure: `docs/figures/propulsion_influence.png` (`scripts/real/propulsion_figure.py`):
+- A: planned vs actual pin travel per plan;
+- B: planned travel vs the tip–pin gap;
+- C: ADMM regimes;
+- D: share of the C3 time near the pin spent in phantom stalls, 66 % in successful pushes and 83 % in failed ones
+  (21 pushes stopped by the neighbour guard are left out).
+
 ## 1. Model and algorithm (as implemented)
 
 State x = [p_e, q_o, p_o, v_e, ω_o, v_o] (19). Discrete dynamics, frozen at the solve state:
