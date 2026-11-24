@@ -180,6 +180,13 @@ class ControllerParams:
     # anchoring window 20 -> 2.6 mm and each plan restarts from the measured (lagging) EE; > 0 fixes dt (src-59,
     # 2026-11-16, fake runs: with the pool the plan stayed 1.6 mm off the face)
     predict_clamp_dt: float = 0.0
+    # repos candidates scored IN CONTACT (ci-mpc-45, 2026-11-24, robot honest stack): the honest model has no gradient
+    # across a gap, so candidates at sample_clearance all plan 0 pin motion and get ~equal costs (1757 push 1: all 8281)
+    # -> the sampler picks the wrong side. >= 0: each non-current candidate within repos_eval_contact_max of the
+    # object is evaluated with the tip moved along the contact normal to this penetration depth [m]; the candidate
+    # position itself (where the tip goes) is unchanged. < 0 = off (default).
+    repos_eval_contact: float = -1.0
+    repos_eval_contact_max: float = 0.03
                                          # time in the x0 prediction clamp (their loop ran at ~14 Hz)
     ws_lo: tuple = (0.23, -0.507)
     ws_hi: tuple = (0.80, 0.507)
@@ -698,9 +705,16 @@ class SamplingC3:
                 tags.append("buffer")
 
         xss = []
-        for pe in cands:
+        R_o = quat_to_mat(x[IQ] / np.linalg.norm(x[IQ]))
+        for k, pe in enumerate(cands):
             xs = x.copy()
             xs[IPE] = pe
+            if cp.repos_eval_contact >= 0 and k > 0:      # score the candidate as if the approach reached contact
+                phi, _, nrm = self.geom.nearest_to_sphere(pe, R_o, x[IPO])
+                gap = phi - self.pp.ee_radius
+                if 0 < gap <= cp.repos_eval_contact_max:
+                    shift = (gap + cp.repos_eval_contact) * np.array([nrm[0], nrm[1], 0.0])
+                    xs[IPE] = pe + shift
             xss.append(xs)
         costs, plans = [], []
         for (c, plan), tag in zip(self._evaluate_all(xss, Q, R, xg), tags):
