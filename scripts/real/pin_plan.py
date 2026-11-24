@@ -256,8 +256,13 @@ def merge_same_pin(P, steps, g, tool_r):
             t = np.asarray(steps[j]["target"], float)
             gap0 = DC.min_pin_dist(i, Q)
             new = Q[:i] + [t] + Q[i + 1:]
+            # DECLUTTER_MERGE_MAX [m] (2026-11-24, user on pinpush_0937 scan_1: two pushes of pin 8 merged into one
+            # 129 mm push across the board, legal only with every earlier step landing as planned; plan_push itself
+            # never plans more than 10 cm): longer merges are not made (the two legs stay). REALISTIC: 0.10 by default.
+            mmax = float(os.environ.get("DECLUTTER_MERGE_MAX", "0.10" if REALISTIC else "0"))
             if (DC.min_pin_dist(i, new) >= min(0.002, gap0 - 0.0005) and DC.access_ok(Q[i], t, Q, i, tool_r=tool_r)
-                    and DC.path_clear(i, Q[i], t, Q) and DC.reach_ok(Q[i], t)):
+                    and DC.path_clear(i, Q[i], t, Q) and DC.reach_ok(Q[i], t)
+                    and (mmax <= 0 or float(np.linalg.norm(t[:2] - Q[i][:2])) <= mmax)):
                 st = dict(steps[j])                  # one push straight to the later target
                 j += 1
                 continue
