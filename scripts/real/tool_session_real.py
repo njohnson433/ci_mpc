@@ -395,6 +395,19 @@ if a.dry_run:
                       f"{'OK' if okr else 'FAIL'}")
                 ok = ok and okr
             print(f"pinscan over ({cx:.2f}, {cy:.2f}): {'OK' if ok else 'FAIL'}")
+    if "pinverify" in a.steps:
+        # pinpush_0901: from a push's clear pose (tip ~3 cm up) -> lift (relaxed) -> look pose (strict)
+        for cx, cy in ((0.40, 0.0), (0.45, 0.08), (0.36, -0.08)):
+            p0, R0 = flange_for_tip((cx, cy), 0.031, a.look_yaw)
+            ok0, q0s = pik.check({"poses": [{"p": list(p0), "R": R0.tolist(), "for": "push_end"}], "table_z": a.table_z},
+                                 arm=arm, q0=pik.Q_HOME, verbose=False, clear=0.0)
+            h0 = tip_height(q0s[0])
+            p_up = p0 + np.array([0.0, 0.0, max(a.tool_clear, a.look_h) + 0.01 - h0])
+            okl, ql = plan_check([("verify_lift", p_up, R0)], q0s[0], relaxed=True)
+            okv, _ = plan_check([("verify",) + flange_for_tip((cx, cy), a.look_h, a.look_yaw)], ql[0])
+            okd, _ = plan_check([("verify",) + flange_for_tip((cx, cy), a.look_h, a.look_yaw)], q0s[0])
+            print(f"pinverify from ({cx:.2f}, {cy:.2f}), tip {h0 * 100:.1f} cm: lift {'OK' if okl else 'FAIL'}, "
+                  f"look {'OK' if okv else 'FAIL'} (direct, old: {'OK' if okd else 'FAIL'})")
     if "look" in a.steps:
         c = np.array([float(v) for v in (a.look_xy or "0.50,0.25").split(",")])
         yaw = math.radians(a.look_yaw)
@@ -1302,6 +1315,17 @@ def step_pinverify():
     tz = a.pin_table_z
     d = os.path.join(a.out, "verify")
     os.makedirs(d, exist_ok=True)
+    # pinpush_0901 (2026-11-24): the push ends at its clear pose with the tip ~3 cm up; the direct joint-linear move to
+    # the look pose started below --tool-clear (4 cm) -> plan check FAIL -> abort. Lift straight up first (relaxed: the
+    # tip never below where it is now - 3 mm), as the retreats do, then the normal (strict) move to the look pose.
+    q0 = st["q"] + Q_OFF
+    h0 = tip_height(q0)
+    if h0 < max(a.tool_clear, a.look_h) + 0.005:
+        T0 = T_flange(q0, offsets=False)
+        p_up = T0[:3, 3] + np.array([0.0, 0.0, max(a.tool_clear, a.look_h) + 0.01 - h0])
+        print(f"pinverify: tip {h0 * 100:.1f} cm above the table -> lift {(p_up[2] - T0[2, 3]) * 100:.1f} cm first",
+              flush=True)
+        list(go([("verify_lift", p_up, T0[:3, :3])], relaxed=True))
     pf, Rf = flange_for_tip(c, a.look_h, a.look_yaw)
     res = {i: [] for i in idx}
     kern = np.ones((9, 9), np.uint8)
@@ -1494,6 +1518,12 @@ def step_pinsee():
     infos = {k: v["info"] for k, v in wrist.items() if v["info"] is not None}
     if not infos:
         abort("pinsee: no wrist colour camera_info")
+    miss = [k for k in wrist if k not in infos]
+    if miss:
+        # pinpush_0901: camera_1 stopped answering over USB ('Device response size(0)' in camera_1.log) and the scan
+        # planner crashed with KeyError 'camera_1'; the scan needs both wrist cameras -> stop with the reason
+        abort(f"pinsee: no camera_info from {miss} for 10 s (wrist camera dropped? see the session's {miss[0]}.log; "
+              f"replug / restart the camera)")
     Ks = {k: [ci.k[0], ci.k[4], ci.k[2], ci.k[5]] for k, ci in infos.items()}
     shape = (infos[next(iter(infos))].height, infos[next(iter(infos))].width)
     if np.abs(st["q"] - pik.Q_HOME).max() > 0.05:

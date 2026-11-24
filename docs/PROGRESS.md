@@ -8733,3 +8733,11 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
 - **PDGexec loses clearly** (13 vs 56 pushes reached). Its pins move less (12 vs 33 mm collateral), so the executor stack pushes less, not more carefully. The robot executor stack (1658 / 1749 / 1826) has no Isaac support.
 - **Multi-object C3+ loses.** Its ADMM violation is 23.5 vs 1.4: the multi-object plans don't converge, consistent with the phantom neighbour motion (ci-mpc-e2, 11-23).
 - Pipeline review updated: the line executor already exists (exec1 PDGc8L), and the user decided on 11-19 that C3+ stays with the line executor as a reference.
+
+### 2026-11-24 ~09:40 — pinpush_0901: PIN_VERIFY abort and scan crash fixed (tool_session_real)
+- **pinverify:** the push ends with the tip ~3.1 cm up, and the direct joint-linear move to the look pose started below --tool-clear (4 cm) → plan check FAIL → abort.
+  - Now it lifts straight up first (relaxed: never below where it is now minus 3 mm), then makes the normal strict move to the look pose.
+  - New dry-run check `tool_session_real.py pinverify --dry-run`: from 3 push-end poses, old (direct move) FAIL ×3, new (lift + look) OK ×3.
+- **pinsee fallback crash (KeyError 'camera_1'):** wrist camera_1 stopped answering over USB at 09:03:09, 70 s into the session ('Device response size(0)', 255 errors in camera_1.log). The scan planner then indexed its missing intrinsics.
+  - Now pinsee aborts with the reason (which camera, see its log, replug).
+  - The camera drop itself is hardware or USB; it needs a replug or restart.
