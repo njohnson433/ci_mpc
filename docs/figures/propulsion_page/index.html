@@ -110,7 +110,7 @@ canvas { width: 100%; height: 100%; display: block; }
     <p class="lead">Each C3+ solve goes around this loop once (about every 0.13 s). Red = this link stops the push.</p>
     <div class="loop">
       <div class="node n1" id="L1"><b>1 · Plan</b><span>pin moves <em id="l1a">–</em></span><span>its tip moves <em id="l1b">–</em></span>
-        <span>tip force on pin <em id="l1c">–</em> <small>(needs 102 mN)</small></span></div>
+        <span>tip force it assumes <em id="l1c">–</em> <small>(the pin needs 102 mN)</small></span></div>
       <div class="arr a12" aria-hidden="true">→</div>
       <div class="node n2" id="L2"><b>2 · Command to the robot</b><span>set-points = the plan's tip path</span>
         <span>tip advance in the executed 0.15 s: <em id="l2a">–</em></span><span><small>needs ≥ 41 µm into the pin, held</small></span></div>
@@ -304,7 +304,9 @@ function drawStrips() {
   ctx.strokeStyle = css("--fine"); ctx.setLineDash([5 * k, 4 * k]); ctx.beginPath(); ctx.moveTo(ml, Y3(D.meta.mumg)); ctx.lineTo(W - mr, Y3(D.meta.mumg)); ctx.stroke(); ctx.setLineDash([]);
   ctx.fillStyle = css("--fine"); ctx.textAlign = "right"; ctx.fillText(`needed to move the pin: ${Math.round(D.meta.mumg)} mN`, W - mr, Y3(D.meta.mumg) - 5 * k);
   ctx.fillStyle = css("--path"); D.solves.forEach(p => { if (p.t < t0) return; ctx.beginPath(); ctx.arc(X(p.t), Y3(p.ftip), 2.4 * k, 0, 2 * Math.PI); ctx.fill(); });
-  label("plan's tip force\non the pin, 0 - " + Math.round(fmax) + " mN", a3, b3);
+  label("tip force the PLAN\nassumes, 0 - " + Math.round(fmax) + " mN", a3, b3);
+  ctx.fillStyle = css("--muted"); ctx.textAlign = "left"; ctx.font = `${11 * k}px Inter, system-ui, sans-serif`;
+  ctx.fillText("in C3+'s model, not measured; the real force is K x (set-point - tip) and exceeds this when the real tip presses (e.g. after 79 s)", ml + 4 * k, b3 - 4 * k);
   // legend + axis + cursor
   ctx.textAlign = "left"; ctx.font = `600 ${11.5 * k}px Inter, system-ui, sans-serif`; let lx = ml;
   [["plan: pin", "--plan"], ["plan: tip", "--path"], ["real pin", "--pin"], ["   grey = repositioning · click to jump", "--muted"]].forEach(([t, col]) => {
