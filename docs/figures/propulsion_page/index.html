@@ -49,7 +49,24 @@ canvas { width: 100%; height: 100%; display: block; }
 .verdict { display: grid; gap: 8px; }
 .verdict p { margin: 0; color: var(--ink2); font-size: 13px; }
 .big { font-family: var(--mono); font-size: 1.25rem; color: var(--ink); font-variant-numeric: tabular-nums; }
-.strips { height: 250px; cursor: crosshair; }
+.loopcard .lead { margin: 2px 0 10px; color: var(--ink2); font-size: 13px; }
+.loop { display: grid; grid-template-columns: minmax(0, 1fr) 40px minmax(0, 1fr); grid-template-rows: auto 30px auto auto;
+  align-items: center; max-width: 900px; margin: 0 auto; }
+.node { border: 2px solid var(--line); border-radius: 8px; padding: 8px 10px; display: grid; gap: 2px; font-size: 13px; background: var(--panel); min-width: 0; }
+.node b { font-size: 13.5px; }
+.node em { font-style: normal; font-family: var(--mono); font-weight: 500; color: var(--ink); }
+.node small { color: var(--muted); font-size: 11.5px; }
+.node.bad { border-color: var(--fine); }
+.node.bad b { color: var(--fine); }
+.n1 { grid-column: 1; grid-row: 1; } .a12 { grid-column: 2; grid-row: 1; }
+.n2 { grid-column: 3; grid-row: 1; } .a23 { grid-column: 3; grid-row: 2; }
+.n3 { grid-column: 3; grid-row: 3; } .a34 { grid-column: 2; grid-row: 3; }
+.n4 { grid-column: 1; grid-row: 3; } .a41 { grid-column: 1; grid-row: 2; }
+.hub { grid-column: 1 / 4; grid-row: 4; text-align: center; color: var(--ink2); font-size: 13px; padding-top: 8px; }
+.arr { text-align: center; font-size: 22px; color: var(--muted); line-height: 1; }
+@media (max-width: 640px) { .loop { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
+  .n1, .n2, .n3, .n4, .a12, .a23, .a34, .a41, .hub { grid-column: 1; grid-row: auto; } }
+.strips { height: 300px; cursor: crosshair; }
 .foot { color: var(--muted); font-size: 12px; max-width: 95ch; }
 </style>
 
@@ -88,17 +105,37 @@ canvas { width: 100%; height: 100%; display: block; }
     </div>
   </div>
 
+  <div class="card loopcard">
+    <h3>The stall loop, live for the current solve</h3>
+    <p class="lead">Each C3+ solve goes around this loop once (about every 0.13 s). Red = this link stops the push.</p>
+    <div class="loop">
+      <div class="node n1" id="L1"><b>1 · Plan</b><span>pin moves <em id="l1a">–</em></span><span>its tip moves <em id="l1b">–</em></span>
+        <span>tip force on pin <em id="l1c">–</em> <small>(needs 102 mN)</small></span></div>
+      <div class="arr a12" aria-hidden="true">→</div>
+      <div class="node n2" id="L2"><b>2 · Command to the robot</b><span>set-points = the plan's tip path</span>
+        <span>tip advance in the executed 0.15 s: <em id="l2a">–</em></span><span><small>needs ≥ 41 µm into the pin, held</small></span></div>
+      <div class="arr a23" aria-hidden="true">↓</div>
+      <div class="node n3" id="L3"><b>3 · Real pin</b><span>moves <em id="l3a">–</em> in 0.9 s</span>
+        <span><small>the robot tracks its set-point to within 0.1 mm, so it does what the plan says</small></span></div>
+      <div class="arr a34" aria-hidden="true">←</div>
+      <div class="node n4" id="L4"><b>4 · Next plan</b><span>start state changed <em id="l4a">–</em></span>
+        <span>planned pin travel changed <em id="l4b">–</em></span><span><small>same state, so the same plan</small></span></div>
+      <div class="arr a41" aria-hidden="true">↑</div>
+      <div class="hub" id="hub">–</div>
+    </div>
+  </div>
+
   <div class="card choice">
     <div>
-      <h3>Why this plan: C3+'s objective for every planned pin travel (current solve)</h3>
-      <div class="curve"><canvas id="curve" aria-label="Objective, goal cost and penalty versus planned pin travel for the current solve"></canvas></div>
+      <h3>Why step 1 contains propulsion: C3+'s cost for each planned pin travel (current solve)</h3>
+      <div class="curve"><canvas id="curve" aria-label="Cost relative to planning no pin motion versus planned pin travel"></canvas></div>
     </div>
     <div class="verdict" aria-live="polite">
-      <p>C3+'s last optimization step re-solved with its own contact guess and weights, with the planned pin travel forced to each value.</p>
-      <div><span class="big" id="c-save">–</span><p>cheaper than planning no pin motion</p></div>
+      <p>Same optimizer, same contact guess, planned pin travel forced to each value. Lower is better for C3+.</p>
+      <div><span class="big" id="c-save">–</span><p>the chosen plan is this much cheaper than planning no pin motion</p></div>
       <div><span class="big" id="c-real">–</span><p>pin travel the chosen plan's tip commands really give</p></div>
-      <p>Goal cost (blue) drops about linearly with planned travel, the penalty (red) for breaking the contact guess grows about
-        quadratically, so the objective (black) is lowest at some phantom motion. That is the plan C3+ picks.</p>
+      <p>The reward for planned progress (blue) grows faster than the fine for breaking the friction rule (red), so the cheapest
+        plan always has the pin moving, even though nothing pushes it. That planned motion is the propulsion artefact.</p>
     </div>
   </div>
 
@@ -106,7 +143,7 @@ canvas { width: 100%; height: 100%; display: block; }
     <div class="strips"><canvas id="strips" aria-label="Timeline: pin distance to goal and pin travel per solve; click to jump"></canvas></div>
   </div>
 
-  <p class="foot">Plan = the logged C3+ plan, replayed from the logged state through the run's planner. "Really do" = the plan's own tip
+  <p class="foot">Tip force = the contact force C3+'s plan puts on the pin. Tip advance = how far the plan's tip path (the robot's set-point) moves toward the goal in the first 0.15 s, the part executed before the next solve; it is often negative because the measured tip starts up to 1 mm inside the tracked pin outline. "The robot tracks its set-point to within 0.1 mm" is the 11-23 measurement over 27 robot runs (scripts/real/llc_track_err.py). Plan = the logged C3+ plan, replayed from the logged state through the run's planner. "Really do" = the plan's own tip
     commands simulated with exact contact (same model). The objective curve uses accurate solver settings (the robot's settings
     accept inexact QPs). Source: dash.jsonl and the wrist camera of the run; scripts/real/propulsion_page_export.py --curves.</p>
 </div>
@@ -148,7 +185,7 @@ function draw() {
   $("clock").textContent = T.toFixed(1) + " s";
   $("mode").textContent = s.mode === "c3" ? "C3 push" : "repositioning";
   $("n-plan").textContent = p ? fmt(p.plan) : "–"; $("n-phys").textContent = p ? fmt(p.phys) : "–"; $("n-real").textContent = p ? fmt(p.real) : "–";
-  drawTop(s, p); drawCurve(p); drawStrips();
+  drawTop(s, p); drawLoop(p); drawCurve(p); drawStrips();
 }
 function drawTop(s, p) {
   const ctx = top_.getContext("2d"), W = top_.width, H = top_.height, k = window.devicePixelRatio || 1;
@@ -178,6 +215,24 @@ function drawTop(s, p) {
   ctx.strokeStyle = css("--ink2"); ctx.lineWidth = 2 * k; ctx.beginPath(); ctx.moveTo(12 * k, H - 14 * k); ctx.lineTo(12 * k + 0.01 * px, H - 14 * k); ctx.stroke();
   ctx.fillStyle = css("--ink2"); ctx.textAlign = "left"; ctx.font = `${11 * k}px Inter, system-ui, sans-serif`; ctx.fillText("10 mm", 12 * k, H - 20 * k);
 }
+function drawLoop(p) {
+  const set = (id, txt) => { $(id).textContent = txt; };
+  const bad = (id, b) => $(id).classList.toggle("bad", !!b);
+  if (!p) { ["l1a", "l1b", "l1c", "l2a", "l3a", "l4a", "l4b"].forEach(id => set(id, "–")); ["L1", "L2", "L3", "L4"].forEach(id => bad(id, false));
+    set("hub", "Repositioning: no C3 plan, the loop is paused."); return; }
+  const i = D.solves.indexOf(p), q = i > 0 ? D.solves[i - 1] : null;
+  set("l1a", fmt(p.plan)); set("l1b", fmt(p.tipv)); set("l1c", `${p.ftip.toFixed(1)} mN`);
+  set("l2a", `${p.tip_exec >= 0 ? "+" : ""}${(1e3 * p.tip_exec).toFixed(0)} µm`);
+  set("l3a", fmt(p.real));
+  let dState = null, dPlan = null;
+  if (q) { dState = 1e3 * Math.hypot(p.pin0[0] - q.pin0[0], p.pin0[1] - q.pin0[1]); dPlan = Math.abs(p.plan - q.plan); }
+  set("l4a", dState === null ? "–" : `${dState.toFixed(2)} mm`); set("l4b", dPlan === null ? "–" : `${dPlan.toFixed(2)} mm`);
+  const b1 = p.plan > 1 && p.ftip < 0.5 * D.meta.mumg, b2 = 1e3 * p.tip_exec < D.meta.delta_min_um, b3 = p.real < 1,
+        b4 = dPlan !== null && dPlan < 0.5 && dState < 1;
+  bad("L1", b1); bad("L2", b2); bad("L3", b3); bad("L4", b4);
+  set("hub", b1 && b2 && b3 && b4 ? `Stall loop closed: the plan predicts ${fmt(p.plan)} with ${p.ftip.toFixed(0)} mN of tip force, the tip is not driven into the pin, the pin moves ${fmt(p.real)}, and the next plan is the same.`
+    : `Loop open at: ${[b1 ? "" : "1", b2 ? "" : "2", b3 ? "" : "3", b4 ? "" : "4"].filter(Boolean).join(", ")} (this solve is not a pure stall).`);
+}
 function drawCurve(p) {
   const ctx = curveC.getContext("2d"), W = curveC.width, H = curveC.height, k = window.devicePixelRatio || 1;
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = css("--panel"); ctx.fillRect(0, 0, W, H);
@@ -202,18 +257,21 @@ function drawCurve(p) {
   const dstep = dmax > 10 ? 5 : dmax > 4 ? 1 : 0.5;
   for (let d = 0; d <= dmax + 1e-9; d += dstep) ctx.fillText(d.toFixed(dstep < 1 ? 1 : 0), X(d), H - mb + 16 * k);
   ctx.fillText("planned pin travel over the 0.9 s horizon [mm]", ml + (W - ml - mr) / 2, H - 4 * k);
+  ctx.save(); ctx.translate(12 * k, mt + (H - mt - mb) / 2); ctx.rotate(-Math.PI / 2); ctx.textAlign = "center";
+  ctx.fillText("cost vs planning no pin motion", 0, 0); ctx.restore();
   ser.forEach(([v, col, lw]) => { ctx.strokeStyle = css(col); ctx.lineWidth = lw * k; ctx.beginPath();
     v.forEach((y, i) => i ? ctx.lineTo(X(cv.d[i]), Y(y)) : ctx.moveTo(X(cv.d[i]), Y(y))); ctx.stroke(); });
   // labels at the right end
   ctx.textAlign = "right"; ctx.font = `600 ${11.5 * k}px Inter, system-ui, sans-serif`;
-  [["objective", ser[0][0], "--ink"], ["goal cost", ser[1][0], "--plan"], ["penalty", ser[2][0], "--fine"]].forEach(([lab, v, col], j) => {
+  [["total cost C3+ minimises", ser[0][0], "--ink"], ["reward: goal cost", ser[1][0], "--plan"], ["fine: breaking friction rule", ser[2][0], "--fine"]].forEach(([lab, v, col], j) => {
     ctx.fillStyle = css(col); ctx.fillText(lab, W - mr - 2 * k, Y(v[v.length - 1]) + (j === 1 ? 14 : -6) * k); });
   // chosen plan and d = 0
   const ib = cv.J.indexOf(Math.min(...cv.J));
   ctx.fillStyle = css("--muted"); ctx.fillRect(X(0) - 5 * k, Y(0) - 5 * k, 10 * k, 10 * k);
+  ctx.textAlign = "left"; ctx.font = `${11.5 * k}px Inter, system-ui, sans-serif`; ctx.fillText("pin does not move", X(0) + 8 * k, Y(0) - 8 * k);
   ctx.fillStyle = css("--ink"); ctx.beginPath(); ctx.arc(X(cv.d[ib]), Y(ser[0][0][ib]), 6 * k, 0, 2 * Math.PI); ctx.fill();
   ctx.textAlign = cv.d[ib] > dmax * 0.6 ? "right" : "left"; ctx.font = `600 ${12 * k}px Inter, system-ui, sans-serif`;
-  ctx.fillText(`cheapest: ${cv.d[ib].toFixed(1)} mm`, X(cv.d[ib]) + (cv.d[ib] > dmax * 0.6 ? -10 : 10) * k, Y(ser[0][0][ib]) + 18 * k);
+  ctx.fillText(`cheapest = chosen plan: ${cv.d[ib].toFixed(1)} mm`, X(cv.d[ib]) + (cv.d[ib] > dmax * 0.6 ? -10 : 10) * k, Y(ser[0][0][ib]) + 18 * k);
   const save = J0 - cv.J[ib];
   $("c-save").textContent = save > 0.5 ? `${Math.round(save)} (${(100 * save / J0).toFixed(0)} %)` : "0";
   $("c-real").textContent = `${cv.real[ib] >= 0 ? "+" : ""}${cv.real[ib].toFixed(1)} mm of ${cv.d[ib].toFixed(1)} mm planned`;
@@ -221,30 +279,35 @@ function drawCurve(p) {
 function drawStrips() {
   const ctx = strips.getContext("2d"), W = strips.width, H = strips.height, k = window.devicePixelRatio || 1;
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = css("--panel"); ctx.fillRect(0, 0, W, H);
-  const [t0, t1] = D.meta.window, ml = 118 * k, mr = 12 * k, X = (t) => ml + (W - ml - mr) * (t - t0) / (t1 - t0);
-  const rows = [[22 * k, H * 0.40], [H * 0.50, H - 24 * k]];
+  const [t0, t1] = D.meta.window, ml = 130 * k, mr = 12 * k, X = (t) => ml + (W - ml - mr) * (t - t0) / (t1 - t0);
+  const rows = [[24 * k, H * 0.24], [H * 0.31, H * 0.62], [H * 0.69, H - 24 * k]];
   ctx.font = `${11.5 * k}px Inter, system-ui, sans-serif`;
   ctx.fillStyle = css("--grid");
   let r0 = null; D.st.forEach((q, i) => { const rep = q.mode !== "c3"; if (rep && r0 === null) r0 = q.t;
     if ((!rep || i === D.st.length - 1) && r0 !== null) { rows.forEach(([a, b]) => ctx.fillRect(X(r0), a, X(q.t) - X(r0), b - a)); r0 = null; } });
+  const label = (txt, a, b) => { ctx.fillStyle = css("--ink2"); ctx.textAlign = "right"; txt.split("\n").forEach((l, j, arr) => ctx.fillText(l, ml - 10 * k, (a + b) / 2 + (j - (arr.length - 1) / 2) * 14 * k + 4 * k)); };
   // strip 1: real pin distance to goal
   const [a1, b1] = rows[0], dist = D.st.map(q => 1e3 * Math.hypot(D.meta.goal[0] - q.x, D.meta.goal[1] - q.y)), dmax = Math.max(...dist) * 1.15;
   const Y1 = (v) => b1 - (b1 - a1) * v / dmax;
-  ctx.strokeStyle = css("--pin"); ctx.lineWidth = 2.2 * k; ctx.beginPath(); let started = false;
-  D.st.forEach((q, i) => { if (q.t < t0 || q.t > t1) return; started ? ctx.lineTo(X(q.t), Y1(dist[i])) : ctx.moveTo(X(q.t), Y1(dist[i])); started = true; });
-  ctx.stroke();
-  ctx.fillStyle = css("--ink2"); ctx.textAlign = "right"; ctx.fillText("real pin to goal", ml - 10 * k, (a1 + b1) / 2 + 4 * k);
-  ctx.fillText(`${Math.round(dmax)} mm`, ml - 10 * k, a1 + 10 * k); ctx.fillText("0", ml - 10 * k, b1);
-  // strip 2: pin travel per solve: plan, physics of the plan, real
-  const [a2, b2] = rows[1], v = D.solves.flatMap(p => [p.plan, p.phys, p.real]), vmax = Math.max(4, ...v), vmin = Math.min(-4, ...v);
+  ctx.strokeStyle = css("--pin"); ctx.lineWidth = 2 * k; ctx.beginPath(); let st = false;
+  D.st.forEach((q, i) => { if (q.t < t0 || q.t > t1) return; st ? ctx.lineTo(X(q.t), Y1(dist[i])) : ctx.moveTo(X(q.t), Y1(dist[i])); st = true; }); ctx.stroke();
+  label("real pin to goal\n0 - " + Math.round(dmax) + " mm", a1, b1);
+  // strip 2: travel per solve
+  const [a2, b2] = rows[1], v = D.solves.flatMap(p => [p.plan, p.tipv, p.real]), vmax = Math.max(4, ...v), vmin = Math.min(-4, ...v);
   const Y2 = (y) => b2 - (b2 - a2) * (y - vmin) / (vmax - vmin);
   ctx.strokeStyle = css("--muted"); ctx.lineWidth = 1 * k; ctx.beginPath(); ctx.moveTo(ml, Y2(0)); ctx.lineTo(W - mr, Y2(0)); ctx.stroke();
-  [["real", "--pin"], ["phys", "--phys"], ["plan", "--plan"]].forEach(([key, col]) => { ctx.fillStyle = css(col);
+  [["real", "--pin"], ["tipv", "--path"], ["plan", "--plan"]].forEach(([key, col]) => { ctx.fillStyle = css(col);
     D.solves.forEach(p => { if (p.t < t0) return; ctx.beginPath(); ctx.arc(X(p.t), Y2(p[key]), 2.4 * k, 0, 2 * Math.PI); ctx.fill(); }); });
-  ctx.fillStyle = css("--ink2"); ctx.fillText("pin travel per", ml - 10 * k, (a2 + b2) / 2 - 4 * k); ctx.fillText("solve [mm]", ml - 10 * k, (a2 + b2) / 2 + 11 * k);
-  ctx.fillText(`+${Math.round(vmax)}`, ml - 10 * k, a2 + 8 * k); ctx.fillText(`${Math.round(vmin)}`, ml - 10 * k, b2); ctx.fillText("0", ml - 10 * k, Y2(0) + 4 * k);
+  label("travel per solve\n" + Math.round(vmin) + " to +" + Math.round(vmax) + " mm", a2, b2);
+  // strip 3: the plan's tip force on the pin vs what the pin needs
+  const [a3, b3] = rows[2], fmax = D.meta.mumg * 1.25, Y3 = (f) => b3 - (b3 - a3) * Math.min(f, fmax) / fmax;
+  ctx.strokeStyle = css("--fine"); ctx.setLineDash([5 * k, 4 * k]); ctx.beginPath(); ctx.moveTo(ml, Y3(D.meta.mumg)); ctx.lineTo(W - mr, Y3(D.meta.mumg)); ctx.stroke(); ctx.setLineDash([]);
+  ctx.fillStyle = css("--fine"); ctx.textAlign = "right"; ctx.fillText(`needed to move the pin: ${Math.round(D.meta.mumg)} mN`, W - mr, Y3(D.meta.mumg) - 5 * k);
+  ctx.fillStyle = css("--path"); D.solves.forEach(p => { if (p.t < t0) return; ctx.beginPath(); ctx.arc(X(p.t), Y3(p.ftip), 2.4 * k, 0, 2 * Math.PI); ctx.fill(); });
+  label("plan's tip force\non the pin, 0 - " + Math.round(fmax) + " mN", a3, b3);
+  // legend + axis + cursor
   ctx.textAlign = "left"; ctx.font = `600 ${11.5 * k}px Inter, system-ui, sans-serif`; let lx = ml;
-  [["plan", "--plan"], ["what its commands really do", "--phys"], ["real pin", "--pin"], ["   grey = repositioning · click to jump", "--muted"]].forEach(([t, col]) => {
+  [["plan: pin", "--plan"], ["plan: tip", "--path"], ["real pin", "--pin"], ["   grey = repositioning · click to jump", "--muted"]].forEach(([t, col]) => {
     ctx.fillStyle = css(col); ctx.fillText(t, lx, 14 * k); lx += ctx.measureText(t).width + 18 * k; });
   ctx.textAlign = "center"; ctx.fillStyle = css("--muted"); ctx.font = `${11.5 * k}px Inter, system-ui, sans-serif`;
   for (let t = Math.ceil(t0 / 2) * 2; t <= t1; t += 2) ctx.fillText(`${t} s`, X(t), H - 6 * k);
