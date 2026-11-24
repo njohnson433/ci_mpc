@@ -743,7 +743,10 @@ class SamplingC3:
             pm = self._pin_motion_path(x, plans[0]) if cp.exec_pin_motion else None
             self.n_infeasible = (self.n_infeasible + 1) if (cp.exec_pin_motion and pm is None) else 0
             f_inf = cp.exec_pin_motion and self.n_infeasible >= cp.exec_infeasible_n
-            f_cheap = curr > best + f_c3r * curr
+            # designed approach: C3+'s samples are not where it would go (the module picks the standoff), so 'a sample
+            # is cheaper' is no reason to leave; only observed lack of progress is (Isaac-settings check 11-24: 366
+            # cheaper-sample switches -> ~75 approach / contact cycles per push, 62 vs 100 % reached)
+            f_cheap = curr > best + f_c3r * curr and not cp.approach_designed
             if prog_fail:
                 reason = "progress"
             elif f_inf:
@@ -799,7 +802,10 @@ class SamplingC3:
             # executor: start pushing only where the planned pin motion is pushable (pinpush_1749: 25 of 37 repos -> C3
             # switches started at unpushable positions -> 'infeasible side' within 3 solves -> repos again)
             push_ok = (not (cp.exec_pin_motion and cp.exec_switch_pushable)) or self._pin_motion_path(x, plans[0]) is not None
-            rule_rc3 = push_ok and best > curr + f_rc3 * best and not cp.approach_designed
+            # designed approach: it decides the handover when it has a standoff; without one, C3+'s own rule applies
+            # (app1 11-24: blocking it forever kept the tip hovering for 90 s on every push)
+            rule_rc3 = push_ok and best > curr + f_rc3 * best and not (
+                cp.approach_designed and getattr(self, "app_dir", None) is not None)
             if len(cp.policy_r):
                 Fr = np.array([1.0, float(rule_rc3), self._push_cos(x, plans[0]),
                                (best - curr) / max(best, 1e-9) if np.isfinite(best) else 0.0, self._gap10(x),
@@ -937,9 +943,23 @@ class SamplingC3:
             for lat in (0.0, 0.003, -0.003):
                 for k in (1.0, 0.8, 1.4, 1.8):
                     pw = np.r_[cw + lat * tw(nw) + nw * (self.pp.ee_radius + k * cp.standoff_dist), cp.z_push]
-                    if self._acceptable(pw, x) and self._clear_of_others(pw, cp.standoff_clear):
+                    if self._standoff_valid(pw, x):
                         return pw, -nw
         return None
+
+    def _standoff_valid(self, pw, x):
+        """Only what the design specifies (NOT the C3+ sampler's clearance: Isaac's sample_clearance 12 mm rejected every
+        derived 3 mm standoff, app1 11-24): inside the workspace / reach, the tip outside the pushed pin, and
+        standoff_clear from every other pin."""
+        cp = self.cp
+        rr = float(np.linalg.norm(pw[:2]))
+        if not (cp.ws_lo[0] <= pw[0] <= cp.ws_hi[0] and cp.ws_lo[1] <= pw[1] <= cp.ws_hi[1]
+                and cp.radius_lim[0] <= rr <= cp.radius_lim[1]):
+            return False
+        dist, _, _ = self.geom.nearest_to_sphere(pw, quat_to_mat(x[IQ] / np.linalg.norm(x[IQ])), x[IPO])
+        if dist - self.pp.ee_radius < 0.5 * cp.standoff_dist:
+            return False
+        return self._clear_of_others(pw, cp.standoff_clear)
 
     def _clear_of_others(self, pw, clear):
         """tip surface at pw keeps `clear` from every obstacle disc (the other pins)."""
@@ -951,6 +971,8 @@ class SamplingC3:
         tip = x[IPE][:2]
         if self.mode == "repos":
             so = self._designed_standoff(x)
+            if so is None:
+                self.app_dir = None
             if so is not None:
                 if self.repos_target is None or np.linalg.norm(so[0][:2] - self.repos_target[:2]) > 0.004:
                     self.repos_target = so[0].copy()

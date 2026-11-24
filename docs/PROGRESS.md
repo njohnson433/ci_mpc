@@ -158,6 +158,20 @@ Read this before starting work (and before re-investigating something "new").
   stack has none, no phantom neighbour, 2-3x faster solve. Criterion 4 needs controller.py (src-f1), push_env multi
   (src-40132), Isaac + robot time: not started. ls_v_nom default left 0.03 (0.1 only measured on this dev set).
 
+### 2026-11-24 ~12:50 problem 2: designed approach NOT in the hab batch - loses in Isaac's settings (src-f1)
+- app1 (Isaac PDGffa vs PDGapp) stopped 11:55: PDGapp hovered 90 s per push. Two bugs: (1) standoff validity used
+  C3+'s sampler clearance (Isaac sample_clearance 12 mm rejects every derived 3 mm standoff) -> own check
+  (_standoff_valid: workspace / reach, outside the pushed pin, standoff_clear to others); (2) with no standoff the
+  C3 -> repos rule was blocked forever -> C3+'s own rule applies when the module has no standoff.
+- push_env with Isaac's exact settings (8 Isaac ffa pushes, 90 s, plan 0.1 s): PDGffa 100 % reached, 46 s, repos 4.1 |
+  PDGapp after fixes 1+2: 62 %, repos 15.1 (366 'cheaper sample' switches -> ~75 approach/contact cycles per push) |
+  + 'cheaper sample' exit disabled with the module (C3+'s samples are not where the module goes): 75 %, 48 s, repos 5.0.
+- Verdict so far: the module is safe on robot-like plants (landings 5 -> 1 %) but in Isaac's conditions it still
+  loses 25 % of pushes vs the baseline; not added to hab1/hab2 (ci-mpc-45's batch: PDGffa PDGls PDGlsffa PDGc8L).
+  Open: where the 2 / 8 lost pushes fail (approach <-> C3 handover cycling: 200 approach / 200 contact switches).
+  Note: the line executor (designed approach + set-point press) has the same geometry and wins (env 80 % on robot
+  starts) -> the loss is in the handover to C3+, not in the standoff geometry.
+
 ### 2026-11-24 ~11:15 problem 2: corrected derivation - designed approach is safe in the env, benefit needs Isaac / robot (src-f1)
 - approach.py: approach_speed = min(sigma / (plan period + tracker latency), impact bound) -> robot 6.6 mm/s, env 5.8,
   Isaac 6.6 mm/s. approach_check.py launch metric = the pin runs ahead of the tip (> 8 mm in 0.6 s), not fast pushing.
