@@ -117,6 +117,21 @@ Read this before starting work (and before re-investigating something "new").
   stack has none, no phantom neighbour, 2-3x faster solve. Criterion 4 needs controller.py (src-f1), push_env multi
   (src-40132), Isaac + robot time: not started. ls_v_nom default left 0.03 (0.1 only measured on this dev set).
 
+### 2026-11-24 ~08:45 night chain results: replay calibration fails (env pessimistic); RL decision rule +15 points on held-out in the env (src-f1)
+- Isaac night2 (src-40132, 33/33): PDGffa 8/11 scenes, 56/67 pushes reached (= qd2); PDGexec (3 guards) 6/11, 13/68;
+  PDGffaMulti 5/11, 8/69 -> chain chose the LEAN stack.
+- robot_replay_calib (31 fit pushes, each with its run's settings): best e 1.0 + robot tracker model: env/robot success
+  0.39 / 0.61, neighbour stops 0.24 / 0.29, landings 0.08 / 0.13, repositions 1.15 / 1.55 -> FAIL (success 22 points low);
+  held-out (1749 / 1826): success 0.40 / 0.80, repositions 2.3 / 4.9. Tracker model and impact barely move the metrics:
+  the env remains pessimistic on success and under-counts repositions; the gap is not perception / impact.
+- cma_policy (lean stack, recalibrated plant, 30 gens, 12 x 16 logged robot push starts): training success 12-25 %
+  (hard starts). Held-out 1749 (10 pushes x 8 seeds): hand rules (default) success 14 %, cost 65.7, repos 0.3 / push;
+  final mean 29 %, -12.3 [-22.9, -2.5], repos 3.1; best gens 22-32 %, -9.8..-11.5 (all CIs exclude 0).
+- Learned rule (final mean): C3 -> repos: bias +3.6, push-cone cos -3.7, pin speed -4.0, progress ratio -3.7, gap +1.6
+  = "reposition unless the pin is moving or the push direction fits"; repos -> C3: bias +3.8, gap -3.3, rule -1.2 =
+  "start pushing when close". Ten times more repositions (0.3 -> 3.1 per push) in a plant that stalls more than the
+  robot -> may exploit the env's pessimism; robot complaint was too MANY repositions. Isaac check before any robot use.
+
 ### 2026-11-23 ~22:40 night1 invalid; guards made opt-in; c3_z_measured breaks pushing -> dropped (src-f1)
 - night1 (PDGffa / PDGffaMulti / PDGexec) stopped at 15/33 by src-40132: s0-s4 PDGffa 18/29 graspable, 0-1 of 8 pushes
   reached per scene (qd2 PDGffa 26/29, 3-6 reached). Two causes: my descent guards were DEFAULT ON for every config, and
