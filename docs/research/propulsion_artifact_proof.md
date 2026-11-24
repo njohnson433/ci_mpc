@@ -204,7 +204,18 @@ Why Push Anything succeeds on hardware is open. Candidate differences, none test
 - their OSC gains and loop rate;
 - end-effector sampling.
 
-We have not reproduced their pipeline, so no claim about it beyond "the artefact is in their plans too".
+What we did reproduce of theirs:
+- **Planner, exactly.** DAIRLab's own c3 code (pyc3, 11-19) gives the same plans as our port on our pin problem.
+- **Planner, open loop on their task.** Their Push-T planner and plant (pa_pusht.py, 11-23) carries the artefact.
+- **Full controller, closed loop.** A MuJoCo port of their controller (C3+, sampling, their OSC; 11-03) on Push-T,
+  their setup (0.05 kg real object, 1 kg model):
+  - 3/9 goals at 2 cm / 0.1 rad;
+  - 8/9 with 0.4 kg real = model, 0/9 with 1 kg real = model;
+  - later benchmark 2–4 / 14.
+
+Not reproduced: their Drake simulation (franka_sim.cc, SAP) closed loop, and their hardware. So the claim stays
+limited to "the artefact is in their plans too". In our closed-loop reproduction their recipe succeeds only partly and
+depends on the real-vs-model mass.
 
 ## 7. Proposition 4: the execution fixed point
 
