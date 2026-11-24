@@ -5,6 +5,53 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-24 ~19:40 step back on the honest-stack robot pushes (1754 / 1757 / 1809, 13 pushes, 235 s): where the time goes (src-f1)
+- Scripts: $JOB/tmp/stepback.py + stepback2.py (state per sample: repos | C3 tip > 6 mm | C3 near + behind (cos >= 0.3) |
+  C3 near + front/side | hold; pin progress toward the declutter target per state).
+- Pushing works, being behind does not: behind 11 % of the time -> 217 mm (8.5 mm/s; old phantom stack 2.1 mm/s);
+  front/side 53 % -> -16 mm; C3 with the tip > 6 mm away 18 % -> 28 mm; repos 18 % -> 2 mm. 58 progress repositions.
+- Why the tip is not behind: (1) repos LANDS on the wrong side: 74 % of landings front/side (old stack 24 %: the phantom
+  forces happened to rank the back of the pin best; the honest cost is flat out of contact). Landings at median 7.3 mm gap,
+  38 % within 6 mm -> C3 must close the gap without a gradient (entries into front/side: 42 from 'C3 far', 8 from repos).
+  (2) pushing from behind is short: episodes median 0.7 s, 13/17 end with the tip slipping to the side (point contact on a
+  cylinder). In front/side the C3 set-point does lead toward the back (+1.45 mm, 66 %) but too slowly for the 4.4 s progress window.
+- Smoothness: set-point step in C3 near the pin median 0.19 mm / 54 ms, 2.9 % > 3 mm; 56 % of those coincide with a pin
+  TRACK jump (> 2 mm or > 8 deg; base rate 8 %) -> the jerk comes mostly from tracker jumps fed straight into the plan.
+  Set-point - tip lag in C3 median 2.0 mm (p90 3.6). C3's set-point sits at the outline (median gap +0.4 mm, inside 34 %).
+- Worst push = high-level: 1809/5 (105 s = 45 % of all time): re-picked a pin touching a neighbour, neighbour stop again.
+- Next levers (proposed): designed approach with the measured-tip fix (picks the face geometrically; covers (1) for repos,
+  not the C3 drift); evaluate repos candidates FROM CONTACT (contact seed, ci-mpc-45) so the ranking sees across the gap;
+  a tracker->planner state filter (gating, yaw symmetry, quasi-static motion model); learned push-value / early-failure
+  classifier from the labelled robot + Isaac episodes instead of the fixed 4.4 s progress window.
+
+### 2026-11-24 ~19:10 pinpush_1840 root cause: the designed approach tested 'contact' on the PREDICTED tip (src-f1)
+- controller.step() replaces x by predict_x0(x, t) (last command at t + fst, clamped to measured +- 2 dt^2 with
+  dt = min(0.1, fst ~40 ms) -> ~3 mm per axis; corrected by ci-mpc-45, not 20 mm) before _approach_step. The approach command is anchored at that predicted tip -> its set-point integrates ahead at
+  6.6 mm/s whatever the real tip does; on the robot the tip lagged (push 2, 32.0 s: measured gap 4.68 -> 4.38 mm in 0.35 s,
+  ~1 mm/s). The gap test (<= approach_gap 1.46 mm) fired on the prediction: logged ee_gap (measured x, same geometry) at the
+  'contact' handover 3.4-4.4 mm in 20/20; travel limit (15.9 mm) impossible in 0.35 s. So the "2 mm short" in the entry
+  below is not tracker / tool error, and approach_gap < 0 is not needed.
+- approach_taxonomy on pinpush_1840: 31 approaches, clean 55 %, hover 26 % (the stall), wrong side 10 %, launch 6 %, landing 0.
+- Fix (controller.py, approach_designed path only): standoff arrival, gap and travel use the MEASURED state (x_meas); the
+  command keeps its predicted anchor, so with the lag the set-point is a few mm inside the face at handover (presses).
+  Sim / fake never showed it: there the tip tracks its set-point. NOT yet tested: push_env regression queued after the
+  robot session, then a fake-robot run (ci-mpc-45) before any robot use.
+- Problem 1 side (ci-mpc-45, robot logs 1757 / 1809 / 1840): C3 start tip vs measured median 1.6 / 2.4 / 2.4 mm (= the
+  set-point lag); near the pin it points TOWARD the pin (median +1.1 / +1.8 mm) -> C3's contact state optimistic by ~2 mm
+  when behind, the mirror of the approach bug. ci-mpc-45 checks a measured-anchored x0 in push_env / Isaac.
+
+### 2026-11-24 ~19:00 robot baseline pinpush_1852 (Push Anything C3+ + ForceAdapt, same settings otherwise; user stopped it)
+- 5 pushes: 2 graspable / 2 neighbour / 1 stopped (push 5: 120 s, pin moved 4 mm, 88 s static next to the pin).
+- vs honest (1754/1757/1809, 14 pushes; different clutter layouts, small n):
+  honest: 11/14 graspable, median 8.0 s/push, static near pin 32 % of push time, 2.5 repos/push, peak |f_xy| median 3.9 N.
+  baseline: 2/5 graspable, median 30.3 s/push, static near pin 58 %, 3.8 repos/push, peak |f_xy| 4.4 N.
+- phantom_log_sweep 1852 (1746 C3 plans): phantom 83 % (honest runs 1 %), planned pin median 3.6 mm / 0.9 s vs actual 0.02;
+  in contact (gap -1..1 mm) 93 % phantom; near + behind 62 % phantom; pin > tip in 97 % of the phantom plans near + behind.
+  The propulsion artefact reproduces on the robot with ForceAdapt on: it stalls even behind and in contact.
+- Designed-approach failure in 1840 (src-f1): bug, gap/arrival tested on the PREDICTED tip (lead capped ~3 mm) -> handover
+  at a measured gap of 3.4-4.4 mm (20/20). Fix on the measured tip pending (push_env + fake run before the robot).
+  Counterpart in C3: x0 from predict_x0 is 1.6-2.4 mm (median) closer to the pin than measured (1757/1809).
+
 ### 2026-11-24 ~18:50 robot pinpush_1840: honest + designed approach WORSE (user stopped): approach hands over ~2 mm short of contact
 - pushes: 6.6 s (clean) / 104 s (20 approach -> contact -> progress cycles) / 79.5 s / 3.7 s / 80 s (stopped, 10-11 cycles).
 - push 2, 20 C3 phases after 'contact': tip BEHIND the pin in 19/20 (cos +0.97) but tracked gap +2.2 mm median: 'contact'
