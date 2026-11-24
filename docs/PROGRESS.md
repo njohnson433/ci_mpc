@@ -8775,3 +8775,14 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   - A smoke test before a sim fix had blocker steps not moving; that test is void.
 - **0937 abort 'no /joint_states'** in the full-scan fallback is the DDS discovery miss at process start; the robot was fine. declutter_loop now retries the scan once, as the push runner already did (8 past sessions).
 - **0901 PIN_VERIFY abort:** fixed earlier (ed6611a). camera_1 USB reset at 09:03:08; the device is present again.
+- 10:05 — **line_check** (push_env, 41 logged robot push starts × 4 seeds; robot tracker model, e 1.0, 2 mm tool offset):
+
+  | | success | neighbour | landing | repos/push | t median | timeouts |
+  |---|---|---|---|---|---|---|
+  | C3+ (robot settings) | 41 % | 19 % | 6 % | 1.6 | 14 s | 34 % |
+  | **line (robot port)** | **78 %** | 18 % | 1 % | 2.5 | 5 s | 3 % |
+  | robot log (C3+) | 66 % | 27 % | 15 % | 2.4 | 7 s | |
+
+  - The env is pessimistic for C3+ (calibration fail), so compare the two executors with each other, not with the robot.
+  - The line executor passes the closed-loop check: no stalls (timeouts 34 → 3 %) and almost no landings (6 → 1 %).
+  - Next: fake-robot check of the runner path (`scripts/real/line_fake_check.py`), which waits for the robot to be idle 5 min.
