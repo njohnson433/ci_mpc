@@ -5,6 +5,26 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-24 ~23:50 held-out check of repos_eval_contact (rc_held): MIXED, the hab1 win does not transfer cleanly
+- Scenes 11-21 = the 11 real scan_1 clusters not used anywhere before (mean nearest-pin distance >= 2 cm to every
+  earlier layout: 0853 1106 1142 1148 1216 1232 1244 1537 1757 1809 1905; added to c3plus_batch REAL_SCENES).
+  PDGls vs PDGlsRC, parallel 3 next to src-f1's CMA (load 32-34: runs 12-18 min instead of 5-6), 22/22 ok.
+  ~/ci_mpc_runs/isaac_c3plus/rc_held.
+
+  | config | pushes reached | final graspable | all graspable | median sim time | repos/push | static | behind/beside/front |
+  |---|---|---|---|---|---|---|---|
+  | PDGls | 70/83 (84 %) | 70/91 | 2/11 | 335 s | 5.6 | 59 % | 12/23/64 % |
+  | PDGlsRC | 63/79 (80 %) | 75/91 | 3/11 | 243 s | 6.1 | 52 % | 18/21/61 % |
+
+  Paired per scene: reached share -3 pts (better/worse/equal 4/5/2); final graspable +0.45 pins/scene (5/3/3);
+  sim time -94 s median. One scene carries the reached gap: s21 (1905 layout) PDGlsRC 3/8 reached, 4/7 graspable,
+  490 s time limit vs PDGls 8/8, 5/7.
+- Read: on hab1 the fix was a clear win (95 vs 73-88 % reached); here it is not: about the same task outcome (+5
+  graspable pins of 91, small, noisy), faster, still mostly in front (61 %). The "tip lands behind" effect is much
+  weaker (12 -> 18 % vs 12 -> 26 % on hab1). So the hab1 gain was partly scene-specific. Keep it as a candidate, NOT
+  as the reference: the morning A/B of the learned rules runs against both PDGls and PDGlsRC, hab1 + rc_held scenes.
+- TODO: why PDGlsRC stalls on s21 (time limit with 3/8 reached).
+
 ### 2026-11-24 ~22:10 learned-rule NaN bug fixed (5721614); honest CMA restarted as pol4 (src-f1)
 - ci-mpc-45 found: policy_c's margin (curr - best) / curr = inf / inf = NaN when the current plan cost is inf; even with
   weight 0, 0 * NaN poisons the score -> 'NaN > 0' False -> no switch where the hand rules' progress rule fired. So the CMA

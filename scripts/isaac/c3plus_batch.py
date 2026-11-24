@@ -224,12 +224,16 @@ for _sfx in ("N", "H"):
 
 
 REAL_SCENES = ["pinpush_1134", "pinpush_1200", "pinpush_1214", "pinpush_1254"]
+# 11-21 (2026-11-24, held-out check of cp.repos_eval_contact): the other distinct real scan-1 clusters (mean nearest-pin
+# distance >= 2 cm to every earlier layout), never used for tuning
+REAL_SCENES += ["pinpush_0853", "pinpush_1106", "pinpush_1142", "pinpush_1148", "pinpush_1216", "pinpush_1232",
+                "pinpush_1244", "pinpush_1537", "pinpush_1757", "pinpush_1809", "pinpush_1905"]
 
 
 def declutter_scene(s):
     """pin declutter scenes: seeds 0-5 = the src-eb held-out scenes (pin_lcs/heldout/scene<s>.json, 5 pins each),
     6 = the real zed_snap_1055 cluster (5 pins). Pin 0 = the slider, the rest PUSH_CLUTTER pins (22.6 g)."""
-    if s >= 7:      # 7-10: today's REAL clusters, fused wrist-scan poses (2026-11-18): 1134 (6), 1200 (6), 1214 (8), 1254 (8)
+    if s >= 7:      # 7-10 (11-21: held-out real clusters, see REAL_SCENES): REAL clusters, fused wrist-scan poses (2026-11-18): 1134 (6), 1200 (6), 1214 (8), 1254 (8)
         run = REAL_SCENES[s - 7]
         P = [q["pose"] for q in json.load(open(os.path.expanduser(
             f"~/ci_mpc_runs/real/mpc_free/{run}/scan_1/pinsee/pins.json")))["pins"]]
