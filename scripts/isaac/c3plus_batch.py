@@ -346,6 +346,12 @@ CONFIGS["PDGexec"], CONFIG_ENV["PDGexec"] = CONFIGS["PDGffa"] + [
     "--set", "cp.c3_vertical_first=0.002", "--set", "cp.repos_target_check=True", "--set", "cp.repos_vertical_descent=True",   # descent guards: opt-in since 2026-11-23 21:50 (night1); c3_z_measured dropped (push_env: alone 56 vs 94 % reached)
     "--ffa", "up=2.5", "--ffa", "v_hi=0.025", "--ffa", "gap=0.0015", "--ffa", "normal_dir=1"], PIN_ENV
 CONFIGS["PDGqd"], CONFIG_ENV["PDGqd"] = CONFIGS["PDGc8d1p64"] + ["--set", "pp.quasi_dynamic=True"], PIN_ENV
+# problem 1 (2026-11-24, docs/research/propulsion_artifact_proof.md): honest C3+ = no table complementarity (limit-surface
+# mobility) + plan states = exact rollout of the plan's inputs. One lever vs PDGc8d1p64 / PDGffa (ADMM 8 as there).
+LS_SETS = ["--set", "pp.quasi_dynamic=True", "--set", "pp.ground_model=limit_surface", "--set", "pp.ls_v_nom=0.1",
+           "--set", "c3.x_from_rollout=True"]
+CONFIGS["PDGls"], CONFIG_ENV["PDGls"] = CONFIGS["PDGc8d1p64"] + LS_SETS, PIN_ENV
+CONFIGS["PDGlsffa"], CONFIG_ENV["PDGlsffa"] = CONFIGS["PDGffa"] + LS_SETS, PIN_ENV
 # phased (user: position cost first, pose cost at the end, as Push Anything): switch at 8 mm instead of 5 cm
 CONFIGS["PDGcp"], CONFIG_ENV["PDGcp"] = PDG + ["--declutter-cost", "phased", "--set", "cp.ang_tol=0.35"], PIN_ENV
 # the old cost with only the object-relative switch (user: same cost, adapted switch): offline a real push still loses
