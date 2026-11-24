@@ -17,19 +17,19 @@ against the current robot stack (Push Anything's C3+ with ForceAdapt). Backgroun
 ## Commands
 
 Both use the last robot settings (pinpush_0937), only the planner changes. Today's tool: `<TOOL>` =
-`~/ci_mpc_runs/real/mpc_free/tool_1727/tipcal/tool_tip.yaml` (SAM two-ray, ray gap 0.45 mm; tool grip with
+`~/ci_mpc_runs/real/mpc_free/tool_1733/tipcal/tool_tip.yaml` (tool_1733: SAM two-ray + ZED side view, tip z 274.3 mm, ZED spread 1.37 mm; tool grip with
 `tool grip tipcal --grip-countdown 10`).
 
 Current robot stack (baseline):
 
-    mpc_free_space_session.sh pinpush --tool ~/ci_mpc_runs/real/mpc_free/tool_1727/tipcal/tool_tip.yaml --pin-hint auto --admm 8 \
+    mpc_free_space_session.sh pinpush --tool ~/ci_mpc_runs/real/mpc_free/tool_1733/tipcal/tool_tip.yaml --pin-hint auto --admm 8 \
       --set cp.buffer_distance=0.010 --set cp.sample_clearance=0.008 --set cp.eval_workers=4 \
       --set cp.progress_drop=0.1 --set cp.progress_loops=64 \
       --set cp.c3_vertical_first=0.002 --set cp.repos_vertical_descent=True --ff-adapt on
 
 Honest planner (PDGls): same, plus the four model settings, ForceAdapt off:
 
-    mpc_free_space_session.sh pinpush --tool ~/ci_mpc_runs/real/mpc_free/tool_1727/tipcal/tool_tip.yaml --pin-hint auto --admm 8 \
+    mpc_free_space_session.sh pinpush --tool ~/ci_mpc_runs/real/mpc_free/tool_1733/tipcal/tool_tip.yaml --pin-hint auto --admm 8 \
       --set cp.buffer_distance=0.010 --set cp.sample_clearance=0.008 --set cp.eval_workers=4 \
       --set cp.progress_drop=0.1 --set cp.progress_loops=64 \
       --set cp.c3_vertical_first=0.002 --set cp.repos_vertical_descent=True --ff-adapt off \
