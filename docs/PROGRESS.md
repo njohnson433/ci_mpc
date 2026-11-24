@@ -41,6 +41,10 @@ Read this before starting work (and before re-investigating something "new").
     ForceAdapt. CAVEAT: push_env is pessimistic vs the robot for C3+ (calibration FAIL); variant vs variant only.
 - Next: Isaac A/B (handoff step 3) with c3plus_batch PDGls / PDGlsffa (added) vs PDGffa vs PDGc8L, 2 seeds, machine
   alone. No robot command before the user has seen it.
+- 11:35 QUEUED (user: no robot today): ~/ci_mpc_runs/isaac_c3plus/hab_queue.sh (setsid, log hab_queue.out) waits for the
+  other session's app1 batch (PDGffa vs PDGapp, c3plus_batch pid 2040133, ETA ~14:00), then runs hab1 and hab2 =
+  PDGffa PDGls PDGlsffa PDGc8L x scenes 0-10, parallel 3, ~5.3 h each (ETA ~01:00). Resumable (finished runs skipped).
+  Analyse with c3plus_analyze.py per repeat; report scenes cleared, pushes reached, repos / push, sim time.
 
 ### 2026-11-23 ~18:35 robot pinpush_1826 stopped by the user: repos_target_check thrashes on pin-track jitter (src-40132)
 - Push 1 (pin 1, 5 cm): 56 s, 433 solves (397 repos), reasons 23x 'target invalid', 3x 'infeasible side', 3x 'at
