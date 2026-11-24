@@ -1,0 +1,72 @@
+# REAL FR3 camera setup for C3+ box pushing (push_c3plus_real.py, 2026-11-16). Read by ci_mpc_perception object_tracker.
+# Same as push_cams_sim_zedreal.yaml but the ZED at its REAL base-frame pose (no +0.19 sim-table shift). The tracker runs
+# on the ZED only (cameras:=[zed]); the wrist entries stay so the mount / hand masking match the sim.
+# ZED pose: src-9b zedcal_1032/zed_static_camera.yaml (2026-11-16 10:35, HD720 = the tracker's resolution, 3 board
+# placements; RE-FIT ~10:55 with the re-fitted wrist hand-eye + joint offsets (commit 83e5449): reprojection 0.31 px,
+# hold-out in-plane bias 0.3 / 1.4 / 0.8 mm; the first fit is zed_static_camera.pre_refit.yaml). The
+# ZED had moved since the 11-13 boardcal_1721 pose (~7 deg). The tracker gets HD720 decimated to 640x360
+# (scripts/real/zed_publisher.py, intrinsics from camera_info). RECALIBRATE (zedcal) whenever the ZED is touched.
+mount:
+  parent_frame: fr3_hand
+  mesh: /home/njohnson/franka_ros2_ws/src/ci_mpc/ci_mpc_perception/meshes/wrist_mount_2x_gemini.stl
+  clock_deg: 0.0
+  hand_spacer: 0.003              # 3 mm bracket plate (user via src-5d, 2026-11-13; was 8 mm, STEP misread)
+  mass: 0.075
+cameras:
+  - name: camera_1
+    position: [-0.0859, 0.0669, 0.0201]   # calibrated colour optical centre (src-5d hand-eye, 2026-11-13)
+    z_axis: [0.4260, -0.3930, 0.8149]
+    x_axis: [0.6974, 0.7165, -0.0190]
+    body_centre: [-0.0791, 0.0791, 0.0167]
+  - name: camera_2
+    position: [0.0820, -0.0695, 0.0194]   # calibrated colour optical centre (src-5d hand-eye, 2026-11-13)
+    z_axis: [-0.4222, 0.3962, 0.8154]
+    x_axis: [-0.6995, -0.7145, -0.0150]
+    body_centre: [0.0791, -0.0791, 0.0167]
+camera:                           # Gemini 305 (wrist pair)
+  body_size: [0.042, 0.042, 0.023]
+  body_mass: 0.068
+  collider_margin: 0.004
+  width: 640
+  height: 400
+  hfov_deg: 94.0
+  near: 0.04
+  far: 2.0
+  rate: 30.0
+depth_noise:
+  baseline: 0.018
+  disparity_std_px: 0.08
+  edge_holes_px: 2
+  edge_jump: 0.01
+  dropout: 0.01
+  min_range: 0.04
+  max_range: 1.0
+  latency: 0.06
+# Static cameras in the world (= robot base) frame. eye / target [m]; image x is horizontal (up = world +z).
+static_cameras:
+  - name: zed
+    # REAL ZED pose in the robot base frame: zedcal_1540 / 1544 / 1549 (2026-11-23 15:40-15:52, HD720, 3 checker
+    # placements, wrist hand-eye + joint offsets as of 11-18; reprojection 0.330 px; wrist cam-vs-cam 0.90-1.07 mm).
+    # Hold-out in-plane ZED-vs-wrist bias 0.57 / 1.10 / 2.11 mm (1549, board at y +0.10 yaw 45 deg, is the weakest).
+    # The ZED had turned 6.6 deg / moved (3, -14, 0) mm since zedcal_1121 (11-19): a table point at (0.45, 0) was ~10 cm
+    # off with that pose. Previous file: push_cams_real.pre_zedcal1549.yaml.
+    T_base_optical:
+      - [-0.492899,  0.450371, -0.744457, 1.150527]
+      - [ 0.868105,  0.196839, -0.455684, 0.382706]
+      - [-0.058689, -0.870873, -0.487991, 0.475340]
+      - [ 0.0, 0.0, 0.0, 1.0]
+    width: 640               # what zed_publisher.py --decimate 2 publishes (the tracker uses camera_info)
+    height: 360
+    hfov_deg: 67.4
+    near: 0.3
+    far: 3.0
+    rate: 30.0
+    depth_noise:                  # ZED 2i: 120.1 mm baseline (calibration); disparity std 0.15 px at 1280 px ASSUMED
+      baseline: 0.1201
+      disparity_std_px: 0.15
+      edge_holes_px: 2
+      edge_jump: 0.02
+      dropout: 0.01
+      min_range: 0.3
+      max_range: 3.0
+      latency: 0.06

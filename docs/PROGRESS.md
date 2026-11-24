@@ -5,6 +5,20 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-24 ~17:25 ZED + wrist re-calibration for the robot session: ZED moved 13 cm / 4.4 deg, wrist cameras had shifted ~0.7 deg
+- zedcal (checker) zedcal_1647 / 1652: the ZED had turned 4.4 deg / moved (133, 19, -3) mm vs zedcal_1549 (a table point at
+  (0.45, 0) ~16 cm off). But wrist camera_1 vs camera_2 disagreed 4.2 / 3.4 mm (11-23: 0.9-1.1) -> ZED hold-out 2.7 / 2.6 mm.
+  Not the software (the 11-23 runs re-solved with today's code: 0.9-1.1 mm) and not the board (the cam1-cam2 offset is the
+  same vector in the BASE frame, (+4, -1.7) mm, at both board yaws; in the board frame it turns with the board) -> wrist chain.
+- Refit (as 11-18): 3 rigid-ChArUco placements zedcal_1706 / 1711 / 1716 (CALIB_BOARD=charuco, last with ZEDCAL_REFIT=1):
+  held-out cam-vs-cam 0.50 / 0.64 / 0.44 mm (before 2.2-4.7), scatter 0.6-1.2 mm; saved to wrist_gemini_handeye.yaml (cameras
+  moved 1.4 / 1.8 mm, 0.8 / 0.6 deg; joint offsets changed <= 0.7 mrad). Backup wrist_gemini_handeye.pre_refit_20261124.yaml.
+- ZED pose re-solved on the checker runs 1647 + 1652 with the refit: cam-vs-cam 0.37 / 0.63 mm, reprojection 0.222 px,
+  hold-out in-plane bias 0.54 / 0.42 mm -> installed in push_cams_real.yaml (backup push_cams_real.pre_zedcal_20261124.yaml).
+- Bug (harmless): kin_calib.py zed_only crashes in the hold-out (runs[k]["zed"] None) when runs without ZED frames (ChArUco)
+  are mixed in; the refit is saved before it.
+- Wrist camera stalls: 1-2 per run, all recovered by re-subscribing (4-9 s).
+
 ### 2026-11-24 ~16:45 Isaac PAUSED for the robot session (user); honest fake-robot dry run 6/8
 - Stopped by exact PID / process group: hab2 (24/55 runs done; c3plus_batch skips finished runs), s8g and pa_ab queues,
   the fake dry run. Resume after the robot session (machine idle, no franka.launch):
