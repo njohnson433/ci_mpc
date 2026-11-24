@@ -5,6 +5,16 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-24 ~20:50 Franka position-control LLC (llc_mode joint_position): Isaac smoke test passed
+- cartesian_impedance_control 4118238 (pushed, branch isaac-sim-pinocchio; patch regenerated, base f8d5fe2: there is no
+  local main). Isaac jp_val (PDGlsJP, hab1 s0-s2, emulated Franka joint impedance): 0 crashes, s0 7/7 goals all graspable,
+  s1 5/5 all graspable, s2 4/8 not cleared (s2 fails in every config: rc1 6/8, hab1 2/2 both not cleared). Tip vs
+  set-point median 0.34-0.40 mm (impedance 1.2-1.4 mm), p90 2.1-2.9 (filter lag in fast moves). A code check only (the
+  emulation tracks by construction); sims assume ideal tracking (user).
+- Robot config prepared, not run: scripts/real/controller_configs/real_robot_controllers_push_jointpos.yaml (PARAMS=...).
+  First robot use = free-space test (docs/robot_honest_test.md), then pushes with --set cp.repos_eval_contact=0.001.
+
+
 ### 2026-11-24 ~20:30 Isaac rc1: repos candidates scored in contact (cp.repos_eval_contact=0.001) WINS on hab1
 - ~/ci_mpc_runs/isaac_c3plus/rc1, scenes 0-10, parallel 3, 22/22 runs, 0 fails (analysis: scratchpad isaac_ab.py logic,
   near-pin = tip < 25 mm from the pin, static = pin < 1 mm/s over 1 s).
@@ -4559,7 +4569,7 @@ real pinpush_1646 re-approached for 80 s. Queued: Isaac P+pin_prog32 seeds 0 1.
   - Assets outside git: `/home/njohnson/ci_mpc_assets/fr3_scene.usd`, `fr3.urdf`. The scene needs
     `scripts/isaac/prepare_scene.py` (physx variant + joint armature); old copy `fr3_scene.usd.bak-20261022`.
 - **Regenerate the controller patch after changes:**
-  `cd ~/franka_ros2_ws/src/cartesian_impedance_control && git format-patch main..isaac-sim-pinocchio --stdout > ../ci_mpc/patches/cartesian_impedance_control_isaac-sim-pinocchio.patch`
+  `cd ~/franka_ros2_ws/src/cartesian_impedance_control && git format-patch f8d5fe2..isaac-sim-pinocchio --stdout > ../ci_mpc/patches/cartesian_impedance_control_isaac-sim-pinocchio.patch`
 
 ## Log
 
