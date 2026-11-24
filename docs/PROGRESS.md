@@ -5,6 +5,43 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-24 ~11:00 problem 1: propulsion artefact PROVEN from the C3+ ADMM; honest C3+ wins closed loop in push_env without ForceAdapt
+- Proof + checks: docs/research/propulsion_artifact_proof.md (scripts/sim/multi_pin/propulsion_proof.py on 51 replayed
+  robot states; figure docs/figures/propulsion_influence.png).
+  - Mechanism: the QP has no lam >= 0, the projection keeps eta only if eta > sqrt(U_lam/U_eta) lam = 31.6 lam, and the
+    QP enforces eta = 0 only through G.
+  - Both table-friction edges of a support point stay in the lam branch (100 % of sliding knots). The edge that must
+    release needs a slip > 0.7 m/s (release ratio 0.004), so friction acts as a soft penalty: 0.009 mu N against the
+    slip. The plan's inputs move the pin 0.000 mm in exact physics.
+  - ADMM 3 / 8 / 16 / 32: planned pin 23 / 5.5 / 0.09 / 0.00 mm. More rounds converge to "stick", never to a push.
+  - LCS scale s = ||A|| / ||D|| is set by the pin's rotational inertia (s ∝ m: 9.7e-4 vs 0.043 at 1 kg), so the slip
+    penalty is ~1950x stiffer for the pin. At 1 kg (Push Anything) the plan glides the object and drags the pusher
+    path through it, and the OSC presses by position error. Same artefact, accidental kinematic push.
+  - Executor: set-point = plan X (controller.py `_command`), so the plan's force never becomes press depth. The stall is
+    a closed-loop fixed point.
+- Log sweep (scripts/real/phantom_log_sweep.py, 17 778 C3 plans, 152 pushes, 40 runs):
+  - 74 % phantom (plan > 2 mm, pin < 1 mm); median planned 4.9 vs actual 0.11 mm.
+  - Plans with the tip >= 15 mm from the pin predict 11 mm.
+  - Near + behind the pin: 35 % in the first 5 s of a push -> 57 % after 30 s.
+  - 93 % of near + behind phantom plans: planned pin > planned pusher travel.
+  - Time near the pin in phantom stalls: 66 % (successful pushes) / 83 % (failed).
+- Closed loop, push_env (scripts/rl/honest_check.py): 41 logged robot push starts (7 runs) x 2 seeds, robot settings;
+  S = robot stack, SL = pp.quasi_dynamic + ground_model limit_surface + ls_v_nom 0.1 + c3.x_from_rollout, ADMM 8:
+  | variant | success | t succ med | stall near pin | timeouts | neighbour | landing |
+  | S, ffa off | 33 % | 4.1 s | 53 % | 39 % | 17 % | 11 % |
+  | S, ffa on | 46 % | 7.2 s | 35 % | 24 % | 21 % | 9 % |
+  | SL, ffa off | 62 % | 2.7 s | 44 % | 12 % | 18 % | 7 % |
+  | SL, ffa on | 65 % | 2.9 s | 42 % | 13 % | 18 % | 4 % |
+  Paired differences (bootstrap 95 %):
+  - SL off - S off: +29 points [+17, +40]
+  - SL off - S on: +16 [+5, +27]
+  - S on - S off: +13 [+6, +21]
+  - SL on - SL off: +2 [-1, +7]
+  - => Prediction P1 met: the robot stack needs the force integrator; the honest stack does not, and beats robot +
+    ForceAdapt. CAVEAT: push_env is pessimistic vs the robot for C3+ (calibration FAIL); variant vs variant only.
+- Next: Isaac A/B (handoff step 3) with c3plus_batch PDGls / PDGlsffa (added) vs PDGffa vs PDGc8L, 2 seeds, machine
+  alone. No robot command before the user has seen it.
+
 ### 2026-11-23 ~18:35 robot pinpush_1826 stopped by the user: repos_target_check thrashes on pin-track jitter (src-40132)
 - Push 1 (pin 1, 5 cm): 56 s, 433 solves (397 repos), reasons 23x 'target invalid', 3x 'infeasible side', 3x 'at
   target'; pin 1.1 mm toward the goal. Tracked pin std 1.8 mm (tip low, near) / 2.8 mm (tip within 3 cm and above 2 cm,

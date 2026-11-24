@@ -265,7 +265,19 @@ sliding mode an attainable branch.
 
 **Closed-loop prediction P1** (push_env, `scripts/rl/honest_check.py`, robot push starts of 7 runs, robot settings, 2 seeds):
 the robot stack needs ForceAdapt (S off ≪ S on); the honest stack pushes without it (SL off ≈ SL on, SL off ≫ S off).
-Result: see PROGRESS (pending at the time of writing). After that comes handoff step 3 (Isaac, alone on the machine:
+Result (41 robot push starts × 2 seeds, success; paired bootstrap 95 %):
+
+| | S robot stack | SL honest stack |
+|---|---|---|
+| ForceAdapt off | 33 % | **62 %** |
+| ForceAdapt on | 46 % | 65 % |
+
+- SL off − S off: +29 points [+17, +40].
+- SL off − S on: +16 [+5, +27].
+- SL on − SL off: +2 [−1, +7].
+- Timeouts: 39 % (S off) → 12 % (SL off).
+
+P1 is met. The env is pessimistic for C3+ in absolute terms, so compare variants with each other, not with the robot. After that comes handoff step 3 (Isaac, alone on the machine:
 PDGffa vs PDGls vs PDGlsffa vs PDGc8L, 2 seeds).
 
 ## Caveats
