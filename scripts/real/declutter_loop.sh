@@ -42,8 +42,16 @@ declutter_loop() {
             export PINSEE_THEN="$(printf '%q ' "${PT[@]}")"
           fi
           export PINSEE_END=${PIN_SCAN_END:-hover}       # scan ends hovering over the cluster, not at home (PIN_SCAN_END=home)
-          "${SCAN_CMD[@]}" pinsee --out "$D/scan_$NSCAN" --tool "$TOOL_ARG" --zed-dir "$D/zed" \
-            --zed-fresh 15 ${PJ:+--known-pins "$PJ"} 2>&1 | tee -i -a "$LOG/scan.out"
+          for _try in 1 2; do
+            "${SCAN_CMD[@]}" pinsee --out "$D/scan_$NSCAN" --tool "$TOOL_ARG" --zed-dir "$D/zed" \
+              --zed-fresh 15 ${PJ:+--known-pins "$PJ"} 2>&1 | tee -i -a "$LOG/scan.out"
+            # the scan process sometimes sees no /joint_states within 20 s at start (DDS discovery, as the push runner
+            # above; pinpush_0937 scan 3 after pinverify: robot fine, session stopped) -> nothing moved, retry once
+            if [ $_try = 1 ] && [ ! -f "$D/scan_$NSCAN/pinsee/pins.json" ] && tail -4 "$LOG/scan.out" | grep -q "ABORT: no /joint_states"; then
+              echo "=== scan $NSCAN: no /joint_states at start (nothing moved) -> retrying once"; sleep 3; continue
+            fi
+            break
+          done
           PJ="$D/scan_$NSCAN/pinsee/pins.json"
           if [ ! -f "$PJ" ] || ! python3 -c "import json,sys; sys.exit(0 if json.load(open('$PJ')).get('ok') else 1)"; then
             echo "=== stopped: scan $NSCAN not trusted or failed (see $D/scan_$NSCAN/pinsee)"; break

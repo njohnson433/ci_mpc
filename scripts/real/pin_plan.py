@@ -46,6 +46,120 @@ def load_avoid(path, P):
     return out
 
 
+# ---- realistic push outcomes (DECLUTTER_REALISTIC=1; src-f1 / user on pinpush_0853, 2026-11-24) ---------------------
+# The runner stops a push at the first graspable state (declutter.push_status) and the pin drifts; 130 robot pushes
+# (scripts/real/push_outcome_fit.py, 30 runs): the pin covers a median 42 % of the planned distance, |side| median 5 /
+# p75 11 / p90 19 mm; end error vs the target 24 mm median, vs the first graspable point on the line 18 mm. So:
+#   (1) the plan simulates each push as landing at the first graspable point on its line (land()), not at the target;
+#   (2) a sequence is scored by its fragility: each step's landing perturbed (+-LAND_SIDE sideways, early stop at
+#       LAND_EARLY of the way) and the later steps re-checked; W_FRAG per broken perturbation (mean) joins the cost.
+REALISTIC = os.environ.get("DECLUTTER_REALISTIC", "0") == "1"
+LAND_SIDE = float(os.environ.get("DECLUTTER_LAND_SIDE", "0.012"))
+LAND_EARLY = float(os.environ.get("DECLUTTER_LAND_EARLY", "0.5"))
+W_FRAG = float(os.environ.get("DECLUTTER_W_FRAG", "40"))
+
+
+def land(Q, i, t, g, step=0.002, stop_buffer=0.002, force=False):
+    """where push (pin i -> target t) is expected to END on the poses Q: blocker / loosen pushes (pin already graspable)
+    run to the target; otherwise the first point on the straight line (yaw interpolated) where push_status says
+    graspable (the pin + the pins it frees, margin + stop_buffer). REALISTIC off: the target (old model)."""
+    t = np.asarray(t, float)
+    if not (REALISTIC or force):
+        return t
+    p0 = np.asarray(Q[i], float)
+    if DC.is_graspable(i, Q, g):
+        return t
+    others = [np.asarray(q, float) for j, q in enumerate(Q) if j != i]
+    need = DC.freed_by(p0, t, others, g)
+    L = float(np.linalg.norm(t[:2] - p0[:2]))
+    n = max(1, int(L / step))
+    dyaw = (t[2] - p0[2] + np.pi) % (2 * np.pi) - np.pi
+    for k in range(1, n + 1):
+        f = k / n
+        q = np.array([p0[0] + f * (t[0] - p0[0]), p0[1] + f * (t[1] - p0[1]), p0[2] + f * dyaw])
+        if DC.push_status(q, others, g, stop_buffer=stop_buffer, need=need)[0] == "graspable":
+            return q
+    return t
+
+
+def _apply(Q, i, t, g):
+    """Q with push (i -> t) applied by the outcome model (new list)."""
+    Q = [np.asarray(q, float) for q in Q]
+    Q[i] = land(Q, i, t, g)
+    return Q
+
+
+def _rest_legal(Q, rest, g, tool_r):
+    """rest_valid's per-step legality on the simulated list (no final-count check); returns the first failing step or -1."""
+    Q = [np.asarray(q, float) for q in Q]
+    for k, st in enumerate(rest):
+        i, t = int(st["pin"]), np.asarray(st["target"], float)
+        if i >= len(Q):
+            return k
+        gap0 = DC.min_pin_dist(i, Q)
+        if DC.min_pin_dist(i, Q[:i] + [t] + Q[i + 1:]) < min(0.002, gap0 - 0.0005):
+            return k
+        if not (DC.access_ok(Q[i], t, Q, i, tool_r=tool_r) and DC.path_clear(i, Q[i], t, Q)
+                and DC.close_start_ok(i, Q[i], t, Q)):
+            return k
+        Q = _apply(Q, i, t, g)
+    return -1
+
+
+def fragility(P, steps, g, tool_r):
+    """mean number of later steps' plans broken per step landing perturbation: each step k's expected landing is moved
+    +-LAND_SIDE across the push line and stopped at LAND_EARLY of the way; the remaining steps are re-checked
+    (_rest_legal). 0 = every perturbation leaves the rest legal."""
+    Q = [np.asarray(q, float) for q in P]
+    broken, n = 0, 0
+    for k, st in enumerate(steps[:-1]):
+        i, t = int(st["pin"]), np.asarray(st["target"], float)
+        q = land(Q, i, t, g)
+        u = q[:2] - Q[i][:2]
+        Lq = float(np.linalg.norm(u))
+        if Lq > 1e-6:
+            u = u / Lq
+            nrm = np.array([-u[1], u[0]])
+            for qq in (np.r_[q[:2] + LAND_SIDE * nrm, q[2]], np.r_[q[:2] - LAND_SIDE * nrm, q[2]],
+                       np.r_[Q[i][:2] + LAND_EARLY * (q[:2] - Q[i][:2]), q[2]]):
+                Qp = [np.asarray(x, float) for x in Q]
+                Qp[i] = qq
+                broken += int(_rest_legal(Qp, steps[k + 1:], g, tool_r) >= 0)
+                n += 1
+        Q[i] = q
+    return broken / max(n, 1) * max(len(steps) - 1, 0), broken, n
+
+
+COMMIT = os.environ.get("DECLUTTER_COMMIT", "0") == "1"
+
+
+def commit_kinds(P, steps, g, tool_r):
+    """DECLUTTER_COMMIT=1 (2026-11-24, pinpush_0937: pins 5 and 1 were pushed again as 'blocker' steps after their first
+    push stopped at the first graspable point, 48.6 / 78.7 s each, a full cycle each): a 'free' step whose LATER steps
+    need the pin at its target (the rest is illegal, or ends with more blocked pins, with the pin where the runner's
+    graspable stop leaves it) becomes kind 'loosen' = the runner pushes it to its target (+-loosen tol) in one go."""
+    Q = [np.asarray(q, float) for q in P]
+    out, n_c = [], 0
+    for k, st in enumerate(steps):
+        st = dict(st)
+        i, t = int(st["pin"]), np.asarray(st["target"], float)
+        if st.get("kind", "free") == "free" and not DC.is_graspable(i, Q, g) and k + 1 < len(steps):
+            q_l = land(Q, i, t, g, force=True)
+            if float(np.linalg.norm(q_l[:2] - t[:2])) > 0.004:
+                Qt = [np.asarray(x, float) for x in Q]
+                Qt[i] = t
+                Ql = [np.asarray(x, float) for x in Q]
+                Ql[i] = q_l
+                rest = steps[k + 1:]
+                if _rest_legal(Ql, rest, g, tool_r) >= 0 or _left_after(Ql, rest, g) > _left_after(Qt, rest, g):
+                    st["kind"], n_c = "loosen", n_c + 1
+                    st["committed"] = True
+        out.append(st)
+        Q = [np.asarray(x, float) for x in Q]
+        Q[i] = t if st.get("kind") == "loosen" else land(Q, i, t, g)
+    return out, n_c
+
+
 def plan_next(P, g, region, tool_r, near_miss, w_sep, r_cap, select="score", keep_free=False):
     """the real runner's choice (push_c3plus_real auto): near misses last, then plan_push."""
     inreg = [i for i, p in enumerate(P) if region[0] <= p[0] <= region[1] and region[2] <= p[1] <= region[3]]
@@ -101,7 +215,7 @@ def rest_valid(P, rest, g, tool_r, final_left):
             return False, f"step {k + 1} (pin #{st['id']}): path blocked"
         if not DC.close_start_ok(i, Q[i], t, Q):
             return False, f"step {k + 1} (pin #{st['id']}): close start"
-        Q = new
+        Q = _apply(Q, i, t, g) if REALISTIC else new
     left = len(Q) - sum(DC.graspable(Q, g))
     if left > final_left:
         return False, f"the rest now ends with {left} blocked pins (planned {final_left})"
@@ -121,7 +235,7 @@ def step_kind(P, st, g):
 def _left_after(P, steps, g):
     Q = [np.asarray(p, float) for p in P]
     for st in steps:
-        Q[int(st["pin"])] = np.asarray(st["target"], float)
+        Q = _apply(Q, int(st["pin"]), st["target"], g)
     return len(Q) - sum(DC.graspable(Q, g))
 
 
@@ -161,7 +275,7 @@ def merge_same_pin(P, steps, g, tool_r):
             break
         st["kind"] = step_kind(Q, st, g)
         out.append(st)
-        Q[i] = np.asarray(st["target"], float)
+        Q = _apply(Q, i, st["target"], g)
         k = j
     return out
 
@@ -174,7 +288,7 @@ def _greedy_rest(Q, g, a, n):
         if pl is None:
             break
         out.append((int(pl.pin), np.asarray(pl.target, float), int(pl.n_left)))
-        Q[pl.pin] = np.asarray(pl.target, float)
+        Q = _apply(Q, int(pl.pin), pl.target, g)
     return out
 
 
@@ -198,22 +312,53 @@ def plan_lookahead(P, ids, g, a, max_steps=12, k_max=None):
         return [], all(DC.graspable(P, g))
     k_max = k_max or int(os.environ.get("DECLUTTER_LOOKAHEAD_K", "5"))   # each candidate = one greedy completion (~3-4 s)
     cands = sorted(cands, key=lambda pu: pu.score)[:k_max]
-    best = None
-    for pu in cands:
-        Q = [np.array(p) for p in P]
-        Q[pu.pin] = np.asarray(pu.target, float)
-        seq = [(int(pu.pin), np.asarray(pu.target, float), int(pu.n_left))] + _greedy_rest(Q, g, a, max_steps - 1)
-        cost = DC.sequence_cost(P, [(i, t) for i, t, _ in seq], g, w_sep=a.search_w_sep)
-        if best is None or cost < best[0]:
-            best = (cost, seq)
+    nw = min(len(cands), int(os.environ.get("DECLUTTER_PLAN_WORKERS", "5")))
+    if nw > 1:
+        # each candidate's greedy completion is independent (~2-12 s each): forked workers (globals AVOID / REALISTIC
+        # inherited), 0853 scan: 75 s -> ~1/nw
+        import multiprocessing as mp
+        with mp.get_context("fork").Pool(nw) as pool:
+            res = pool.starmap(_cand_cost, [(P, pu, g, a, max_steps) for pu in cands])
+    else:
+        res = [_cand_cost(P, pu, g, a, max_steps) for pu in cands]
+    best = min(res, key=lambda r_: r_[0])
     greedy_first = cands[0].pin
     print(f"pin_plan: lookahead over {len(cands)} first pushes: #{ids[best[1][0][0]]} (sequence cost {best[0]:.0f}"
           f"{'' if best[1][0][0] == greedy_first else f'; greedy would start with #{ids[greedy_first]}'})", flush=True)
     Q, steps = [np.array(p) for p in P], []
     for i, t, nl in best[1]:
         steps.append(dict(pin=i, id=int(ids[i]), target=[float(v) for v in t], n_left=nl, kind="free"))
-        Q[i] = t
+        Q = _apply(Q, i, t, g)
     return steps, all(DC.graspable(Q, g))
+
+
+def _cand_cost(P, pu, g, a, max_steps):
+    """one lookahead candidate: first push pu, greedy completion; (cost, seq)."""
+    best = None
+    for pu in [pu]:
+        Q = _apply(P, int(pu.pin), pu.target, g)
+        seq = [(int(pu.pin), np.asarray(pu.target, float), int(pu.n_left))] + _greedy_rest(Q, g, a, max_steps - 1)
+        cost = DC.sequence_cost(P, [(i, t) for i, t, _ in seq], g, w_sep=a.search_w_sep)
+        if REALISTIC:
+            # the cost of the poses the pushes are expected to REACH (sequence_cost places pins on their targets) and
+            # the fragility of the order
+            Qe = [np.asarray(q, float) for q in P]
+            for i_, t_, _ in seq:
+                Qe = _apply(Qe, i_, t_, g)
+            left_e = len(Qe) - sum(DC.graspable(Qe, g))
+            left_t = _left_target(P, seq, g)
+            fr, _, _ = fragility(P, [dict(pin=i_, target=t_) for i_, t_, _ in seq], g, a.tool_r)
+            cost += DC.W_LEFT * max(0, left_e - left_t) + W_FRAG * fr
+        if best is None or cost < best[0]:
+            best = (cost, seq)
+    return best
+
+
+def _left_target(P, seq, g):
+    Q = [np.asarray(q, float) for q in P]
+    for i, t, _ in seq:
+        Q[i] = np.asarray(t, float)
+    return len(Q) - sum(DC.graspable(Q, g))
 
 
 def plan_sequence(P, ids, g, a, max_steps=12):
@@ -234,6 +379,15 @@ def plan_sequence(P, ids, g, a, max_steps=12):
         a.planner = "best"
         cg = DC.sequence_cost(P, [(s_["pin"], s_["target"]) for s_ in sg], g, w_sep=a.search_w_sep)
         cs = DC.sequence_cost(P, [(s_["pin"], s_["target"]) for s_ in ss], g, w_sep=a.search_w_sep)
+        if REALISTIC:       # same realism terms for both: expected leftovers beyond the target model, fragility
+            for nm_, st_l in (("g", sg), ("s", ss)):
+                seq_ = [(s_["pin"], s_["target"], 0) for s_ in st_l]
+                extra = DC.W_LEFT * max(0, _left_after(P, st_l, g) - _left_target(P, seq_, g)) + \
+                    W_FRAG * fragility(P, st_l, g, a.tool_r)[0]
+                if nm_ == "g":
+                    cg += extra
+                else:
+                    cs += extra
         a.chosen = "search" if cs < cg else "greedy"
         print(f"pin_plan: greedy {len(sg)} pushes cost {cg:.0f}, search {len(ss)} pushes cost {cs:.0f} -> {a.chosen}",
               flush=True)
@@ -247,13 +401,13 @@ def plan_sequence(P, ids, g, a, max_steps=12):
             d = dict(pin=int(s_.pin), id=int(ids[s_.pin]), target=[float(v) for v in s_.target], n_left=int(s_.n_left))
             d["kind"] = step_kind(Q, d, g)
             steps.append(d)
-            Q[s_.pin] = np.asarray(s_.target, float)
+            Q = _apply(Q, int(s_.pin), s_.target, g)
         return steps, all(DC.graspable(Q, g))
     # DECLUTTER_SELECT=centroid (user 2026-11-23, pinpush_1749: pins were pushed inside -> out; wants outside -> in, the
     # original design "furthest-first"): every step = the outermost not-yet-graspable pin with a valid push
     # (declutter.plan_push select="centroid"); takes precedence over DECLUTTER_LOOKAHEAD. hybrid = score + centroid terms.
     sel = os.environ.get("DECLUTTER_SELECT", "score")
-    if os.environ.get("DECLUTTER_LOOKAHEAD", "0") == "1" and sel == "score":
+    if (os.environ.get("DECLUTTER_LOOKAHEAD", "0") == "1" or REALISTIC) and sel == "score":
         return plan_lookahead(P, ids, g, a, max_steps)
     Q, steps = [np.array(p) for p in P], []
     for _ in range(max_steps):
@@ -262,7 +416,7 @@ def plan_sequence(P, ids, g, a, max_steps=12):
             break
         steps.append(dict(pin=int(pl.pin), id=int(ids[pl.pin]), target=[float(v) for v in pl.target], n_left=int(pl.n_left),
                           kind="free"))
-        Q[pl.pin] = np.asarray(pl.target, float)
+        Q = _apply(Q, int(pl.pin), pl.target, g)
     return steps, all(DC.graspable(Q, g))
 
 
@@ -439,15 +593,20 @@ def main():
             steps = merge_same_pin(P, steps, g, a.tool_r)
             if len(steps) < n0:
                 print(f"pin_plan: merged {n0 - len(steps)} same-pin push(es) ({n0} -> {len(steps)} pushes)", flush=True)
+        if COMMIT and steps:
+            steps, n_c = commit_kinds(P, steps, g, a.tool_r)
+            if n_c:
+                print(f"pin_plan: {n_c} step(s) committed to their target (later steps need the pin there): " +
+                      ", ".join(f"#{s_['id']}" for s_ in steps if s_.get("committed")), flush=True)
     gr = DC.graspable(P, g)
-    Qf = list(P)
-    for st in steps:
-        Qf[st["pin"]] = np.asarray(st["target"], float)
-    final_left = len(P) - sum(DC.graspable(Qf, g)) if steps else len(P) - sum(gr)
+    final_left = _left_after(P, steps, g) if steps else len(P) - sum(gr)
     out = dict(pins=[p.tolist() for p in P], ids=ids, steps=steps, graspable=gr, planner=a.planner, final_left=final_left,
                chosen=getattr(a, "chosen", a.planner),
                clearance_mm=[float(1e3 * DC.grasp_clearance(i, P, g)[0]) for i in range(len(P))], replanned=why,
-               source=a.pins, plan_s=time.time() - t0)
+               source=a.pins, plan_s=time.time() - t0, realistic=REALISTIC)
+    if REALISTIC and steps:
+        fr, nb_, nn_ = fragility(P, steps, g, a.tool_r)
+        out["fragility"] = dict(score=fr, broken=nb_, n=nn_)
     json.dump(out, open(a.out, "w"), indent=1)
     print(f"pin_plan: {sum(gr)}/{len(P)} graspable; {why}; {len(steps)} pushes planned: " +
           ", ".join(f"#{s['id']}{'' if s.get('kind', 'free') == 'free' else '(loosen)'}" for s in steps) +
