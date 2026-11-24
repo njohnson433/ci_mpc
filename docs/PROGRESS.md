@@ -159,6 +159,16 @@ Read this before starting work (and before re-investigating something "new").
   stack has none, no phantom neighbour, 2-3x faster solve. Criterion 4 needs controller.py (src-f1), push_env multi
   (src-40132), Isaac + robot time: not started. ls_v_nom default left 0.03 (0.1 only measured on this dev set).
 
+### 2026-11-24 ~14:40 problem 2 on the honest stack: designed approach helps there -> PDGappls in hab2 (src-f1)
+- ci-mpc-45 (problem 1): C3+ plans move the pin by phantom table friction (ADMM keeps both friction edges loaded);
+  the sampler then ranks push spots by phantom progress (pinpush_1216 p5: +2 mm planned whether the tip is behind,
+  26 mm beside or 39 mm above) -> much of the robot's wrong side / no contact / hover is problem 1, not the approach.
+- push_env with Isaac settings (8 pushes, 2 workers): honest stack PDGls 100 % reached, 22 s, repos 2.8 | + designed
+  approach (PDGappls, same derived parameters, no ForceAdapt) 100 %, 12 s, repos 2.2. On the phantom stack the
+  same module lost (75 vs 100 %): it hands over to a C3+ that does not push -> approach and plan honesty are coupled.
+- c3plus_batch PDGappls = PDGls + designed approach; appended to hab_configs.txt for hab2 (~15:30+). Next: rerun the
+  approach taxonomy on hab1/hab2 honest-stack logs; robot only after the user has seen hab1/hab2.
+
 ### 2026-11-24 ~12:50 problem 2: designed approach NOT in the hab batch - loses in Isaac's settings (src-f1)
 - app1 (Isaac PDGffa vs PDGapp) stopped 11:55: PDGapp hovered 90 s per push. Two bugs: (1) standoff validity used
   C3+'s sampler clearance (Isaac sample_clearance 12 mm rejects every derived 3 mm standoff) -> own check
