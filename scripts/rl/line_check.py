@@ -53,7 +53,7 @@ def main():
             th = {k: v for k, v in p["theta"].items() if k != "ffa"}
             jobs.append(dict(scene=p["scene"], theta=dict(th, ffa=None), rand=dict(base, plan_lat=0.0), seed=sd, t_lim=t_lim,
                              start_tip=p["start_tip"], landing=True, plan_period=0.07,
-                             planner=dict(admm=p["admm"], executor="line", line_lead=0.002, line_clear=0.002)))
+                             planner=dict(admm=p["admm"], executor="line", line_lead=0.002, line_clear=0.002, line_fixdir=True)))
             meta.append((pi, "line (robot port)"))
     print(f"line_check: {len(P)} robot pushes x {a.seeds} seeds x 2 executors = {len(jobs)} episodes", flush=True)
     res = E.run_batch(jobs, a.workers)

@@ -152,7 +152,8 @@ def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, d
         pc._C["line"] = dict(sp=None, mode="up", n=0, bk=None, v=float(pl.get("line_v", 0.04)),
                              k=float(pl.get("line_k", 3.0)), lat=float(pl.get("line_lat", 0.006)), dt=plan_period,
                              lead=pl.get("line_lead"), clear=float(pl.get("line_clear", 0.0)),
-                             others=[np.asarray(o, float) for o in others_scan], tool_r=r_tool)
+                             others=[np.asarray(o, float) for o in others_scan], tool_r=r_tool,
+                             fixdir=bool(pl.get("line_fixdir", False)))
         ffa_kw, ff_plan_max = None, None
     ffa = pc.ForceAdapt(**ffa_kw) if ffa_kw is not None else None
     h = geom.h

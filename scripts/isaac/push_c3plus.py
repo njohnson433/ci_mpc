@@ -419,7 +419,10 @@ def _line_step(x, t, ep, ea):
     n_ = np.r_[-g_[1], g_[0]]
     rel = pe[:2] - c_
     e_, a_ = float(n_ @ rel), float(g_ @ rel)
-    if L["mode"] == "push" and (abs(e_) > L["lat"] or a_ > 0.0):
+    past = bool(L.get("fixdir")) and L["mode"] == "push" and float((_C["final"][0] - c_) @ g_) <= 0.0
+    if L["mode"] == "push" and (abs(e_) > L["lat"] or a_ > 0.0 or past):
+        # past (fixdir): the pin went by the goal along the fixed line without reaching it (fake check: 100 s parked 12 mm
+        # beside the goal) -> re-approach on a new line
         L["mode"] = "up"
         L["n"] += 1
     if L["mode"] == "up":
@@ -440,8 +443,6 @@ def _line_step(x, t, ep, ea):
             L["mode"] = "push"
     if L["mode"] == "push":
         v_ = np.r_[L["v"] * g_ - L["k"] * e_ * n_, 0.0]
-        if L.get("fixdir") and float((_C["final"][0] - c_) @ g_) <= 0.0:
-            v_ = np.r_[-L["k"] * e_ * n_, 0.0]          # the pin is at / past the goal along the line: no further push
         if L.get("lead") is not None and float(g_ @ (L["sp"][:2] - pe[:2])) >= L["lead"]:
             # robot: the integrated set-point runs ahead of a stalled tip and the impedance force grows with the lead
             # (K 2500 N/m: 2 mm = 5 N); hold the along-line part, keep steering
