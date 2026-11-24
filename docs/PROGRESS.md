@@ -117,6 +117,23 @@ Read this before starting work (and before re-investigating something "new").
   stack has none, no phantom neighbour, 2-3x faster solve. Criterion 4 needs controller.py (src-f1), push_env multi
   (src-40132), Isaac + robot time: not started. ls_v_nom default left 0.03 (0.1 only measured on this dev set).
 
+### 2026-11-24 ~10:30 problem 2 (approach near contact): failure taxonomy of 189 robot approaches (src-f1)
+- User: stop patching; this session takes problem 2 (approach / geometry near contact), another session problem 1
+  (handoff docs/research/problem1_honest_c3plus_handoff.md, 7d95d8a).
+- scripts/real/approach_taxonomy.py (runs 1549 .. 0937, 11 runs, 189 approaches = runner start or repos descent until
+  first contact; launch = > 8 mm net pin motion in 0.6 s, frame-to-frame speeds are tracker noise):
+  clean 31 % | WRONG SIDE (first contact beside / in front, cos < 0.3) 28 % | NO CONTACT 17 % | hover 11 % | launch 8 % |
+  landing 5 %. After repositions: wrong side 34 %, landing 8 %; from the runner start: no contact 34 %, wrong side 16 %.
+  Same pattern for the executor, ffa and multi stacks. Time to first contact median 0.7 s.
+- => The dominant approach failure is WHERE the tip goes (wrong side + no contact = 45 %), not the descent (5 %): C3+'s
+  sampler picks repos spots by its phantom-force cost (rates beside / in front as good), and from a distant start its
+  plans barely move the tip toward the pin. The 10 descent guards addressed the smallest symptom.
+- Design (opt-in, next): geometric approach module: standoff behind the push face (outward normal opposing the planned
+  push), clearance-checked against all pins with tracker margin -> transit at safe height -> vertical descent -> slow
+  approach along the push (<= 10 mm/s) until contact -> hand over to C3+ (+ ForceAdapt). Repos requests go back through
+  the module. Acceptance (env on logged starts, then Isaac vs PDGffa): wrong side < 5 %, landing 0, no contact < 5 %,
+  launch < 3 %, no loss of pushes reached.
+
 ### 2026-11-24 ~09:35 planned-line tracking in C3+ (cp.line_track): no real effect -> stays off (src-f1)
 - User: pins do not follow the planned path (pinpush_0853: pushes reach a median ~50 % of the planned distance, up to
   19 mm sideways). controller.py cp.line_track (default 0): goal projected onto the line pin start -> target, cross-track
