@@ -5,6 +5,16 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-24 ~22:10 learned-rule NaN bug fixed (5721614); honest CMA restarted as pol4 (src-f1)
+- ci-mpc-45 found: policy_c's margin (curr - best) / curr = inf / inf = NaN when the current plan cost is inf; even with
+  weight 0, 0 * NaN poisons the score -> 'NaN > 0' False -> no switch where the hand rules' progress rule fired. So the CMA
+  init was NOT the hand rules there (my 2-push check missed it). pol3 (12 gens) discarded (~/ci_mpc_runs/rl/pol3_honest_rc_NaNbug).
+- Fix: _rel_margin (finite unchanged; a inf / b finite -> 1, b inf / a finite -> -1, both inf -> 0) for policy_c and
+  policy_r, nan_to_num guard. Equivalence hand rules vs init policy: 16/16 pushes ($JOB/tmp/equiv_test.py).
+- pol4 (~/ci_mpc_runs/rl/pol4_honest_rc): as pol3 (honest + repos_eval_contact 0.001 fixed, 19 weights) but 24 scenes per
+  generation (pol3: the default's cost moved 22-50 between generations on 16 scenes). Morning: Isaac A/B vs PDGlsRC
+  (hab1 0-10, 2 passes; report with / without ci-mpc-45's seeds 19-21, which overlap the training pool).
+
 ### 2026-11-24 ~20:50 Franka position-control LLC (llc_mode joint_position): Isaac smoke test passed
 - cartesian_impedance_control 4118238 (pushed, branch isaac-sim-pinocchio; patch regenerated, base f8d5fe2: there is no
   local main). Isaac jp_val (PDGlsJP, hab1 s0-s2, emulated Franka joint impedance): 0 crashes, s0 7/7 goals all graspable,
