@@ -25,6 +25,7 @@ sys.path.insert(0, HERE)
 import propulsion_budget as PB  # noqa: E402
 import propulsion_costs as PC  # noqa: E402
 import propulsion_storyboard as SB  # noqa: E402
+import phantom_choice as PCH  # noqa: E402
 
 
 def main():
@@ -33,6 +34,7 @@ def main():
     ap.add_argument("--push", default="pinpush_1216/push_5")
     ap.add_argument("--window", type=float, nargs=2, default=[60.0, 82.0])
     ap.add_argument("--cam", default="cam_camera_1")
+    ap.add_argument("--curves", type=int, default=0, help="objective-vs-forced-travel curve for every solve (n points)")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     pdir = os.path.join(os.path.expanduser("~/ci_mpc_runs/real/mpc_free"), a.push)
@@ -57,6 +59,11 @@ def main():
 
     c, _ = PB.setup(os.path.join(pdir, "summary.json"))
     c.reset_goal(goal, float(S[0]["data"]["goal"][2]))
+    ct = None
+    if a.curves:     # a separate controller with accurate OSQP for the probes (the robot settings accept inexact QPs)
+        ct, _ = PB.setup(os.path.join(pdir, "summary.json"))
+        ct.reset_goal(goal, float(S[0]["data"]["goal"][2]))
+        ct.c3.o.osqp = dict(ct.c3.o.osqp, eps_abs=1e-9, eps_rel=1e-9, max_iter=50000, polishing=True, check_termination=25)
     solves = []
     for d in D:
         if d["type"] != "plan" or d["data"].get("mode") != "c3":
@@ -75,6 +82,16 @@ def main():
         except Exception:                                        # noqa: BLE001
             continue
         X, f = r["X"], r["phys"][-1]
+        cv = None
+        if ct is not None:
+            try:
+                q = PCH.curve(ct, x, u, n_d=a.curves)
+                rw = sorted(q["rows"], key=lambda z: z["d"])
+                cv = dict(d_star=round(q["d_star"], 2), d=[round(z["d"], 2) for z in rw], J=[round(z["J"], 1) for z in rw],
+                          task=[round(z["task"], 1) for z in rw], pen=[round(z["pen"], 1) for z in rw],
+                          real=[round(z["real"], 2) for z in rw])
+            except Exception:                                    # noqa: BLE001
+                cv = None
         k9 = st_at(t + 0.9)
         A = r["A"]
         yq = lambda q: round(SB.yaw_q(q / np.linalg.norm(q)), 4)  # noqa: E731
@@ -87,7 +104,7 @@ def main():
             art=round(1e3 * A["art"], 1) if A["n_slide"] else None,
             vh=[round(float(v), 3) for v in A["vh"]] if A["n_slide"] else None,
             cost=dict(qp_plan=round(ci["qp_plan"]), qp_push=round(ci["qp_phys_min"]), true_plan=round(ci["true_plan"]),
-                      true_push=round(ci["true_best"]), push_F=round(1e3 * ci["true_best_F"]))))
+                      true_push=round(ci["true_best"]), push_F=round(1e3 * ci["true_best_F"])), curve=cv))
         if len(solves) % 40 == 0:
             print(f"{len(solves)} solves", flush=True)
 

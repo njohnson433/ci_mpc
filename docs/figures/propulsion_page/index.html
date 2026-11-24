@@ -2,26 +2,27 @@
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap">
 <style>
-/* Layout: video + live top view side by side, live numbers and costs under them, timeline strips at the bottom. */
+/* Layout: video + live top view, then the live objective curve of the current solve, then the timeline. */
 :root {
   --bg: #f6f6f3; --panel: #fdfdfb; --ink: #0b0b0b; --ink2: #52514e; --muted: #8a8882; --grid: #e4e3dc; --line: rgba(11,11,11,0.10);
   --pin: #0b0b0b; --pinfill: rgba(11,11,11,0.08); --tip: #eb6834; --plan: #2a78d6; --path: #c8487a; --phys: #1baf7a;
-  --bad: #d03b3b; --goal: #6250d6; --push: #8a8882;
+  --fine: #d03b3b; --goal: #6250d6;
   --ui: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif; --mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
 }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
   --bg: #121211; --panel: #1a1a19; --ink: #f0efec; --ink2: #c3c2b7; --muted: #8a8882; --grid: #2c2c2a; --line: rgba(255,255,255,0.10);
   --pin: #f0efec; --pinfill: rgba(240,239,236,0.10); --tip: #f07a48; --plan: #4b95ec; --path: #e06b98; --phys: #22c088;
-  --bad: #ef5a5a; --goal: #9085e9; --push: #9a988f; color-scheme: dark } }
+  --fine: #ef5a5a; --goal: #9085e9; color-scheme: dark } }
 :root[data-theme="dark"] {
   --bg: #121211; --panel: #1a1a19; --ink: #f0efec; --ink2: #c3c2b7; --muted: #8a8882; --grid: #2c2c2a; --line: rgba(255,255,255,0.10);
   --pin: #f0efec; --pinfill: rgba(240,239,236,0.10); --tip: #f07a48; --plan: #4b95ec; --path: #e06b98; --phys: #22c088;
-  --bad: #ef5a5a; --goal: #9085e9; --push: #9a988f; color-scheme: dark }
+  --fine: #ef5a5a; --goal: #9085e9; color-scheme: dark }
 body { background: var(--bg); color: var(--ink); font-family: var(--ui); font-size: 14px; line-height: 1.45; }
 .wrap { max-width: 1280px; margin: 0 auto; padding-block: 20px 36px;
   padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
   display: grid; gap: 14px; }
 h1 { margin: 0; font-size: 1.45rem; font-weight: 700; text-wrap: balance; }
+h3 { margin: 0; font-size: 15px; }
 .sub { margin: 2px 0 0; color: var(--ink2); }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; min-width: 0; }
 .main { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 14px; align-items: start; }
@@ -36,27 +37,19 @@ video { width: 100%; max-width: 100%; display: block; border-radius: 6px; backgr
 .nums { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 8px; }
 .num { border-left: 4px solid var(--c); padding: 2px 0 2px 8px; }
 .num .k { font-size: 12px; color: var(--ink2); }
-.num .v { font-family: var(--mono); font-size: 1.35rem; font-weight: 500; color: var(--ink); font-variant-numeric: tabular-nums; }
+.num .v { font-family: var(--mono); font-size: 1.35rem; font-weight: 500; font-variant-numeric: tabular-nums; }
 .scope { position: relative; aspect-ratio: 1 / 1; max-width: 100%; }
 canvas { width: 100%; height: 100%; display: block; }
-.miss { margin-top: 8px; font-weight: 700; color: var(--bad); font-size: 1.05rem; }
-.miss span { font-family: var(--mono); }
 .key { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--ink2); margin-top: 6px; }
 .key i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 4px; background: var(--c); }
 .key i.d { background: none; border-top: 2px dashed var(--c); height: 0; }
-.costs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
-@media (max-width: 700px) { .costs { grid-template-columns: minmax(0, 1fr); } }
-.costs h3 { margin: 0 0 2px; font-size: 14px; }
-.costs p { margin: 0 0 6px; font-size: 12px; color: var(--ink2); }
-.bar { display: grid; grid-template-columns: 120px minmax(0, 1fr) 72px; gap: 8px; align-items: center; margin: 4px 0; font-size: 13px; }
-.bar .track { height: 14px; background: var(--grid); border-radius: 3px; overflow: hidden; }
-.bar .fill { height: 100%; background: var(--c); border-radius: 3px; }
-.bar .val { font-family: var(--mono); text-align: right; font-variant-numeric: tabular-nums; }
-.strips { height: 230px; cursor: crosshair; }
-.choice { margin: 0; display: grid; gap: 6px; }
-.choice h3 { margin: 0; font-size: 15px; }
-.choice p { margin: 0; color: var(--ink2); font-size: 13px; max-width: 110ch; }
-.choice img { width: 100%; max-width: 100%; height: auto; border-radius: 4px; background: #fcfcfb; }
+.choice { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 16px; align-items: center; }
+@media (max-width: 860px) { .choice { grid-template-columns: minmax(0, 1fr); } }
+.curve { height: 280px; }
+.verdict { display: grid; gap: 8px; }
+.verdict p { margin: 0; color: var(--ink2); font-size: 13px; }
+.big { font-family: var(--mono); font-size: 1.25rem; color: var(--ink); font-variant-numeric: tabular-nums; }
+.strips { height: 250px; cursor: crosshair; }
 .foot { color: var(--muted); font-size: 12px; max-width: 95ch; }
 </style>
 
@@ -83,11 +76,10 @@ canvas { width: 100%; height: 100%; display: block; }
     <div class="card">
       <div class="nums">
         <div class="num" style="--c:var(--plan)"><div class="k">plan: pin in 0.9 s</div><div class="v" id="n-plan">–</div></div>
-        <div class="num" style="--c:var(--phys)"><div class="k">physics of that plan</div><div class="v" id="n-phys">–</div></div>
+        <div class="num" style="--c:var(--phys)"><div class="k">what its tip commands really do</div><div class="v" id="n-phys">–</div></div>
         <div class="num" style="--c:var(--pin)"><div class="k">real pin in 0.9 s</div><div class="v" id="n-real">–</div></div>
       </div>
       <div class="scope"><canvas id="top" aria-label="Top view of the pin, the tip and the current plan"></canvas></div>
-      <div class="miss" id="miss">missing friction in the plan: <span>–</span></div>
       <div class="key">
         <span><i style="--c:var(--pin)"></i>real pin</span><span><i style="--c:var(--tip)"></i>real tip</span>
         <span><i style="--c:var(--plan)"></i>plan's pin in 0.9 s</span><span><i style="--c:var(--path)"></i>plan's tip path</span>
@@ -96,29 +88,33 @@ canvas { width: 100%; height: 100%; display: block; }
     </div>
   </div>
 
-  <figure class="card choice">
-    <h3>Why C3+ plans phantom motion: it is the cheapest plan in its own objective</h3>
-    <p>At 76.8 s (tip directly behind the pin), C3+'s final QP re-solved with its own contact guess and weights, with the planned
-      pin travel forced to d. Top: the objective is lowest at the plan C3+ actually chose (black dot), lower than "pin does not
-      move". Bottom: what each of those plans' tip commands really do in exact physics. For the current planner, nothing, at every d.
-      The honest planner's chosen plan is one its own physics delivers.</p>
-    <img src="phantom_choice.png" alt="Objective versus forced planned pin travel for the current planner at ADMM 3 and 8 and for the honest planner, with the exact-physics pin travel of each plan underneath">
-  </figure>
-
-  <div class="card">
-    <div class="strips"><canvas id="strips" aria-label="Timeline: pin distance to goal and missing friction in the plan; click to jump"></canvas></div>
+  <div class="card choice">
+    <div>
+      <h3>Why this plan: C3+'s objective for every planned pin travel (current solve)</h3>
+      <div class="curve"><canvas id="curve" aria-label="Objective, goal cost and penalty versus planned pin travel for the current solve"></canvas></div>
+    </div>
+    <div class="verdict" aria-live="polite">
+      <p>C3+'s last optimization step re-solved with its own contact guess and weights, with the planned pin travel forced to each value.</p>
+      <div><span class="big" id="c-save">–</span><p>cheaper than planning no pin motion</p></div>
+      <div><span class="big" id="c-real">–</span><p>pin travel the chosen plan's tip commands really give</p></div>
+      <p>Goal cost (blue) drops about linearly with planned travel, the penalty (red) for breaking the contact guess grows about
+        quadratically, so the objective (black) is lowest at some phantom motion. That is the plan C3+ picks.</p>
+    </div>
   </div>
 
-  <p class="foot">Plan = the logged C3+ plan, replayed from the logged state through the run's planner. Physics = the plan's own tip
-    commands simulated with exact contact (same model). Missing friction = friction the plan leaves out on the steps where its pin
-    slides (Coulomb: μmg = 102 mN). Best real push = the best of constant tip forces 0–300 mN along the goal, simulated exactly.
-    Source: dash.jsonl and the wrist camera of the run; scripts/real/propulsion_page_export.py.</p>
+  <div class="card">
+    <div class="strips"><canvas id="strips" aria-label="Timeline: pin distance to goal and pin travel per solve; click to jump"></canvas></div>
+  </div>
+
+  <p class="foot">Plan = the logged C3+ plan, replayed from the logged state through the run's planner. "Really do" = the plan's own tip
+    commands simulated with exact contact (same model). The objective curve uses accurate solver settings (the robot's settings
+    accept inexact QPs). Source: dash.jsonl and the wrist camera of the run; scripts/real/propulsion_page_export.py --curves.</p>
 </div>
 
 <script>
 const $ = (id) => document.getElementById(id);
 const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
-const vid = $("vid"), top_ = $("top"), strips = $("strips");
+const vid = $("vid"), top_ = $("top"), strips = $("strips"), curveC = $("curve");
 let D = null, T = 60;
 
 fetch("data.json").then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(d => {
@@ -127,25 +123,19 @@ fetch("data.json").then(r => { if (!r.ok) throw new Error(r.status); return r.js
 }).catch(e => { $("sub").textContent = "Could not load the data (" + e.message + "). Reload the page to try again."; });
 
 function timeOfVideo() {
-  if (!D) return 60;
   const i = Math.min(D.frame_t.length - 1, Math.max(0, Math.floor(vid.currentTime * D.meta.fps + 1e-6)));
   return D.frame_t[i];
 }
 function seekTo(t) {
-  if (!D) return;
   let best = 0; for (let i = 0; i < D.frame_t.length; i++) if (Math.abs(D.frame_t[i] - t) < Math.abs(D.frame_t[best] - t)) best = i;
   vid.currentTime = (best + 0.5) / D.meta.fps; T = D.frame_t[best]; draw();
 }
 function stAt(t) { const s = D.st; let k = 0; while (k + 1 < s.length && s[k + 1].t <= t) k++; return s[k]; }
-function solveAt(t) {
-  const S = D.solves; let k = -1; while (k + 1 < S.length && S[k + 1].t <= t) k++;
-  return k >= 0 && t - S[k].t < 0.6 ? S[k] : null;
-}
-function fmt(v, d = 1) { return v === null || v === undefined ? "–" : (v >= 0 ? "+" : "") + v.toFixed(d) + " mm"; }
-function human(v) { return v >= 1e6 ? (v / 1e6).toFixed(1) + " M" : v >= 1e3 ? (v / 1e3).toFixed(1) + " k" : String(Math.round(v)); }
+function solveAt(t) { const S = D.solves; let k = -1; while (k + 1 < S.length && S[k + 1].t <= t) k++; return k >= 0 && t - S[k].t < 0.6 ? S[k] : null; }
+const fmt = (v, d = 1) => v === null || v === undefined ? "–" : (v >= 0 ? "+" : "") + v.toFixed(d) + " mm";
 
 function resize() {
-  for (const c of [top_, strips]) { const r = c.getBoundingClientRect(), k = window.devicePixelRatio || 1;
+  for (const c of [top_, strips, curveC]) { const r = c.getBoundingClientRect(), k = window.devicePixelRatio || 1;
     c.width = Math.max(10, Math.round(r.width * k)); c.height = Math.max(10, Math.round(r.height * k)); }
 }
 function pinPoly(x, y, yaw) {
@@ -158,12 +148,7 @@ function draw() {
   $("clock").textContent = T.toFixed(1) + " s";
   $("mode").textContent = s.mode === "c3" ? "C3 push" : "repositioning";
   $("n-plan").textContent = p ? fmt(p.plan) : "–"; $("n-phys").textContent = p ? fmt(p.phys) : "–"; $("n-real").textContent = p ? fmt(p.real) : "–";
-  $("miss").innerHTML = "missing friction in the plan: <span>" + (p && p.art !== null ? Math.round(p.art) + " mN" : "–") + "</span>";
-  const lmin = 3, lmax = 8.5, w = (v) => Math.max(2, 100 * (Math.log10(Math.max(v, 1)) - lmin) / (lmax - lmin));
-  const C = p ? p.cost : null;
-  [["qp-plan", C && C.qp_plan], ["qp-push", C && C.qp_push], ["tr-plan", C && C.true_plan], ["tr-push", C && C.true_push]].forEach(([id, v]) => {
-    if (!$("b-" + id)) return; $("b-" + id).style.width = v ? w(v) + "%" : "0"; $("v-" + id).textContent = v ? human(v) : "–"; });
-  drawTop(s, p); drawStrips();
+  drawTop(s, p); drawCurve(p); drawStrips();
 }
 function drawTop(s, p) {
   const ctx = top_.getContext("2d"), W = top_.width, H = top_.height, k = window.devicePixelRatio || 1;
@@ -175,80 +160,111 @@ function drawTop(s, p) {
   const poly = (pts, col, fill, dash, lw) => { ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(X(x), Y(y)) : ctx.moveTo(X(x), Y(y)));
     ctx.closePath(); if (fill) { ctx.fillStyle = fill; ctx.fill(); } ctx.setLineDash(dash ? dash.map(v => v * k) : []);
     ctx.strokeStyle = col; ctx.lineWidth = lw * k; ctx.stroke(); ctx.setLineDash([]); };
-  const arrow = (x0, y0, x1, y1, col, lw) => { ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = lw * k;
-    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke(); const a = Math.atan2(y1 - y0, x1 - x0);
-    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x1 - 11 * k * Math.cos(a - 0.4), y1 - 11 * k * Math.sin(a - 0.4));
-    ctx.lineTo(x1 - 11 * k * Math.cos(a + 0.4), y1 - 11 * k * Math.sin(a + 0.4)); ctx.closePath(); ctx.fill(); };
-  // goal direction
   const gx = D.meta.goal[0] - s.x, gy = D.meta.goal[1] - s.y, gn = Math.hypot(gx, gy), u = [gx / gn, gy / gn];
-  const ax = W / 2 + u[0] * 0.016 * px, ay = H / 2 - u[1] * 0.016 * px;
-  arrow(ax, ay, ax + u[0] * 0.009 * px, ay - u[1] * 0.009 * px, css("--goal"), 2.4);
-  ctx.fillStyle = css("--goal"); ctx.font = `${12 * k}px Inter, system-ui, sans-serif`; ctx.textAlign = "center";
+  const ax = W / 2 + u[0] * 0.016 * px, ay = H / 2 - u[1] * 0.016 * px, bx = ax + u[0] * 0.009 * px, by = ay - u[1] * 0.009 * px;
+  ctx.strokeStyle = css("--goal"); ctx.fillStyle = css("--goal"); ctx.lineWidth = 2.4 * k; ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
+  const a = Math.atan2(by - ay, bx - ax); ctx.beginPath(); ctx.moveTo(bx, by);
+  ctx.lineTo(bx - 11 * k * Math.cos(a - 0.4), by - 11 * k * Math.sin(a - 0.4)); ctx.lineTo(bx - 11 * k * Math.cos(a + 0.4), by - 11 * k * Math.sin(a + 0.4)); ctx.fill();
+  ctx.font = `${12 * k}px Inter, system-ui, sans-serif`; ctx.textAlign = "center";
   ctx.fillText(`goal ${(1e3 * gn).toFixed(0)} mm`, ax + u[0] * 0.013 * px, ay - u[1] * 0.013 * px + 4 * k);
-  // real pin
   poly(pinPoly(s.x, s.y, s.yaw), css("--pin"), css("--pinfill"), null, 2.6);
   if (p) {
     poly(pinPoly(...p.phys_pin), css("--phys"), null, [6, 4], 2.6);
     poly(pinPoly(...p.plan_pin), css("--plan"), null, null, 2.8);
     ctx.beginPath(); p.tip_path.forEach(([x, y], i) => i ? ctx.lineTo(X(x), Y(y)) : ctx.moveTo(X(x), Y(y)));
     ctx.strokeStyle = css("--path"); ctx.lineWidth = 3.2 * k; ctx.stroke();
-    if (p.vh) { const L = 0.102 * 0.14 * px;   // friction arrow: 102 mN drawn as 14 mm
-      arrow(X(s.x), Y(s.y), X(s.x) - p.vh[0] * L, Y(s.y) + p.vh[1] * L, css("--bad"), 3);
-      ctx.fillStyle = css("--bad"); ctx.font = `600 ${12 * k}px Inter, system-ui, sans-serif`;
-      ctx.fillText("friction the plan leaves out", X(s.x) - p.vh[0] * L * 1.25, Y(s.y) + p.vh[1] * L * 1.25 - 6 * k); }
   }
   ctx.strokeStyle = css("--tip"); ctx.lineWidth = 2.8 * k; ctx.beginPath(); ctx.arc(X(s.ex), Y(s.ey), Math.max(D.meta.tip_r * px, 4 * k), 0, 2 * Math.PI); ctx.stroke();
   ctx.strokeStyle = css("--ink2"); ctx.lineWidth = 2 * k; ctx.beginPath(); ctx.moveTo(12 * k, H - 14 * k); ctx.lineTo(12 * k + 0.01 * px, H - 14 * k); ctx.stroke();
   ctx.fillStyle = css("--ink2"); ctx.textAlign = "left"; ctx.font = `${11 * k}px Inter, system-ui, sans-serif`; ctx.fillText("10 mm", 12 * k, H - 20 * k);
 }
+function drawCurve(p) {
+  const ctx = curveC.getContext("2d"), W = curveC.width, H = curveC.height, k = window.devicePixelRatio || 1;
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = css("--panel"); ctx.fillRect(0, 0, W, H);
+  ctx.font = `${12 * k}px Inter, system-ui, sans-serif`;
+  const cv = p && p.curve;
+  if (!cv || cv.d.length < 3) {
+    ctx.fillStyle = css("--muted"); ctx.textAlign = "center"; ctx.fillText(p ? "no curve for this solve" : "repositioning: no C3 plan", W / 2, H / 2);
+    $("c-save").textContent = "–"; $("c-real").textContent = "–"; return;
+  }
+  const i0 = cv.d.indexOf(0) >= 0 ? cv.d.indexOf(0) : 0, J0 = cv.J[i0], t0 = cv.task[i0], p0 = cv.pen[i0];
+  const ser = [[cv.J.map(v => v - J0), "--ink", 3], [cv.task.map(v => v - t0), "--plan", 2], [cv.pen.map(v => v - p0), "--fine", 2]];
+  const all = ser.flatMap(q => q[0]), lo = Math.min(...all, 0), hi = Math.max(...all, 0), pad = 0.08 * (hi - lo || 1);
+  const ml = 58 * k, mr = 14 * k, mt = 10 * k, mb = 34 * k, dmax = Math.max(...cv.d);
+  const X = (d) => ml + (W - ml - mr) * d / dmax, Y = (v) => mt + (H - mt - mb) * (hi + pad - v) / (hi - lo + 2 * pad);
+  ctx.strokeStyle = css("--grid"); ctx.lineWidth = 1 * k; ctx.fillStyle = css("--muted"); ctx.textAlign = "right";
+  const raw = (hi - lo + 2 * pad) / 5 || 1, mag = Math.pow(10, Math.floor(Math.log10(raw))), nrm = raw / mag;
+  const step = (nrm < 1.5 ? 1 : nrm < 3.5 ? 2 : nrm < 7.5 ? 5 : 10) * mag;
+  for (let v = Math.ceil((lo - pad) / step) * step; v <= hi + pad; v += step) { ctx.beginPath(); ctx.moveTo(ml, Y(v)); ctx.lineTo(W - mr, Y(v)); ctx.stroke();
+    ctx.fillText(Math.round(v).toString(), ml - 6 * k, Y(v) + 4 * k); }
+  ctx.strokeStyle = css("--muted"); ctx.beginPath(); ctx.moveTo(ml, Y(0)); ctx.lineTo(W - mr, Y(0)); ctx.stroke();
+  ctx.textAlign = "center";
+  const dstep = dmax > 10 ? 5 : dmax > 4 ? 1 : 0.5;
+  for (let d = 0; d <= dmax + 1e-9; d += dstep) ctx.fillText(d.toFixed(dstep < 1 ? 1 : 0), X(d), H - mb + 16 * k);
+  ctx.fillText("planned pin travel over the 0.9 s horizon [mm]", ml + (W - ml - mr) / 2, H - 4 * k);
+  ser.forEach(([v, col, lw]) => { ctx.strokeStyle = css(col); ctx.lineWidth = lw * k; ctx.beginPath();
+    v.forEach((y, i) => i ? ctx.lineTo(X(cv.d[i]), Y(y)) : ctx.moveTo(X(cv.d[i]), Y(y))); ctx.stroke(); });
+  // labels at the right end
+  ctx.textAlign = "right"; ctx.font = `600 ${11.5 * k}px Inter, system-ui, sans-serif`;
+  [["objective", ser[0][0], "--ink"], ["goal cost", ser[1][0], "--plan"], ["penalty", ser[2][0], "--fine"]].forEach(([lab, v, col], j) => {
+    ctx.fillStyle = css(col); ctx.fillText(lab, W - mr - 2 * k, Y(v[v.length - 1]) + (j === 1 ? 14 : -6) * k); });
+  // chosen plan and d = 0
+  const ib = cv.J.indexOf(Math.min(...cv.J));
+  ctx.fillStyle = css("--muted"); ctx.fillRect(X(0) - 5 * k, Y(0) - 5 * k, 10 * k, 10 * k);
+  ctx.fillStyle = css("--ink"); ctx.beginPath(); ctx.arc(X(cv.d[ib]), Y(ser[0][0][ib]), 6 * k, 0, 2 * Math.PI); ctx.fill();
+  ctx.textAlign = cv.d[ib] > dmax * 0.6 ? "right" : "left"; ctx.font = `600 ${12 * k}px Inter, system-ui, sans-serif`;
+  ctx.fillText(`cheapest: ${cv.d[ib].toFixed(1)} mm`, X(cv.d[ib]) + (cv.d[ib] > dmax * 0.6 ? -10 : 10) * k, Y(ser[0][0][ib]) + 18 * k);
+  const save = J0 - cv.J[ib];
+  $("c-save").textContent = save > 0.5 ? `${Math.round(save)} (${(100 * save / J0).toFixed(0)} %)` : "0";
+  $("c-real").textContent = `${cv.real[ib] >= 0 ? "+" : ""}${cv.real[ib].toFixed(1)} mm of ${cv.d[ib].toFixed(1)} mm planned`;
+}
 function drawStrips() {
   const ctx = strips.getContext("2d"), W = strips.width, H = strips.height, k = window.devicePixelRatio || 1;
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = css("--panel"); ctx.fillRect(0, 0, W, H);
   const [t0, t1] = D.meta.window, ml = 118 * k, mr = 12 * k, X = (t) => ml + (W - ml - mr) * (t - t0) / (t1 - t0);
-  const rows = [[8 * k, H * 0.42], [H * 0.52, H - 24 * k]];
+  const rows = [[22 * k, H * 0.40], [H * 0.50, H - 24 * k]];
   ctx.font = `${11.5 * k}px Inter, system-ui, sans-serif`;
-  // repositioning bands
   ctx.fillStyle = css("--grid");
   let r0 = null; D.st.forEach((q, i) => { const rep = q.mode !== "c3"; if (rep && r0 === null) r0 = q.t;
     if ((!rep || i === D.st.length - 1) && r0 !== null) { rows.forEach(([a, b]) => ctx.fillRect(X(r0), a, X(q.t) - X(r0), b - a)); r0 = null; } });
-  // strip 1: pin distance to goal
+  // strip 1: real pin distance to goal
   const [a1, b1] = rows[0], dist = D.st.map(q => 1e3 * Math.hypot(D.meta.goal[0] - q.x, D.meta.goal[1] - q.y)), dmax = Math.max(...dist) * 1.15;
   const Y1 = (v) => b1 - (b1 - a1) * v / dmax;
-  ctx.strokeStyle = css("--pin"); ctx.lineWidth = 2.2 * k; ctx.beginPath();
-  D.st.forEach((q, i) => { if (q.t < t0 || q.t > t1) return; const x = X(q.t), y = Y1(dist[i]); ctx.moveTo === undefined; i && D.st[i - 1].t >= t0 ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+  ctx.strokeStyle = css("--pin"); ctx.lineWidth = 2.2 * k; ctx.beginPath(); let started = false;
+  D.st.forEach((q, i) => { if (q.t < t0 || q.t > t1) return; started ? ctx.lineTo(X(q.t), Y1(dist[i])) : ctx.moveTo(X(q.t), Y1(dist[i])); started = true; });
   ctx.stroke();
-  ctx.fillStyle = css("--ink2"); ctx.textAlign = "right"; ctx.fillText("real pin to goal", ml - 10 * k, (a1 + b1) / 2);
+  ctx.fillStyle = css("--ink2"); ctx.textAlign = "right"; ctx.fillText("real pin to goal", ml - 10 * k, (a1 + b1) / 2 + 4 * k);
   ctx.fillText(`${Math.round(dmax)} mm`, ml - 10 * k, a1 + 10 * k); ctx.fillText("0", ml - 10 * k, b1);
-  // strip 2: missing friction in the plan
-  const [a2, b2] = rows[1], fmax = D.meta.mumg * 1.35, Y2 = (v) => b2 - (b2 - a2) * v / fmax;
-  ctx.strokeStyle = css("--muted"); ctx.lineWidth = 1 * k; ctx.setLineDash([4 * k, 3 * k]);
-  ctx.beginPath(); ctx.moveTo(ml, Y2(D.meta.mumg)); ctx.lineTo(W - mr, Y2(D.meta.mumg)); ctx.stroke(); ctx.setLineDash([]);
-  ctx.strokeStyle = css("--bad"); ctx.lineWidth = 1.6 * k;
-  D.solves.forEach(p => { if (p.art === null || p.t < t0) return; ctx.beginPath(); ctx.moveTo(X(p.t), b2); ctx.lineTo(X(p.t), Y2(p.art)); ctx.stroke(); });
-  ctx.fillStyle = css("--ink2"); ctx.fillText("missing friction", ml - 10 * k, (a2 + b2) / 2 + 6 * k); ctx.fillText("in the plan", ml - 10 * k, (a2 + b2) / 2 + 21 * k);
-  ctx.fillText(`${Math.round(D.meta.mumg)} mN`, ml - 10 * k, Y2(D.meta.mumg) + 4 * k); ctx.fillText("0", ml - 10 * k, b2);
-  // time axis
-  ctx.textAlign = "center"; ctx.fillStyle = css("--muted");
+  // strip 2: pin travel per solve: plan, physics of the plan, real
+  const [a2, b2] = rows[1], v = D.solves.flatMap(p => [p.plan, p.phys, p.real]), vmax = Math.max(4, ...v), vmin = Math.min(-4, ...v);
+  const Y2 = (y) => b2 - (b2 - a2) * (y - vmin) / (vmax - vmin);
+  ctx.strokeStyle = css("--muted"); ctx.lineWidth = 1 * k; ctx.beginPath(); ctx.moveTo(ml, Y2(0)); ctx.lineTo(W - mr, Y2(0)); ctx.stroke();
+  [["real", "--pin"], ["phys", "--phys"], ["plan", "--plan"]].forEach(([key, col]) => { ctx.fillStyle = css(col);
+    D.solves.forEach(p => { if (p.t < t0) return; ctx.beginPath(); ctx.arc(X(p.t), Y2(p[key]), 2.4 * k, 0, 2 * Math.PI); ctx.fill(); }); });
+  ctx.fillStyle = css("--ink2"); ctx.fillText("pin travel per", ml - 10 * k, (a2 + b2) / 2 - 4 * k); ctx.fillText("solve [mm]", ml - 10 * k, (a2 + b2) / 2 + 11 * k);
+  ctx.fillText(`+${Math.round(vmax)}`, ml - 10 * k, a2 + 8 * k); ctx.fillText(`${Math.round(vmin)}`, ml - 10 * k, b2); ctx.fillText("0", ml - 10 * k, Y2(0) + 4 * k);
+  ctx.textAlign = "left"; ctx.font = `600 ${11.5 * k}px Inter, system-ui, sans-serif`; let lx = ml;
+  [["plan", "--plan"], ["what its commands really do", "--phys"], ["real pin", "--pin"], ["   grey = repositioning · click to jump", "--muted"]].forEach(([t, col]) => {
+    ctx.fillStyle = css(col); ctx.fillText(t, lx, 14 * k); lx += ctx.measureText(t).width + 18 * k; });
+  ctx.textAlign = "center"; ctx.fillStyle = css("--muted"); ctx.font = `${11.5 * k}px Inter, system-ui, sans-serif`;
   for (let t = Math.ceil(t0 / 2) * 2; t <= t1; t += 2) ctx.fillText(`${t} s`, X(t), H - 6 * k);
-  ctx.textAlign = "right"; ctx.fillText("grey = repositioning · click to jump", W - mr, 18 * k);
-  // cursor
-  ctx.strokeStyle = css("--tip"); ctx.lineWidth = 2 * k; ctx.beginPath(); ctx.moveTo(X(T), 4 * k); ctx.lineTo(X(T), H - 22 * k); ctx.stroke();
+  ctx.strokeStyle = css("--tip"); ctx.lineWidth = 2 * k; ctx.beginPath(); ctx.moveTo(X(T), 20 * k); ctx.lineTo(X(T), H - 22 * k); ctx.stroke();
   strips._x = { ml, mr, W };
 }
 
-// playback
 function loop() { if (!vid.paused && !vid.ended) { T = timeOfVideo(); draw(); requestAnimationFrame(loop); } }
 $("play").addEventListener("click", () => { if (vid.paused) { vid.play().then(() => { $("play").textContent = "Pause"; loop(); }).catch(() => {}); }
   else { vid.pause(); $("play").textContent = "Play"; } });
 vid.addEventListener("ended", () => { $("play").textContent = "Play"; });
-vid.addEventListener("seeked", () => { T = timeOfVideo(); draw(); });
+vid.addEventListener("seeked", () => { if (D) { T = timeOfVideo(); draw(); } });
 document.querySelectorAll(".spd").forEach(b => b.addEventListener("click", () => { vid.playbackRate = +b.dataset.s;
   document.querySelectorAll(".spd").forEach(x => x.setAttribute("aria-pressed", String(x === b))); }));
-$("fwd").addEventListener("click", () => { if (!D) return; const n = D.solves.find(p => p.t > T + 0.01); if (n) { vid.pause(); $("play").textContent = "Play"; seekTo(n.t + 0.02); } });
-$("back").addEventListener("click", () => { if (!D) return; const b = [...D.solves].reverse().find(p => p.t < T - 0.05); if (b) { vid.pause(); $("play").textContent = "Play"; seekTo(b.t + 0.02); } });
+const pause = () => { vid.pause(); $("play").textContent = "Play"; };
+$("fwd").addEventListener("click", () => { if (!D) return; const n = D.solves.find(p => p.t > T + 0.01); if (n) { pause(); seekTo(n.t + 0.02); } });
+$("back").addEventListener("click", () => { if (!D) return; const b = [...D.solves].reverse().find(p => p.t < T - 0.05); if (b) { pause(); seekTo(b.t + 0.02); } });
 strips.addEventListener("click", (e) => { if (!D || !strips._x) return; const r = strips.getBoundingClientRect(), k = window.devicePixelRatio || 1;
   const x = (e.clientX - r.left) * k, { ml, mr, W } = strips._x, [t0, t1] = D.meta.window;
-  vid.pause(); $("play").textContent = "Play"; seekTo(t0 + (t1 - t0) * Math.min(1, Math.max(0, (x - ml) / (W - ml - mr)))); });
+  pause(); seekTo(t0 + (t1 - t0) * Math.min(1, Math.max(0, (x - ml) / (W - ml - mr)))); });
 window.addEventListener("resize", () => { resize(); draw(); });
 window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", draw);
 new MutationObserver(draw).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
