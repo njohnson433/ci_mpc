@@ -154,6 +154,18 @@ Read this before starting work (and before re-investigating something "new").
   stack has none, no phantom neighbour, 2-3x faster solve. Criterion 4 needs controller.py (src-f1), push_env multi
   (src-40132), Isaac + robot time: not started. ls_v_nom default left 0.03 (0.1 only measured on this dev set).
 
+### 2026-11-24 ~11:15 problem 2: corrected derivation - designed approach is safe in the env, benefit needs Isaac / robot (src-f1)
+- approach.py: approach_speed = min(sigma / (plan period + tracker latency), impact bound) -> robot 6.6 mm/s, env 5.8,
+  Isaac 6.6 mm/s. approach_check.py launch metric = the pin runs ahead of the tip (> 8 mm in 0.6 s), not fast pushing.
+- push_env (87 episodes / variant, measured tool offset 0.73 mm): baseline clean 74 %, wrong side 8 %, no contact 14 %,
+  launch 0 %, landing 5 %, success 67 %, 4.8 s | designed: 71 %, 9 %, 18 %, 0 %, landing 1 %, success 67 %, 6.8 s.
+  -> safe (landings 5 -> 1 %, no launches, success equal), slower; the env cannot show the main target (its wrong-side
+  rate is 8 % vs the robot's 28 %).
+- c3plus_batch PDGapp = PDGffa + start_repos + approach_designed + repos_vertical_descent + parameters derived for Isaac
+  (obs 0.7 mm, no tool error, t_detect 0.15 s: clearance / standoff 3.0 mm, gap 1.0 mm, 6.6 mm/s). Isaac PDGffa has
+  wrong side 16 % (47 % from its start) -> measurable there. Pending: Isaac A/B PDGffa vs PDGapp when the robot is idle
+  (share the baseline with the problem-1 batch if it runs then); robot only after that.
+
 ### 2026-11-24 ~11:10 problem 2: designed approach module (opt-in), parameters derived from measurements (src-f1)
 - User: no new heuristics; parameters must come from measured quantities. controller.py cp.approach_designed (default
   off): geometric standoff behind the push face (outward normal opposing the push; clearance to other pins) -> repos

@@ -345,6 +345,10 @@ CONFIGS["PDGexec"], CONFIG_ENV["PDGexec"] = CONFIGS["PDGffa"] + [
     "--set", "cp.c3_min_clearance=0.003", "--set", "cp.start_repos=True", "--set", "cp.exec_pin_motion=True",
     "--set", "cp.c3_vertical_first=0.002", "--set", "cp.repos_target_check=True", "--set", "cp.repos_vertical_descent=True",   # descent guards: opt-in since 2026-11-23 21:50 (night1); c3_z_measured dropped (push_env: alone 56 vs 94 % reached)
     "--ffa", "up=2.5", "--ffa", "v_hi=0.025", "--ffa", "gap=0.0015", "--ffa", "normal_dir=1"], PIN_ENV
+# problem 2 (src-f1 2026-11-24): designed approach on the lean baseline; parameters DERIVED (approach.derive) from
+# Isaac's measured conditions: obs noise 0.7 mm, no tool error, t_detect 0.15 s
+CONFIGS["PDGapp"], CONFIG_ENV["PDGapp"] = CONFIGS["PDGffa"] + [
+    "--set", "cp.start_repos=True", "--set", "cp.approach_designed=True", "--set", "cp.repos_vertical_descent=True", "--set", "cp.standoff_clear=0.00297", "--set", "cp.standoff_dist=0.00297", "--set", "cp.approach_gap=0.00099", "--set", "cp.approach_speed=0.00660", "--set", "cp.approach_cone=0.00000"], PIN_ENV
 CONFIGS["PDGqd"], CONFIG_ENV["PDGqd"] = CONFIGS["PDGc8d1p64"] + ["--set", "pp.quasi_dynamic=True"], PIN_ENV
 # problem 1 (2026-11-24, docs/research/propulsion_artifact_proof.md): honest C3+ = no table complementarity (limit-surface
 # mobility) + plan states = exact rollout of the plan's inputs. One lever vs PDGc8d1p64 / PDGffa (ADMM 8 as there).
