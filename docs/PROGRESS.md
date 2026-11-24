@@ -77,8 +77,10 @@ Read this before starting work (and before re-investigating something "new").
     scratch build; installed after rc1. Isaac config isaac_sim_controllers_spacer3_posture20_jointpos.yaml, batch configs
     PDGlsJP / PDGlsRCJP. Isaac can only show the mode works (emulation tracks by construction), not real precision.
   - scripts/real/honest_run_stats.py (committed): per-push robot metrics = push_env targets.
-- Night: rc1 -> jp_queue.sh (install, jp_val PDGlsJP scenes 0-2) -> review -> hab1 A/B PDGls vs PDGlsJP. src-f1: push_env
-  plant calibration with a swappable tip model (impedance fit / position tip), CMA held until the LLC choice.
+- Night (user: sims assume the tip tracks its set-point; Isaac impedance already settles to 0.06-0.38 mm and still shows
+  40 % static / 84 % front-beside -> placement is a planning problem): rc1 (repos fix) -> jp_queue.sh = install + 3-scene
+  PDGlsJP smoke test (code check only; the Isaac LLC A/B is dropped). src-f1: push_env plant calibration, then CMA on the
+  honest stack with the ideal tip (switching rule + repos-spot features), not held.
 - Next robot session: joint_position free-space test (hold, slow lines, tip error, discontinuity reflexes) before pushes.
 
 ### 2026-11-24 ~19:00 robot baseline pinpush_1852 (Push Anything C3+ + ForceAdapt, same settings otherwise; user stopped it)
