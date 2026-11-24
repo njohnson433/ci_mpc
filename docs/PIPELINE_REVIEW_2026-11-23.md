@@ -4,6 +4,20 @@ Sources:
 - full patch inventory: `docs/research/pin_patch_inventory_2026-11-23.md` (~145 patches, commit, default, trigger run, evidence, root cause)
 - literature memo: `docs/research/pin_pushing_sota_2026-11-23.md` (~35 papers checked; its rolling hypothesis is refuted, see the note at its top)
 
+## 0. Update 2026-11-24 (after night2): option A already exists and was already tested, and the user already chose C3+
+
+- The user decided on 2026-11-19 that C3+ stays (contact-implicit MPC, contact forces in the plan). The line pusher is a **reference only** (PROGRESS 11-20 00:00).
+- A line executor exists (`push_c3plus.py --executor line`, batch config PDGc8L, `declutter_e2e --executor line`). It pushes through the centre along pin → target, steers back onto the line, and lifts / comes down 3 cm behind when beside or past the pin. That is close to option A minus the speed cap and the static-pin prior.
+- Isaac exec1, scenes 0–10, cap 8:
+
+  | executor | scenes done | pushes reached | repos per push | median sim time |
+  |---|---|---|---|---|
+  | line (PDGc8L) | 9/11 | 50/52 | 2.2 | 45 s |
+  | C3+ (PDGc8) | 6/11 | 14/68 | 19 | 590 s |
+
+- night2's best C3+ config (PDGffa) reaches 56/67 pushes but needs 367 s.
+- So the fork in section 4 is resolved toward its second branch: C3+ fixed at the root (option C), measured against the existing line executor. The line executor has never run on the robot (push_c3plus_real.py has no `--executor`). Porting it would give the robot baseline.
+
 ## 1. Bottom line
 
 - **~145 patches, but only 5 real problems.** About 80 % of them compensate for two physical facts:

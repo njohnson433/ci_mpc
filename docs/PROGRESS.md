@@ -8706,3 +8706,15 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
 - Proposed: option A (5-state push primitive executor) as a new executor / baseline, A/B against the C3+ executor stack. User decision pending (goal = decluttering vs C3+ result).
 - The SotA memo's rolling hypothesis is refuted by the pin geometry (11-17 entry).
 - 22:35 — night2 started (night2_queue.sh, alone, load 0.9): 33 runs (PDGffa / PDGffaMulti / PDGexec × 11 seeds), with BLAS caps (df377ee) and guards opt-in. PDGexec has 3 guards; c3_z_measured was dropped (e0e6c57; push_env: alone 56 vs 94 % reached). Robot command: drop `--set cp.c3_z_measured=True`.
+
+### 2026-11-24 ~02:35 — night2 Isaac A/B (clean: alone, BLAS caps, guards opt-in; scenes 0–10, cap 8)
+| config | scenes all graspable | pushes reached | repos/push | ADMM viol | sim s | moved mm |
+|---|---|---|---|---|---|---|
+| PDGffa (qd2 behaviour) | 8/11 | 56/67 (84 %) | 5.9 | 1.4 | 367 | 32.5 |
+| PDGexec (executor stack, 3 guards) | 6/11 | 13/68 (19 %) | 5.1 | 1.9 | 603 | 12.1 |
+| PDGffaMulti (multi-object, nearest neighbour) | 5/11 | 8/69 (12 %) | 4.8 | 23.5 | 569 | 23.7 |
+- Reference: qd2 PDGffa got 9/11 and 54/64; exec1 line executor PDGc8L got 9/11, 50/52, 45 s.
+- PDGffa reproduces qd2, so the night1 collapse was the guards plus the load.
+- **PDGexec loses clearly** (13 vs 56 pushes reached). Its pins move less (12 vs 33 mm collateral), so the executor stack pushes less, not more carefully. The robot executor stack (1658 / 1749 / 1826) has no Isaac support.
+- **Multi-object C3+ loses.** Its ADMM violation is 23.5 vs 1.4: the multi-object plans don't converge, consistent with the phantom neighbour motion (ci-mpc-e2, 11-23).
+- Pipeline review updated: the line executor already exists (exec1 PDGc8L), and the user decided on 11-19 that C3+ stays with the line executor as a reference.
