@@ -17,19 +17,19 @@ against the current robot stack (Push Anything's C3+ with ForceAdapt). Backgroun
 ## Commands
 
 Both use the last robot settings (pinpush_0937), only the planner changes. Today's tool: `<TOOL>` =
-`~/ci_mpc_runs/real/mpc_free/tool_1733/tipcal/tool_tip.yaml` (tool_1733: SAM two-ray + ZED side view, tip z 274.3 mm, ZED spread 1.37 mm; tool grip with
-`tool grip tipcal --grip-countdown 10`).
+`~/ci_mpc_runs/real/mpc_free/tool_1746/tipcal/tool_tip.yaml` (tool_1746, ruler tip length 269.1 mm; grip countdown 10 s is the default).
+Add `--table-tilt-max 1.5` (ZED table tilt 1.03 deg after the 11-24 recalibration).
 
 Current robot stack (baseline):
 
-    mpc_free_space_session.sh pinpush --tool ~/ci_mpc_runs/real/mpc_free/tool_1733/tipcal/tool_tip.yaml --pin-hint auto --admm 8 \
+    mpc_free_space_session.sh pinpush --tool ~/ci_mpc_runs/real/mpc_free/tool_1746/tipcal/tool_tip.yaml --pin-hint auto --admm 8 \
       --set cp.buffer_distance=0.010 --set cp.sample_clearance=0.008 --set cp.eval_workers=4 \
       --set cp.progress_drop=0.1 --set cp.progress_loops=64 \
       --set cp.c3_vertical_first=0.002 --set cp.repos_vertical_descent=True --ff-adapt on
 
 Honest planner (PDGls): same, plus the four model settings, ForceAdapt off:
 
-    mpc_free_space_session.sh pinpush --tool ~/ci_mpc_runs/real/mpc_free/tool_1733/tipcal/tool_tip.yaml --pin-hint auto --admm 8 \
+    mpc_free_space_session.sh pinpush --tool ~/ci_mpc_runs/real/mpc_free/tool_1746/tipcal/tool_tip.yaml --pin-hint auto --admm 8 \
       --set cp.buffer_distance=0.010 --set cp.sample_clearance=0.008 --set cp.eval_workers=4 \
       --set cp.progress_drop=0.1 --set cp.progress_loops=64 \
       --set cp.c3_vertical_first=0.002 --set cp.repos_vertical_descent=True --ff-adapt off \
@@ -55,3 +55,13 @@ stiffness to the robot's K. Check it in push_env first.
 - per push: reached / not; time; share of near-pin time with the pin static; repositionings; peak force; launch (> 8 mm in 0.6 s);
 - per solve: plan vs exact-physics vs real pin travel. `scripts/real/propulsion_page_export.py` on the run gives the same
   replay page as for pinpush_1216.
+
+## Next session (after 2026-11-24): position-control LLC + pin-tracker check
+
+1. **Franka position control (`llc_mode: joint_position`)**, free space only first: hold a pose 10 s, slow lines (10-50 mm/s)
+   at push height in x / y, a repositioning-like move. Check: tip vs set-point (expect < 0.5 mm, impedance had 2.3 mm + 1 mm),
+   no `discontinuity` / `communication_constraints_violation` reflexes, no ringing. Then gentle single-pin pushes.
+2. **Pin-tracker drift test (no pushing)**: park one pin, move the tool at push height 30-60 mm past it at 20-50 mm/s in 4
+   directions, log /perception/tracks. A still pin must not move. src-f1 11-24: before contact the track moves at 22-29 % of
+   the tip speed and the first "pin motion" comes ~20 mm before contact. Candidate: wrist Gemini 'system time' image stamps
+   (receive time) -> FK at the wrong time; slope of apparent offset vs camera velocity = the stamp error.
