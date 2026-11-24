@@ -751,6 +751,15 @@ def wrap(a):
 OBJ_PARTS = [((0.0, 0.0), (0.05, 0.05))]   # (centre xy, half extents xy) per box part, set from --object in main
 
 
+Q7_LIM = 3.05      # FR3 joint 7 limit as the Isaac articulation enforces it (hab1 s8: q7 sat at -3.05)
+
+
+def yaw_q7_ok(cands, psi_now, q7, margin):
+    """face-yaw candidates whose predicted joint 7 stays inside +-(Q7_LIM - margin). Hand yaw about +z and q7 turn in
+    opposite senses (hab1 s8 log: yaw -1.57 rad -> q7 +0.9 rad within the move): q7_pred = q7 - wrap(cand - psi_now)."""
+    return [c for c in cands if abs(q7 - wrap(c - psi_now)) <= Q7_LIM - margin]
+
+
 def face_yaw(obj_xy, obj_yaw, target_xy, psi0):
     """Hand yaw whose pad normal (hand x) is the normal of the object face nearest to target_xy (all part faces are
     axis-aligned in the body frame: body x or y, from the nearest part); of the two (block symmetric under 180 deg)
@@ -867,6 +876,11 @@ def main():
     ap.add_argument("--cmd-rate", type=float, default=200.0, help="command rate [Hz sim]")
     ap.add_argument("--traj-dt", type=float, default=0.05)
     ap.add_argument("--yaw-air", type=float, default=0.03, help="turn the hand only above z_push + this [m]")
+    ap.add_argument("--yaw-q7-guard", type=float, default=0.0,
+                    help="> 0: joint-limit-aware hand yaw on repositioning (2026-11-24, hab1 s8: q7 at its limit -3.05, the "
+                         "face rule asked for a turn the wrist cannot make and the arm swung to the q1 limit). Of the two "
+                         "equivalent face yaws keep those whose predicted q7 (= q7 - wrap(yaw change)) stays this far [rad] "
+                         "inside +-Q7_LIM; none -> keep the current yaw. 0 = off (unchanged).")
     ap.add_argument("--max-rot-speed", type=float, default=0.0, help="hand-yaw rate limit of the streamed command [rad/s "
                     "sim]; 0 = off (default: planner yaw changes are steps). Mirrors push_c3plus_real.py --max-rot-speed 0.6 "
                     "(fd3c7f9: 25-70 deg steps drove joint 7 at 3.9 rad/s and the 37 Hz buzz on the real FR3)")
@@ -1402,6 +1416,11 @@ def main():
                 if r["mode"] == "repos" and r["repos_target"] is not None:
                     xs, _ = state()
                     psi_new = face_yaw(xs[IPO][:2], yaw_of(xs[IQ]), r["repos_target"][:2], psi0)
+                    if a.yaw_q7_guard > 0 and "fr3_joint7" in js:
+                        cands = [psi_new, psi_new + np.pi]          # the two equivalent faces (block symmetric under 180)
+                        ok_ = yaw_q7_ok(cands, psi if psi_cmd[0] is None else psi_cmd[0], float(js["fr3_joint7"][0]),
+                                        a.yaw_q7_guard)
+                        psi_new = min(ok_, key=lambda c_: abs(wrap(c_ - psi0))) if ok_ else psi
                     if abs(wrap(psi_new - psi)) > np.radians(2):
                         psi_pending = psi_new
                 log_fh.write(json.dumps(dict(t=fut_t, goal=gi, mode=r["mode"], pos_err=r["pos_err"],
