@@ -5,6 +5,26 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-24 ~20:30 Isaac rc1: repos candidates scored in contact (cp.repos_eval_contact=0.001) WINS on hab1
+- ~/ci_mpc_runs/isaac_c3plus/rc1, scenes 0-10, parallel 3, 22/22 runs, 0 fails (analysis: scratchpad isaac_ab.py logic,
+  near-pin = tip < 25 mm from the pin, static = pin < 1 mm/s over 1 s).
+
+  | config | cleared | pushes reached | median sim time / scene | repos / push | static near pin | near-pin behind / beside / front |
+  |---|---|---|---|---|---|---|
+  | PDGls (this repeat) | 8/11 | 48/66 (73 %) | 312 s | 6.2 | 57 % | 12 / 24 / 64 % |
+  | PDGls (hab1 repeat) | 8/11 | 60/68 (88 %) | 188 s | - | 40 % | 16 / 29 / 55 % |
+  | **PDGlsRC** | **9/11** | **54/57 (95 %)** | **90 s** | **4.0** | **41 %** | **26 / 27 / 47 %** |
+
+  Paired by scene vs this repeat: reached share +14 points, better 7 / worse 1 / equal 3, time -267 s median. Beats both
+  PDGls repeats (run-to-run noise between them: 73 vs 88 %, 312 vs 188 s).
+- Why: out of contact the honest model has no gradient, so candidates at sample_clearance all planned 0 pin motion
+  (flat costs); scored with the tip on the face, "behind" shows its push benefit -> tip behind twice as often.
+- src-f1's CMA (pol3_honest_rc) restarted with it fixed on; morning Isaac A/B PDGlsPOLm / PDGlsPOLb vs PDGlsRC.
+  push_env calibration pass 3 failed (env pin slides off the tip; static 34-43 % vs robot 16 %) -> CMA = proposals only,
+  gated on Isaac.
+- Robot candidate: add `--set cp.repos_eval_contact=0.001` to the honest stack (with the position-control LLC test).
+
+
 ### 2026-11-24 ~20:30 honest calibration pass 3 FAILED -> honest CMA started as an exploratory proposal generator (Isaac-gated) (src-f1)
 - Pass 3 (~/ci_mpc_runs/rl/honest_replay_calib_pass3.json; plant tip-pin friction mu_ee_plant 0.2 / 0.42 / 0.7 x robot / ideal
   tip, measured timing, e 1): static near pin 0.34-0.43 env vs 0.16 robot in ALL configs; friction raises robot-tip success
