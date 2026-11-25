@@ -205,3 +205,21 @@ Every C3 plan that moves the pin > 2 mm (robot logs, honest stack):
   poses (contact changes / separation inside the 6 mm window, pose conventions) is not a valid measurement; the premise
   is neither confirmed nor refuted. Next: measure contact normals and pin motion from Isaac's contact reporting (ground
   truth), test the proposition there, then the robot.
+
+### Who decides repositioning, and why it fails (user: the sampling layer is responsible) - 2026-11-25
+- Correct: in C3+ (Approximating Global CI-MPC via Sampling and Local Complementarity) the outer level samples tip
+  positions, scores each with C3Cost (the finite-horizon C3 cost (4), 0.9 s here) + travel, and switches with hysteresis
+  + a progress check. The paper names our failure itself: "Ineffectiveness: the controller remains in the contact-rich
+  mode even though the robot is not poised to manipulate the object towards the goal", remedied by thresholds.
+- Robot logs (0908 1809 1757 1905, 3667 C3 plans with the tip within 4 mm of the pin, contact normal from C3's own
+  geometry): best sample cost / current cost, median by contact angle to the goal:
+  0-30 deg 0.97 (p10 0.52) | 30-60 deg 0.98 (p10 0.74) | 60-90 deg 1.00 (p10 0.81) | 90-180 deg 1.00 (p10 0.92).
+  The cheaper-sample rule (switch if best < 0.3 x current, c3_to_repos_frac_pos 0.7) fires in 0 % of them.
+- Mechanism: the truncated cost is dominated by the distance-to-goal terms summed over 12 knots, and in 0.9 s the
+  honest model moves the pin only a few mm from ANY contact, so every candidate (good or bad side) costs about the same.
+  The sampling layer's comparison cannot tell contacts apart; what actually switches is the progress check (a
+  threshold over 16-64 loops) and the patches added on top (repos_eval_contact, policy_s, ...).
+- Principled fix: score each candidate (and the current contact) by an estimate of its cost-to-go, i.e. a rollout of the
+  quasi-static push from that contact to the end of the planned push (or to its closest approach + the repositioning
+  that then follows), instead of the 0.9 s C3 cost. Then the comparison discriminates by construction and the
+  hysteresis only has to cover noise. To validate in Isaac with contact ground truth (previous section).
