@@ -83,6 +83,17 @@ Read this before starting work (and before re-investigating something "new").
   * 2000 jobs ~/ci_mpc_runs/rl/sbi_contact (push_env_dist, 20 shards x 24 workers, ~1 h). Smoke (16 sims, random
     prior draws) vs robot first 30 s: succ 0.50 / 0.58, nb 0.25 / 0.16, land 0.19 / 0.07, repos 0.38 / 1.62, static
     0.14 / 0.23, behind 0.63 / 0.42 - repos far off before inference (possible structural gap).
+  * Batch rerun with tracker timing 18.36 Hz / 51 ms (push_env session: jobs had 10 Hz / 80 ms; progress_loops was
+    already per run): 2000 sims, 0 errors, 1847 usable, 4.0 sim-s / wall-s on 24 workers.
+  * RESULT: NEGATIVE - structural gap, posterior unusable (medians at prior edges, 90 % intervals ~ the whole prior:
+    qd_k_plant -> 5000, e -> 1, mu_ee -> 0.8, perc_bias_mu -> 4 mm). Sim means per parameter quintile over the WHOLE prior
+    vs robot (first 30 s, 133 pushes): succ 0.34-0.49 vs 0.57, nb 0.12-0.21 vs 0.17 ok, LAND 0.16-0.24 vs 0.07,
+    REPOS 0.66-1.01 vs 1.65, static 0.22-0.37 vs 0.23 ok, behind 0.39-0.44 vs 0.42 ok. Only perc_bias_mu moves the
+    statistics much (succ / static / repos) - perception in contact matters more than friction (consistent with 0.3).
+    Mechanism hypothesis: sim lands on the pin 3x too often; each landing ends the episode early, which also cuts repos and
+    success. Sent to the push_env session (landing stop vs robot definition, descent height / tip-pin vertical geometry).
+    Next: fix landing in push_env, rerun the same 2000 jobs. The inference worked as a test: it refused to fit a
+    structurally wrong simulator (the four grid calibrations could not tell).
 
 ### 2026-11-25 ~18:45 impedance again; pp.qd_k_ee=2500 not enough; --push-integral option added
 - Wrist video at 1819 push-3 stall (3.0 / 5.0 s, both cameras): tip visibly touching the pin head (no gap >~1 mm) ->

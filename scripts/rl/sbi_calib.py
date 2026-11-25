@@ -40,7 +40,8 @@ R_LOW = np.array([0.2, np.log(300.0), 0.0, 0.05, -0.001, 0.0002])
 R_HIGH = np.array([1.2, np.log(5000.0), 1.0, 0.8, 0.004, 0.003])
 X_KEYS = ["succ", "nb", "land", "repos", "static", "behind"]    # per push, first T_CAP s
 T_CAP = 30.0
-FIXED = dict(f_s=2.5, tip_bias=(0.00144, -0.00035), perc=os.path.expanduser("~/ci_mpc_runs/rl/perception_model.json"))
+FIXED = dict(f_s=2.5, tip_bias=(0.00144, -0.00035), perc=os.path.expanduser("~/ci_mpc_runs/rl/perception_model.json"),
+             trk_rate=18.36, latency=0.0511)   # tracker timing from tracker_model.json (push_env default 10 Hz / 80 ms)
 STATS = ["succ", "nb", "land", "repos", "static", "stall_med", "behind", "lead_static"]
 HELD_OUT = {"pinpush_1819", "pinpush_1834_2", "pinpush_1842", "pinpush_1848"}
 
