@@ -5,7 +5,7 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
-### 2026-11-25 ~23:30 batched C3+ P0-P2 (docs/DESIGN_batched_c3plus.md): accuracy gates MET, GPU speed NOT yet a win (src-f1)
+### 2026-11-25 ~22:05 batched C3+ P0-P2 (docs/DESIGN_batched_c3plus.md): accuracy gates MET, GPU speed NOT yet a win (src-f1)
 - P0 scripts/rl/c3_dump.py -> ~/ci_mpc_runs/c3gpu/regset (24 honest-stack push_env episodes, ~6k C3Plus.solve calls with
   inputs, relin LCS, outputs, replan grouping + cost_roll). Re-running them on the CPU reproduces every recorded plan
   exactly. Honest stack QP: 379 variables, 295 equality rows, nl 4 (tip-pin only), OSQP eps 1e-5, 100-500 iterations.
