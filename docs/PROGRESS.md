@@ -11,6 +11,15 @@ Read this before starting work (and before re-investigating something "new").
   3 smooth motion, 4 stochastic push-sequence planner, 5 multi-object C3. ROADMAP task 0.
 - Phase 0 design change vs the four failed push_env calibrations: identify controller (0.2) and perception (0.3) from the
   data that isolates them, infer only contact / friction jointly (0.4, sbi posterior), acceptance fixed in the plan.
+- 0.1 DONE: scripts/rl/real_push_dataset.py -> ~/ci_mpc_runs/rl/real_push_dataset.jsonl, 244 pushes / 89 runs (0 skipped),
+  push stats via honest_replay_calib.shape_metrics + stalls, tracking error, lead, perceived gap, cameras, jumps:
+  | llc / ffa / int / qd | n | succ | nb | repos | err@stall mm | lead@stall mm | gap med mm | 1-cam near tip | cam disagree mm |
+  | imped - - -   | 136 | 0.70 | 0.18 | 2.48 | 1.77 | 0.48 | 2.20 | 0.25 | 1.96 |
+  | imped ffa - - |  80 | 0.64 | 0.23 | 1.99 | 1.73 | 0.50 | 2.44 | 0.31 | 1.58 |
+  | jointpos      |  11 | 0.91 | 0.09 | 1.27 | 0.67 | 0.55 | 1.72 | 0.25 | 1.01 |
+  | imped int     |  11 | 0.73 | 0.27 | 0.82 | 1.42 | 0.88 | 1.78 | 0.04 | 1.85 |
+  | imped qd_k_ee |   6 | 0.67 | 0.17 | 3.00 | 1.99 | 1.76 | 1.12 | 0.54 | 2.48 |
+  (jointpos / int / qd groups are small: 1-3 runs.) Next: 0.2 controller model, 0.3 perception model, sbi environment.
 
 ### 2026-11-25 ~18:45 impedance again; pp.qd_k_ee=2500 not enough; --push-integral option added
 - Wrist video at 1819 push-3 stall (3.0 / 5.0 s, both cameras): tip visibly touching the pin head (no gap >~1 mm) ->
