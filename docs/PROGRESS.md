@@ -65,6 +65,18 @@ Read this before starting work (and before re-investigating something "new").
   Jumps (> 5 mm / 0.1 s, tip far) 4 / min but only 86 s of far-tip data (weak).
   => contact-phase perception is 3-4x worse than free space; push_env's fixed 0.7 mm / 1 deg never had that (one reason
   the four calibrations failed). Next: 0.4 = push_env with the 0.2 tip model + 0.3 perception model, sbi on contact.
+- 0.4 (in progress): push_env keys by the push_env session (d38316a / 203550f: tip_bias, int_gain / int_cap,
+  tip_dist_sd/tau, perc = perception_model.json, perc_bias_mu/sd, qd_k_plant). scripts/rl/sbi_calib.py:
+  * mock planted-parameter check (SNPE, 10 planted, 2 x 600 sims): coverage of the 90 % interval mu_g 0.70, f_s 0.70,
+    k 0.90, e 1.00, mu_ee 0.80, mu_b 1.00, sd_b 1.00 -> mu_g and f_s act only jointly (force to move the pin) ->
+    f_s FIXED from free space (2.5 N, 0.2 principle), mu_g inferred from contact.
+  * k_c is inert in the default lcs plant (push_env session) -> prior on qd_k_plant (log-uniform 300-5000).
+  * Design: neural likelihood (NLE) per single-push sim, posterior over all 136 impedance fit pushes (held out 1819 /
+    1834_2 / 1842 / 1848), sims and robot stats both over the first 30 s. Prior: mu_g [0.2, 1.2], qd_k_plant, e [0, 1],
+    mu_ee [0.05, 0.8], perc_bias_mu [-1, 4] mm, perc_bias_sd [0.2, 3] mm; fixed f_s 2.5 N, tip_bias (1.44, -0.35) mm, perc.
+  * 2000 jobs ~/ci_mpc_runs/rl/sbi_contact (push_env_dist, 20 shards x 24 workers, ~1 h). Smoke (16 sims, random
+    prior draws) vs robot first 30 s: succ 0.50 / 0.58, nb 0.25 / 0.16, land 0.19 / 0.07, repos 0.38 / 1.62, static
+    0.14 / 0.23, behind 0.63 / 0.42 - repos far off before inference (possible structural gap).
 
 ### 2026-11-25 ~18:45 impedance again; pp.qd_k_ee=2500 not enough; --push-integral option added
 - Wrist video at 1819 push-3 stall (3.0 / 5.0 s, both cameras): tip visibly touching the pin head (no gap >~1 mm) ->
