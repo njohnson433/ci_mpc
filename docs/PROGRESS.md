@@ -16,6 +16,23 @@ Read this before starting work (and before re-investigating something "new").
   Isaac s0-21 after ci-mpc-45's RCC pass (outcomes vs existing baselines, then a fresh pass on disagreeing scenes). push_env
   failed calibration, so this is a proposal only.
 
+### 2026-11-25 ~05:50 PDGlsRCside (src-f1's learned 'prefer behind' candidate ranking on PDGlsRC): best so far, pass 1
+- ~/ci_mpc_runs/isaac_c3plus/side, s0-21, unloaded, 44/44 ok (PDGlsRCside + PDGlsRCCside). policy_c / policy_r = the hand
+  rules, policy_s = (1.26, 0, 0): candidate cost x 0.28 behind the pin, x 3.5 in front. Baselines: rc1 (hab1), rc_held2.
+
+  | config | hab1 reached / graspable (69) / all / median time | held-out reached / graspable (91) / all / median time | timeouts (all 22) | repos/push |
+  |---|---|---|---|---|
+  | PDGls | 73 % / 61 / 8 / 312 s | 94 % / 82 / 7 / 233 s | 22 / 134 | 4.0-6.2 |
+  | PDGlsRC | 95 % / 64 / 9 / 90 s | 96 % / 80 / 5 / 106 s | 6 / 136 | 4.0-4.3 |
+  | **PDGlsRCside** | **100 % / 62 / 9 / 55 s** | **100 % / 86 / 8 / 82 s** | **0 / 120** | 4.5 |
+  | PDGlsRCCside | 96 % / 62 / 7 / 67 s | 100 % / 81 / 5 / 91 s | | |
+
+  RCside - RC graspable: hab1 -0.18/scene (1/2/8), held-out +0.55/scene (5/1/5); vs PDGls +0.09 / +0.36. Seeds 19-21
+  (overlap src-f1's pool): RCside 21/22 vs PDGls 22/22, RC 19/22. Median time of a reached push 10.2 s (RC 11-13, PDGls 26-33).
+- Read: graspable outcome within noise of both baselines; the clear signals are 0 timeouts in 120 pushes and the
+  shortest scene times. Not the 2.5x repos increase push_env predicted (4.5 vs 4.0-4.3/push). RCCside adds nothing.
+- Running: pass 2 of PDGlsRCside vs PDGlsRC on s0-21 (side2, ~07:00) before calling it.
+
 ### 2026-11-25 ~04:50 PDGlsRCC (current tip also scored in contact, e82d23f) NEGATIVE; mechanism guess wrong
 - ~/ci_mpc_runs/isaac_c3plus/rcc, s0-21, unloaded, 22/22 ok. Against the unloaded baselines (rc1 hab1, rc_held2):
 
