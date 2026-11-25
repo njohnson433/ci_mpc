@@ -49,9 +49,7 @@ def jobs_for(x, P, TH):
     for pi, p in enumerate(P):
         for ti, th in enumerate(TH):
             ang = 2 * math.pi * ((pi * 7 + ti * 3) % 16) / 16
-            rand = dict(E.DEFAULT_RAND, **S.FIXED, plan_lat=p["plan_lat"], mu_g=float(th[0]), qd_k_plant=float(np.exp(th[1])),
-                        restitution=float(th[2]), mu_ee_plant=float(th[3]), perc_bias_mu=float(th[4]),
-                        perc_bias_sd=float(th[5]), int_gain=g, int_cap=cap,
+            rand = dict(E.DEFAULT_RAND, **S.FIXED, plan_lat=p["plan_lat"], **S.theta_rand(th), int_gain=g, int_cap=cap,
                         tool_off=(0.00073 * math.cos(ang), 0.00073 * math.sin(ang)))
             theta = dict(p["theta"], w_Q=wq, w_Q_pos=wqp, progress_loops=pl)
             jobs.append(dict(scene=p["scene"], theta=theta, rand=rand, seed=1000 * pi + ti, landing=True,

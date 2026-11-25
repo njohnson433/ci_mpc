@@ -35,11 +35,22 @@ HIGH = np.array([1.2, 3.5, np.log(1e5), 1.0, 0.8, 0.004, 0.003])
 # push_env inference: f_s is NOT inferred - the mock check (2026-11-26) showed mu_g and f_s only act jointly on push
 # statistics (coverage 0.70 each); f_s is identified from free space instead (0.2: 2.5 N at K 2500, honest_replay_calib
 # ROBOT_TIP), mu_g from contact.
-R_NAMES = ["mu_g", "log_qd_k_plant", "e", "mu_ee", "mu_b", "sd_b"]   # qd_k_plant: the lcs plant's tip-pin compliance (k_c only acts in the old qs plant)
-R_LOW = np.array([0.2, np.log(300.0), 0.0, 0.05, -0.001, 0.0002])
-R_HIGH = np.array([1.2, np.log(5000.0), 1.0, 0.8, 0.004, 0.003])
+R_NAMES = ["mu_g", "log_qd_k_plant", "e", "mu_ee", "mu_b", "ou_sd", "log_ou_tau", "flip_sd"]
+# 2026-11-26 posterior 2: perception error is time-structured (per-push OU, two-camera flips) -> push_env perc_ou_* /
+# perc_flip_* keys (push_env session); perc_bias_sd fixed at its posterior-2 minimum, along-axis bias fixed (-0.9 mm)
+R_LOW = np.array([0.2, np.log(300.0), 0.0, 0.05, -0.001, 0.0003, np.log(0.5), 0.0])
+R_HIGH = np.array([1.2, np.log(5000.0), 1.0, 0.8, 0.004, 0.003, np.log(10.0), 0.008])
 X_KEYS = ["succ", "nb", "land", "repos", "static", "behind"]    # per push, first T_CAP s
 T_CAP = 30.0
+def theta_rand(th):
+    """inferred parameter vector -> push_env rand keys (single place: sbi_ppc / bo_tune use it too)."""
+    th = np.asarray(th, float)
+    return dict(mu_g=float(th[0]), qd_k_plant=float(np.exp(th[1])), restitution=float(th[2]), mu_ee_plant=float(th[3]),
+                perc_bias_mu=float(th[4]), perc_bias_sd=0.0002, perc_ou_sd=float(th[5]), perc_ou_yaw_sd=float(th[5]) / 0.07,
+                perc_ou_tau=float(np.exp(th[6])), perc_flip_sd=float(th[7]), perc_flip_yaw_sd=float(th[7]) / 0.07,
+                perc_bias_along=-0.0009)
+
+
 FIXED = dict(f_s=2.5, tip_bias=(0.00144, -0.00035), perc=os.path.expanduser("~/ci_mpc_runs/rl/perception_model.json"),
              trk_rate=18.36, latency=0.0511)   # tracker timing from tracker_model.json (push_env default 10 Hz / 80 ms)
 STATS = ["succ", "nb", "land", "repos", "static", "stall_med", "behind", "lead_static"]
@@ -141,8 +152,7 @@ def build_jobs(pushes, n, seed=0):
     for k in range(n):
         P = pushes[rng.integers(len(pushes))]
         th = R_LOW + rng.random(len(R_NAMES)) * (R_HIGH - R_LOW)
-        rand = dict(E.DEFAULT_RAND, **FIXED, plan_lat=P["plan_lat"], mu_g=float(th[0]), qd_k_plant=float(np.exp(th[1])),
-                    restitution=float(th[2]), mu_ee_plant=float(th[3]), perc_bias_mu=float(th[4]), perc_bias_sd=float(th[5]))
+        rand = dict(E.DEFAULT_RAND, **FIXED, plan_lat=P["plan_lat"], **theta_rand(th))
         ang = rng.uniform(0, 2 * math.pi)
         rand["tool_off"] = (0.00073 * math.cos(ang), 0.00073 * math.sin(ang))
         jobs.append(dict(scene=P["scene"], theta=dict(P["theta"]), rand=rand, seed=int(k), landing=True,

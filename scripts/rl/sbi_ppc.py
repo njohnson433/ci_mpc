@@ -46,9 +46,7 @@ def build(k, seed=0):
         real[g] = [S.robot_x_capped(p).tolist() for p in P]
         for pi, p in enumerate(P):
             for ti, th in enumerate(TH):
-                rand = dict(E.DEFAULT_RAND, **S.FIXED, plan_lat=p["plan_lat"], mu_g=float(th[0]),
-                            qd_k_plant=float(np.exp(th[1])), restitution=float(th[2]), mu_ee_plant=float(th[3]),
-                            perc_bias_mu=float(th[4]), perc_bias_sd=float(th[5]))
+                rand = dict(E.DEFAULT_RAND, **S.FIXED, plan_lat=p["plan_lat"], **S.theta_rand(th))
                 if g == "held_int":
                     rand.update(int_gain=350.0, int_cap=2.5)
                 if g == "held_jp":
