@@ -5,6 +5,14 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-25 ~14:40 Isaac scaling test: 6 instances are NOT faster than 3 (stopped after 10 of 44 runs)
+- Same scenes, PDGlsRCside: wall time per run 3 -> 6 instances: s0 94 -> 249 s, s1 249 -> 447, s2 110 -> 512, s3 160 -> 380,
+  s4 41 -> 147 (2-4.6x); throughput ~0.9 vs ~0.8 runs/min; planner wall ms per cycle 85 / 110 (median / p90) -> 101 / 131
+  (contention changes the behaviour too). GPU 94-98 % busy at only ~129 W, CPU ~50 % (no core saturated), RAM free.
+- With 3 instances: GPU 95 % at 128 W, CPU 38 %. The limit is GPU-side (instances queue on the GPU), not CPU / RAM; my
+  earlier "invisible viewport rendering" explanation was a guess, not verified. Scaling instances on one GPU does not
+  help; options: less GPU work per instance, or more GPUs. Stopped for the robot session (ZED + tool recalibration).
+
 ### 2026-11-25 ~early: honest CMA pol4 = NO gain; its one consistent signal ('prefer behind') alone = clear push_env gain -> Isaac configs (src-f1)
 - pol4 (~/ci_mpc_runs/rl/pol4_honest_rc, 30 gens, 24 scenes, honest + repos_eval_contact): held-out (1749 / 1754 / 1905,
   14 x 8) vs hand rules 47.2: final mean +7.0 [+0.0, +15.1], best gen 12 -2.3 [-10.4, +4.4], gen 25 +5.7, gen 10 +13.1;
