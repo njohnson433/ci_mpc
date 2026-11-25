@@ -236,3 +236,18 @@ Every C3 plan that moves the pin > 2 mm (robot logs, honest stack):
   C3+ pushes mostly from poor contacts in Isaac too, as on the robot.
 - Caveats: 3 scenes, 70 windows; Isaac only (the robot premise needs the same with real contact geometry, which we
   cannot observe directly); the yaw p90 of 190 deg/s shows fast spins the cost-to-go model must include.
+
+### Rollout cost-to-go: first offline validation (2026-11-25, scripts/sim/multi_pin/ctg_rollout.py, ctg_predict_check.py)
+- V = rollout of the honest quasi-static LCS (re-linearised, exact LCP) with the tip moving along the contact normal at
+  40 mm/s until the pin stops approaching the goal; + 2.1 s repositioning + remaining distance / v if it ends outside
+  5 mm. Speed and repositioning time measured in Isaac PDGlsRCside (median pin speed 40 mm/s, repos phase 2.1 s).
+- Against the ACTUAL time to the goal at 231 in-contact states of reached goals (contact_gt s0 / s11 / s16):
+  Spearman V 0.52, C3's 0.9 s cost 0.61, distance / v 0.56; with distance held fixed V 0.13 vs C3 cost 0.32. But the
+  contacts V says need a repositioning (165) took 16.9 s longer than distance / v (median), the others (66) 4.2 s.
+- Model check: 0.6 s ahead, V's rollout predicts the pin's direction within 17 deg (median, p75 35), magnitude 11 mm
+  predicted vs 4 mm actual (n 17 - strict filters).
+- Read: this offline test cannot validate V's ranking - the actual times come from the CURRENT controller, which lingers at
+  bad contacts (the behaviour V is meant to change); V estimates the cost-to-go of a different policy (reposition
+  promptly, push along the normal). What holds offline: premise (ground truth), direction prediction, V's
+  "needs repositioning" flag separates outcomes 4x. Not shown: that choosing contacts by V improves outcomes - that
+  needs the closed loop (opt-in scoring in the sampling layer, Isaac A/B, 2 passes).
