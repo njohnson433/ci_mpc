@@ -156,6 +156,8 @@ def add_objects(stage, size=(0.08, 0.08, 0.05), yaw_deg=90.0, xy=(0.55, -0.15), 
         slider = _box(stage, SLIDER_PATH, (xy[0], xy[1], top + size[2] / 2), size, (0.1, 0.35, 0.85), yaw_deg)
     UsdPhysics.RigidBodyAPI.Apply(slider)
     UsdPhysics.MassAPI.Apply(slider).CreateMassAttr(SLIDER_MASS)
+    if os.environ.get("PUSH_CONTACT_LOG"):   # ground-truth contacts of the pushed object (deep dive 2026-11-25)
+        PhysxSchema.PhysxContactReportAPI.Apply(slider).CreateThresholdAttr().Set(0.0)
     _bind(table, surface)
     if not obj_kind:
         _bind(slider, surface)
@@ -167,6 +169,8 @@ def add_objects(stage, size=(0.08, 0.08, 0.05), yaw_deg=90.0, xy=(0.55, -0.15), 
         body, cspec = _compound_slider(stage, f[0], (cx, cy), top, cyaw, surface, path=cpath, color=CLUTTER_COLOR)
         UsdPhysics.RigidBodyAPI.Apply(body)
         UsdPhysics.MassAPI.Apply(body).CreateMassAttr(cm)
+        if os.environ.get("PUSH_CONTACT_LOG"):
+            PhysxSchema.PhysxContactReportAPI.Apply(body).CreateThresholdAttr().Set(0.0)
         CLUTTER.append((f[0], cpath, (cx, cy), np.radians(cyaw), cspec.half_height, cspec.com, cm))
         print(f"[sim] push: clutter {i} {f[0]} {cm} kg at {cx:.3f},{cy:.3f} yaw {cyaw:.0f} deg", flush=True)
     if pusher_kind == "fingers":
@@ -217,6 +221,45 @@ class Poller:
             self.every, self.body = 2, RigidPrim(SLIDER_PATH)
             self.timeline = omni.timeline.get_timeline_interface()
             self.clutter = [RigidPrim(c[1]) for c in CLUTTER]
+        # PUSH_CONTACT_LOG=<dir> (deep dive 2026-11-25): every physics step's contacts of the pushed object with the pusher
+        # rod and the clutter (point, normal, impulse; table contacts summed) -> <dir>/contacts.jsonl, and the object /
+        # rod / clutter poses at every poll -> <dir>/poses.jsonl. Sim time from the timeline.
+        self.clog = None
+        if os.environ.get("PUSH_CONTACT_LOG"):
+            import omni.timeline
+            from omni.physx import get_physx_simulation_interface
+            from pxr import PhysicsSchemaTools
+            d = os.environ["PUSH_CONTACT_LOG"]
+            os.makedirs(d, exist_ok=True)
+            self._to_path = PhysicsSchemaTools.intToSdfPath
+            self.timeline = omni.timeline.get_timeline_interface()
+            self.clog = open(os.path.join(d, "contacts.jsonl"), "w")
+            self.plog = open(os.path.join(d, "poses.jsonl"), "w")
+            self.contact_sub = get_physx_simulation_interface().subscribe_contact_report_events(self._on_contacts)
+            print(f"[sim] push: contact log -> {d}", flush=True)
+
+    def _on_contacts(self, headers, data):
+        t = float(self.timeline.get_current_time())
+        rec, table = [], np.zeros(3)
+        for h in headers:
+            a0, a1 = str(self._to_path(h.actor0)), str(self._to_path(h.actor1))
+            for me, other, sign in ((a0, a1, 1.0), (a1, a0, -1.0)):
+                if not me.startswith(SLIDER_PATH):
+                    continue
+                if other.startswith("/Push/Table"):
+                    for i in range(h.contact_data_offset, h.contact_data_offset + h.num_contact_data):
+                        table += sign * np.array(data[i].impulse)
+                    continue
+                who = "rod" if "pusher_rod" in other else (other.split("/")[2] if other.startswith("/Push/") else other)
+                pts = []
+                for i in range(h.contact_data_offset, h.contact_data_offset + h.num_contact_data):
+                    c = data[i]
+                    # impulse / normal as acting ON the pushed object (PhysX reports them for actor0)
+                    pts.append([round(float(v), 6) for v in (*c.position, *(sign * np.array(c.normal)),
+                                                             *(sign * np.array(c.impulse)), c.separation)])
+                rec.append(dict(other=who, pts=pts))
+        if rec:
+            self.clog.write(json.dumps(dict(t=t, c=rec, table_imp=np.round(table, 6).tolist())) + "\n")
 
     def poll(self):
         self.frame += 1
@@ -280,6 +323,16 @@ class Poller:
                         cl.append(dict(kind=c[0], pos=np.asarray(cp).reshape(-1)[:3].tolist(), quat_wxyz=cq.tolist(),
                                        lin_vel=cv.tolist(), ang_vel=cw.tolist(), mass=c[6]))
                     out["clutter"] = cl
+            if self.clog is not None:
+                rp = rq = None
+                if self.rod is not None:
+                    rpos, rquat = self.rod.get_world_poses()
+                    rp, rq = np.asarray(rpos).reshape(-1)[:3].tolist(), np.asarray(rquat).reshape(-1)[:4].tolist()
+                self.plog.write(json.dumps(dict(t=out.get("t", float(self.timeline.get_current_time())), obj=p,
+                                                quat_wxyz=q, rod=rp, rod_quat_wxyz=rq,
+                                                clutter=[(c_["pos"], c_["quat_wxyz"]) for c_ in out.get("clutter", [])])) + "\n")
+                self.clog.flush()
+                self.plog.flush()
             tmp = os.path.join(self.sync_dir, "object.json.tmp")
             json.dump(out, open(tmp, "w"))
             os.replace(tmp, os.path.join(self.sync_dir, "object.json"))

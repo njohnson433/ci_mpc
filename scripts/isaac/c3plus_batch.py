@@ -384,6 +384,8 @@ CONFIGS["PDGlsRCC"], CONFIG_ENV["PDGlsRCC"] = CONFIGS["PDGlsRC"] + ["--set", "cp
 SIDE = ["--set", "cp.policy_c=(-1.0,2.0,2.0,2.0,0.0,0.0,0.0,0.0,0.0,0.0)", "--set", "cp.policy_r=(-1.0,2.0,0.0,0.0,0.0,0.0)",
         "--set", "cp.policy_s=(1.26,0.0,0.0)"]
 CONFIGS["PDGlsRCside"], CONFIG_ENV["PDGlsRCside"] = CONFIGS["PDGlsRC"] + SIDE, PIN_ENV
+# contact ground truth for the deep dive (2026-11-25): PDGlsRCside + PhysX contact reports of the pushed pin
+CONFIGS["PDGlsRCsideCL"], CONFIG_ENV["PDGlsRCsideCL"] = list(CONFIGS["PDGlsRCside"]), dict(PIN_ENV, PUSH_CONTACT_LOG="RUNDIR")
 CONFIGS["PDGlsRCCside"], CONFIG_ENV["PDGlsRCCside"] = CONFIGS["PDGlsRCC"] + SIDE, PIN_ENV
 # Franka position control as the LLC (user 11-24): same planner as PDGls, controller llc_mode joint_position (emulated
 # Franka joint impedance in Isaac)
@@ -482,6 +484,8 @@ def main():
             common = COMMON[2:] if xargs else COMMON      # per-seed --goal-seq replaces --goals-from configs_combo
             env = dict(os.environ, **{**ENV, **CONFIG_ENV.get(c, {}), **xenv}, ROS_DOMAIN_ID=str(a.domain_base + slot),
                        LOG=os.path.join(rd, "isaac.log"))
+            if env.get("PUSH_CONTACT_LOG") == "RUNDIR":    # ground-truth contact log into the run's own dir
+                env["PUSH_CONTACT_LOG"] = rd
             cmd = (["taskset", "-c", a.cpus] if a.cpus else []) + [os.path.join(HERE, "run_impedance_test.sh"), "--out", rd,
                                                                     "--seed", str(s), *common, *CONFIGS[c], *xargs]
             fh = open(os.path.join(rd, "run.log"), "w")
