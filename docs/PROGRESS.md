@@ -136,6 +136,11 @@ Read this before starting work (and before re-investigating something "new").
   target -0.53): exactly the risk term the sequence planner lacks (1848 at 376.6 s: 70 mm through the cluster). Success
   only weakly predictable, push duration not at all from start geometry (it depends on what happens in contact).
   gap_start has a + sign for neighbour stops: collinear with gap_path (min along the path), don't read it alone.
+  Demo on the 1848 376.6 s decision (model fit on all 244 pushes = IN-SAMPLE, the hitting push 1848/8 is in it): chosen
+  pin 7, 70 mm, min gap along the path 7.4 mm -> p(neighbour) logistic 0.61 / boosting 0.75; hand-built alternatives
+  (not checked by the planner's grasp rules) pin 4 / pin 5 pushed 30 mm away from pin 7: 0.09 / 0.03 and 0.06 / 0.03 ->
+  two short pushes ~0.14 combined. An expected-cost planner with this risk term picks the user's option. Real test =
+  Phase 4 offline benchmark on held-out layouts.
 - Phase 2 / Track D prototype: scripts/rl/tracker_replay.py - EKF on the pin pose, quasi-static process (large noise
   only with the tip within 3 mm of the outline), per-camera updates with the 0.3 noise, chi2(3) 99.9 % gate, reset after
   6 all-rejected frames, non-penetration projection out of the measured tip. Replay on all 244 pushes (raw vs filtered):
