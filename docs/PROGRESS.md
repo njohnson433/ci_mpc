@@ -5,6 +5,26 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-25 ~20:00 push_env: identified-model keys (Phase 0.4 plant side) + throughput / multi-machine runner (src-f1)
+- Split with src-58: src-f1 owns push_env.py (plant), src-58 owns sbi / acceptance (0.4 inference, 0.5).
+- New opt-in rand keys (absent = unchanged; 8/8 identical episodes vs before): int_gain / int_cap (controller integral,
+  robot 350 N/(m s) / 2.5 N, all modes = --push-integral on), tip_dist_sd / tip_dist_tau (OU force disturbance, off),
+  perc (perception_model.json: bin by true tip-to-outline distance, camera count per sample by the bin's one-cam share,
+  1-cam / 2-cam untouched noise scaled by the bin's disagreement vs the far bin), perc_bias_mu / _sd / _d (contact-normal
+  track bias toward the tip within 10 mm; sbi prior). tip_bias = (1.44, -0.35) mm per the 0.2 fit.
+- FINDING (sim, free-space rest with that bias, cross-checked against the controller code `I += w e dt`, clip,
+  F = -(K e + I)): integral 350 / 2.5 N takes the resting offset x 1.46 -> 0.78 mm; a 7 N cap gives the SAME 0.78. At
+  1.44 mm the integral grows 0.5 N/s, ~7 s to cancel K*bias = 3.6 N: within short pushes it is gain-limited, only long
+  stalls reach the cap. Raising integrator_limits alone (0.2's candidate) would not help short pushes; gain is the lever.
+- Throughput (scripts/rl/bench_push_env.py, honest stack, idle box): C3+ is 88 % of an episode (177 ms / replan =
+  5 samples x 9 ADMM QPs; OSQP setup already reused, the plant loop is negligible). 48 eps: 8 workers 2.4 sim-s / wall-s,
+  16: 3.4, 24: 4.0, 32: 4.5 (13900K, 8 P-cores). ~40 MB RSS / worker. 10^3 replayed 60 s pushes ≈ 3.7 h locally.
+- Scale-out: scripts/rl/push_env_dist.py (save_jobs -> interleaved shards -> merge in job order; skips finished
+  shards); a run from a fresh 4 MB code bundle + PUSH_SCENES cache gave results identical (8/8) to run_batch.
+  cma_exec.logged_pushes reads PUSH_SCENES=~/ci_mpc_runs/rl/push_scenes.json (244 push starts, identical to the logs)
+  -> no 31 GB logs needed. scripts/rl/euler/{setup_env,submit,fetch}.sh: CPU Slurm array, no Docker / GPU (push_env is
+  numpy / scipy / osqp only). UNTESTED on Euler: needs an ssh alias `euler` + setup_env.sh once (user).
+
 ### 2026-11-26 principled-fixes plan written; Phase 0 started
 - docs/PLAN_principled_2026-11-26.md (user: solve the 11-25 problems with math / MPC tuning / RL, not heuristics, in sim
   first). Phases: 0 calibrated simulator (gates everything), 1 MHE + chance-constrained C3, 2 probabilistic tracker,

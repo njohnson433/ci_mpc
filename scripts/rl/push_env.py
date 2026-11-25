@@ -207,10 +207,45 @@ def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, d
     v_pin, in_contact_prev, pz_prev = np.zeros(2), False, pz
     e_rest = float(r.get("restitution", 0.0))
     tip_bias = np.asarray(r.get("tip_bias", (0.0, 0.0)), float)
+    # ---- identified-model keys (Phase 0.4 of docs/PLAN_principled_2026-11-26.md, src-f1 2026-11-25; all opt-in, absent =
+    # unchanged). Controller integral (runner --push-integral on): I += int_gain * e * dt per axis, clipped to +-int_cap
+    # (integrator_limits xy), e = set-point - measured tip, active in every mode (c3 / repos / hold), added to the drive.
+    int_gain, int_cap = float(r.get("int_gain", 0.0)), float(r.get("int_cap", 0.0))
+    I_int = np.zeros(2)
+    # tip disturbance: Ornstein-Uhlenbeck force (sd tip_dist_sd N, correlation time tip_dist_tau s) for the free-space
+    # tracking residual the bias + lag model leaves (0.2: resid sd 1.45 mm); 0 = off
+    tip_dist_sd, tip_dist_tau = float(r.get("tip_dist_sd", 0.0)), float(r.get("tip_dist_tau", 0.1))
+    F_dist = np.zeros(2)
+    # perception: "perc" = perception_model.json dict (or its path). Per tracker sample: bin by the TRUE tip-centre to
+    # pin-outline distance; one camera with the bin's one-camera share, else two; per-axis noise = the measured untouched
+    # noise (1 cam 1.50 mm / 6.8 deg, 2 cams 0.60 mm / 1.2 deg) scaled by the bin's two-camera disagreement relative to the
+    # far bin (fused sd = disagreement median / 2.355 for two independent cameras, Rayleigh); within perc_bias_d (10 mm)
+    # of the outline a contact-normal bias toward the tip b ~ N(perc_bias_mu, perc_bias_sd) [m] (the 31 % tip-in-pin
+    # overlap of the logs; sbi infers mu / sd). Replaces trk_pos / trk_yaw / trk_near; trk_rate / latency still apply.
+    perc = r.get("perc")
+    if isinstance(perc, str):
+        import json as _json
+        perc = _json.load(open(os.path.expanduser(perc)))
+    perc_sd, perc_bias_d = [], float(r.get("perc_bias_d", 0.010))
+    if perc is not None:
+        far = perc["bins"][-1]["disagree_med_mm"]
+        for b in perc["bins"]:
+            sc = b["disagree_med_mm"] / far
+            perc_sd.append({c: (1e-3 * perc["noise"][str(c)]["pos_sd_mm"] * sc,
+                                math.radians(perc["noise"][str(c)]["yaw_sd_deg"]) * sc) for c in (1, 2)})
     while t < t_lim:
         # tracker
         if t >= next_track:
-            if "trk_near" in r:      # fitted robot tracker (tracker_model.json): noisier with the tip near the pin, jumps
+            if perc is not None:     # identified perception model (Phase 0.3 perception_model.json), opt-in rand "perc"
+                sd_t, nrm_t = _rect_sd(p, W[k])
+                b_ = next(i_ for i_, b in enumerate(perc["bins"]) if sd_t < 1e-3 * b["hi_mm"] or i_ == len(perc["bins"]) - 1)
+                one_ = rng.random() < perc["bins"][b_]["one_cam"]
+                s_xy, s_yaw = perc_sd[b_][1 if one_ else 2]
+                noise = np.r_[rng.normal(0, s_xy, 2), rng.normal(0, s_yaw)]
+                if sd_t < perc_bias_d:   # contact-normal bias toward the tip (occluded side), b ~ N(mu_b, sd_b)
+                    noise[:2] += rng.normal(r.get("perc_bias_mu", 0.0), r.get("perc_bias_sd", 0.0)) * nrm_t
+                hist.append((t, W[k] + noise))
+            elif "trk_near" in r:      # fitted robot tracker (tracker_model.json): noisier with the tip near the pin, jumps
                 near_ = float(np.linalg.norm(p - W[k][:2])) < 0.03
                 noise = np.r_[rng.normal(0, r["trk_near"] if near_ else r["trk_pos"], 2),
                               rng.normal(0, r["trk_near_yaw"] if near_ else r["trk_yaw"])]
@@ -365,6 +400,13 @@ def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, d
         # tip_bias (opt-in, 2026-11-24 robot fit): constant offset of the impedance equilibrium (the robot's measured tip
         # rests ~2.3 mm short of a still set-point in base x, no integral outside hold mode) - the planner sees it
         F_drive = r["k_imp"] * ((sp + tool_off - tip_bias) - p) + r["d_imp"] * (v_sp - v) + F_ff + F_c
+        if int_gain > 0 and cmd is not None:
+            I_int = np.clip(I_int + int_gain * ((sp + tool_off) - p) * dt, -int_cap, int_cap)
+            F_drive = F_drive + I_int
+        if tip_dist_sd > 0:
+            a_ou = dt / tip_dist_tau
+            F_dist = F_dist * (1 - a_ou) + tip_dist_sd * math.sqrt(2 * a_ou) * rng.standard_normal(2)
+            F_drive = F_drive + F_dist
         sv = float(np.linalg.norm(v))
         if sv < 1e-4 and float(np.linalg.norm(F_drive)) <= r["f_s"]:
             v = np.zeros(2)                            # stuck: stiction holds

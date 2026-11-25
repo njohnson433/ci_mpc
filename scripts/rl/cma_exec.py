@@ -87,6 +87,12 @@ def theta_of(vals, plan_period=0.2):
 
 
 def logged_pushes(runs):
+    # PUSH_SCENES (opt-in, 2026-11-25): a JSON cache of these push starts (export_scenes) for machines without the
+    # robot logs (Euler); same dicts, same order as reading the logs
+    cache = os.environ.get("PUSH_SCENES")
+    if cache:
+        allp = json.load(open(cache))
+        return [p for run in runs for p in allp if p["src"].split("/")[0] == run]
     out = []
     for run in runs:
         for d in sorted([d for d in glob.glob(f"{RUNS}/{run}/push_*") if re.search(r"push_\d+$", d)],
