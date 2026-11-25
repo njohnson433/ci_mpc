@@ -170,6 +170,14 @@ Read this before starting work (and before re-investigating something "new").
     tip + velocity ff zeroed on leashed axes; z_first: xy waits while the height step > z_first; --plan-blend 0.12 s;
     speed limits) - none of it is in push_env. Requested from the push_env session: port it (opt-in, runner defaults,
     shared code). Also: on the tracked pose sim static is 0.02 vs robot 0.23 at prior draws (now informative).
+    A/B with the port (push_env f24a0c3 setpoint={} = pin-run args: leash 0.006, z_first 0 (sp_guards off), blend 0.12,
+    max_speed 0.1), same 400 jobs, same metric: approach set-point speed robot 6.9 / former 19.4 / runner shaping
+    19.7 mm/s; tip 3.8 / 13.4 / 10.5; C3 time / push 11.2 / 5.5 / 6.3 s; progress / push 1.23 / 0.46 / 0.51; repos
+    1.65 / 0.81 / 0.84; landing 0.07 / 0.10 / 0.04. => shaping is NOT the cause (negative; the push_env session's
+    quick check predicted it), but keep setpoint={} (landing closer). Approach set-point split: robot still 11 % /
+    1-10 mm/s 54 % / >= 10 mm/s 35 %, moving median 7.8 mm/s; sim 3 / 27 / 70 %, 20.5 mm/s -> on the robot C3 PLANS
+    ~2.6x slower motion (not waiting). Next: diff runner -> planner vs push_env -> planner (EE start state, knot timing /
+    solve latency, speed scaling, x_from_rollout) - asked the push_env session.
 - Phase 3a first pass (jerk sources, offline): traj.npz set-point acceleration (~18 Hz, so kinks at plan-switch scale),
   1546 / 1834_2 / 1842 / 1848, 4210 samples: median 0.08 m/s^2, p95 1.02, max 3.3. Top-5 % spikes (211) attributed to the
   nearest event within 0.12 s: within C3 plans 54 % (median 1.4 m/s^2), pin-estimate jump > 3 mm 25 % (1.4), within
