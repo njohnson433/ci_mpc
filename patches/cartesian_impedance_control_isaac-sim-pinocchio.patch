@@ -1,7 +1,7 @@
 From 8b4a7e26233de0ecf96989198f05eead07b242a0 Mon Sep 17 00:00:00 2001
 From: Nils Johnson <njohnson@ethz.ch>
 Date: Thu, 22 Oct 2026 11:27:20 +0200
-Subject: [PATCH 01/18] Pinocchio model source so the controller runs in Isaac
+Subject: [PATCH 01/19] Pinocchio model source so the controller runs in Isaac
  Sim
 
 model_source param (franka | pinocchio), optional input server, rate-independent
@@ -686,7 +686,7 @@ index 0000000..54b211a
 From ad90645480042edc63650cfd4afca5cdd261bf7e Mon Sep 17 00:00:00 2001
 From: Nils Johnson <njohnson@ethz.ch>
 Date: Thu, 22 Oct 2026 12:34:36 +0200
-Subject: [PATCH 02/18] Optional nullspace damping; Isaac config documents it
+Subject: [PATCH 02/19] Optional nullspace damping; Isaac config documents it
  as off
 
 - New parameter nullspace_damping [Nms/rad], default 0 (unchanged behavior):
@@ -770,7 +770,7 @@ index 2b2ee40..a97308b 100644
 From 0fe0271f4e82d4e5ebedbf35a5be34478d56a83a Mon Sep 17 00:00:00 2001
 From: Nils Johnson <njohnson@ethz.ch>
 Date: Thu, 22 Oct 2026 14:37:06 +0200
-Subject: [PATCH 03/18] Friction compensation and integrator as parameters
+Subject: [PATCH 03/19] Friction compensation and integrator as parameters
  (defaults unchanged)
 
 - integrator_weights / integrator_limits replace the hard-coded integral
@@ -956,7 +956,7 @@ index a97308b..1c6d626 100644
 From acc11b205e5d2750350b03179055f5ea90e1a846 Mon Sep 17 00:00:00 2001
 From: Nils Johnson <njohnson@ethz.ch>
 Date: Thu, 22 Oct 2026 15:04:02 +0200
-Subject: [PATCH 04/18] Conditional integration (anti-windup) as parameters;
+Subject: [PATCH 04/19] Conditional integration (anti-windup) as parameters;
  Isaac config uses it
 
 - integrator_windows, integrator_velocity_window, integrator_freeze_on_saturation,
@@ -1100,7 +1100,7 @@ index 1c6d626..639f311 100644
 From e6d5f8de57c0f76457c60dd36a908dd26270758d Mon Sep 17 00:00:00 2001
 From: Nils Johnson <njohnson@ethz.ch>
 Date: Thu, 22 Oct 2026 15:23:21 +0200
-Subject: [PATCH 05/18] MPC tracking interface (ci_mpc_msgs/MpcCommand)
+Subject: [PATCH 05/19] MPC tracking interface (ci_mpc_msgs/MpcCommand)
 
 - Subscribes /cartesian_impedance_controller/mpc_command through a realtime
   buffer. The newest command sets the pose directly (no reference filter),
@@ -1343,7 +1343,7 @@ index 639f311..5768c51 100644
 From 916e4dba2e1e5e7afff8853cd9c5c0be8011d3b5 Mon Sep 17 00:00:00 2001
 From: Nils Johnson <njohnson@ethz.ch>
 Date: Thu, 22 Oct 2026 15:46:37 +0200
-Subject: [PATCH 06/18] Optional joint armature in the Pinocchio model
+Subject: [PATCH 06/19] Optional joint armature in the Pinocchio model
 
 Parameter `armature` (7 values, default none): rotor inertia added to the
 mass matrix (Lambda, critical damping). Tested with the stage-1 MPC in sim:
@@ -1443,7 +1443,7 @@ index 8839acf..aa79ffd 100644
 From 153c12b96b8765e2c432e72beb2353e5765f234e Mon Sep 17 00:00:00 2001
 From: Nils Johnson <njohnson@ethz.ch>
 Date: Fri, 23 Oct 2026 13:42:28 +0200
-Subject: [PATCH 07/18] External wrench estimate: momentum observer on measured
+Subject: [PATCH 07/19] External wrench estimate: momentum observer on measured
  link torques (or commanded), ~/external_wrench
 
 Franka sign convention, fed into F_ext. Optional gravity (real FR3), observer-only armature, sim torque sensor
@@ -1763,7 +1763,7 @@ index aa79ffd..fe89454 100644
 From e56a1c5afbb27b498e0bc8c33e42fe81a7f699c3 Mon Sep 17 00:00:00 2001
 From: Nils Johnson <njohnson@ethz.ch>
 Date: Tue, 27 Oct 2026 15:14:12 +0100
-Subject: [PATCH 08/18] real_robot_controllers.yaml: full parameter set for the
+Subject: [PATCH 08/19] real_robot_controllers.yaml: full parameter set for the
  real FR3 (franka model, no friction compensation, input server off, Isaac
  integral settings)
 
@@ -1813,7 +1813,7 @@ index fd766c0..148007c 100644
 From d09356ac33c96ac785e4edb0a4333111e4faeb64 Mon Sep 17 00:00:00 2001
 From: Nils Johnson <njohnson@ethz.ch>
 Date: Wed, 28 Oct 2026 17:01:01 +0100
-Subject: [PATCH 09/18] Parameters: per-joint friction values, joint torque
+Subject: [PATCH 09/19] Parameters: per-joint friction values, joint torque
  offset, rotational damping scale / z floor; real config: half rotational
  damping
 
@@ -1920,7 +1920,7 @@ index f0a1e3a..b5fbc20 100644
 From 5c5749e3bd2172dbd23cbb51880aeb6dc4fc56f1 Mon Sep 17 00:00:00 2001
 From: Nils Johnson <njohnson@ethz.ch>
 Date: Wed, 28 Oct 2026 17:36:04 +0100
-Subject: [PATCH 10/18] Momentum observer on the real arm (model_source
+Subject: [PATCH 10/19] Momentum observer on the real arm (model_source
  franka): Pinocchio side model, franka mass / gravity; reset on activation
 
 observer_side_model (default false). Real config enables it. Isaac regression: run_impedance_test hold / reach PASS.
@@ -2041,7 +2041,7 @@ index b5fbc20..86bfd19 100644
 From 347044fd233d3f4425747bdc81373d1d55e9f6a6 Mon Sep 17 00:00:00 2001
 From: Nils Johnson <njohnson@ethz.ch>
 Date: Wed, 28 Oct 2026 17:38:15 +0100
-Subject: [PATCH 11/18] Hybrid friction compensation: velocity direction while
+Subject: [PATCH 11/19] Hybrid friction compensation: velocity direction while
  moving, torque direction (friction_scale_rest) at rest
 
 Real FR3 2026-10-28: velocity 0.75 tracks best, coulomb 0.5 halves the breakaway but wobbles in motion.
@@ -2120,7 +2120,7 @@ index 86bfd19..cc9288b 100644
 From 6bcebfa2028bf73a1a29777f519f8deb03802a1c Mon Sep 17 00:00:00 2001
 From: Nils Johnson <njohnson@ethz.ch>
 Date: Thu, 29 Oct 2026 08:53:50 +0100
-Subject: [PATCH 12/18] Real FR3 default: hybrid friction compensation (0.75
+Subject: [PATCH 12/19] Real FR3 default: hybrid friction compensation (0.75
  moving / 0.5 at rest, also in contact), identified joint values
 
 User decision 2026-10-29. Evidence, realfric Isaac scene vs no compensation: D1 30/30 vs 10/10 (16.9 vs 16.0 s);
@@ -2167,7 +2167,7 @@ index 4906306..dbb37a4 100644
 From 0bdcaf136f9f53b47bbd964ca8193353aa784cb3 Mon Sep 17 00:00:00 2001
 From: Nils Johnson <njohnson@ethz.ch>
 Date: Thu, 29 Oct 2026 16:34:08 +0100
-Subject: [PATCH 13/18] Real FR3: nullspace_damping 2.0 (hybrid compensation
+Subject: [PATCH 13/19] Real FR3: nullspace_damping 2.0 (hybrid compensation
  let the elbow swing at 1.7 Hz, 12 mrad; now 0.02 mrad)
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
@@ -2197,7 +2197,7 @@ index dbb37a4..1aa3713 100644
 From bd47fa4ab8e52ac6f9d9be41d4b284676de13b37 Mon Sep 17 00:00:00 2001
 From: Nils <njohnson@ethz.ch>
 Date: Sat, 7 Nov 2026 12:09:26 +0100
-Subject: [PATCH 14/18] Opt-in nullspace posture spring
+Subject: [PATCH 14/19] Opt-in nullspace posture spring
  (nullspace_posture_stiffness, nullspace_q_d), default off
 
 Without a posture term the self-motion drifts freely: in Isaac pushing, q1/q3 reached +-2.9 rad and q4 its
@@ -2305,7 +2305,7 @@ index cc9288b..a1fbb47 100644
 From 67fe94c9988ce81a5852e1aca32508d1377f1412 Mon Sep 17 00:00:00 2001
 From: Nils <njohnson@ethz.ch>
 Date: Mon, 16 Nov 2026 10:09:32 +0100
-Subject: [PATCH 15/18] Real FR3 default: matteo branch-point behaviour
+Subject: [PATCH 15/19] Real FR3 default: matteo branch-point behaviour
  (f8d5fe2) - no friction comp / nullspace damping / joint offset, plain 350
  integral
 
@@ -2400,7 +2400,7 @@ index 1aa3713..c49a11e 100644
 From 901cd21e179797c5bc02fb7dae6edf408d50a5c2 Mon Sep 17 00:00:00 2001
 From: Nils <njohnson@ethz.ch>
 Date: Mon, 16 Nov 2026 10:58:47 +0100
-Subject: [PATCH 16/18] Real FR3 default: rotational damping 0.65 / rz floor
+Subject: [PATCH 16/19] Real FR3 default: rotational damping 0.65 / rz floor
  0.5 (1.3 buzzed at 37 Hz at low poses)
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
@@ -2431,7 +2431,7 @@ index c49a11e..aba8fc6 100644
 From fa0f8eda88b49e1a188bf72a208607e6f490f1d1 Mon Sep 17 00:00:00 2001
 From: Nils <njohnson@ethz.ch>
 Date: Mon, 16 Nov 2026 11:23:45 +0100
-Subject: [PATCH 17/18] translational_damping_scale parameter (default 1.0);
+Subject: [PATCH 17/19] translational_damping_scale parameter (default 1.0);
  real FR3: half damping everywhere (0.5 / 0.325 / rz floor 0.25)
 
 Critical Cartesian D put 68-133 Nms/rad on joint 4 (Franka move_to_start: 30); the elastic joint drives rang at 37 Hz
@@ -2515,7 +2515,7 @@ index a1fbb47..f6e032c 100644
 From 4118238d55449b4a3bcaa25e28a1d890db2d9c41 Mon Sep 17 00:00:00 2001
 From: Nils <njohnson@ethz.ch>
 Date: Tue, 24 Nov 2026 20:47:33 +0100
-Subject: [PATCH 18/18] llc_mode joint_position (opt-in): Cartesian set-point
+Subject: [PATCH 18/19] llc_mode joint_position (opt-in): Cartesian set-point
  -> DLS IK + jerk-limited joint filter -> Franka joint POSITION interfaces
  (real) / emulated Franka joint impedance (Isaac, effort)
 
@@ -2746,6 +2746,161 @@ index f6e032c..88d77db 100644
    error.head(3) << position - position_d_;
  
    if (orientation_d_.coeffs().dot(orientation.coeffs()) < 0.0) {
+-- 
+2.34.1
+
+
+From 223a69f7934bfdd5c64915ccc64af499ec8f9ba5 Mon Sep 17 00:00:00 2001
+From: Nils <njohnson@ethz.ch>
+Date: Wed, 25 Nov 2026 16:06:23 +0100
+Subject: [PATCH 19/19] llc_mode joint_position: joint-space moves via
+ /cartesian_impedance_controller/joint_target (IK bypassed, speed <=
+ jp_joint_move_max_velocity 0.4 rad/s); empty array ends the move and holds
+ the pose in Cartesian
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../cartesian_impedance_controller.hpp        | 11 +++++
+ src/cartesian_impedance_controller.cpp        | 48 ++++++++++++++++++-
+ 2 files changed, 57 insertions(+), 2 deletions(-)
+
+diff --git a/include/cartesian_impedance_control/cartesian_impedance_controller.hpp b/include/cartesian_impedance_control/cartesian_impedance_controller.hpp
+index e9ad7ab..c6ca7f0 100644
+--- a/include/cartesian_impedance_control/cartesian_impedance_controller.hpp
++++ b/include/cartesian_impedance_control/cartesian_impedance_controller.hpp
+@@ -49,6 +49,7 @@
+ #include "franka_msgs/msg/errors.hpp"
+ #include "messages_fr3/srv/set_pose.hpp"
+ #include "std_msgs/msg/int16.hpp"
++#include "std_msgs/msg/float64_multi_array.hpp"
+ #include <geometry_msgs/msg/pose.hpp>
+ #include <realtime_tools/realtime_buffer.h>
+ #include <realtime_tools/realtime_publisher.h>
+@@ -95,6 +96,11 @@ public:
+   rclcpp::Subscription<std_msgs::msg::Int16>::SharedPtr control_mode_sub_;
+   rclcpp::Subscription<ci_mpc_msgs::msg::MpcCommand>::SharedPtr mpc_command_sub_;
+   void mpc_command_callback(const ci_mpc_msgs::msg::MpcCommand::SharedPtr msg);
++  // joint-space move in llc_mode joint_position (2026-11-25, user: position control for everything, no controller
++  // switching): 7 values = go to these joints through the jerk-limited joint filter (IK bypassed, speed <= jt_vmax_);
++  // an EMPTY array = end: the Cartesian set-point becomes the current pose and Cartesian commands are followed again
++  void joint_target_callback(const std_msgs::msg::Float64MultiArray::SharedPtr msg);
++  rclcpp::Subscription<std_msgs::msg::Float64MultiArray>::SharedPtr joint_target_sub_;
+       
+ 
+  private:
+@@ -220,6 +226,11 @@ public:
+     double jp_friction_scale_{0.0};  // emulation only: coulomb comp in the direction of the joint PD torque
+     double jp_extrapolate_max_{0.05};  // set-point extrapolation with the commanded twist, at most this long [s]
+     void jointPositionStep(const Eigen::Vector3d& p_ref, const Eigen::Quaterniond& o_ref);
++    realtime_tools::RealtimeBuffer<std_msgs::msg::Float64MultiArray::SharedPtr> jt_buffer_;
++    std_msgs::msg::Float64MultiArray::SharedPtr jt_last_;
++    bool jt_active_{false};
++    Eigen::Matrix<double, 7, 1> jt_q_ = Eigen::Matrix<double, 7, 1>::Zero();
++    double jt_vmax_{0.4};  // joint-move speed limit [rad/s] (move_to_start ~0.4)
+     const double delta_tau_max_{1.0};  // per 1 ms step, scaled with dt_
+     double dt_ = 0.001;                // control period [s], set from update()'s period
+                 
+diff --git a/src/cartesian_impedance_controller.cpp b/src/cartesian_impedance_controller.cpp
+index 88d77db..5f47dfd 100644
+--- a/src/cartesian_impedance_controller.cpp
++++ b/src/cartesian_impedance_controller.cpp
+@@ -105,6 +105,11 @@ void CartesianImpedanceController::mpc_command_callback(const ci_mpc_msgs::msg::
+   mpc_buffer_.writeFromNonRT(msg);  // applied in update(); a new pointer marks a new command
+ }
+ 
++void CartesianImpedanceController::joint_target_callback(const std_msgs::msg::Float64MultiArray::SharedPtr msg)
++{
++  jt_buffer_.writeFromNonRT(msg);  // applied in update()
++}
++
+ void CartesianImpedanceController::control_mode_callback(const std_msgs::msg::Int16::SharedPtr msg)
+ {
+   RCLCPP_INFO(get_node()->get_logger(), "Received Control Mode Callback.");
+@@ -290,6 +295,7 @@ CallbackReturn CartesianImpedanceController::on_init() {
+      auto_declare<double>("jp_posture_gain", 1.0);
+      auto_declare<double>("jp_friction_scale", 0.0);
+      auto_declare<double>("jp_extrapolate_max", 0.05);
++     auto_declare<double>("jp_joint_move_max_velocity", 0.4);
+    } catch (const std::exception& e) {
+      RCLCPP_ERROR(get_node()->get_logger(), "Failed to declare parameters: %s", e.what());
+      return CallbackReturn::ERROR;
+@@ -471,6 +477,7 @@ CallbackReturn CartesianImpedanceController::on_configure(const rclcpp_lifecycle
+       jp_posture_gain_ = get_node()->get_parameter("jp_posture_gain").as_double();
+       jp_friction_scale_ = get_node()->get_parameter("jp_friction_scale").as_double();
+       jp_extrapolate_max_ = get_node()->get_parameter("jp_extrapolate_max").as_double();
++      jt_vmax_ = get_node()->get_parameter("jp_joint_move_max_velocity").as_double();
+       RCLCPP_INFO(get_node()->get_logger(), "llc_mode joint_position: %s, IK model %s (%s), filter omega %.0f rad/s",
+                   usePinocchio() ? "Franka joint impedance EMULATED in effort mode" : "joint POSITION interfaces",
+                   urdf_path_.c_str(), ee_frame_.c_str(), jp_omega_);
+@@ -555,6 +562,15 @@ CallbackReturn CartesianImpedanceController::on_activate(
+   integral_enabled_ = true;
+ 
+   // Create the subscriber in the on_activate method
++  jt_buffer_.writeFromNonRT(nullptr);
++  jt_last_.reset();
++  jt_active_ = false;
++  if (jointPosition()) {
++    joint_target_sub_ = get_node()->create_subscription<std_msgs::msg::Float64MultiArray>(
++      "/cartesian_impedance_controller/joint_target", 1,
++      std::bind(&CartesianImpedanceController::joint_target_callback, this, std::placeholders::_1));
++  }
++
+   control_mode_sub_ = get_node()->create_subscription<std_msgs::msg::Int16>(
+     "/cartesian_impedance_controller/control_mode", 1, std::bind(&CartesianImpedanceController::control_mode_callback, this, std::placeholders::_1));
+ 
+@@ -680,7 +696,10 @@ void CartesianImpedanceController::jointPositionStep(const Eigen::Vector3d& p_re
+   static const double q_lo[7] = {-2.7437, -1.7837, -2.9007, -3.0421, -2.8065, 0.5445, -3.0159};
+   static const double q_hi[7] = {2.7437, 1.7837, 2.9007, -0.1518, 2.8065, 4.5169, 3.0159};
+   const Eigen::Matrix<double, 7, 1> zero = Eigen::Matrix<double, 7, 1>::Zero();
+-  for (int it = 0; it < 2; ++it) {  // DLS IK from the last solution (warm), at the TARGET joints, not the measured ones
++  if (jt_active_) {  // joint-space move: the target joints directly (within the limits), no IK
++    for (int i = 0; i < 7; ++i) jp_q_ik_(i) = std::max(q_lo[i] + 0.03, std::min(q_hi[i] - 0.03, jt_q_(i)));
++  }
++  for (int it = 0; it < (jt_active_ ? 0 : 2); ++it) {  // DLS IK from the last solution (warm), at the TARGET joints
+     ik_model_->compute(jp_q_ik_, zero);
+     const Eigen::Affine3d T = ik_model_->pose() * ik_ee_offset_;
+     Eigen::Matrix<double, 6, 7> Jk = ik_model_->jacobian();
+@@ -714,7 +733,8 @@ void CartesianImpedanceController::jointPositionStep(const Eigen::Vector3d& p_re
+     const double a_des = jp_omega_ * jp_omega_ * (jp_q_ik_(i) - jp_q_(i)) - 2.0 * jp_omega_ * jp_v_(i);
+     const double jerk = std::max(-jp_jmax_(i), std::min(jp_jmax_(i), (a_des - jp_a_(i)) / dt_));
+     jp_a_(i) = std::max(-jp_amax_(i), std::min(jp_amax_(i), jp_a_(i) + jerk * dt_));
+-    jp_v_(i) = std::max(-jp_vmax_(i), std::min(jp_vmax_(i), jp_v_(i) + jp_a_(i) * dt_));
++    const double vmax = jt_active_ ? std::min(jp_vmax_(i), jt_vmax_) : jp_vmax_(i);
++    jp_v_(i) = std::max(-vmax, std::min(vmax, jp_v_(i) + jp_a_(i) * dt_));
+     jp_q_(i) += jp_v_(i) * dt_;
+   }
+ }
+@@ -800,6 +820,30 @@ controller_interface::return_type CartesianImpedanceController::update(const rcl
+     }
+   }
+ 
++  if (jointPosition()) {
++    const auto jt = *jt_buffer_.readFromRT();
++    if (jt && jt != jt_last_) {
++      jt_last_ = jt;
++      if (jt->data.size() == 7) {
++        for (int i = 0; i < 7; ++i) jt_q_(i) = jt->data[i];
++        jt_active_ = true;
++        RCLCPP_INFO(get_node()->get_logger(), "joint_target: moving to [%.3f %.3f %.3f %.3f %.3f %.3f %.3f]", jt_q_(0),
++                    jt_q_(1), jt_q_(2), jt_q_(3), jt_q_(4), jt_q_(5), jt_q_(6));
++      } else if (jt_active_) {
++        // end of the joint move: hold here in Cartesian (set-point = current pose, IK warm-started at the commanded joints)
++        jt_active_ = false;
++        position_d_ = position;
++        position_d_target_ = position;
++        orientation_d_ = orientation;
++        orientation_d_target_ = orientation;
++        twist_d_.setZero();
++        F_ff_.setZero();
++        mpc_active_ = false;
++        jp_q_ik_ = jp_q_;
++        RCLCPP_INFO(get_node()->get_logger(), "joint_target: done, holding the current pose (Cartesian)");
++      }
++    }
++  }
+   if (jointPosition()) {
+     // set-point extrapolated with the commanded twist (commands arrive at ~50-100 Hz; smooth joint targets at 1 kHz)
+     const double age = mpc_active_ ? std::min(mpc_age_, jp_extrapolate_max_) : 0.0;
 -- 
 2.34.1
 

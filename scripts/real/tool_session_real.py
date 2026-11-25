@@ -582,7 +582,17 @@ def sh(cmd, timeout=30):
 
 
 # ----------------------------------------------------------------- joint moves (joint_calib_real.py's move_to machinery)
+TWO_STEP = os.environ.get("LLC_TWO_STEP") == "1"   # hold controller in joint-POSITION mode (session sets it, 2026-11-25)
+POSITION = os.environ.get("LLC_POSITION") == "1"   # joint moves through OUR controller (joint_move.py), no move_to_start
+
+
 def stop_mts():
+    if TWO_STEP:          # torque -> position: stop move_to_start, let the robot go idle, then start the hold controller
+        sh(["ros2", "control", "set_controller_state", MTS, "inactive"], 15)
+        time.sleep(0.6)
+        sh(["ros2", "control", "set_controller_state", a.hold, "active"], 15)
+        sh(["ros2", "control", "unload_controller", MTS], 15)
+        return
     rc, _ = sh(["ros2", "control", "switch_controllers", "--deactivate", MTS, "--activate", a.hold, "--strict"], 15)
     if rc != 0:
         sh(["ros2", "control", "set_controller_state", MTS, "inactive"], 15)
@@ -593,6 +603,17 @@ def move_to(q, name):
     if flags["sigint"]:
         abort("stopped by Ctrl-C")
     if st["q"] is not None and np.abs(q - st["q"]).max() < 0.005:
+        return
+    if POSITION:          # our controller moves the joints itself (no controller switch)
+        npz = os.path.join(a.out, "moves", f"{name}.npz")
+        os.makedirs(os.path.dirname(npz), exist_ok=True)
+        r = subprocess.run([sys.executable, "-u", os.path.join(HERE, "joint_move.py"),
+                            "--target=" + ",".join(f"{v:.5f}" for v in q), "--out", npz, "--timeout", "60",
+                            "--tol", str(min(a.tol, 0.01))], capture_output=True, text=True, timeout=90)
+        line = [ln for ln in (r.stdout + r.stderr).splitlines() if ln.startswith("move")]
+        log["moves"].append({"name": name, "target": q.tolist(), "rc": r.returncode, "monitor": line})
+        if r.returncode != 0:
+            abort(f"{name}: joint move failed (exit {r.returncode}): {' | '.join(line) or (r.stdout + r.stderr)[-300:]}")
         return
     rc, out = sh(["ros2", "control", "set_controller_state", a.hold, "inactive"], 15)
     if rc != 0:
@@ -606,7 +627,8 @@ def move_to(q, name):
     os.makedirs(os.path.dirname(npz), exist_ok=True)
     mon = subprocess.Popen([sys.executable, "-u", os.path.join(HERE, "move_monitor.py"),
                             "--target=" + ",".join(f"{v:.5f}" for v in q), "--out", npz, "--switch-to", a.hold,
-                            "--timeout", "60", "--tol", str(a.tol)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            "--timeout", "60", "--tol", str(a.tol)] + (["--two-step"] if TWO_STEP else []),
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                            text=True)
     time.sleep(1.0)
     rc, out = sh(["ros2", "run", "controller_manager", "spawner", MTS, "-c", "/controller_manager", "-t",

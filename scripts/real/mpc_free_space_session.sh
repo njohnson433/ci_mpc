@@ -301,19 +301,31 @@ move_to_start_example_controller:
     d_gains: [30.0, 30.0, 30.0, 30.0, 10.0, 10.0, 5.0]
     start_joint_configuration: [0.0, -0.7854, 0.0, -2.3562, 0.0, 1.5708, 0.7854]
 EOF
-# the impedance controller is loaded inactive first; move_monitor.py switches to it the moment the move is done
-# (move_to_start then commands zero torque and joint 2 sinks under the robot's own gravity compensation, 2026-10-28)
-ros2 run controller_manager spawner cartesian_impedance_controller -c /controller_manager --param-file "$PARAMS" \
-  --inactive >> "$LOG/spawner.log" 2>&1 || { echo "spawner (inactive) failed:"; tail -5 "$LOG/spawner.log"; exit 1; }
-python3 -u "$HERE/move_monitor.py" --target 0.0,-0.7854,0.0,-2.3562,0.0,1.5708,0.7854 --tol 0.04 --out "$LOG/move_home.npz" \
-  --switch-to cartesian_impedance_controller $(grep -qE "^\s*llc_mode:\s*joint_position" "$PARAMS" && echo --two-step) &
-MON=$!
-sleep 1
-ros2 run controller_manager spawner move_to_start_example_controller -c /controller_manager \
-  -t franka_example_controllers/MoveToStartExampleController --param-file "$LOG/mts_home.yaml" \
-  >> "$LOG/spawner.log" 2>&1 || { echo "move_to_start spawner failed:"; tail -5 "$LOG/spawner.log"; kill -INT $MON; exit 1; }
-wait $MON || { echo "move to home failed (move log $LOG/move_home.npz)"; exit 1; }
-ros2 control unload_controller move_to_start_example_controller > /dev/null
+# joint-POSITION controller (llc_mode joint_position, user 2026-11-25: position control for everything): no move_to_start
+# and no controller switching - our controller is started ACTIVE from idle (as Franka's own position examples) and drives
+# every joint move itself (joint_move.py -> /cartesian_impedance_controller/joint_target). The scan's tool_session_real.py
+# reads LLC_POSITION and does the same.
+if grep -qE "^\s*llc_mode:\s*joint_position" "$PARAMS"; then
+  export LLC_POSITION=1
+  ros2 run controller_manager spawner cartesian_impedance_controller -c /controller_manager --param-file "$PARAMS" \
+    >> "$LOG/spawner.log" 2>&1 || { echo "spawner failed:"; tail -5 "$LOG/spawner.log"; exit 1; }
+  python3 -u "$HERE/joint_move.py" --target 0.0,-0.7854,0.0,-2.3562,0.0,1.5708,0.7854 --tol 0.01 --out "$LOG/move_home.npz" \
+    || { echo "move to home failed (move log $LOG/move_home.npz)"; exit 1; }
+else
+  # the impedance controller is loaded inactive first; move_monitor.py switches to it the moment the move is done
+  # (move_to_start then commands zero torque and joint 2 sinks under the robot's own gravity compensation, 2026-10-28)
+  ros2 run controller_manager spawner cartesian_impedance_controller -c /controller_manager --param-file "$PARAMS" \
+    --inactive >> "$LOG/spawner.log" 2>&1 || { echo "spawner (inactive) failed:"; tail -5 "$LOG/spawner.log"; exit 1; }
+  python3 -u "$HERE/move_monitor.py" --target 0.0,-0.7854,0.0,-2.3562,0.0,1.5708,0.7854 --tol 0.04 --out "$LOG/move_home.npz" \
+    --switch-to cartesian_impedance_controller $(grep -qE "^\s*llc_mode:\s*joint_position" "$PARAMS" && echo --two-step) &
+  MON=$!
+  sleep 1
+  ros2 run controller_manager spawner move_to_start_example_controller -c /controller_manager \
+    -t franka_example_controllers/MoveToStartExampleController --param-file "$LOG/mts_home.yaml" \
+    >> "$LOG/spawner.log" 2>&1 || { echo "move_to_start spawner failed:"; tail -5 "$LOG/spawner.log"; kill -INT $MON; exit 1; }
+  wait $MON || { echo "move to home failed (move log $LOG/move_home.npz)"; exit 1; }
+  ros2 control unload_controller move_to_start_example_controller > /dev/null
+fi
 
 echo "--- 3. cartesian_impedance_controller active: the arm holds its pose"
 ros2 control list_controllers | grep -E "cartesian_impedance_controller.*active" > /dev/null \
