@@ -5,6 +5,17 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-25 ~16:50 RT kernel booted (5.15.0-1120-realtime PREEMPT_RT): checks pass, position control not yet retried
+- Why: pinpush_1611 (llc_mode joint_position, franka_hardware rate limiter ON, built 16:10:41) ran 200 s, then reflex
+  joint_motion_generator_velocity + acceleration_discontinuity -> the limiter does not cover late / missed 1 kHz cycles
+  on the non-RT kernel. pinpush_1635 was impedance (no reflex).
+- RT kernel: /sys/kernel/realtime 1, NVIDIA 595.91.07 works (RTX 4090), ulimit -r 99, franka_hardware will now pick
+  RealtimeConfig::kEnforce (hasRealtimeKernel). cyclictest 30 s, 4 threads, FIFO 98, idle desktop: avg 1-3 us, max
+  84-384 us (CPU governor still powersave, /dev/cpu_dma_latency not writable). Robot ping 0.2 s interval: 0 % loss,
+  0.19 ms avg (a 10 ms flood loses 72 %: the robot rate-limits ICMP, not a link problem).
+- Still open (need sudo): governor -> performance; drop `priority 99` from /etc/security/limits.d/99-realtime.conf
+  (login session runs at nice 19). Then: libfranka communication_test, then the jointpos pinpush (robot_honest_test.md).
+
 ### 2026-11-25 ~16:20 robot pinpush_1546 (recalibrated, tool_1531, --table-z 0.0025): tracker fixed; stalls = no push force
 - Calibration worked: ZED table fit 3.6-3.8 mm, tilt 0.6-0.7 deg (before 5.8-6.5 / 1.0-1.2); tracker camera disagreement
   median 1.0 mm, p90 3.5 (0908: 3.8 / 10.9), jumps > 5 mm / 20 deg 1.3 per 1000 messages (0908: 6.3), two-camera share
