@@ -5,6 +5,16 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-25 ~18:45 impedance again; pp.qd_k_ee=2500 not enough; --push-integral option added
+- Wrist video at 1819 push-3 stall (3.0 / 5.0 s, both cameras): tip visibly touching the pin head (no gap >~1 mm) ->
+  stall = contact without enough press: C3 commands ~0.2 mm into a pin its model thinks slides at ~0.1 N.
+- User: no ForceAdapt; back to impedance. pinpush_1832 = communication reflex from the 14,15-only pinning default
+  (my leftover) -> session default now ROBOT_CPUS 10-15 / OTHER_CPUS 0-9.
+- pinpush_1834_2 (impedance + pp.qd_k_ee=2500, ff-adapt off): push 1 C3 lead toward the pin median 0.56 mm, 0.90 mm
+  while the pin is static (1819 jointpos: ~0.2), 32 % static -> still swallowed by the impedance offset (~2.3 mm).
+- New runner option --push-integral on: MpcCommand.integral_enabled also in C3 / repos (was hold only). Controller
+  integral 350 x error, cap 2.5 N xy (integrator_limits), no windows -> removes the steady offset in ~1-3 s. Untested.
+
 ### 2026-11-25 ~18:30 jointpos LINK FIXED (pinpush_1819: 456 s, no reflex); stalls are planner/perception, not tracking
 - Timing log (franka_hardware FRANKA_TIMING_LOG, scripts/real/franka_timing_analyze.py) located the losses: robot packets
   reached the process 1-1.5 ms late in 30 Hz clusters (= the Geminis' frame rate; my leftover camera drivers from the 17:47

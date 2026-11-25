@@ -233,6 +233,10 @@ def parse_args():
                     "set-point - measured tip offset in FREE space (tip >= 15 mm from the pin, set-point slow; robot ~2.3 mm "
                     "in +x, the impedance never integrates it out) and add it to every command, so the tip goes where the "
                     "planner sends it; the estimate is clipped to this norm. 0 = off")
+    ap.add_argument("--push-integral", choices=["off", "on"], default="off",
+                    help="controller integral (MpcCommand.integral_enabled) also during C3 / repositioning, not only in "
+                         "hold: removes the impedance steady offset (~2.3 mm, 11-24/11-25) so the tip reaches C3's "
+                         "set-point; bounded by the controller's integrator_limits (2.5 N xy). 2026-11-25")
     ap.add_argument("--ff-adapt", choices=["off", "on"], default="off", help="push force from the OBSERVED object "
                     "motion (push_c3plus.ForceAdapt): k rises while in contact (C3+'s contact gap) and the object makes "
                     "no progress, falls fast when it moves faster than 10 mm/s; sent as the controller feed-forward along "
@@ -1666,7 +1670,7 @@ def main():
                 elif a.ff_force == "on" and cmd["mode"] == "c3" and not held and x[IPE][2] < z_push + 0.003:
                     nf = float(np.linalg.norm(f_plan[:2]))
                     ff[:2] = f_plan[:2] * (min(1.0, a.ff_max / nf) if nf > 1e-9 else 0.0)
-                publish(np.asarray(p) + [0, 0, table_z], v, R_yaw(psi), cmd["mode"] == "hold", mc, ff=ff)
+                publish(np.asarray(p) + [0, 0, table_z], v, R_yaw(psi), cmd["mode"] == "hold" or a.push_integral == "on", mc, ff=ff)
                 next_pub = max(next_pub + 1.0 / a.cmd_rate, t)
                 if t >= next_tj:
                     g, gyaw = goals[gi]
