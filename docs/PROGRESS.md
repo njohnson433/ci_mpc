@@ -94,6 +94,12 @@ Read this before starting work (and before re-investigating something "new").
     success. Sent to the push_env session (landing stop vs robot definition, descent height / tip-pin vertical geometry).
     Next: fix landing in push_env, rerun the same 2000 jobs. The inference worked as a test: it refused to fit a
     structurally wrong simulator (the four grid calibrations could not tell).
+- Phase 3a first pass (jerk sources, offline): traj.npz set-point acceleration (~18 Hz, so kinks at plan-switch scale),
+  1546 / 1834_2 / 1842 / 1848, 4210 samples: median 0.08 m/s^2, p95 1.02, max 3.3. Top-5 % spikes (211) attributed to the
+  nearest event within 0.12 s: within C3 plans 54 % (median 1.4 m/s^2), pin-estimate jump > 3 mm 25 % (1.4), within
+  repositioning 13 % (1.1), mode switch c3<->repos 9 % (1.6). => biggest lever = plan-to-plan continuity in C3
+  (Phase 3b), then the tracker (Phase 2, 25 %). Caveat: 18 Hz sampling; refine with the 200 Hz robot_state once the
+  robot-time / wall-clock alignment is solved.
 
 ### 2026-11-25 ~18:45 impedance again; pp.qd_k_ee=2500 not enough; --push-integral option added
 - Wrist video at 1819 push-3 stall (3.0 / 5.0 s, both cameras): tip visibly touching the pin head (no gap >~1 mm) ->
