@@ -262,7 +262,7 @@ def w_cycle(x, t, last_solve, x_gt=None, clutter=None):
                 wall_ms=(time.perf_counter() - w0) * 1e3, crossed=bool(inf.get("crossed", False)),
                 reason=inf.get("reason", ""), curr=float(inf.get("curr", np.nan)), best=float(inf.get("best", np.nan)),
                 route_left=None if _C.get("route") is None else len(_C["route"]), n_route=_C.get("n_route", 0),
-                viz=_viz_fields(inf, pl), sw=_switch_features(c, x, inf), **_ee_contact(c, x))
+                viz=_viz_fields(inf, pl), sw=_switch_features(c, x, inf), ref=inf.get("ref"), **_ee_contact(c, x))
 
 
 def _ee_contact(c, x):
@@ -1428,7 +1428,7 @@ def main():
                                              crossed=r["crossed"], reason=r["reason"], curr=r["curr"], best=r["best"],
                                              psi=psi, dec_contact=r["dec_contact"], dec_k0=r["dec_k0"],
                                              viol=r["viol"], lam_ee0=r["lam_ee0"], route_left=r.get("route_left"),
-                                             n_route=r.get("n_route"), sw=r.get("sw"))) + "\n")
+                                             n_route=r.get("n_route"), sw=r.get("sw"), ref=r.get("ref"))) + "\n")
         # a held (stale-track) run must still reach its goal timeout: the timeout is evaluated on a solve result, and
         # with no solves while held a run hung until the batch job limit (ovn_b1 ON/s0, src-eb 2026-11-16)
         if fut is None and t >= next_solve and (not held or t - t_goal0 > a.timeout):

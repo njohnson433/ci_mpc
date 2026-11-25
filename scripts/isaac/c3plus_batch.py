@@ -386,6 +386,8 @@ SIDE = ["--set", "cp.policy_c=(-1.0,2.0,2.0,2.0,0.0,0.0,0.0,0.0,0.0,0.0)", "--se
 CONFIGS["PDGlsRCside"], CONFIG_ENV["PDGlsRCside"] = CONFIGS["PDGlsRC"] + SIDE, PIN_ENV
 # rollout cost-to-go in the sampling layer (deep dive 2026-11-25): PDGlsRCside + cp.ctg_score
 CONFIGS["PDGlsRCsideCTG"], CONFIG_ENV["PDGlsRCsideCTG"] = CONFIGS["PDGlsRCside"] + ["--set", "cp.ctg_score=True"], PIN_ENV
+# step A (deep dive 2026-11-25): C3 tracks the run plan's straight line as a time-indexed reference (30 mm/s from contact)
+CONFIGS["PDGlsRCsideREF"], CONFIG_ENV["PDGlsRCsideREF"] = CONFIGS["PDGlsRCside"] + ["--set", "cp.ref_speed=0.03"], PIN_ENV
 # contact ground truth for the deep dive (2026-11-25): PDGlsRCside + PhysX contact reports of the pushed pin
 CONFIGS["PDGlsRCsideCL"], CONFIG_ENV["PDGlsRCsideCL"] = list(CONFIGS["PDGlsRCside"]), dict(PIN_ENV, PUSH_CONTACT_LOG="RUNDIR")
 CONFIGS["PDGlsRCCside"], CONFIG_ENV["PDGlsRCCside"] = CONFIGS["PDGlsRCC"] + SIDE, PIN_ENV

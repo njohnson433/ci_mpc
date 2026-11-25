@@ -138,6 +138,11 @@ class ControllerParams:
     # V_curr > V_best + ctg_hyst or the current contact's rollout predicts < 1 mm progress (exhausted: in the cycle model
     # staying only delays the unavoidable repositioning); repositioning target = argmin V. ctg_v, ctg_repos measured in Isaac (PDGlsRCside:
     # 40 mm/s, 2.1 s). The repos -> C3 handover is unchanged.
+    # REFERENCE TRACKING (step A of the deep dive, 2026-11-25): > 0 = C3 gets a time-indexed pin reference instead of the
+    # end goal at every knot: the straight line pin start -> goal (what the run plan certifies), advancing at ref_speed
+    # [m/s] from the first contact (tip gap <= ref_start_gap); before that the reference holds the start. 0 = off.
+    ref_speed: float = 0.0
+    ref_start_gap: float = 0.002
     ctg_score: bool = False
     ctg_v: float = 0.04
     ctg_repos: float = 2.1
@@ -362,6 +367,7 @@ class SamplingC3:
 
     # ------------------------------------------------------------------------------------------ goal / cost
     def reset_goal(self, goal_xy, goal_yaw):
+        self.ref_p0, self.ref_t0, self.ref_now = None, None, None
         self.goal_xy = None if goal_xy is None else np.asarray(goal_xy, float)
         self.goal_yaw = goal_yaw
         self.mode = "repos" if self.cp.start_repos else "c3"
@@ -643,6 +649,8 @@ class SamplingC3:
         N = len(Up)
         kp, kd = np.array(cp.kp_roll), np.array(cp.kd_roll)
         x = Xp[0].copy()
+        xgs = xg if np.ndim(xg) == 2 else None            # per-knot reference (ref_speed)
+        xg = xgs[0] if xgs is not None else xg
         cost = (x - xg) @ Qo @ (x - xg)
         nb = cp.w_neighbour > 0 and len(self.obstacles) > 0
         if nb:
@@ -671,6 +679,8 @@ class SamplingC3:
                     u = kp * (Xp[i][IPE] - x[IPE]) + kd * (Xp[i][IVE] - x[IVE]) + Up[i]
                 lam = solve_lcp(L.F, L.E @ x + L.H @ u + L.c)
                 x = L.A @ x + L.B @ u + L.D @ lam + L.d
+            if xgs is not None:
+                xg = xgs[min(i + 1, len(xgs) - 1)]
             cost += (x - xg) @ Qo @ (x - xg)
             if nb:
                 short = lim - nb_gap(x)
@@ -721,6 +731,25 @@ class SamplingC3:
                                        #  the diagonal descent landed on the pin top, 9.5 N abort; 1607 push 3 the same)
         xg = self._goal_state(x)
         Q, R = self._costs(x, xg)
+        xg_eval = xg
+        if cp.ref_speed > 0 and self.goal_xy is not None:
+            if self.ref_p0 is None:
+                self.ref_p0 = np.asarray(x[IPO][:2], float).copy()
+            if self.ref_t0 is None:
+                ph_, _, _ = self.geom.nearest_to_sphere(x[IPE], quat_to_mat(x[IQ] / np.linalg.norm(x[IQ])), x[IPO])
+                if ph_ - self.pp.ee_radius <= cp.ref_start_gap:
+                    self.ref_t0 = t
+            dvec = np.asarray(self.goal_xy, float) - self.ref_p0
+            Lr = float(np.linalg.norm(dvec))
+            ur = dvec / max(Lr, 1e-9)
+            dt_ = self.fac.pp.dt
+            xg_eval = np.repeat(xg[None, :], self.c3.o.N + 1, axis=0)
+            for k_ in range(self.c3.o.N + 1):
+                s_ = 0.0 if self.ref_t0 is None else min(cp.ref_speed * (t - self.ref_t0 + k_ * dt_), Lr)
+                pr = self.ref_p0 + s_ * ur
+                xg_eval[k_][IPO][:2] = pr
+                xg_eval[k_][IPE][:2] = pr
+            self.ref_now = xg_eval[0][IPO][:2].copy()
         self._prune_buffer(x)
 
         cands = [x[IPE].copy()]
@@ -761,7 +790,7 @@ class SamplingC3:
             if 0 < gap <= cp.repos_eval_contact_max:
                 x_curr_c = x.copy()
                 x_curr_c[IPE] = x[IPE] + (gap + cp.repos_eval_contact) * np.array([nrm[0], nrm[1], 0.0])
-        evals = list(self._evaluate_all(xss + ([x_curr_c] if x_curr_c is not None else []), Q, R, xg))
+        evals = list(self._evaluate_all(xss + ([x_curr_c] if x_curr_c is not None else []), Q, R, xg_eval))
         curr_c = evals.pop()[0] if x_curr_c is not None else None
         costs, plans = [], []
         for (c, plan), tag in zip(evals, tags):
@@ -916,6 +945,7 @@ class SamplingC3:
         cmd = self._command(x, t, plans[0])
         cmd.info.update(dict(costs=costs, tags=tags, cands=np.array(cands), curr=curr, best=best,
                              mode_prev=prev_mode, reason=reason, xg=xg, crossed=self.crossed, cfg_cost=cfg,
+                             ref=None if getattr(self, "ref_now", None) is None else self.ref_now.tolist(),
                              solve_ms=np.array([p.get("time", np.nan) for p in plans]) * 1e3))
         return cmd
 
