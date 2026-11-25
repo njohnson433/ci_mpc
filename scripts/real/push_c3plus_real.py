@@ -703,6 +703,16 @@ def main():
                     if pp_["steps"]:
                         st_ = pp_["steps"][0]
                         plan = DC.Push(st_["pin"], np.asarray(st_["target"], float), 0.0, st_["n_left"])
+                        segs_ = st_.get("segments") or []
+                        if len(segs_) > 1:
+                            # same-pin sequence (pin_plan --seq, user 2026-11-25): the earlier legs are goals before the
+                            # step's target, pushed in one go (no new approach); graspable stops only on the last leg,
+                            # any other stop ends the whole sequence
+                            for t_ in segs_[:-1]:
+                                a.goal.append(f"{t_[0]:.4f},{t_[1]:.4f},{np.degrees(t_[2]):.1f}")
+                            zinfo["segments"] = len(segs_)
+                            print(f"push_c3plus_real: same-pin sequence of {len(segs_)} legs: " + " -> ".join(
+                                f"({t_[0]:.3f}, {t_[1]:.3f})" for t_ in segs_), flush=True)
                         if st_.get("kind") == "loosen":
                             # a loosening step (plan_search) never makes its pin graspable: no graspable stop, the
                             # push ends at its target within --loosen-tol (neighbour guard still on)
@@ -1540,6 +1550,8 @@ def main():
                     if pstat == "graspable" and (a.no_stop_graspable or
                                                  (zinfo.get("loosen") and not zinfo.get("blocker_freed"))):
                         pstat = None
+                    if pstat == "graspable" and zinfo.get("segments") and gi < len(goals) - 1:
+                        pstat = None                 # same-pin sequence: graspable counts on the last leg only
                     if pstat == "graspable" and zinfo.get("blocker_freed") and \
                             np.linalg.norm(x[IPO][:2] - pin0_[:2]) < 0.005:
                         pstat = None                 # a blocker must have moved >= 5 mm (no instant stop)
@@ -1566,8 +1578,8 @@ def main():
                                   f"{r['pos_err'] * 1e3:.1f} mm / {np.degrees(r['ang_err']):.1f} deg",
                                   "good" if okg else "bad")
                     gi += 1
-                    if gi >= len(goals):
-                        break
+                    if gi >= len(goals) or (zinfo.get("segments") and pstat is not None):
+                        break                        # a stop (neighbour, away, graspable) ends a same-pin sequence
                     pool.submit(w_reset_goal, *goals[gi]).result()
                     t_goal0, last_solve, next_solve = time.monotonic(), None, time.monotonic()
                     if ffa is not None:

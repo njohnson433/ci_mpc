@@ -82,6 +82,54 @@ def land(Q, i, t, g, step=0.002, stop_buffer=0.002, force=False):
     return t
 
 
+def _legs(steps):
+    """same-pin sequences (step 'segments', --seq): one entry per leg, so every straight-push check runs per leg."""
+    out = []
+    for st in steps:
+        for t in st.get("segments") or [st["target"]]:
+            out.append(dict(st, target=list(t)))
+    return out
+
+
+def pull_same_pin_legs(P, steps, g, tool_r):
+    """--seq: move a later push of a pin to right after that pin's previous push when the whole plan stays legal and ends
+    with no more blocked pins (rest_valid on the reordered plan). Same pushes, same end layout, one approach less: a strict
+    improvement of the search's own cost once continuing a pin is cheaper than a new approach; the beam search misses it
+    because it keeps only a few sequences per step (pinpush_0931 scan 1: #0 50 mm ... 3 pushes ... #0 15 mm)."""
+    steps = [dict(s_) for s_ in steps]
+    final = _left_after(P, steps, g)
+    changed = True
+    while changed:
+        changed = False
+        for k in range(1, len(steps)):
+            i = int(steps[k]["pin"])
+            if int(steps[k - 1]["pin"]) == i:
+                continue
+            j = max((m for m in range(k) if int(steps[m]["pin"]) == i), default=None)
+            if j is None:
+                continue
+            trial = steps[:j + 1] + [steps[k]] + steps[j + 1:k] + steps[k + 1:]
+            if rest_valid(P, trial, g, tool_r, final)[0]:
+                steps, changed = trial, True
+                break
+    return steps
+
+
+def group_same_pin(P, steps, g):
+    """--seq (user 2026-11-25): consecutive steps on the same pin become ONE step with 'segments' (its legs' targets in
+    order, 'target' = the last): the runner pushes them as successive goals without a new approach."""
+    out, Q = [], [np.asarray(p, float) for p in P]
+    for st in steps:
+        if out and int(out[-1]["pin"]) == int(st["pin"]):
+            last = out[-1]
+            last["segments"] = (last.get("segments") or [last["target"]]) + [st["target"]]
+            last["target"], last["n_left"] = st["target"], st["n_left"]
+            last["kind"] = st.get("kind", last.get("kind"))
+        else:
+            out.append(dict(st))
+    return out
+
+
 def _apply(Q, i, t, g):
     """Q with push (i -> t) applied by the outcome model (new list)."""
     Q = [np.asarray(q, float) for q in Q]
@@ -92,7 +140,7 @@ def _apply(Q, i, t, g):
 def _rest_legal(Q, rest, g, tool_r):
     """rest_valid's per-step legality on the simulated list (no final-count check); returns the first failing step or -1."""
     Q = [np.asarray(q, float) for q in Q]
-    for k, st in enumerate(rest):
+    for k, st in enumerate(_legs(rest)):
         i, t = int(st["pin"]), np.asarray(st["target"], float)
         if i >= len(Q):
             return k
@@ -111,6 +159,7 @@ def fragility(P, steps, g, tool_r):
     +-LAND_SIDE across the push line and stopped at LAND_EARLY of the way; the remaining steps are re-checked
     (_rest_legal). 0 = every perturbation leaves the rest legal."""
     Q = [np.asarray(q, float) for q in P]
+    steps = _legs(steps)
     broken, n = 0, 0
     for k, st in enumerate(steps[:-1]):
         i, t = int(st["pin"]), np.asarray(st["target"], float)
@@ -201,7 +250,7 @@ def rest_valid(P, rest, g, tool_r, final_left):
     legal on the simulated list (target no closer than 2 mm to a pin unless it already was, tool access, path clear)
     and the plan still ends with no more blocked pins than it was planned for."""
     Q = [np.asarray(p, float) for p in P]
-    for k, st in enumerate(rest):
+    for k, st in enumerate(_legs(rest)):
         i, t = st["pin"], np.asarray(st["target"], float)
         if i >= len(Q):
             return False, "pin missing"
@@ -234,7 +283,7 @@ def step_kind(P, st, g):
 
 def _left_after(P, steps, g):
     Q = [np.asarray(p, float) for p in P]
-    for st in steps:
+    for st in _legs(steps):
         Q = _apply(Q, int(st["pin"]), st["target"], g)
     return len(Q) - sum(DC.graspable(Q, g))
 
@@ -399,6 +448,10 @@ def plan_sequence(P, ids, g, a, max_steps=12):
         return (ss, fs) if cs < cg else (sg, fg)
     if a.planner == "search":
         kw_s = dict(avoid=AVOID) if (AVOID and "avoid" in DC.plan_search.__code__.co_varnames) else {}
+        if a.search_c_cont >= 0:
+            kw_s["c_cont"] = a.search_c_cont
+        if a.search_c_turn >= 0:
+            kw_s["c_turn"] = a.search_c_turn
         st_, cost, info = DC.plan_search(P, g, reach=((REGION[0], REGION[1]), (REGION[2], REGION[3])), tool_r=a.tool_r,
                                         w_sep=a.search_w_sep, depth=a.search_depth, time_budget=a.search_budget, **kw_s)
         Q, steps = [np.array(p) for p in P], []
@@ -474,7 +527,11 @@ def render(P, ids, steps, g, path, title="", zed_dir=None, table_z=0.0033):
         cv2.putText(img, f"#{ids[i]}", (u - 14, v + 5), 0, 0.6, (255, 255, 255), 2)
         cv2.putText(img, f"{1e3 * clr:.1f}" if np.isfinite(clr) else "free", (u + 14, v - 12), 0, 0.5, col, 2)
     for k, st in enumerate(steps):
-        a_, b_ = px(P[st["pin"]][:2]), px(st["target"][:2])
+        pts_ = [P[st["pin"]][:2]] + [np.asarray(t_)[:2] for t_ in (st.get("segments") or [st["target"]])]
+        for q0_, q1_ in zip(pts_[:-2], pts_[1:-1]):       # earlier legs of a same-pin sequence: plain segments
+            cv2.line(img, px(q0_), px(q1_), (200, 120, 0), 2, cv2.LINE_AA)
+            cv2.circle(img, px(q1_), 4, (200, 120, 0), -1)
+        a_, b_ = px(pts_[-2]), px(pts_[-1])
         cv2.arrowedLine(img, a_, b_, (200, 120, 0), 2, cv2.LINE_AA, tipLength=0.15)
         cv2.circle(img, b_, 13, (200, 120, 0), -1)
         cv2.putText(img, str(k + 1), (b_[0] - 6, b_[1] + 6), 0, 0.55, (255, 255, 255), 2)
@@ -541,6 +598,12 @@ def main():
                     "cost); search = declutter.plan_search alone; greedy = one-move rule (plan_push). (outin removed "
                     "2026-11-20: 85/89 vs 89/89)")
     ap.add_argument("--search-w-sep", type=float, default=0.1)
+    ap.add_argument("--search-c-cont", type=float, default=-1.0, help="plan_search: cost of continuing the previous "
+                    "step's pin in about the same direction (no new approach); < 0 = c_push (old behaviour)")
+    ap.add_argument("--search-c-turn", type=float, default=-1.0, help="plan_search: cost of continuing the previous "
+                    "step's pin in another direction (local repositioning); < 0 = c_push")
+    ap.add_argument("--seq", action="store_true", help="consecutive pushes of one pin = one step with 'segments' "
+                    "(the runner pushes them in one go); replaces the straight same-pin merge")
     ap.add_argument("--search-depth", type=int, default=8)
     ap.add_argument("--search-budget", type=float, default=90.0, help="[s] planning time limit")
     a = ap.parse_args()
@@ -593,7 +656,13 @@ def main():
             why = "plan finished -> check / replan"
     if steps is None:
         steps, fin = plan_sequence(P, ids, g, a)
-        if os.environ.get("DECLUTTER_MERGE", "1") == "1" and len(steps) > 1:
+        if a.seq and len(steps) > 1:
+            n0 = len(steps)
+            steps = group_same_pin(P, pull_same_pin_legs(P, steps, g, a.tool_r), g)
+            if len(steps) < n0:
+                print(f"pin_plan: {n0} pushes -> {len(steps)} steps (same-pin sequences: " + ", ".join(
+                    f"#{s_['id']} x{len(s_['segments'])}" for s_ in steps if s_.get("segments")) + ")", flush=True)
+        elif os.environ.get("DECLUTTER_MERGE", "1") == "1" and len(steps) > 1:
             n0 = len(steps)
             steps = merge_same_pin(P, steps, g, a.tool_r)
             if len(steps) < n0:

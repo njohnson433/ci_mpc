@@ -18,7 +18,8 @@ declutter_loop() {
     # re-planned when that step is no longer valid. plan.png (scan / push dirs) and final_graspable.png show what the
     # planner believes; the last one is written whenever the loop ends.
     GM_ARGS=(); STRICT_DONE=""; ROI_ARGS=(); FAILS=0; i=0; NEED_SCAN=1; NSCAN=0; PJ=""; PLAN=""; LAST_AFTER=""; LEARN_FROM=""; PLAN_DONE=0
-    PLAN_ARGS=(${PLANNER:+--planner "$PLANNER"} $([ "${DECLUTTER_AVOID:-0}" = 1 ] && echo --avoid "$D/avoid.json") --tool-r "$(python3 -c "import yaml; print(yaml.safe_load(open('$(echo " $* " | grep -oE -- " --tool [^ ]+" | awk '{print $2}')'))['radius'])" 2>/dev/null || echo 0.0031)")
+    # PIN_PLAN_ARGS: extra pin_plan.py arguments (2026-11-25, e.g. "--seq --search-c-cont 5 --search-c-turn 12")
+    PLAN_ARGS=(${PLANNER:+--planner "$PLANNER"} ${PIN_PLAN_ARGS:-} $([ "${DECLUTTER_AVOID:-0}" = 1 ] && echo --avoid "$D/avoid.json") --tool-r "$(python3 -c "import yaml; print(yaml.safe_load(open('$(echo " $* " | grep -oE -- " --tool [^ ]+" | awk '{print $2}')'))['radius'])" 2>/dev/null || echo 0.0031)")
     pin_plan() {   # pins.json, out plan.json, title, extra args
       [ "${PIN_PLAN:-1}" = 1 ] || return 0
       python3 -u "$HERE/pin_plan.py" --pins "$1" --out "$2" --img "${2%.json}.png" --title "$3" --zed-dir "$D/zed" \

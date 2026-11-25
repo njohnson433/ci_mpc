@@ -485,6 +485,14 @@ def plan_push(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35))
     return best
 
 
+def _replay(P0, steps):
+    """poses after applying [(pin, target, cost)] steps to P0."""
+    Q = list(P0)
+    for i, t, _ in steps:
+        Q[i] = t
+    return Q
+
+
 @dataclass
 class SearchState:
     poses: list
@@ -502,7 +510,8 @@ def _state_terms(clr, g):
 def plan_search(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35)), movable=None, tool_r=0.004,
                 radii=(0.015, 0.03, 0.05, 0.07), n_dir=16, yaw_opts=(0.0, math.radians(30), -math.radians(30)),
                 c_push=40.0, w_len=1e3, w_yaw=10.0, w_left=W_LEFT, w_sep=1.0, r_cap=0.03, w_def=2.0,
-                depth=6, beam=6, keep=40, loose_clear=0.002, time_budget=60.0, why=None, w_in=W_IN, avoid=()):
+                depth=6, beam=6, keep=40, loose_clear=0.002, time_budget=60.0, why=None, w_in=W_IN, avoid=(),
+                c_cont=None, c_turn=None, cont_cos=0.7):
     """Multi-push declutter plan (user, 2026-11-19: "make it graspable with the most optimal solution according to our
     cost - perhaps 2 moves are better"). Beam search over push SEQUENCES; an intermediate push only has to be legal
     (target >= loose_clear from every pin or no closer than it already was, tool access, path clear), it does not have
@@ -512,7 +521,11 @@ def plan_search(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35
              + w_left * pins not graspable at the end
     The beam is ranked by cost + w_def * clearance deficit [mm] (sum over pins of how far each is short of the margin):
     the deficit is the gradient that makes loosening pushes look like progress. Returns (steps [Push], cost, info)
-    for the best sequence found (possibly empty), or ([], None, info) if nothing improves on doing nothing."""
+    for the best sequence found (possibly empty), or ([], None, info) if nothing improves on doing nothing.
+    Same-pin sequences (user 2026-11-25, pinpush_0931: two pushes of #0 with three other pins in between): c_push is the
+    cost of a NEW approach (look pose, start, descent: ~16 s on the robot). A push of the pin the previous step pushed
+    costs c_cont instead when its direction is within acos(cont_cos) of the previous one (the tip is already behind the
+    pin), else c_turn (a local repositioning around the pin, no new approach). None = c_push (old behaviour)."""
     t_start = time.time()
     why = {} if why is None else why
     P0 = [np.asarray(p, float) for p in poses]
@@ -590,7 +603,20 @@ def plan_search(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35
                     if O_:
                         d_ = poly_dist_matrix(A_, _pin_quads(O_)).reshape(2, len(O_), 2).min(axis=(0, 2))
                         sep = float(np.minimum(d_, r_cap).sum())
-                c = c_push + w_len * r + w_yaw * abs(dy) - w_sep * 1e3 * sep + inner_cost(st.poses, i, w_in, target=t)
+                c0 = c_push
+                if st.steps and st.steps[-1][0] == i and (c_cont is not None or c_turn is not None):
+                    pi_, pt_ = st.poses[i], None
+                    for k_ in range(len(st.steps) - 1, -1, -1):          # start of the previous leg of this pin
+                        if st.steps[k_][0] != i:
+                            break
+                        pt_ = k_
+                    prev_from = (P0 if pt_ == 0 else _replay(P0, st.steps[:pt_]))[i] if pt_ is not None else pi_
+                    d1 = np.asarray(pi_[:2]) - np.asarray(prev_from[:2])
+                    d2 = t[:2] - np.asarray(pi_[:2])
+                    cs_ = float(d1 @ d2 / (np.linalg.norm(d1) * np.linalg.norm(d2) + 1e-12))
+                    c0 = (c_cont if c_cont is not None else c_push) if cs_ >= cont_cos else \
+                        (c_turn if c_turn is not None else c_push)
+                c = c0 + w_len * r + w_yaw * abs(dy) - w_sep * 1e3 * sep + inner_cost(st.poses, i, w_in, target=t)
                 ch = SearchState(new, clr_n, st.steps + [(i, t, c)], st.g_cost + c)
                 children.append(ch)
                 fc = final_cost(ch)
