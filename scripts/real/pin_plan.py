@@ -147,8 +147,7 @@ def _rest_legal(Q, rest, g, tool_r):
         gap0 = DC.min_pin_dist(i, Q)
         if DC.min_pin_dist(i, Q[:i] + [t] + Q[i + 1:]) < min(0.002, gap0 - 0.0005):
             return k
-        if not (DC.access_ok(Q[i], t, Q, i, tool_r=tool_r) and DC.path_clear(i, Q[i], t, Q)
-                and DC.close_start_ok(i, Q[i], t, Q)):
+        if not DC.leg_ok(i, Q[i], t, Q, tool_r=tool_r):
             return k
         Q = _apply(Q, i, t, g)
     return -1
@@ -258,12 +257,16 @@ def rest_valid(P, rest, g, tool_r, final_left):
         new = Q[:i] + [t] + Q[i + 1:]
         if DC.min_pin_dist(i, new) < min(0.002, gap0 - 0.0005):
             return False, f"step {k + 1} (pin #{st['id']}): target overlaps"
-        if not DC.access_ok(Q[i], t, Q, i, tool_r=tool_r):
-            return False, f"step {k + 1} (pin #{st['id']}): no tool access"
-        if not DC.path_clear(i, Q[i], t, Q):
-            return False, f"step {k + 1} (pin #{st['id']}): path blocked"
-        if not DC.close_start_ok(i, Q[i], t, Q):
-            return False, f"step {k + 1} (pin #{st['id']}): close start"
+        if DC.is_pivot(Q[i], t):
+            if not DC.leg_ok(i, Q[i], t, Q, tool_r=tool_r):
+                return False, f"step {k + 1} (pin #{st['id']}): pivot not free"
+        else:
+            if not DC.access_ok(Q[i], t, Q, i, tool_r=tool_r):
+                return False, f"step {k + 1} (pin #{st['id']}): no tool access"
+            if not DC.path_clear(i, Q[i], t, Q):
+                return False, f"step {k + 1} (pin #{st['id']}): path blocked"
+            if not DC.close_start_ok(i, Q[i], t, Q):
+                return False, f"step {k + 1} (pin #{st['id']}): close start"
         Q = _apply(Q, i, t, g) if REALISTIC else new
     left = len(Q) - sum(DC.graspable(Q, g))
     if left > final_left:
@@ -448,6 +451,10 @@ def plan_sequence(P, ids, g, a, max_steps=12):
         return (ss, fs) if cs < cg else (sg, fg)
     if a.planner == "search":
         kw_s = dict(avoid=AVOID) if (AVOID and "avoid" in DC.plan_search.__code__.co_varnames) else {}
+        if a.search_rot:
+            kw_s["rot_opts"] = tuple(sg_ * math.radians(float(v_)) for v_ in a.search_rot.split(",") for sg_ in (1, -1))
+        if a.search_yaw:
+            kw_s["yaw_opts"] = tuple(sorted({sg_ * math.radians(float(v_)) for v_ in a.search_yaw.split(",") for sg_ in (1, -1)}))
         if a.search_c_cont >= 0:
             kw_s["c_cont"] = a.search_c_cont
         if a.search_c_turn >= 0:
@@ -602,6 +609,10 @@ def main():
                     "step's pin in about the same direction (no new approach); < 0 = c_push (old behaviour)")
     ap.add_argument("--search-c-turn", type=float, default=-1.0, help="plan_search: cost of continuing the previous "
                     "step's pin in another direction (local repositioning); < 0 = c_push")
+    ap.add_argument("--search-rot", default="", help="plan_search pivots about the head, degrees, e.g. '30,60,90' "
+                    "(both signs); '' = none (old behaviour)")
+    ap.add_argument("--search-yaw", default="", help="plan_search yaw changes WITH a translation, degrees, e.g. '0' "
+                    "(the robot pushes position-only, so planned yaw changes are not executed); '' = 0,+-30 (old)")
     ap.add_argument("--seq", action="store_true", help="consecutive pushes of one pin = one step with 'segments' "
                     "(the runner pushes them in one go); replaces the straight same-pin merge")
     ap.add_argument("--search-depth", type=int, default=8)

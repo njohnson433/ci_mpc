@@ -154,3 +154,18 @@ D. Proof steps: (1) model A error on robot / Isaac logs; (2) offline: B vs pin_p
   | 0908 | 4, one 5.6 | 5, all >= 9.1 | 4, all >= 8.1 |
   The search plans are safe on all three without any risk term; the 0946 #4 problem disappears. Page:
   https://claude.ai/artifact/9eFjqXYn2m6FBN78My2or1
+
+### Same-pin sequences and pivots (2026-11-25, ef02ceb + this commit)
+- plan_search: c_push = new approach (~16 s on the robot); continuing the previous pin costs c_cont (same direction) or
+  c_turn (local repositioning); pin_plan --seq moves a later push of a pin behind its earlier one when the whole plan
+  stays legal (strict improvement the beam misses) and groups them into one step with 'segments'; the runner pushes
+  segments as successive goals (graspable stop on the last leg only, any other stop ends the sequence).
+  0931: #0 50 + 15 mm in one approach (5 approaches instead of 6); 0946: #3 50 + 15 mm.
+- Pivots about the head (--search-rot 30,60,90): the shank hangs, so a sideways push at the shank end swings the pin
+  about its head; tip travel ARM x |angle| (ARM 29 mm), own access strip + swept check. On the 3 scans 6-23 of 42
+  pivots are legal, 1-4 make their pin graspable, but none improves a plan (same plans as without pivots).
+- Yaw execution (user: near the goal C3+ must track yaw): the robot runs used --declutter-cost position, i.e. C3+
+  ignores yaw - the planner's +-30 deg target yaws were never executed. --declutter-cost phased exists (position cost,
+  then the pose cost within 0.2 x 39 mm = 7.8 mm of the goal; a pivot starts inside that radius). Catch: the runner's
+  PLANNER_DEFAULTS set cp.ang_tol=0.05 BEFORE the preset's setdefault, so phased runs with a 3 deg yaw tolerance; pass
+  --set cp.ang_tol=0.35 explicitly. Not run in Isaac or on the robot yet.

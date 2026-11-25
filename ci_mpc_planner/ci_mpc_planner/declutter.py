@@ -281,6 +281,62 @@ class Push:
     n_left: int
 
 
+# ---- pivot about the head (user 2026-11-25: rotating a pin should be an option when it is cheaper). The shank hangs 1 mm
+# above the table and the head carries the pin, so a sideways push on the shank end swings the pin about the head; the
+# tip travels ARM x |angle| (head centre -> shank end, 29 mm).
+ARM = HEAD_C - (SHANK_C - SHANK_H[0])
+
+
+def pivot_pose(p, dyaw):
+    """pose of pin p rotated by dyaw about its head centre."""
+    x, y, yaw = p
+    c, s = math.cos(yaw), math.sin(yaw)
+    hc = np.array([x + c * HEAD_C, y + s * HEAD_C])
+    cr, sr = math.cos(dyaw), math.sin(dyaw)
+    o = np.array([x, y]) - hc
+    o = hc + np.array([cr * o[0] - sr * o[1], sr * o[0] + cr * o[1]])
+    return np.array([o[0], o[1], yaw + dyaw])
+
+
+def is_pivot(p, t, tol=0.003):
+    """t is (close to) a pivot of p about its head: the head centre stays and the yaw changes > ~6 deg."""
+    dyaw = math.atan2(math.sin(t[2] - p[2]), math.cos(t[2] - p[2]))
+    return abs(dyaw) > 0.1 and np.linalg.norm(pivot_pose(p, dyaw)[:2] - np.asarray(t[:2])) < tol
+
+
+def access_rot_ok(p, dyaw, poses, i, access=0.025, tool_r=0.004, side=0.002):
+    """The pusher must reach the shank end from the side opposite the swing: a strip (length `access`, half width
+    tool_r + side) beside the shank end, along the swing direction, free of other pins (same rule as access_ok)."""
+    x, y, yaw = p
+    c, s = math.cos(yaw), math.sin(yaw)
+    e = np.array([x, y]) + (SHANK_C - SHANK_H[0] + tool_r) * np.array([c, s])   # tip centre near the shank end
+    v = math.copysign(1.0, dyaw) * np.array([-s, c]) * (1 if ARM > 0 else -1)
+    # the shank end moves along -axis x dyaw: its velocity is dyaw x r with r = shank end - head centre (along -axis)
+    v = -v
+    ctr = e - v * (SHANK_H[1] + tool_r + access / 2)
+    strip = rect(ctr[0], ctr[1], access / 2, tool_r + side, math.atan2(v[1], v[0]))
+    O = _pin_quads([pp for j, pp in enumerate(poses) if j != i and np.linalg.norm(np.asarray(pp[:2]) - ctr) < NEAR])
+    return len(O) == 0 or bool((poly_dist_matrix(strip[None], O) > 0).all())
+
+
+def rot_path_clear(i, p, dyaw, poses, clear=0.002, step=math.radians(5)):
+    """the swept footprint of the pivot keeps min(clear, start gap) - 0.5 mm from every other pin (as path_clear)."""
+    need = min(clear, min_pin_dist(i, poses)) - 0.0005
+    n = max(2, int(abs(dyaw) / step) + 1)
+    for a in np.linspace(0, 1, n)[1:]:
+        if min_pin_dist(i, poses[:i] + [pivot_pose(p, a * dyaw)] + poses[i + 1:]) < need:
+            return False
+    return True
+
+
+def leg_ok(i, p, t, poses, tool_r=0.004):
+    """tool access + clear sweep for one leg: a pivot (is_pivot) or a straight push."""
+    if is_pivot(p, t):
+        dyaw = math.atan2(math.sin(t[2] - p[2]), math.cos(t[2] - p[2]))
+        return access_rot_ok(p, dyaw, poses, i, tool_r=tool_r) and rot_path_clear(i, p, dyaw, poses)
+    return access_ok(p, t, poses, i, tool_r=tool_r) and path_clear(i, p, t, poses) and close_start_ok(i, p, t, poses)
+
+
 def access_ok(p, target, poses, i, access=0.025, tool_r=0.004, head_only=True, side=0.002):
     # tool_r: pusher tip radius from the tool calibration (tool_tip.yaml "radius"), not a fixed screwdriver value
     """The pusher must reach the side of pin i opposite the push direction: a strip of length `access` and width
@@ -511,7 +567,7 @@ def plan_search(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35
                 radii=(0.015, 0.03, 0.05, 0.07), n_dir=16, yaw_opts=(0.0, math.radians(30), -math.radians(30)),
                 c_push=40.0, w_len=1e3, w_yaw=10.0, w_left=W_LEFT, w_sep=1.0, r_cap=0.03, w_def=2.0,
                 depth=6, beam=6, keep=40, loose_clear=0.002, time_budget=60.0, why=None, w_in=W_IN, avoid=(),
-                c_cont=None, c_turn=None, cont_cos=0.7):
+                c_cont=None, c_turn=None, cont_cos=0.7, rot_opts=()):
     """Multi-push declutter plan (user, 2026-11-19: "make it graspable with the most optimal solution according to our
     cost - perhaps 2 moves are better"). Beam search over push SEQUENCES; an intermediate push only has to be legal
     (target >= loose_clear from every pin or no closer than it already was, tool access, path clear), it does not have
@@ -577,18 +633,35 @@ def plan_search(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35
                                 why["overlap"] = why.get("overlap", 0) + 1
                                 continue
                             quick.append((-grasp_clearance(i, new, g)[0] + 1e-3 * r, i, t, r, dy))
+                for dy in rot_opts:                      # pivots about the head (tip travel ARM x |dy|)
+                    t = pivot_pose(P[i], dy)
+                    if not (reach[0][0] <= t[0] <= reach[0][1] and reach[1][0] <= t[1] <= reach[1][1]):
+                        continue
+                    new = P[:i] + [t] + P[i + 1:]
+                    if min_pin_dist(i, new) < min(loose_clear, gap0 - 0.0005):
+                        why["overlap"] = why.get("overlap", 0) + 1
+                        continue
+                    quick.append((-grasp_clearance(i, new, g)[0] + 1e-3 * ARM * abs(dy), i, t, None, dy))
             quick.sort(key=lambda q: q[0])
             # stage 2: the best `keep` (plus every candidate that frees its pin) get the full checks + all clearances
             for q_, i, t, r, dy in [q for k, q in enumerate(quick) if k < keep or -q[0] >= g.margin][:3 * keep]:
-                if not access_ok(P[i], t, P, i, tool_r=tool_r):
-                    why["no tool access"] = why.get("no tool access", 0) + 1
-                    continue
-                if not path_clear(i, P[i], t, P):
-                    why["path blocked"] = why.get("path blocked", 0) + 1
-                    continue
-                if not close_start_ok(i, P[i], t, P):
-                    why["close start"] = why.get("close start", 0) + 1
-                    continue
+                if r is None:                            # pivot
+                    if not access_rot_ok(P[i], dy, P, i, tool_r=tool_r):
+                        why["no tool access (pivot)"] = why.get("no tool access (pivot)", 0) + 1
+                        continue
+                    if not rot_path_clear(i, P[i], dy, P):
+                        why["pivot blocked"] = why.get("pivot blocked", 0) + 1
+                        continue
+                else:
+                    if not access_ok(P[i], t, P, i, tool_r=tool_r):
+                        why["no tool access"] = why.get("no tool access", 0) + 1
+                        continue
+                    if not path_clear(i, P[i], t, P):
+                        why["path blocked"] = why.get("path blocked", 0) + 1
+                        continue
+                    if not close_start_ok(i, P[i], t, P):
+                        why["close start"] = why.get("close start", 0) + 1
+                        continue
                 if any(j == i and np.linalg.norm(t[:2] - np.asarray(txy)) < 0.015 for j, txy in avoid):
                     why["failed before"] = why.get("failed before", 0) + 1     # same semantics as plan_push's avoid
                     continue
@@ -614,9 +687,12 @@ def plan_search(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35
                     d1 = np.asarray(pi_[:2]) - np.asarray(prev_from[:2])
                     d2 = t[:2] - np.asarray(pi_[:2])
                     cs_ = float(d1 @ d2 / (np.linalg.norm(d1) * np.linalg.norm(d2) + 1e-12))
+                    if r is None or is_pivot(prev_from, pi_):
+                        cs_ = -1.0                       # pivot <-> push: the tip changes side (local repositioning)
                     c0 = (c_cont if c_cont is not None else c_push) if cs_ >= cont_cos else \
                         (c_turn if c_turn is not None else c_push)
-                c = c0 + w_len * r + w_yaw * abs(dy) - w_sep * 1e3 * sep + inner_cost(st.poses, i, w_in, target=t)
+                travel = (w_len * ARM * abs(dy)) if r is None else (w_len * r + w_yaw * abs(dy))
+                c = c0 + travel - w_sep * 1e3 * sep + inner_cost(st.poses, i, w_in, target=t)
                 ch = SearchState(new, clr_n, st.steps + [(i, t, c)], st.g_cost + c)
                 children.append(ch)
                 fc = final_cost(ch)
