@@ -161,6 +161,11 @@ Read this before starting work (and before re-investigating something "new").
   cf. tonight's 3.5 mm push_env footprint bug). Phase 2 redirected: fix the MEASUREMENT (centre convention, occlusion in
   the pose fit) before filtering; the filter's value = removing the two-camera flip-flop without losing accuracy
   (no-constraint / soft variants 1.39-1.44 mm vs raw 1.38).
+  Convention check: live tracker (scripts/real/pin_tracker.py -> pin_detect_zed HEAD centre +6 mm / half 10, SHANK -13.5 /
+  9.5 = -23..-4 mm) and the scan (pin_fit: head +6, shank -23..-4) use the SAME pin frame -> not a convention bug. The
+  -0.9 mm along-axis shift is fit behaviour (suspect: tool occluding the head at push end pulls the colour fit); needs the
+  images, not the tracks. Prior result kept in mind (11-20, track_error_vs_scan.py): touching pins -> both cameras fit the
+  same wrong blob and agree; contact is the best available "perception bad" signal.
 
 ### 2026-11-25 ~18:45 impedance again; pp.qd_k_ee=2500 not enough; --push-integral option added
 - Wrist video at 1819 push-3 stall (3.0 / 5.0 s, both cameras): tip visibly touching the pin head (no gap >~1 mm) ->
