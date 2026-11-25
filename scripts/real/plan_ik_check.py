@@ -83,24 +83,31 @@ def check(plan, margin=0.25, clear=0.15, arm=None, cams=None, table_z=None, q0=Q
     qs, miss = joint_targets(arm, plan["poses"], q0)
     T_ee_tip = bc.inv(arm_T_flange_ee(arm)) @ bc.Tmat(np.eye(3), [0, 0, 0.128])
     worst_m, worst_h, bad = 9.0, 9.0, []
+    # per-joint margin needed: `margin`, except for a joint that already STARTS inside it (q0) - that joint may not get
+    # any closer to its limit than it starts (moves away from a near-limit pose stay allowed). 2026-11-25 pinpush_1842:
+    # pushing ended with joint 4 0.21 rad from its limit and the 0.25 rule refused every move, incl. home.
+    m0 = np.minimum(np.asarray(q0) - LO, HI - np.asarray(q0))
+    need = np.minimum(margin, np.maximum(m0, 0.0) - 1e-6)
     q_prev = q0
     for i, q in enumerate(qs):
         for a in np.linspace(0, 1, 41):  # joint-linear path (move_to_start)
             qq = q_prev + a * (q - q_prev)
-            m = np.minimum(qq - LO, HI - qq).min()
+            mj = np.minimum(qq - LO, HI - qq)
+            m = float(mj.min())
+            joint_bad = bool((mj < need).any())
             p, R = arm.fk(qq)
             T_be = bc.Tmat(R, p)
             tip = (T_be @ T_ee_tip)[2, 3]  # Franka Hand fingertips (if mounted): flange + 8 mm ring + 120 mm
             h = min([p[2], tip] + [(T_be @ T)[2, 3] for T in cams.values()]) - table_z
             worst_m, worst_h = min(worst_m, m), min(worst_h, h)
-            if m < margin or h < clear:
+            if joint_bad or h < clear:
                 bad.append((i, float(m), float(h)))
                 break
         q_prev = q
     ok = not bad and miss[0] < 0.002 and miss[1] < 0.01
     if verbose:
         print(f"plan check ({len(qs)} set-points, joint-linear moves): min joint-limit margin {worst_m:.2f} rad "
-              f"(need >= {margin}), lowest TCP / camera {worst_h * 100:.0f} cm above the table (need >= "
+              f"(need >= {margin}{'; joints starting inside it: no closer than at the start' if (m0 < margin).any() else ''}), lowest TCP / camera {worst_h * 100:.0f} cm above the table (need >= "
               f"{clear * 100:.0f}), IK miss {miss[0] * 1000:.2f} mm / {miss[1] * 1000:.1f} mrad -> "
               f"{'OK' if ok else 'FAIL'}  (TCP / fingertips / cameras)")
         for i, m, h in bad:

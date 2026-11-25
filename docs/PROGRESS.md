@@ -23,6 +23,12 @@ Read this before starting work (and before re-investigating something "new").
   |sp-tip| in C3 median 1.48 mm (1546 2.48); pin peak speeds 60-202 mm/s = same range as earlier runs (tracker jumps),
   no sign of integral overshoot. Push 1 moved 67 mm in 1.1 s then stopped (check replay: launch vs track swap). Layout may
   be easier (4 pushes vs 8). Next: repeat on a fresh comparable layout before making --push-integral the default.
+- 1842 did NOT end cleanly (my earlier "finished on its own" was wrong): the confirmation scan aborted, "plan check failed
+  for ['home']" then ['lift','home']: pushing left joint 4 0.21 rad from its limit and plan_ik_check demanded >= 0.25 rad
+  along every move incl. the start -> no move allowed, not even home. 8/8 graspable = tracker only, unconfirmed.
+  FIX (plan_ik_check.check, user-approved): a joint that STARTS inside the margin may not get closer than its start
+  margin; every other joint / clearance unchanged. Tested offline: home from the 1842 end pose OK, folding j4 0.12 rad
+  deeper FAIL, home->home OK.
 
 ### 2026-11-25 ~18:30 jointpos LINK FIXED (pinpush_1819: 456 s, no reflex); stalls are planner/perception, not tracking
 - Timing log (franka_hardware FRANKA_TIMING_LOG, scripts/real/franka_timing_analyze.py) located the losses: robot packets
