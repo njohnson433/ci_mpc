@@ -142,7 +142,7 @@ button,select{font:inherit}
 <span class="k" style="background:#2a2"></span>graspable <span class="k" style="background:#d33"></span>not
 <span class="k" style="background:#c80"></span>planned push <span class="k" style="background:#36c"></span>tracked pin
 <span class="k" style="background:#0a0"></span>goal <span class="k" style="background:#1b1"></span>pusher
-<span class="k" style="background:#f80"></span>set-point <span class="k" style="background:#a4e"></span>C3 object plan
+<span class="k" style="background:#f80"></span>set-point <span class="k" style="background:#a4e"></span>C3 pin horizon (line = knot centres, outline = last knot) <span class="k" style="background:#0a0"></span>goal + straight line from the push start
 <span class="k" style="background:#e3c"></span>C3 pusher plan</div></div>
 <div id="side"><div id="vids" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px"></div>
 <div id="zoomw" style="display:none;position:relative;overflow:hidden;width:560px;height:300px;border:1px solid #ccc;background:#000">
@@ -150,7 +150,7 @@ button,select{font:inherit}
 <span style="position:absolute;left:6px;top:4px;color:#fff;font-size:12px">ZED, zoomed on the pins</span></div><div id="hud"></div><div id="ev"></div></div></div>
 <div id="bar"><button id="play">Play</button><select id="spd"><option>0.5</option><option selected>1</option><option>2</option>
 <option>4</option><option>8</option></select><input id="tl" type="range" min="0" max="1000" value="0" step="1">
-<span id="tt"></span><label><input type="checkbox" id="cands"> candidates</label></div>
+<span id="tt"></span><label><input type="checkbox" id="cands"> candidates</label> <label><input type="checkbox" id="hz" checked> pin horizon</label></div>
 <script>
 const R=__DATA__;
 const cv=document.getElementById('cv'),cx=cv.getContext('2d');
@@ -198,10 +198,12 @@ function draw(){
  if(pl)hud+=`plan: ${pl.where} - ${pl.graspable.filter(x=>x).length}/${pl.pins.length} graspable, next ${pl.steps.length?'#'+pl.steps[0].id:'none'}\n`;
  if(pu){const k=lastBefore(pu.states,t);
   if(k>=0){const s=pu.states[k];const tr=pu.states.slice(Math.max(0,k-400),k+1);
-   if(s.goal)pin(s.goal,'#0a0',null,2);
+   if(s.goal){pin(s.goal,'#0a0',null,2);line([pu.states[0].box,s.goal],'#0a0',1.5,[3,3])}   // straight line pin start -> goal
    line(tr.map(q=>q.box),'#36c',1.5);line(tr.map(q=>q.ee),'#1b1',1.5);
    const j=lastBefore(pu.plans,t);if(j>=0){const c=pu.plans[j];
-    if(c.obj)c.obj.forEach((o,i)=>{if(i%3==0||i==c.obj.length-1)pin(o,'rgba(160,70,230,.7)',null,1)});
+    if(c.obj&&document.getElementById('hz').checked){   // C3 pin horizon: centre line over all knots + outline at the last knot
+     line(c.obj,'#a4e',2.5);c.obj.forEach((o,i)=>{dot(o,2,'#a4e',true);if(i%3==0)pin(o,'rgba(160,70,230,.45)',null,1)});
+     pin(c.obj[c.obj.length-1],'#a4e','rgba(160,70,230,.15)',2)}
     if(c.path)line(c.path,'#f80',2);if(c.ee)c.ee.forEach(e=>dot(e,2,'#e3c',true));
     if(document.getElementById('cands').checked&&c.cands)c.cands.forEach(q=>{dot(q,4,q[2]=='curr'?'#36c':'#999',false);text(Math.round(q[3]),q,'#888',5,-4)});
     hud+=`C3: ${c.mode} ${c.reason||''}\n`}
@@ -242,7 +244,7 @@ function toggle(){playing=!playing;document.getElementById('play').textContent=p
 document.getElementById('play').onclick=toggle;
 document.getElementById('spd').onchange=e=>{spd=+e.target.value;syncAll(false)};
 document.getElementById('tl').oninput=e=>seek(R.t0+(+e.target.value)/1000*(R.t1-R.t0));
-document.getElementById('cands').onchange=draw;
+document.getElementById('cands').onchange=draw;document.getElementById('hz').onchange=draw;
 document.addEventListener('keydown',e=>{if(e.code==='Space'){e.preventDefault();toggle()}if(e.code==='ArrowRight')seek(t+1);if(e.code==='ArrowLeft')seek(t-1)});
 const hm=location.hash.match(/t=([\d.]+)/);if(hm)t=R.t0+(+hm[1]);
 draw();
