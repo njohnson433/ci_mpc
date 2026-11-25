@@ -1,3 +1,23 @@
+diff --git a/franka_hardware/include/franka_hardware/franka_hardware_interface.hpp b/franka_hardware/include/franka_hardware/franka_hardware_interface.hpp
+index 56084ca..72be51f 100644
+--- a/franka_hardware/include/franka_hardware/franka_hardware_interface.hpp
++++ b/franka_hardware/include/franka_hardware/franka_hardware_interface.hpp
+@@ -35,6 +35,7 @@
+ #include "franka_hardware/franka_executor.hpp"
+ #include "franka_hardware/franka_param_service_server.hpp"
+ #include "franka_hardware/robot.hpp"
++#include "franka_hardware/timing_log.hpp"
+ 
+ using CallbackReturn = rclcpp_lifecycle::node_interfaces::LifecycleNodeInterface::CallbackReturn;
+ 
+@@ -167,6 +168,7 @@ class FrankaHardwareInterface : public hardware_interface::SystemInterface {
+   franka::RobotState* hw_franka_robot_state_addr_ = &hw_franka_robot_state_;
+   Model* hw_franka_model_ptr_ = nullptr;
+   franka::Duration robot_time_;
++  TimingLog timing_log_;  // ci_mpc: FRANKA_TIMING_LOG=<file> -> per-cycle loop timing
+ 
+   bool effort_interface_claimed_ = false;
+   bool velocity_joint_interface_claimed_ = false;
 diff --git a/franka_hardware/include/franka_hardware/robot.hpp b/franka_hardware/include/franka_hardware/robot.hpp
 index 07559bc..fc6537b 100644
 --- a/franka_hardware/include/franka_hardware/robot.hpp
@@ -12,3 +32,129 @@ index 07559bc..fc6537b 100644
    bool joint_position_command_rate_limit_active_{false};
    bool joint_position_command_low_pass_filter_active_{false};
  
+diff --git a/franka_hardware/include/franka_hardware/timing_log.hpp b/franka_hardware/include/franka_hardware/timing_log.hpp
+new file mode 100644
+index 0000000..4536036
+--- /dev/null
++++ b/franka_hardware/include/franka_hardware/timing_log.hpp
+@@ -0,0 +1,77 @@
++// ci_mpc 2026-11-25: per-cycle timing of the 1 kHz loop, to locate lost robot cycles (PC wake-up / compute / network).
++// Enabled by the environment variable FRANKA_TIMING_LOG=<file>. Preallocated ring buffer, no I/O in the loop; dumped
++// as raw float64 rows on deactivate / destruction. Columns (kCols): t_read0, t_read1, t_write0, t_write1 [s, CLOCK_MONOTONIC],
++// robot_time [s], success_rate, wrote (1 = a command was sent this cycle).
++#pragma once
++
++#include <time.h>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <string>
++#include <vector>
++
++namespace franka_hardware {
++
++class TimingLog {
++ public:
++  static constexpr int kCols = 7;
++  static constexpr size_t kRows = 600000;  // 10 min at 1 kHz, 34 MB
++
++  TimingLog() {
++    const char* p = std::getenv("FRANKA_TIMING_LOG");
++    if (p != nullptr && p[0] != '\0') {
++      path_ = p;
++      buf_.assign(kRows * kCols, 0.0);  // touched now -> no page faults in the loop
++    }
++  }
++  ~TimingLog() { dump(); }
++
++  bool enabled() const { return !path_.empty(); }
++  static double now() {
++    timespec ts{};
++    clock_gettime(CLOCK_MONOTONIC, &ts);
++    return static_cast<double>(ts.tv_sec) + 1e-9 * static_cast<double>(ts.tv_nsec);
++  }
++  void readStart() {
++    if (enabled()) cur_[0] = now();
++  }
++  void readEnd(double robot_time, double success_rate) {
++    if (!enabled()) return;
++    cur_[1] = now();
++    cur_[4] = robot_time;
++    cur_[5] = success_rate;
++    cur_[2] = cur_[3] = cur_[6] = 0.0;
++  }
++  void writeStart() {
++    if (enabled()) cur_[2] = now();
++  }
++  void writeEnd(bool wrote) {
++    if (!enabled()) return;
++    cur_[3] = now();
++    cur_[6] = wrote ? 1.0 : 0.0;
++    std::memcpy(&buf_[(n_ % kRows) * kCols], cur_, sizeof(cur_));
++    ++n_;
++  }
++  void dump() {
++    if (!enabled() || n_ == 0 || n_ == dumped_) return;
++    FILE* f = std::fopen(path_.c_str(), "wb");
++    if (f == nullptr) return;
++    const size_t rows = n_ < kRows ? n_ : kRows;
++    const size_t start = n_ < kRows ? 0 : n_ % kRows;  // oldest row first
++    for (size_t k = 0; k < rows; ++k) {
++      std::fwrite(&buf_[((start + k) % kRows) * kCols], sizeof(double), kCols, f);
++    }
++    std::fclose(f);
++    dumped_ = n_;
++  }
++
++ private:
++  std::string path_;
++  std::vector<double> buf_;
++  double cur_[kCols]{};
++  size_t n_{0};
++  size_t dumped_{0};
++};
++
++}  // namespace franka_hardware
+diff --git a/franka_hardware/src/franka_hardware_interface.cpp b/franka_hardware/src/franka_hardware_interface.cpp
+index 147b0c8..e597d27 100644
+--- a/franka_hardware/src/franka_hardware_interface.cpp
++++ b/franka_hardware/src/franka_hardware_interface.cpp
+@@ -194,6 +194,7 @@ CallbackReturn FrankaHardwareInterface::on_deactivate(
+     const rclcpp_lifecycle::State& /*previous_state*/) {
+   RCLCPP_INFO(getLogger(), "trying to Stop...");
+   robot_->stopRobot();
++  timing_log_.dump();
+ 
+   active_mode_ = ControlInterface::None;
+   needs_initial_command_ = true;
+@@ -237,7 +238,9 @@ hardware_interface::return_type FrankaHardwareInterface::read(const rclcpp::Time
+   franka::RobotState robot_state;
+   try {
+     // Write new state into the RealtimeBuffer for thread-safe access by consumers
++    timing_log_.readStart();
+     robot_state = robot_->readOnce();
++    timing_log_.readEnd(robot_state.time.toSec(), robot_state.control_command_success_rate);
+   } catch (const franka::ControlException& e) {
+     RCLCPP_ERROR(getLogger(), "%s", e.what());
+     robot_->stopRobot();
+@@ -273,9 +276,12 @@ hardware_interface::return_type FrankaHardwareInterface::write(const rclcpp::Tim
+   }
+ 
+   if (needs_initial_command_) {
++    timing_log_.writeStart();
++    timing_log_.writeEnd(false);
+     return hardware_interface::return_type::OK;
+   }
+ 
++  timing_log_.writeStart();
+   try {
+     switch (active_mode_) {
+       case ControlInterface::Effort:
+@@ -309,6 +315,7 @@ hardware_interface::return_type FrankaHardwareInterface::write(const rclcpp::Tim
+     // all hardware and controllers.
+     RCLCPP_WARN(getLogger(), "Write skipped during mode switch: %s", e.what());
+   }
++  timing_log_.writeEnd(active_mode_ != ControlInterface::None);
+ 
+   return hardware_interface::return_type::OK;
+ }
