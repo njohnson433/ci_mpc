@@ -192,6 +192,11 @@ class ControllerParams:
     # position itself (where the tip goes) is unchanged. < 0 = off (default).
     repos_eval_contact: float = -1.0
     repos_eval_contact_max: float = 0.03
+    # ... and the CURRENT tip scored the same way for the switching comparison (ci-mpc-45, 2026-11-25, rc_held): with
+    # only the candidates shifted, 'cheaper sample' fires ~3x per push (0.1 without the shift) because a candidate in
+    # contact is compared with the current tip out of contact. True: one extra solve with the current tip shifted onto
+    # the face (same rule), used ONLY as curr in the switching rules; the executed plan stays the unshifted one.
+    repos_eval_contact_curr: bool = False
                                          # time in the x0 prediction clamp (their loop ran at ~14 Hz)
     ws_lo: tuple = (0.23, -0.507)
     ws_hi: tuple = (0.80, 0.507)
@@ -734,8 +739,17 @@ class SamplingC3:
                     shift = (gap + cp.repos_eval_contact) * np.array([nrm[0], nrm[1], 0.0])
                     xs[IPE] = pe + shift
             xss.append(xs)
+        x_curr_c = None
+        if cp.repos_eval_contact >= 0 and cp.repos_eval_contact_curr:
+            phi, _, nrm = self.geom.nearest_to_sphere(x[IPE], R_o, x[IPO])
+            gap = phi - self.pp.ee_radius
+            if 0 < gap <= cp.repos_eval_contact_max:
+                x_curr_c = x.copy()
+                x_curr_c[IPE] = x[IPE] + (gap + cp.repos_eval_contact) * np.array([nrm[0], nrm[1], 0.0])
+        evals = list(self._evaluate_all(xss + ([x_curr_c] if x_curr_c is not None else []), Q, R, xg))
+        curr_c = evals.pop()[0] if x_curr_c is not None else None
         costs, plans = [], []
-        for (c, plan), tag in zip(self._evaluate_all(xss, Q, R, xg), tags):
+        for (c, plan), tag in zip(evals, tags):
             if tag == "target" and self.repos_finished:
                 c += cp.finished_repos_cost
             costs.append(c)
@@ -757,7 +771,7 @@ class SamplingC3:
                 self.buffer.append((pe, c, x[IPO][:2].copy(), yaw_of(x[IQ])))
         self.buffer = self.buffer[-cp.buffer_size:]
 
-        curr = costs[0]
+        curr = costs[0] if curr_c is None else curr_c
         others = np.arange(1, len(costs))
         ib = int(others[np.argmin(costs[1:])]) if len(others) else 0
         best = costs[ib] if len(others) else np.inf

@@ -374,6 +374,9 @@ CONFIGS["PDGpa"], CONFIG_ENV["PDGpa"] = PDG + ["--declutter-cost", "--set", "cp.
 # repos candidates scored in contact (ci-mpc-45 11-24, robot honest runs: out-of-contact candidate costs are flat ->
 # tip lands in front / beside 70-87 % near the pin): candidates within 30 mm scored with the tip 1 mm into the face
 CONFIGS["PDGlsRC"], CONFIG_ENV["PDGlsRC"] = CONFIGS["PDGls"] + ["--set", "cp.repos_eval_contact=0.001"], PIN_ENV
+# + the current tip scored in contact too (ci-mpc-45 11-25, rc_held: RC's 'cheaper sample' switches 2.9-3.0 per push vs
+# 0.1 without RC, from comparing a candidate in contact with the current tip out of contact)
+CONFIGS["PDGlsRCC"], CONFIG_ENV["PDGlsRCC"] = CONFIGS["PDGlsRC"] + ["--set", "cp.repos_eval_contact_curr=True"], PIN_ENV
 # Franka position control as the LLC (user 11-24): same planner as PDGls, controller llc_mode joint_position (emulated
 # Franka joint impedance in Isaac)
 JP_ENV = dict(PIN_ENV, CONTROLLER_CONFIG=os.path.join(CC, "isaac_sim_controllers_spacer3_posture20_jointpos.yaml"))
