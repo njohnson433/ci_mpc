@@ -97,3 +97,43 @@ Honest model, K = 2 nearest neighbours; every plan's inputs rolled out in the mu
 - So multi-object C3+ is necessary for CONSISTENT predictions (the horizon then shows what the neighbour will do, and
   the cost can price it), but not sufficient: the infeasibility originates in the run plan's target and in the
   contact choice. Next: closed loop with sampling in Isaac (multi changes candidate ranking), and E3 on the run plan.
+
+### High-level planner: why it chose "#5 through the gap" (pinpush_0946 scan_1, replay of declutter.plan_push)
+- Greedy score of a push = 100 x pins_left (on the TELEPORTED end state) + 1000 x length [m] + 10 x |yaw change| +
+  inner_cost. 156 valid candidates (rejected: 1075 target < 12 mm from a pin, 567 no tool access, 156 not graspable,
+  62 path < 2 mm).
+- Winner: #5, 100 mm, min footprint gap along the path 2.7 mm, pins left 4 -> score 589. Next: #3 / #1 30 mm pushes with
+  12-15 mm path gaps, pins left 6 -> 630. 150 valid candidates had >= 5 mm path clearance.
+- Mechanism (exact, from the formula): (1) risk-neutral and certainty-equivalent - the score of a push does not depend
+  on its clearance at all once it passes the 2 mm gate, so a 2.7 mm gap and a 15 mm gap are worth the same, while the
+  measured execution deviation is 9 mm (Isaac) / 16 mm (robot) median and pin sigma up to 6 mm; (2) the outcome is the
+  teleported end state, so "frees 2 more pins" is credited with certainty; (3) "pushed pin graspable at its target"
+  (12 mm margin to every pin) can in a dense cluster only be met far away -> long pushes; (1)+(2)+(3) = long pushes
+  through gaps win by construction. Crossing arrows (#3 / #4): steps are checked one by one against the teleported list,
+  so paths may cross the area earlier pushes disturbed; their interaction is never predicted.
+
+### C3+ horizon: what it can and cannot decide
+- N 12 x dt 0.075 s = 0.9 s: at 10-30 mm/s the horizon predicts 9-27 mm of a 30-100 mm push. Beyond it the cost-to-go
+  is the plain distance to the goal pose (no path, no neighbours), and contact spots come from a sampler ranked by that
+  same short-horizon cost (+ policy_s, repos_eval_contact, ...). So C3+ cannot know that a push which reduces the
+  distance now leads into a neighbour or into a rotated pin later; the information that would tell it (the planned
+  path, the neighbours) is not in its problem.
+
+## 7. Deep-dive plan (user 2026-11-25: high-level planner + C3+ tracking / horizon / where to push)
+
+A. One push model, validated. A fast planar quasi-static multi-body push model (the honest C3+ dynamics on all nearby
+   pins, exact LCP rollout) that predicts the outcome of a push primitive. Validate it against the logged robot pushes
+   (predicted vs tracked end pose, neighbour motion) and Isaac. Everything below is evaluated with it.
+B. High level = decision under uncertainty, not geometry gates. Actions = push primitives the low level can execute
+   (pin, head face / contact point, direction inside the motion cone, length 15-50 mm). Outcome = distribution from
+   model A over the pin belief (scan sigma) and friction. Objective = expected (time + lambda x pins left + mu x
+   neighbour disturbance); constraint P(collision / jam) <= epsilon. Search over sequences (beam / MCTS with model
+   rollouts), receding horizon (replan after each push from the new belief). No fixed margins: margins follow from
+   sigma and epsilon.
+C. Low level = track the chosen primitive. C3+ gets the primitive's contact face and pin path as reference (path cost
+   over the horizon, terminal cost = remaining path length), neighbours in the LCS with a stay cost priced by B's mu,
+   contact sampling restricted to the primitive's face. This replaces the sampler heuristics (policy_s,
+   repos_eval_contact, cheaper-sample rules) with the high level's decision.
+D. Proof steps: (1) model A error on robot / Isaac logs; (2) offline: B vs pin_plan on all logged scans (expected cost,
+   P(collision) per step; predict the robot failures of 0908 / 0931 / 0946); (3) Isaac A/B 2 passes, both scene sets:
+   (B + C) vs (pin_plan + PDGlsRCside); (4) robot.
