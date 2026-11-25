@@ -242,6 +242,25 @@ def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, d
             sc = b["disagree_med_mm"] / far
             perc_sd.append({c: (1e-3 * perc["noise"][str(c)]["pos_sd_mm"] * sc,
                                 math.radians(perc["noise"][str(c)]["yaw_sd_deg"]) * sc) for c in (1, 2)})
+    # time-structured perception error (opt-in, src-58 2026-11-26 measurements: end-of-push track vs scan offset sd
+    # ~1.5 mm per push, untouched-pin residual autocorrelation 0.9 @ 0.1 s / 0.7 @ 1 s -> tau ~3.5 s, along-axis bias
+    # -0.9 mm toward the shank, two-camera flip-flop near the tip). All in the PIN frame (x = axis, + toward the head):
+    #   perc_ou_sd [m] (or perc_ou_sd_along / perc_ou_sd_across), perc_ou_yaw_sd [rad], perc_ou_tau [s, 3.5]: OU pose
+    #     error, stationary start, advanced at every tracker sample;
+    #   perc_bias_along [m]: constant offset along the pin axis;
+    #   perc_flip_sd [m], perc_flip_yaw_sd [rad], perc_flip_p [0.5]: within perc_bias_d of the outline and with two
+    #     cameras (perc model only), a per-push second-camera hypothesis h ~ N(0, sd); each sample takes it with prob p.
+    ou_along = float(r.get("perc_ou_sd_along", r.get("perc_ou_sd", 0.0)))
+    ou_across = float(r.get("perc_ou_sd_across", r.get("perc_ou_sd", 0.0)))
+    ou_yaw, ou_tau = float(r.get("perc_ou_yaw_sd", 0.0)), float(r.get("perc_ou_tau", 3.5))
+    bias_along = float(r.get("perc_bias_along", 0.0))
+    flip_sd, flip_yaw, flip_p = float(r.get("perc_flip_sd", 0.0)), float(r.get("perc_flip_yaw_sd", 0.0)), float(r.get("perc_flip_p", 0.5))
+    ou_on, flip_on = (ou_along > 0 or ou_across > 0 or ou_yaw > 0), (flip_sd > 0 or flip_yaw > 0)
+    perc_time = ou_on or bias_along != 0.0 or flip_on
+    ou_sd3 = np.array([ou_along, ou_across, ou_yaw])
+    ou = ou_sd3 * rng.standard_normal(3) if ou_on else np.zeros(3)
+    flip_h = np.r_[flip_sd * rng.standard_normal(2), flip_yaw * rng.standard_normal()] if flip_on else np.zeros(3)
+    two_near = False
     while t < t_lim:
         # tracker
         if t >= next_track:
@@ -253,6 +272,7 @@ def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, d
                 noise = np.r_[rng.normal(0, s_xy, 2), rng.normal(0, s_yaw)]
                 if sd_t < perc_bias_d:   # contact-normal bias toward the tip (occluded side), b ~ N(mu_b, sd_b)
                     noise[:2] += rng.normal(r.get("perc_bias_mu", 0.0), r.get("perc_bias_sd", 0.0)) * nrm_t
+                two_near = (sd_t < perc_bias_d) and not one_
                 hist.append((t, W[k] + noise))
             elif "trk_near" in r:      # fitted robot tracker (tracker_model.json): noisier with the tip near the pin, jumps
                 near_ = float(np.linalg.norm(p - W[k][:2])) < 0.03
@@ -264,6 +284,19 @@ def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, d
                 hist.append((t, W[k] + noise))
             else:
                 hist.append((t, W[k] + np.r_[rng.normal(0, r["trk_pos"], 2), rng.normal(0, r["trk_yaw"])]))
+            if perc_time:
+                c_, s_ = math.cos(W[k][2]), math.sin(W[k][2])
+                Rp = np.array([[c_, -s_], [s_, c_]])
+                extra = np.zeros(3)
+                if ou_on:
+                    a_ = math.exp(-1.0 / (r["trk_rate"] * ou_tau))
+                    ou = a_ * ou + math.sqrt(1.0 - a_ * a_) * ou_sd3 * rng.standard_normal(3)
+                    extra += np.r_[Rp @ ou[:2], ou[2]]
+                if bias_along != 0.0:
+                    extra[:2] += Rp @ np.array([bias_along, 0.0])
+                if flip_on and two_near and rng.random() < flip_p:
+                    extra += np.r_[Rp @ flip_h[:2], flip_h[2]]
+                hist[-1] = (hist[-1][0], hist[-1][1] + extra)
             next_track = t + 1.0 / r["trk_rate"]
         av = [s_ for s_ in hist if s_[0] <= t - r["latency"]]
         if av:
