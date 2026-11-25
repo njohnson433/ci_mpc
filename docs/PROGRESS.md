@@ -5,6 +5,26 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-25 ~18:30 jointpos LINK FIXED (pinpush_1819: 456 s, no reflex); stalls are planner/perception, not tracking
+- Timing log (franka_hardware FRANKA_TIMING_LOG, scripts/real/franka_timing_analyze.py) located the losses: robot packets
+  reached the process 1-1.5 ms late in 30 Hz clusters (= the Geminis' frame rate; my leftover camera drivers from the 17:47
+  test ran through every "camera-free" speed test - those conclusions were wrong). Mechanism: r8169 RX runs in
+  ksoftirqd/N at SCHED_OTHER on PREEMPT_RT (no irq thread) -> any normal task on that CPU delays robot packets.
+  Fixes (runtime, persist later): ksoftirqd/14,15 SCHED_FIFO 90 (sudo chrt), NIC IRQ 130 -> 14-15, franka stack
+  ROBOT_CPUS=10-15 / OTHER_CPUS=0-9 (14,15 alone starved the core: compute 0.07 -> 0.6-0.9 ms, 1816 reflex),
+  CM update_rate 1001, robot_time filter clock. 1819: 50 lost commands in 456 s (49 "slow send" > 0.3 ms, 1 network),
+  no reflex. (RT kernel, C-states off, NIC ASPM off also still active.)
+- Offset: |set-point - tip| xy in C3 mode 1546 impedance median 2.48 / p90 3.46 mm -> 1819 jointpos 0.68 / 2.80 mm
+  (kinematic tip; p90 = filter lag in fast moves; tool / grip compliance under load not measured).
+- 1819 pushes: 3 graspable, 1 neighbour, 3 stopped; static share 19 % (1546: 38 %), repos 1.1 / push (2.9).
+  Push 3 stall (4.6 s): tip tracks the set-point to 0.1-0.3 mm, perceived ee_gap -0.5..+0.7 mm, C3 set-point only
+  ~0.2 mm into the pin for 4 s, pin static, cost stuck ~3000 with a ~2400 candidate untaken until the progress repos.
+  => the stall is C3 commanding sub-mm penetration on a perceived contact with 1-3 mm perception error (the impedance
+  offset only made it worse). Unverified: real gap vs real contact (check wrist video). (f_plan in log.jsonl is ~0 in
+  every push incl. successful ones = the ff wrench with --ff-adapt off, NOT C3's contact force; don't use it.)
+- "Runaway" (user): after push 4 (neighbour stop) pin_plan replanned with blocker steps ("pin already graspable: runs
+  to its target") -> pushes 5-7 re-pushed graspable pins #0 / #7 to clear room for #2; user stopped at the end stall.
+
 ### 2026-11-25 ~16:50 RT kernel booted (5.15.0-1120-realtime PREEMPT_RT): checks pass, position control not yet retried
 - Why: pinpush_1611 (llc_mode joint_position, franka_hardware rate limiter ON, built 16:10:41) ran 200 s, then reflex
   joint_motion_generator_velocity + acceleration_discontinuity -> the limiter does not cover late / missed 1 kHz cycles

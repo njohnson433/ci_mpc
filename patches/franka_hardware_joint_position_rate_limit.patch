@@ -34,14 +34,15 @@ index 07559bc..fc6537b 100644
  
 diff --git a/franka_hardware/include/franka_hardware/timing_log.hpp b/franka_hardware/include/franka_hardware/timing_log.hpp
 new file mode 100644
-index 0000000..4536036
+index 0000000..3d21190
 --- /dev/null
 +++ b/franka_hardware/include/franka_hardware/timing_log.hpp
-@@ -0,0 +1,77 @@
+@@ -0,0 +1,87 @@
 +// ci_mpc 2026-11-25: per-cycle timing of the 1 kHz loop, to locate lost robot cycles (PC wake-up / compute / network).
 +// Enabled by the environment variable FRANKA_TIMING_LOG=<file>. Preallocated ring buffer, no I/O in the loop; dumped
 +// as raw float64 rows on deactivate / destruction. Columns (kCols): t_read0, t_read1, t_write0, t_write1 [s, CLOCK_MONOTONIC],
-+// robot_time [s], success_rate, wrote (1 = a command was sent this cycle).
++// robot_time [s], success_rate, wrote (1 = a command was sent this cycle), q_meas[7] (robot state q), q_cmd[7] (joint
++// position command written this cycle; 0 when another interface is active).
 +#pragma once
 +
 +#include <time.h>
@@ -55,8 +56,8 @@ index 0000000..4536036
 +
 +class TimingLog {
 + public:
-+  static constexpr int kCols = 7;
-+  static constexpr size_t kRows = 600000;  // 10 min at 1 kHz, 34 MB
++  static constexpr int kCols = 21;
++  static constexpr size_t kRows = 600000;  // 10 min at 1 kHz, 100 MB
 +
 +  TimingLog() {
 +    const char* p = std::getenv("FRANKA_TIMING_LOG");
@@ -76,20 +77,29 @@ index 0000000..4536036
 +  void readStart() {
 +    if (enabled()) cur_[0] = now();
 +  }
-+  void readEnd(double robot_time, double success_rate) {
++  template <class Q>
++  void readEnd(double robot_time, double success_rate, const Q& q) {
 +    if (!enabled()) return;
 +    cur_[1] = now();
 +    cur_[4] = robot_time;
 +    cur_[5] = success_rate;
 +    cur_[2] = cur_[3] = cur_[6] = 0.0;
++    for (int i = 0; i < 7; ++i) {
++      cur_[7 + i] = q[i];
++      cur_[14 + i] = 0.0;
++    }
 +  }
 +  void writeStart() {
 +    if (enabled()) cur_[2] = now();
 +  }
-+  void writeEnd(bool wrote) {
++  template <class Q>
++  void writeEnd(bool wrote, const Q* q_cmd) {
 +    if (!enabled()) return;
 +    cur_[3] = now();
 +    cur_[6] = wrote ? 1.0 : 0.0;
++    if (q_cmd != nullptr) {
++      for (int i = 0; i < 7; ++i) cur_[14 + i] = (*q_cmd)[i];
++    }
 +    std::memcpy(&buf_[(n_ % kRows) * kCols], cur_, sizeof(cur_));
 +    ++n_;
 +  }
@@ -116,7 +126,7 @@ index 0000000..4536036
 +
 +}  // namespace franka_hardware
 diff --git a/franka_hardware/src/franka_hardware_interface.cpp b/franka_hardware/src/franka_hardware_interface.cpp
-index 147b0c8..e597d27 100644
+index 147b0c8..326da0c 100644
 --- a/franka_hardware/src/franka_hardware_interface.cpp
 +++ b/franka_hardware/src/franka_hardware_interface.cpp
 @@ -194,6 +194,7 @@ CallbackReturn FrankaHardwareInterface::on_deactivate(
@@ -133,7 +143,7 @@ index 147b0c8..e597d27 100644
      // Write new state into the RealtimeBuffer for thread-safe access by consumers
 +    timing_log_.readStart();
      robot_state = robot_->readOnce();
-+    timing_log_.readEnd(robot_state.time.toSec(), robot_state.control_command_success_rate);
++    timing_log_.readEnd(robot_state.time.toSec(), robot_state.control_command_success_rate, robot_state.q);
    } catch (const franka::ControlException& e) {
      RCLCPP_ERROR(getLogger(), "%s", e.what());
      robot_->stopRobot();
@@ -142,7 +152,7 @@ index 147b0c8..e597d27 100644
  
    if (needs_initial_command_) {
 +    timing_log_.writeStart();
-+    timing_log_.writeEnd(false);
++    timing_log_.writeEnd(false, static_cast<decltype(&hw_position_commands_)>(nullptr));
      return hardware_interface::return_type::OK;
    }
  
@@ -150,11 +160,12 @@ index 147b0c8..e597d27 100644
    try {
      switch (active_mode_) {
        case ControlInterface::Effort:
-@@ -309,6 +315,7 @@ hardware_interface::return_type FrankaHardwareInterface::write(const rclcpp::Tim
+@@ -309,6 +315,8 @@ hardware_interface::return_type FrankaHardwareInterface::write(const rclcpp::Tim
      // all hardware and controllers.
      RCLCPP_WARN(getLogger(), "Write skipped during mode switch: %s", e.what());
    }
-+  timing_log_.writeEnd(active_mode_ != ControlInterface::None);
++  timing_log_.writeEnd(active_mode_ != ControlInterface::None,
++                      active_mode_ == ControlInterface::JointPosition ? &hw_position_commands_ : nullptr);
  
    return hardware_interface::return_type::OK;
  }
