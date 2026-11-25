@@ -1,8 +1,31 @@
 diff --git a/franka_bringup/config/controllers.yaml b/franka_bringup/config/controllers.yaml
-index 653192f..77f64fc 100644
+index 653192f..d3e4c40 100644
 --- a/franka_bringup/config/controllers.yaml
 +++ b/franka_bringup/config/controllers.yaml
-@@ -61,7 +61,8 @@
+@@ -6,7 +6,11 @@
+ /**:
+   controller_manager:
+     ros__parameters:
+-      update_rate: 1000
++      # ci_mpc 2026-11-25: 1001, not 1000. The CM loop sleeps on the system clock, which NTP slews by up to 500 ppm (and
++      # drifts ~7 ppm against the robot); at exactly 1000 Hz the loop slips behind the robot's 1 kHz packets -> late
++      # commands = loss bursts -> joint position discontinuity reflexes. At 1001 Hz it always wakes early and the blocking
++      # libfranka readOnce paces it with the robot clock. Controllers must time with robot_time, not the CM period.
++      update_rate: 1001
+       thread_priority: 98
+ 
+       cartesian_elbow_example_controller:
+@@ -47,6 +51,9 @@
+       joint_position_example_controller:
+         type: franka_example_controllers/JointPositionExampleController
+ 
++      joint_position_speed_test_controller:
++        type: franka_example_controllers/JointPositionSpeedTestController
++
+       joint_state_broadcaster:
+         type: joint_state_broadcaster/JointStateBroadcaster
+ 
+@@ -61,7 +68,8 @@
        
        swerve_drive_controller:
          type: franka_mobile/SwerveDriveController

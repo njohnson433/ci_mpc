@@ -61,6 +61,17 @@ Read this before starting work (and before re-investigating something "new").
   already found the cause: wrist Geminis' colour + SW registration (CAMERA=3, which pinpush uses) degrade the link to
   success 0.19 while the arm moves; GEMINI_DEPTH=only = 1.000. I missed that entry and chased kernel / NIC / pinning
   first. Next: confirm with Franka's example + Geminis in pinpush config, then a fix that keeps pin detection working.
+- 17:50 Franka example + both Geminis (pinpush config, slow motion): 0 loss episodes in 42 s off -> 5 in 88 s on (min
+  0.93), no collapse. Speed test (joint_position_speed_test_controller, j1 +-0.12 / j7 +-0.2 rad, 0.3 / 0.5 rad/s, no
+  cameras, no session): run 1 acceleration-discontinuity reflex after ~13 s of motion, run 2 clean 68 s.
+- ROOT CAUSE (user: "hardware works"): libfranka's robot-paced communication_test is clean, every ros2_control run loses
+  cycles. ros2_control_node (humble 2.54) paces its loop with rclcpp sleep_until on the SYSTEM clock; timesyncd had a
+  -66 ms offset (slewing at up to 500 ppm) + 6.8 ppm drift. At update_rate 1000 the loop falls behind the robot's 1 kHz
+  packets by one cycle every ~2 s while slewing (~150 s otherwise) -> commands sent late (loss burst) and a skipped state
+  (the "3 robot cycle(s)" warnings). Fits: bursts every 2-5 s in 1723, idle example episodes at 20 / 133 / 136 s, bursts
+  at rest, comes and goes, impedance runs 3-12 episodes/min (torque mode tolerates them).
+- FIX: franka_bringup controllers.yaml update_rate 1001 -> loop always wakes early, the blocking readOnce paces it with
+  the robot clock (controllers time with robot_time: ours f06caf1, Franka's examples). Patch updated. Untested.
 
 ### 2026-11-25 ~16:20 robot pinpush_1546 (recalibrated, tool_1531, --table-z 0.0025): tracker fixed; stalls = no push force
 - Calibration worked: ZED table fit 3.6-3.8 mm, tilt 0.6-0.7 deg (before 5.8-6.5 / 1.0-1.2); tracker camera disagreement
