@@ -16,6 +16,21 @@ Read this before starting work (and before re-investigating something "new").
   Isaac s0-21 after ci-mpc-45's RCC pass (outcomes vs existing baselines, then a fresh pass on disagreeing scenes). push_env
   failed calibration, so this is a proposal only.
 
+### 2026-11-25 ~11:00 pins do not follow the planned line: first hypothesis test (user: no heuristics, find the mechanism)
+- H1 (stable pushing): a single point push translates the pin only if the force line passes through its centre of
+  friction (head: the shank hangs) within the friction cone (+-atan 0.2 = 11 deg) -> only ~4 straight directions (pin
+  axis +-, perpendicular +-). Prediction: misalignment of the planned line to those directions predicts drift.
+  Robot honest pushes (0908 1905 1809 1757 1754 1840 1852, 31 with pin motion > 5 mm): NOT supported, Spearman rho
+  -0.01 (p 0.97); even aligned pushes drift 0.70 mm sideways per mm moved. Isaac PDGlsRCside (side + side2, 245
+  pushes): drift exists there too (sideways/moved median 0.27, max sideways median 8.9 mm, p90 14.2, yaw change 22
+  deg, still 100 % reached) and misalignment does correlate (rho 0.32, p 3e-7: 0.21 aligned -> 0.31 at 25-45 deg).
+- Read: (1) the mechanics effect is real but explains only part, and only in sim; (2) the robot drifts ~2-3x more than
+  Isaac with no relation to alignment -> robot-specific factors dominate there (tracker jumps, push height, side-on
+  first contact). (3) Structural: pin_plan certifies the STRAIGHT sweep start -> target (path_clear, access strip),
+  while C3+ minimises a pose cost (x, y, yaw) with no path term, so the executed path is unconstrained; Isaac pins leave
+  the certified line by 9 mm median even when every push "reaches". The two levels do not share a model, so no
+  guarantee of the plan holds during execution.
+
 ### 2026-11-25 ~10:00 robot pinpush_0908 (PDGlsRCside, impedance, tool_0856): 7/7 graspable, but stalls at the pin; PUSH HEIGHT
 - Position control did not start on the robot (session_090708): libfranka "Move command rejected: command not possible in
   the current mode (Idle)" in startJointPositionControl at the switch from move_to_start -> ros2_control_node aborted.
