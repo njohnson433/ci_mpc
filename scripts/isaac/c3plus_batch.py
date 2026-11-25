@@ -394,6 +394,11 @@ CONFIGS["PDGlsRCsideREF"], CONFIG_ENV["PDGlsRCsideREF"] = CONFIGS["PDGlsRCside"]
 # contact ground truth for the deep dive (2026-11-25): PDGlsRCside + PhysX contact reports of the pushed pin
 CONFIGS["PDGlsRCsideCL"], CONFIG_ENV["PDGlsRCsideCL"] = list(CONFIGS["PDGlsRCside"]), dict(PIN_ENV, PUSH_CONTACT_LOG="RUNDIR")
 CONFIGS["PDGlsRCCside"], CONFIG_ENV["PDGlsRCCside"] = CONFIGS["PDGlsRCC"] + SIDE, PIN_ENV
+# robot 11-25 problems (src-f1): N = neighbour pins as obstacle discs in C3+'s LCS / sampler, live poses each replan
+# (--clutter-aware, real pin size r_min 4 mm; 11-17 negative was on the phantom stack); Z5 = push height 5 mm = the
+# shank axis (robot 0931: stalls gone at 5 mm, n = 3)
+CONFIGS["PDGlsRCsideN"], CONFIG_ENV["PDGlsRCsideN"] = CONFIGS["PDGlsRCside"] + ["--clutter-aware", "--obs-r-min", "0.004"], PIN_ENV
+CONFIGS["PDGlsRCsideZ5"], CONFIG_ENV["PDGlsRCsideZ5"] = CONFIGS["PDGlsRCside"] + ["--set", "cp.z_push=0.005"], PIN_ENV
 # Franka position control as the LLC (user 11-24): same planner as PDGls, controller llc_mode joint_position (emulated
 # Franka joint impedance in Isaac)
 JP_ENV = dict(PIN_ENV, CONTROLLER_CONFIG=os.path.join(CC, "isaac_sim_controllers_spacer3_posture20_jointpos.yaml"))
