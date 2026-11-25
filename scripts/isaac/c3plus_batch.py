@@ -377,6 +377,14 @@ CONFIGS["PDGlsRC"], CONFIG_ENV["PDGlsRC"] = CONFIGS["PDGls"] + ["--set", "cp.rep
 # + the current tip scored in contact too (ci-mpc-45 11-25, rc_held: RC's 'cheaper sample' switches 2.9-3.0 per push vs
 # 0.1 without RC, from comparing a candidate in contact with the current tip out of contact)
 CONFIGS["PDGlsRCC"], CONFIG_ENV["PDGlsRCC"] = CONFIGS["PDGlsRC"] + ["--set", "cp.repos_eval_contact_curr=True"], PIN_ENV
+# + the learned candidate-selection preference for spots BEHIND the pin only (src-f1 11-25: pol4 CMA learned side_cos > 0 in
+# both its final mean and best gen; alone on top of the hand rules, push_env held-out 14 x 8 CRN: cost -9.1 [-16.1, -2.0],
+# success 66 -> 81 %, repos/push 1.5 -> 3.9). policy_c / policy_r = the hand rules (equivalence 16/16), policy_s =
+# (side_cos 1.26, gap 0, travel 0): a candidate behind (cos +1) costs x 0.28, in front (cos -1) x 3.5
+SIDE = ["--set", "cp.policy_c=(-1.0,2.0,2.0,2.0,0.0,0.0,0.0,0.0,0.0,0.0)", "--set", "cp.policy_r=(-1.0,2.0,0.0,0.0,0.0,0.0)",
+        "--set", "cp.policy_s=(1.26,0.0,0.0)"]
+CONFIGS["PDGlsRCside"], CONFIG_ENV["PDGlsRCside"] = CONFIGS["PDGlsRC"] + SIDE, PIN_ENV
+CONFIGS["PDGlsRCCside"], CONFIG_ENV["PDGlsRCCside"] = CONFIGS["PDGlsRCC"] + SIDE, PIN_ENV
 # Franka position control as the LLC (user 11-24): same planner as PDGls, controller llc_mode joint_position (emulated
 # Franka joint impedance in Isaac)
 JP_ENV = dict(PIN_ENV, CONTROLLER_CONFIG=os.path.join(CC, "isaac_sim_controllers_spacer3_posture20_jointpos.yaml"))
