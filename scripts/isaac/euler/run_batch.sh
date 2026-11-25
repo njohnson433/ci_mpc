@@ -1,0 +1,68 @@
+#!/bin/bash
+# WORKSTATION: run scripts/isaac/c3plus_batch.py inside the Euler Isaac image on a GPU node.
+#   scripts/isaac/euler/run_batch.sh NAME [c3plus_batch args...]     e.g.  GPUS=4 run_batch.sh night1 --configs PDGlsRCside --seeds $(seq 0 21)
+# Multi-GPU = a Slurm array: GPUS=N -> N tasks, each ONE GPU (Slurm isolates it, so Isaac only sees that card) with
+# CPUS cores, running c3plus_batch --shard i/N --parallel 3 (3 Isaac instances per GPU = the workstation's sweet spot);
+# tasks on one node get distinct ROS domain ranges. All tasks write into the same out dir (distinct config/seed runs).
+# Env: GPUS (1), GPU_TYPE (default nvidia_geforce_rtx_4090 = the workstation card; GPU_TYPE= for any; avoid A100: no RT cores
+#      for the camera rendering), CPUS (12 per task / GPU: 3 Isaac instances, each with its C3+ planner on the CPU), PAR (3 instances per GPU), MEM_PER_CPU (4G),
+#      TIME (04:00:00), SIF ($SCRATCH/isaac_build/isaac_euler.sif).
+# Results: $SCRATCH/isaac_runs/NAME (fetch: rsync euler:<that>/ ~/ci_mpc_runs/euler/NAME/).
+# The current ci_mpc code is synced to $SCRATCH/isaac_code/ci_mpc and bind-mounted over the image's copy (Python / planner
+# changes need no rebuild; C++ controller changes do: build.sh). HOME inside = $SCRATCH/isaac_home (Isaac caches persist).
+set -euo pipefail
+NAME=$1; shift
+ARGS=$(printf ' %q' "$@")
+HOST=${EULER_HOST:-euler}
+GPUS=${GPUS:-1}; GPU_TYPE=${GPU_TYPE-nvidia_geforce_rtx_4090}; CPUS=${CPUS:-12}; PAR=${PAR:-3}; MEM_PER_CPU=${MEM_PER_CPU:-4G}; TIME=${TIME:-04:00:00}
+ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
+S=$(ssh "$HOST" 'echo $SCRATCH')
+SIF=${SIF:-$S/isaac_build/isaac_euler.sif}
+ssh "$HOST" "mkdir -p $S/isaac_code $S/isaac_runs/$NAME $S/isaac_home"
+rsync -az --delete --exclude .git --exclude __pycache__ --exclude 'mujoco_push/runs' \
+  --exclude 'mujoco_push/assets' --exclude docs --exclude hardware --exclude '*.mp4' --exclude '*.npz' \
+  "$ROOT/" "$HOST:$S/isaac_code/ci_mpc/"
+# scene inputs (pins.json / heldout scenes): straight from the payload / the local runs dir (no in-image seeding)
+DATA=${DATA:-$HOME/ci_mpc_runs/euler_isaac/payload/data/ci_mpc_runs}
+rsync -az "$DATA/" "$HOST:$S/isaac_runs/data/"
+ssh "$HOST" bash -s <<EOS
+cat > $S/isaac_runs/$NAME/job.sbatch <<'EOJ'
+#!/bin/bash
+#SBATCH --job-name=isaac_$NAME
+#SBATCH --array=0-$((GPUS - 1))
+#SBATCH --gpus=${GPU_TYPE:+$GPU_TYPE:}1
+#SBATCH --cpus-per-task=$CPUS
+#SBATCH --mem-per-cpu=$MEM_PER_CPU
+#SBATCH --time=$TIME
+#SBATCH --output=$S/isaac_runs/$NAME/job_%A_%a.out
+set -euo pipefail
+H=$S/isaac_home
+mkdir -p \$H/.local/bin \$H/kit/cache \$H/kit/data \$H/kit/logs $S/isaac_runs/data
+# workstation layout inside HOME
+ln -sfn /opt/IsaacLab \$H/IsaacLab
+ln -sfn /opt/franka_ros2_ws \$H/franka_ros2_ws
+ln -sfn /opt/data/ci_mpc_assets \$H/ci_mpc_assets
+[ -e \$H/ci_mpc_runs ] || ln -s $S/isaac_runs/data \$H/ci_mpc_runs
+# uv wrapper: run_impedance_test.sh starts Isaac under env -i, which drops UV_NO_SYNC (the venv is read-only) and
+# LD_LIBRARY_PATH, through which apptainer --nv exposes the driver (/.singularity.d/libs: libGLX_nvidia for the Vulkan
+# ICD, libcuda); without it Isaac's renderer fails with vkCreateInstance ERROR_INCOMPATIBLE_DRIVER
+printf '#!/bin/sh\nexport UV_NO_SYNC=1 UV_PYTHON_INSTALL_DIR=/opt/uv-python UV_CACHE_DIR=/tmp/uv-cache\nexport LD_LIBRARY_PATH="\${LD_LIBRARY_PATH:+\$LD_LIBRARY_PATH:}/.singularity.d/libs"\nexec /usr/local/bin/uv "\$@"\n' > \$H/.local/bin/uv
+chmod +x \$H/.local/bin/uv
+K=\$(apptainer exec $SIF cat /opt/kit_dir)
+nvidia-smi --query-gpu=name,memory.total --format=csv
+# --nv mounts the driver libraries but not the Vulkan ICD / EGL vendor files: without them Isaac's renderer fails
+# (vkCreateInstance ERROR_INCOMPATIBLE_DRIVER, "Failed to create any GPU devices") and extensions cascade-fail.
+# /scratch = Slurm's node-local TMPDIR (run_impedance_test.sh mktemp -d).
+GL_BINDS=""
+for f in /usr/share/vulkan/icd.d/nvidia_icd.json /etc/vulkan/icd.d/nvidia_icd.json /usr/share/glvnd/egl_vendor.d/10_nvidia.json; do
+  [ -f \$f ] && GL_BINDS="\$GL_BINDS --bind \$f:\$f"
+done
+# HOME inside = /home/$USER of the workstation (njohnson): scripts and USD files carry absolute /home/njohnson/... paths
+apptainer exec --nv --home \$H:/home/njohnson \$GL_BINDS --bind /scratch \
+  --bind $S/isaac_code/ci_mpc:/opt/franka_ros2_ws/src/ci_mpc \
+  --bind \$H/kit/cache:\$K/cache --bind \$H/kit/data:\$K/data --bind \$H/kit/logs:\$K/logs \
+  --bind $S \
+  $SIF bash -c "cd /opt/franka_ros2_ws/src/ci_mpc && python3 scripts/isaac/c3plus_batch.py --out $S/isaac_runs/$NAME --parallel $PAR --shard \$SLURM_ARRAY_TASK_ID/$GPUS --domain-base \$(( 10 + (SLURM_ARRAY_TASK_ID % 20) * 10 ))$ARGS"
+EOJ
+sbatch $S/isaac_runs/$NAME/job.sbatch
+EOS
