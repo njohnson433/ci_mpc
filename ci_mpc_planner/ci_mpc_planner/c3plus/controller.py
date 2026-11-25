@@ -811,7 +811,11 @@ class SamplingC3:
                                self._t_mode(t) / 10.0, self._pin_speed(t) / 0.01])
                 # NaN guard (ci-mpc-45, 2026-11-24): an inf current cost made the margin inf/inf = NaN, and 0 * NaN
                 # poisoned the whole score ('NaN > 0' False: no switch where the hand rules' progress rule fired)
-                reason = "policy" if float(np.dot(cp.policy_c, np.nan_to_num(Fc, posinf=1.0, neginf=-1.0))) > 0 else ""
+                # logged reason (ci-mpc-45 11-25): the hand rule's own reason when one also fired, 'policy' only for a
+                # switch the hand rules would not have made (with the hand-rule weights every switch keeps its reason)
+                hand_reason = reason
+                fire = float(np.dot(cp.policy_c, np.nan_to_num(Fc, posinf=1.0, neginf=-1.0))) > 0
+                reason = (hand_reason or "policy") if fire else ""
                 if reason:
                     self.n_infeasible = 0
             if reason and len(others):
