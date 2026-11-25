@@ -25,6 +25,7 @@ from ci_mpc_planner.c3plus.lcs import IPE, IPO, IQ, NX, quat_to_mat, quat_yaw  #
 import e2_neighbours_robot as E2  # noqa: E402
 
 V_PUSH, T_REPOS, EPS, T_MAX, R_TIP = 0.040, 2.1, 0.005, 6.0, 0.00307
+POLICY = os.environ.get("CTG_POLICY", "goal")
 
 
 def yaw_of(q):
@@ -47,13 +48,24 @@ class CTG:
     def value(self, pin, tip_xy, goal_xy, trace=False):
         x = self.state(pin, tip_xy)
         g = np.asarray(goal_xy, float)
+        # start in contact (as C3+ scores candidates, repos_eval_contact): tip moved along the contact normal onto the
+        # surface, 0.5 mm in
+        R0 = quat_to_mat(x[IQ] / np.linalg.norm(x[IQ]))
+        phi0, _, n0 = self.g.nearest_to_sphere(x[IPE], R0, x[IPO])
+        gap0 = phi0 - self.fac.pp.ee_radius
+        if gap0 > 0:
+            n0 = np.array([n0[0], n0[1], 0.0]) / max(np.linalg.norm(np.asarray(n0)[:2]), 1e-9)
+            x[IPE] = x[IPE] + (gap0 + 0.0005) * n0
         d0 = float(np.linalg.norm(x[IPO][:2] - g))
         best_d, t, n_stall = d0, 0.0, 0
         path = [x[IPO][:2].copy()]
         while t < T_MAX and best_d > EPS:
             R_o = quat_to_mat(x[IQ] / np.linalg.norm(x[IQ]))
             phi, _, nrm = self.g.nearest_to_sphere(x[IPE], R_o, x[IPO])
-            n = np.array([nrm[0], nrm[1], 0.0])
+            if POLICY == "goal":            # tip moves toward the goal (the pin goes where the contact lets it)
+                n = np.r_[g - x[IPO][:2], 0.0]
+            else:                            # tip moves along the contact normal
+                n = np.array([nrm[0], nrm[1], 0.0])
             n /= max(np.linalg.norm(n), 1e-9)
             u = V_PUSH * self.dt * n
             L = self.fac.build(x)
@@ -71,6 +83,21 @@ class CTG:
                     break
         V = t + (T_REPOS + best_d / V_PUSH if best_d > EPS else 0.0)
         return (V, t, best_d, np.array(path)) if trace else V
+
+
+def cycle_values(rolls, travel=None):
+    """rolls: [(t_push, d_start, d_end)] per contact (rollout of CTG.value(trace=True)). Steady-state value of the
+    push / reposition cycle: the best contact (max progress per cycle (d_start - d_end) / (T_REPOS + t_push)) sets the
+    rate p* / (T_REPOS + t*) at which the rest is done; V_k = t_k + d_end_k / p* x (T_REPOS + t*) (+ travel_k: T_REPOS for
+    a candidate the tip must move to, 0 for the current contact). d_end <= EPS: done, V_k = t_k."""
+    rate = [((d0 - d1) / (T_REPOS + t), t, d0 - d1) for t, d0, d1 in rolls]
+    k = int(np.argmax([r[0] for r in rate]))
+    p_s, t_s = max(rate[k][2], 1e-4), rate[k][1]
+    out = []
+    for i, (t, d0, d1) in enumerate(rolls):
+        v = t + (0.0 if d1 <= EPS else d1 / p_s * (T_REPOS + t_s))
+        out.append(v + (travel[i] if travel is not None else 0.0))
+    return out
 
 
 def goals_of(run):

@@ -128,6 +128,21 @@ class ControllerParams:
     # [cos(pin -> candidate, goal -> pin) (+1 = behind), candidate gap to the pin / 10 mm, tip travel / 10 cm].
     # () = off; all-zero weights = identical to off.
     policy_s: tuple = ()
+    # ROLLOUT COST-TO-GO in the sampling layer (ci-mpc-45, 2026-11-25, docs/declutter_deep_dive.md): the 0.9 s C3 cost of
+    # the current contact and of every sample is flat (robot: best / current 0.97-1.00 at every contact angle), so it
+    # cannot tell contacts apart. True: in C3 mode, each contact (current = tip projected onto the object, samples) is
+    # scored by a rollout of the same LCS (tip moving toward the goal at ctg_v, from contact, until the object stops
+    # approaching the goal) and the steady-state push / reposition cycle value
+    #   V_k = t_k + d_end_k / p* x (ctg_repos + t*)   (+ ctg_repos for a sample: the tip must move there),
+    # p*, t* = progress and push time of the best contact by progress per cycle. Leave the contact iff
+    # V_curr > V_best + ctg_hyst or the current contact's rollout predicts < 1 mm progress (exhausted: in the cycle model
+    # staying only delays the unavoidable repositioning); repositioning target = argmin V. ctg_v, ctg_repos measured in Isaac (PDGlsRCside:
+    # 40 mm/s, 2.1 s). The repos -> C3 handover is unchanged.
+    ctg_score: bool = False
+    ctg_v: float = 0.04
+    ctg_repos: float = 2.1
+    ctg_hyst: float = 0.5
+    ctg_tmax: float = 6.0
     c3_vertical_first: float = 0.0      # C3: tip higher than z_push + this (measured) -> descend vertically, xy held
     c3_z_measured: bool = False            # repos -> C3 height check on the MEASURED tip height (not the prediction)
     # candidate evaluation in a process pool (src-59, 2026-11-16): 0 = serial (default). Each candidate's LCS build +
@@ -775,6 +790,13 @@ class SamplingC3:
         others = np.arange(1, len(costs))
         ib = int(others[np.argmin(costs[1:])]) if len(others) else 0
         best = costs[ib] if len(others) else np.inf
+        ctg = None
+        if cp.ctg_score and self.mode == "c3" and len(others):
+            ctg, rolls_ = self._ctg_values(x, cands)
+            self.ctg_exhausted = (rolls_[0][1] - rolls_[0][2]) < 0.001      # the current contact predicts < 1 mm
+            ctg = np.where(np.isfinite(costs), ctg, np.inf)          # samples C3 could not plan from stay excluded
+            ib = int(others[np.argmin(ctg[1:])])
+            self.last_ctg = ctg
         prev_mode = self.mode
         reason = ""
         f_c3r, f_rc3, f_rr = ((cp.c3_to_repos_frac, cp.repos_to_c3_frac, cp.repos_to_repos_frac) if self.crossed
@@ -796,6 +818,9 @@ class SamplingC3:
             # is cheaper' is no reason to leave; only observed lack of progress is (Isaac-settings check 11-24: 366
             # cheaper-sample switches -> ~75 approach / contact cycles per push, 62 vs 100 % reached)
             f_cheap = curr > best + f_c3r * curr and not cp.approach_designed
+            if ctg is not None:                       # rollout cost-to-go decides (seconds, additive hysteresis)
+                f_cheap = bool(ctg[0] > ctg[ib] + cp.ctg_hyst or (self.ctg_exhausted and np.isfinite(ctg[ib]))) \
+                    and not cp.approach_designed
             if prog_fail:
                 reason = "progress"
             elif f_inf:
@@ -906,6 +931,53 @@ class SamplingC3:
             return float(d @ n / (nn * nd)) if nn > 1e-9 and nd > 1e-5 else 0.0
         except Exception:
             return 0.0
+
+    def _ctg_roll(self, x0, pe, goal_xy):
+        """rollout of one contact: (push time, start distance, closest distance to the goal)."""
+        cp = self.cp
+        x = np.asarray(x0, float).copy()
+        x[IPE] = pe
+        R0 = quat_to_mat(x[IQ] / np.linalg.norm(x[IQ]))
+        phi0, _, n0 = self.geom.nearest_to_sphere(x[IPE], R0, x[IPO])
+        gap0 = phi0 - self.pp.ee_radius
+        if gap0 > 0:                                    # start in contact (as the samples are scored)
+            n0 = np.array([n0[0], n0[1], 0.0]) / max(np.linalg.norm(np.asarray(n0)[:2]), 1e-9)
+            x[IPE] = x[IPE] + (gap0 + 0.0005) * n0
+        g = np.asarray(goal_xy, float)
+        d0 = best = float(np.linalg.norm(x[IPO][:2] - g))
+        dt, t, stall = self.fac.pp.dt, 0.0, 0
+        nb = 1 + len(self.extras)
+        while t < cp.ctg_tmax and best > cp.pos_tol:
+            u = np.r_[g - x[IPO][:2], 0.0]
+            u *= cp.ctg_v * dt / max(np.linalg.norm(u), 1e-9)
+            L = self.fac.build(x)
+            lam = solve_lcp(L.F, L.E @ x + L.H @ u + L.c)
+            x = L.A @ x + L.B @ u + L.D @ lam + L.d
+            for b_ in range(nb):
+                sq = body_slices(b_)[0]
+                x[sq] /= np.linalg.norm(x[sq])
+            t += dt
+            d = float(np.linalg.norm(x[IPO][:2] - g))
+            if d < best - 1e-4:
+                best, stall = d, 0
+            else:
+                stall += 1
+                if stall >= 4:
+                    break
+        return t, d0, best
+
+    def _ctg_values(self, x, cands):
+        """cycle values V_k of the contacts (k 0 = current tip, travel 0; k > 0 = samples, travel ctg_repos)."""
+        cp = self.cp
+        rolls = [self._ctg_roll(x, pe, self.goal_xy) for pe in cands]
+        rate = [((d0 - d1) / (cp.ctg_repos + t_), t_, d0 - d1) for t_, d0, d1 in rolls]
+        k = int(np.argmax([r_[0] for r_ in rate]))
+        p_s, t_s = max(rate[k][2], 1e-4), rate[k][1]
+        vals = []
+        for i, (t_, d0, d1) in enumerate(rolls):
+            v = t_ + (0.0 if d1 <= cp.pos_tol else d1 / p_s * (cp.ctg_repos + t_s))
+            vals.append(v + (cp.ctg_repos if i > 0 else 0.0))
+        return np.array(vals), rolls
 
     def _sel_features(self, x, xg, pe):
         """features of a candidate tip position pe for the learned selection (policy_s)."""
