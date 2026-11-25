@@ -190,3 +190,18 @@ Every C3 plan that moves the pin > 2 mm (robot logs, honest stack):
   moves the pin L tan(a) sideways; the run plan certifies a corridor of half width w (its swept clearance). The contact
   is admissible iff L tan(a) <= w, i.e. a <= atan(w / L) (e.g. 10 mm room over 30 mm: 18 deg). Outside it, C3+ must
   reposition behind the pin (target inside the cone), not push. This replaces cheaper-sample / push_cos / policy_s.
+
+### Cost-to-go derivation, first proof attempt (2026-11-25): premise NOT validated, method failed its own sanity check
+- Proposition (to prove): under quasi-static pushing where the pin moves along the contact normal, pushing from a
+  contact whose closest approach to the goal misses the goal tolerance (D sin a > eps) is never time-optimal: any push
+  s followed by the unavoidable repositioning costs s + D'(s) >= D (triangle inequality) versus repositioning first. C3+'s
+  terminal cost (remaining distance) lacks the repositioning term, so it keeps pushing from such contacts.
+- Model side (C3's own predictions, contact normal from the pin outline): predicted pin motion vs contact normal median
+  10 deg (p75 19); off-goal horizons come from contacts whose normal is 80 deg (median) off the goal, on-goal ones 35 deg.
+  The earlier "64-86 deg" table used tip -> pin ORIGIN, wrong for a 39 mm pin - corrected here.
+- Reality side (does the real pin follow the contact normal?): the material point at the contact moves against the
+  normal in 36 % of robot cases (physically impossible while in contact) - but also in 23 % of Isaac cases with the TRUE
+  pose (scripts/sim/multi_pin/contact_kinematics_check.py, C3's ObjectGeometry). So inferring contact from logged
+  poses (contact changes / separation inside the 6 mm window, pose conventions) is not a valid measurement; the premise
+  is neither confirmed nor refuted. Next: measure contact normals and pin motion from Isaac's contact reporting (ground
+  truth), test the proposition there, then the robot.
