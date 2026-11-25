@@ -73,3 +73,5 @@ stiffness to the robot's K. Check it in push_env first.
    --set "cp.policy_r=(-1.0,2.0,0.0,0.0,0.0,0.0)" --set "cp.policy_s=(1.26,0.0,0.0)"` (policy_c / policy_r = the hand
    rules; policy_s = candidate cost x 0.28 behind the pin, x 3.5 in front). Compare with 1757 / 1809 / 1905 via
    `scripts/real/honest_run_stats.py` (static share, repos/push, tip side).
+   Watch (src-f1 11-25): repos per push (Isaac 4.5) and its time cost; share of repos landings BEHIND the pin (robot
+   honest baseline 26 %). The preference does not depend on the LLC: run it on impedance if position mode is not ready.
