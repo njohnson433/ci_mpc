@@ -136,6 +136,16 @@ Read this before starting work (and before re-investigating something "new").
   target -0.53): exactly the risk term the sequence planner lacks (1848 at 376.6 s: 70 mm through the cluster). Success
   only weakly predictable, push duration not at all from start geometry (it depends on what happens in contact).
   gap_start has a + sign for neighbour stops: collinear with gap_path (min along the path), don't read it alone.
+- Phase 2 / Track D prototype: scripts/rl/tracker_replay.py - EKF on the pin pose, quasi-static process (large noise
+  only with the tip within 3 mm of the outline), per-camera updates with the 0.3 noise, chi2(3) 99.9 % gate, reset after
+  6 all-rejected frames, non-penetration projection out of the measured tip. Replay on all 244 pushes (raw vs filtered):
+  jumps (tip > 40 mm away) 6 vs 8 (NOT better; 163 resets probably create them), contact-phase step RMS 0.67 vs 0.62 mm,
+  tip-in-pin overlap 20 % vs 0 % (by construction), net displacement ratio 1.00 (real motion kept), 3.5 % of camera
+  measurements gated out. 1848 push_1: from 118.1 s camera 2 says (461, -60) mm vs camera 1 / history (466, -54): raw
+  flips 2-3 mm per frame, filter rejects camera 2 and stays steady (= the horizon flicker the user saw). The 19.5 mm /
+  26 deg motion at 117.2-117.5 is kept (tip within 3.5 mm = contact); real vs single-camera drift not decidable from
+  tracks. Limit: with one camera the gate keeps whatever is consistent with the history. NEXT for D: score raw vs
+  filtered end-of-push poses against the following scan (true resting poses), tune gate / reset on that.
 
 ### 2026-11-25 ~18:45 impedance again; pp.qd_k_ee=2500 not enough; --push-integral option added
 - Wrist video at 1819 push-3 stall (3.0 / 5.0 s, both cameras): tip visibly touching the pin head (no gap >~1 mm) ->
