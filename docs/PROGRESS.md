@@ -163,6 +163,13 @@ Read this before starting work (and before re-investigating something "new").
     near-pin static metric), tip near + tracked pin static 22 %, tip near + pin moved >= 2 mm 25 %; net progress toward
     the goal in the 4.5 s before a fire median 0.0 mm. => candidate (a) dominates: the robot's C3 spends half its time
     not touching the pin. Sim comparison: 400-job diagnostic batch with rec[8] / rec[9] (diag/).
+    SIM (400 prior draws, rec[8] / rec[9]): cheaper-sample switches / push robot 0.35 vs sim 0.34 (match), progress
+    switches 1.26 vs 0.43, C3 time / push 11.5 s vs 5.2 s, progress fires per C3-second 0.11 vs 0.08 -> the gap is C3
+    TIME. C3 approach (tip > 6 mm from the pin): commanded SET-POINT speed median robot 6.9 vs sim 19.4 mm/s, tip 3.8 vs
+    13.4 mm/s. ROOT-CAUSE CANDIDATE: push_c3plus_real.py ~1040-1095 shapes the set-point (--leash 0.006 on the measured
+    tip + velocity ff zeroed on leashed axes; z_first: xy waits while the height step > z_first; --plan-blend 0.12 s;
+    speed limits) - none of it is in push_env. Requested from the push_env session: port it (opt-in, runner defaults,
+    shared code). Also: on the tracked pose sim static is 0.02 vs robot 0.23 at prior draws (now informative).
 - Phase 3a first pass (jerk sources, offline): traj.npz set-point acceleration (~18 Hz, so kinks at plan-switch scale),
   1546 / 1834_2 / 1842 / 1848, 4210 samples: median 0.08 m/s^2, p95 1.02, max 3.3. Top-5 % spikes (211) attributed to the
   nearest event within 0.12 s: within C3 plans 54 % (median 1.4 m/s^2), pin-estimate jump > 3 mm 25 % (1.4), within
