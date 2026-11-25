@@ -152,6 +152,15 @@ Read this before starting work (and before re-investigating something "new").
   trusts the measured tip (its own ~1 mm tool / calibration error) and pushes the pin estimate away by 1-2 mm; (2) gating
   against history can keep a stale pose after real motion. Next for Phase 2: soft constraint with the tip as an uncertain
   measurement (jointly estimate pin pose + tip offset), tune gate / reset on the 46 scan-validated pushes, not smoothness.
+  Variants on the same 46 (26 runs), end-of-push pos median / p90 [mm]: raw 1.38 / 3.64; hard proj 1.49 / 4.79; no
+  constraint 1.39 / 3.96; soft (tip sd 1 mm) 1.44 / 4.55; soft (2 mm) 1.44 / 4.02; no gate + no constraint 1.40 / 3.96
+  (yaw 2.2 deg median, worse) -> no temporal filter beats raw. Error structure (raw - scan): base x/y mean -0.43 +- 0.22 /
+  +0.12 +- 0.29 mm, sd 1.50 / 1.95; PIN FRAME along-axis mean -0.94 +- 0.22 mm (~4 SE, toward the shank), across +0.26 +-
+  0.25, sd 1.52 / 1.73. => end-pose error = slowly varying per push (sd ~1.6 mm >> 0.6 mm frame noise: time averaging
+  cannot remove it) + a systematic ~0.9 mm along-axis shift (suspect a pin-centre convention mismatch tracker vs pinsee,
+  cf. tonight's 3.5 mm push_env footprint bug). Phase 2 redirected: fix the MEASUREMENT (centre convention, occlusion in
+  the pose fit) before filtering; the filter's value = removing the two-camera flip-flop without losing accuracy
+  (no-constraint / soft variants 1.39-1.44 mm vs raw 1.38).
 
 ### 2026-11-25 ~18:45 impedance again; pp.qd_k_ee=2500 not enough; --push-integral option added
 - Wrist video at 1819 push-3 stall (3.0 / 5.0 s, both cameras): tip visibly touching the pin head (no gap >~1 mm) ->

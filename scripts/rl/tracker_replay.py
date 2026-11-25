@@ -48,7 +48,9 @@ def wrap(a):
     return (a + math.pi) % (2 * math.pi) - math.pi
 
 
-def run_filter(T, tw, tip):
+def run_filter(T, tw, tip, contact="hard", gate=GATE, reset_n=RESET_N, tip_sd=0.001):
+    """contact: 'hard' = project out of the measured tip, 'soft' = one-sided measurement sd(tip, pose) >= R_TIP with the
+    tip's own uncertainty tip_sd (tool / calibration ~1 mm), 'none' = no contact constraint. gate: chi2 threshold (inf = off)."""
     x = np.array([T[0]["xy"][0], T[0]["xy"][1], T[0]["yaw"]], float)
     P = np.diag([0.002 ** 2, 0.002 ** 2, math.radians(5) ** 2])
     out, rej_run, t_prev = [], 0, tw[0]
@@ -69,7 +71,7 @@ def run_filter(T, tw, tip):
             Rm = np.diag([sp ** 2, sp ** 2, sy ** 2])
             v = np.array([z[0] - x[0], z[1] - x[1], wrap(z[2] - x[2])])
             S = P + Rm
-            if float(v @ np.linalg.solve(S, v)) > GATE:
+            if float(v @ np.linalg.solve(S, v)) > gate:
                 n_rej += 1
                 continue
             K = P @ np.linalg.inv(S)
@@ -78,13 +80,20 @@ def run_filter(T, tw, tip):
             P = (np.eye(3) - K) @ P
             acc += 1
         rej_run = 0 if acc else rej_run + 1
-        if rej_run >= RESET_N:                         # persistent disagreement with the prediction: re-acquire
+        if rej_run >= reset_n:                         # persistent disagreement with the prediction: re-acquire
             x = np.array([r["xy"][0], r["xy"][1], r["yaw"]], float)
             P = np.diag([0.002 ** 2, 0.002 ** 2, math.radians(5) ** 2])
             rej_run, n_reset = 0, n_reset + 1
         d_, nrm = E._rect_sd(tip[k], x)[:2]            # non-penetration with the measured tip
-        if d_ < R_TIP:
+        if d_ < R_TIP and contact == "hard":
             x[:2] = x[:2] - np.asarray(nrm, float) * (R_TIP - d_)
+        elif d_ < R_TIP and contact == "soft":
+            # scalar measurement h(x) = sd(tip, pose) observed as R_TIP, noise = tip uncertainty; dh/d(pin xy) = -normal
+            H = np.r_[-np.asarray(nrm, float), 0.0][None, :]
+            S_ = float(H @ P @ H.T) + tip_sd ** 2
+            K_ = (P @ H.T) / S_
+            x = x + (K_ * (R_TIP - d_)).ravel()
+            P = (np.eye(3) - K_ @ H) @ P
         out.append(x.copy())
     return np.array(out), dict(rej=n_rej / max(n_meas, 1), resets=n_reset)
 
