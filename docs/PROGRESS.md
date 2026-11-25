@@ -27,6 +27,16 @@ Read this before starting work (and before re-investigating something "new").
   my communication_test connecting mid-scan (robot serves one FCI client) -> not a data point.
 - 17:03 communication_test x4 after C-states off: min success 0.99 / 0.99 / 1.00 / 1.00 (<= 1 lost per 10 s, last run
   0 lost) vs 7 lost + a 4-cycle burst before. Next: jointpos pinpush again.
+- 17:02 pinpush_1702 (C-states off): reflex again (velocity + acceleration discontinuity) 4.8 s into the 2 rad joint-7
+  scan move. Lost-cycle episodes: t 58.1 s with |dq| 0.001 (survived), 64.3 s with joint 7 at 0.394 rad/s (reflex).
+  MECHANISM (the "works, then craps out"): losses still occur ~1 per 30 s under session load; harmless at rest, fatal
+  when one hits a move. Our filter advanced a FIXED 1 ms per update (af32f46), so after a lost packet the command is
+  1 ms behind the robot clock -> velocity halves for one cycle. Franka's joint_position_example_controller uses
+  robot_time instead. libfranka limitRate (fixed kDeltaT) cannot fix it and would clamp a correct 2 ms advance.
+- FIX (cartesian_impedance_control f06caf1, built): claim fr3/robot_time (real robot, jointpos only); integrate the
+  filter in 1 ms sub-steps per elapsed robot cycle, joint-move clock likewise; lost cycles logged (throttled WARN
+  "robot cycle(s) since the last update"). franka_hardware joint-position rate limiter back OFF (Franka default).
+  Isaac path unchanged. Untested on the robot.
 
 ### 2026-11-25 ~16:20 robot pinpush_1546 (recalibrated, tool_1531, --table-z 0.0025): tracker fixed; stalls = no push force
 - Calibration worked: ZED table fit 3.6-3.8 mm, tilt 0.6-0.7 deg (before 5.8-6.5 / 1.0-1.2); tracker camera disagreement
