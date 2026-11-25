@@ -47,7 +47,7 @@ def main():
         # rod contact per physics step: impulse-weighted point / normal
         tc, pc, nc, ic = [], [], [], []
         for c in C:
-            rod = [p for r in c["c"] if r["other"] == "rod" for p in r["pts"]]
+            rod = [p for r in c["c"] if r["other"] == "rod" or "fr3_hand" in r["other"] for p in r["pts"]]
             if not rod:
                 continue
             R = np.array(rod)

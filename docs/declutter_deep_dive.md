@@ -223,3 +223,16 @@ Every C3 plan that moves the pin > 2 mm (robot logs, honest stack):
   quasi-static push from that contact to the end of the planned push (or to its closest approach + the repositioning
   that then follows), instead of the 0.9 s C3 cost. Then the comparison discriminates by construction and the
   hysteresis only has to cover noise. To validate in Isaac with contact ground truth (previous section).
+
+### Premise test on Isaac GROUND TRUTH contacts (2026-11-25, contact_gt, PDGlsRCsideCL s0 / s11 / s16)
+- PhysX contact reports of the pushed pin (PUSH_CONTACT_LOG; the launcher's env -i had to pass it through first - the
+  first run logged nothing). scripts/sim/multi_pin/contact_gt_check.py. 575 physics steps with tool contact, 70 pose
+  windows (33 ms) with sustained contact and motion.
+- Premise HOLDS in simulation: the pin's material point at the contact moves along the true contact normal, median
+  10.7 deg (p75 20, p90 37), against it in only 1.4 % (the pose-inferred method gave 23 % "impossible" - it was the
+  method). Pin origin velocity vs normal: median 9.8 deg. Yaw rate while pushed: median 20 deg/s, p90 190 deg/s.
+- The pin goes where the contact normal points: contact normal 0-30 / 30-60 / 60-90 / 90-180 deg off the goal ->
+  pin motion 10 / 53 / 81 / 135 deg off the goal. Only 4 of 70 contact windows were within 30 deg of the goal:
+  C3+ pushes mostly from poor contacts in Isaac too, as on the robot.
+- Caveats: 3 scenes, 70 windows; Isaac only (the robot premise needs the same with real contact geometry, which we
+  cannot observe directly); the yaw p90 of 190 deg/s shows fast spins the cost-to-go model must include.
