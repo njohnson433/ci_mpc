@@ -5,6 +5,17 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-25 ~early: honest CMA pol4 = NO gain; its one consistent signal ('prefer behind') alone = clear push_env gain -> Isaac configs (src-f1)
+- pol4 (~/ci_mpc_runs/rl/pol4_honest_rc, 30 gens, 24 scenes, honest + repos_eval_contact): held-out (1749 / 1754 / 1905,
+  14 x 8) vs hand rules 47.2: final mean +7.0 [+0.0, +15.1], best gen 12 -2.3 [-10.4, +4.4], gen 25 +5.7, gen 10 +13.1;
+  CMA mean above default most generations. => the 19-weight learned rule does not beat the hand rules even in its own env.
+- Both learned selections weight side_cos > 0 (2.62 final mean / 1.26 gen 12) = the robot diagnosis (tip lands in front).
+  Ablation (hand rules + ONLY policy_s = (w, 0, 0), $JOB/tmp/side_only.py, same held-out, CRN): hand 40.9 / 66 % / repos 1.5;
+  w 1.26: -9.1 [-16.1, -2.0], 81 %, repos 3.9; w 2.62: -8.5 [-16.9, -0.4], 79 %, repos 4.2.
+- c3plus_batch PDGlsRCside / PDGlsRCCside (d001f7c) = PDGlsRC / PDGlsRCC (ci-mpc-45) + that preference (w 1.26). Next:
+  Isaac s0-21 after ci-mpc-45's RCC pass (outcomes vs existing baselines, then a fresh pass on disagreeing scenes). push_env
+  failed calibration, so this is a proposal only.
+
 ### 2026-11-24 ~23:50 held-out check of repos_eval_contact (rc_held): MIXED, the hab1 win does not transfer cleanly
 - Scenes 11-21 = the 11 real scan_1 clusters not used anywhere before (mean nearest-pin distance >= 2 cm to every
   earlier layout: 0853 1106 1142 1148 1216 1232 1244 1537 1757 1809 1905; added to c3plus_batch REAL_SCENES).
