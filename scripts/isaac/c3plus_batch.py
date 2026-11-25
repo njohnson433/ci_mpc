@@ -386,6 +386,9 @@ SIDE = ["--set", "cp.policy_c=(-1.0,2.0,2.0,2.0,0.0,0.0,0.0,0.0,0.0,0.0)", "--se
 CONFIGS["PDGlsRCside"], CONFIG_ENV["PDGlsRCside"] = CONFIGS["PDGlsRC"] + SIDE, PIN_ENV
 # rollout cost-to-go in the sampling layer (deep dive 2026-11-25): PDGlsRCside + cp.ctg_score
 CONFIGS["PDGlsRCsideCTG"], CONFIG_ENV["PDGlsRCsideCTG"] = CONFIGS["PDGlsRCside"] + ["--set", "cp.ctg_score=True"], PIN_ENV
+# tracking root cause (deep dive 2026-11-25): tip-pin friction 0.6 instead of 0.2 (steering cone +-31 instead of +-11 deg),
+# in the sim AND in C3's model (its later --mu-ee wins over PIN's 0.2)
+CONFIGS["PDGlsRCsideMU6"], CONFIG_ENV["PDGlsRCsideMU6"] = CONFIGS["PDGlsRCside"] + ["--mu-ee", "0.6"], dict(PIN_ENV, PUSH_MU="0.46,0.6")
 # step A (deep dive 2026-11-25): C3 tracks the run plan's straight line as a time-indexed reference (10 mm/s from contact; pushes average 5-7 mm/s incl. repositioning, 40 mm/s while moving)
 CONFIGS["PDGlsRCsideREF"], CONFIG_ENV["PDGlsRCsideREF"] = CONFIGS["PDGlsRCside"] + ["--set", "cp.ref_speed=0.01"], PIN_ENV
 # contact ground truth for the deep dive (2026-11-25): PDGlsRCside + PhysX contact reports of the pushed pin
