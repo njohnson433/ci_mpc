@@ -178,6 +178,11 @@ Read this before starting work (and before re-investigating something "new").
     1-10 mm/s 54 % / >= 10 mm/s 35 %, moving median 7.8 mm/s; sim 3 / 27 / 70 %, 20.5 mm/s -> on the robot C3 PLANS
     ~2.6x slower motion (not waiting). Next: diff runner -> planner vs push_env -> planner (EE start state, knot timing /
     solve latency, speed scaling, x_from_rollout) - asked the push_env session.
+    Diff of the state given to C3 (read-only): EE position / velocity match (both measured). OBJECT velocity differs:
+    the runner passes pin_tracker's finite-difference twist (EMA 0.6 / 0.4) via PerceptionSource, push_env leaves it 0.
+    Robot tracks: finite-difference speed of a STILL pin (net < 1 mm / 1 s, 96k samples) median 7.3, p90 27, p99 108 mm/s
+    -> the robot's C3 sees a still pin drifting at mm/s in random directions. Whether qd mode uses the initial object
+    velocity is open (lcs.py qd mobility) -> injection test requested from the push_env session.
 - Phase 3a first pass (jerk sources, offline): traj.npz set-point acceleration (~18 Hz, so kinks at plan-switch scale),
   1546 / 1834_2 / 1842 / 1848, 4210 samples: median 0.08 m/s^2, p95 1.02, max 3.3. Top-5 % spikes (211) attributed to the
   nearest event within 0.12 s: within C3 plans 54 % (median 1.4 m/s^2), pin-estimate jump > 3 mm 25 % (1.4), within
