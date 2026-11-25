@@ -100,6 +100,23 @@ Read this before starting work (and before re-investigating something "new").
   repositioning 13 % (1.1), mode switch c3<->repos 9 % (1.6). => biggest lever = plan-to-plan continuity in C3
   (Phase 3b), then the tracker (Phase 2, 25 %). Caveat: 18 Hz sampling; refine with the 200 Hz robot_state once the
   robot-time / wall-clock alignment is solved.
+- Landing fixed by the push_env session (e8cd9f9): push_env._rect_sd centred the 39 x 10 mm footprint on the pose origin,
+  the pin's parts span -23..+16 mm (runner / declutter use -3.5 mm) -> the rectangle stuck 3.5 mm out past the head and the
+  tip "landed" on empty space. Landing 19.0 % -> 9.6 % (robot 7 %); remaining ~10 % flat across the prior (structural).
+  CORRECTION 0.3: perception_model.py used the same off-centre _rect_sd for its bins -> rerun: < 10 mm bin tracked pin
+  overlapping the tip > 0.5 mm 31 % -> 18 % (p90 1.9 -> 1.4 mm); one-camera 0.40, disagreement 2.3 / 9.3 mm (others
+  unchanged). Old file kept: perception_model_offcentre.json. sbi batch rerun with both fixes (out_offcentre_landing = old).
+- Phase 4 / Track C: scripts/rl/push_outcome_model.py (244 pushes, 57 runs, GroupKFold by run, sklearn in ~/venvs/sbi).
+  Features: push length, pushed pin's gap to the nearest pin at start / min along the straight path / at target, pins
+  within 50 mm of the path, controller covariates.
+  | label | base | logistic AUC / Brier vs base | boosting AUC / Brier vs base |
+  | neighbour stop | 0.19 | 0.73 / +11 % | 0.77 / +14 % |
+  | success | 0.69 | 0.62 / +5 % | 0.65 / +7 % |
+  | long (> 15 s) | 0.36 | 0.59 / +2 % | 0.46 / -12 % |
+  Neighbour-stop risk is predictable from geometry (logistic per sd: length +0.79, min gap along the path -0.70, gap at
+  target -0.53): exactly the risk term the sequence planner lacks (1848 at 376.6 s: 70 mm through the cluster). Success
+  only weakly predictable, push duration not at all from start geometry (it depends on what happens in contact).
+  gap_start has a + sign for neighbour stops: collinear with gap_path (min along the path), don't read it alone.
 
 ### 2026-11-25 ~18:45 impedance again; pp.qd_k_ee=2500 not enough; --push-integral option added
 - Wrist video at 1819 push-3 stall (3.0 / 5.0 s, both cameras): tip visibly touching the pin head (no gap >~1 mm) ->
