@@ -21,7 +21,7 @@ from ci_mpc_planner.c3plus.lcs import ObjectGeometry, quat_yaw, quat_to_mat  # n
 from ci_mpc_planner.c3plus.objects import make_object  # noqa: E402
 
 G = ObjectGeometry(make_object("pin", 0.0226), 4)
-REF_SPEED, R_TIP = 0.03, 0.00307
+REF_SPEED, R_TIP = float(os.environ.get("REF_SPEED", "0.01")), 0.00307
 
 
 def push_metrics(run):
