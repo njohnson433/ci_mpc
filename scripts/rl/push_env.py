@@ -171,7 +171,8 @@ def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, d
         ppp = PlannerParams(m_obj=r["m_pin"], inertia=None, mu_ee=float(r.get("mu_ee_plant", 0.2)), mu_ground=r["mu_g"],
                             ee_radius=r_tool, dt=contact_dt)
         ppp.n_obstacle = 0
-        ppp.quasi_dynamic, ppp.qd_k_ee, ppp.qd_eps = True, 1000.0, 1.0
+        # contact compliance of the lcs plant: rand "qd_k_plant" (opt-in, 2026-11-25 sbi prior; k_c is the qs plant's only)
+        ppp.quasi_dynamic, ppp.qd_k_ee, ppp.qd_eps = True, float(r.get("qd_k_plant", 1000.0)), 1.0
         pgeom = ObjectGeometry(make_object("pin", r["m_pin"]), ppp.n_ground)
         pfac = LCSFactory(pgeom, ppp)
         n_c = max(1, int(round(contact_dt / dt)))
