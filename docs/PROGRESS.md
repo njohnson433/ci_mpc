@@ -14,6 +14,10 @@ Read this before starting work (and before re-investigating something "new").
   while the pin is static (1819 jointpos: ~0.2), 32 % static -> still swallowed by the impedance offset (~2.3 mm).
 - New runner option --push-integral on: MpcCommand.integral_enabled also in C3 / repos (was hold only). Controller
   integral 350 x error, cap 2.5 N xy (integrator_limits), no windows -> removes the steady offset in ~1-3 s. Untested.
+- RESULT pinpush_1834_2 (impedance + pp.qd_k_ee=2500): NEGATIVE. static share 42 % (1546 baseline 38 %), repos 3.0 /
+  push, push 1 62.5 s with 32 s static / 11 repos; pushes 2-5 fast. C3 lead toward a static pin median 0.83 mm vs 1.83 mm
+  in 1546 (correction: on impedance C3 already commanded ~1.8 mm when stuck - it replans from the lagging tip; the 0.2 mm
+  was jointpos 1819). Mechanism unclear; dropped. Next: impedance + --push-integral on alone vs 1546.
 
 ### 2026-11-25 ~18:30 jointpos LINK FIXED (pinpush_1819: 456 s, no reflex); stalls are planner/perception, not tracking
 - Timing log (franka_hardware FRANKA_TIMING_LOG, scripts/real/franka_timing_analyze.py) located the losses: robot packets
