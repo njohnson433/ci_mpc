@@ -45,6 +45,15 @@ Read this before starting work (and before re-investigating something "new").
   Found: the Realtek NIC has ALL PCIe link power saving on (l1_aspm, l1_1/l1_2 aspm + pcipm, clkpm = 1); r8169 + L1
   substates is a known source of packet stalls. Next: disable them (sudo, runtime), then rerun; if stalls persist ->
   Intel NIC. Also open: memlock limit (CM "Unable to lock the memory").
+- 17:23 pinpush_1723 (ASPM off): 162 s, scan + 2 pushes, then velocity/acceleration discontinuity reflex. robot_time fix
+  works (4 x 3-cycle gaps survived, logged). But loss episodes: 3 in 0-89 s (scan), 21 in 89-162 s (C3 planning), last at
+  |dq| 0.06. ROOT CAUSE of the load dependence: mpc_free_space_session.sh pinned the franka stack to ROBOT_CPUS 28-31 (old
+  machine's NIC-IRQ cores) = E-cores here, which I had also given to Chrome (GPU process 80-93 %); the user's taskset 0-15
+  prefix was overridden by the script. Fixed defaults: ROBOT_CPUS 14,15 (P-core 7 alone), OTHER_CPUS 0-13. NIC IRQ 130 is
+  on CPU 5 -> move to 14-15 (sudo).
+- Buzz (user: "bang-bang"): 200 Hz robot_state, tau_J > ~25 Hz std, push phase: jointpos 0.10-0.12 Nm (j1-j4) vs impedance
+  1635 0.16-0.40 -> no excess in the < 100 Hz band; peaks 14-17 Hz (j2/j4). Higher-frequency content not visible at 200 Hz;
+  next run: 1 kHz robot_state capture during a push. Tip vs set-point 2.1 mm median (filter lag ~2/omega x v at omega 60).
 
 ### 2026-11-25 ~16:20 robot pinpush_1546 (recalibrated, tool_1531, --table-z 0.0025): tracker fixed; stalls = no push force
 - Calibration worked: ZED table fit 3.6-3.8 mm, tilt 0.6-0.7 deg (before 5.8-6.5 / 1.0-1.2); tracker camera disagreement
