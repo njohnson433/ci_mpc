@@ -4,7 +4,7 @@
 # Multi-GPU = a Slurm array: GPUS=N -> N tasks, each ONE GPU (Slurm isolates it, so Isaac only sees that card) with
 # CPUS cores, running c3plus_batch --shard i/N --parallel 3 (3 Isaac instances per GPU = the workstation's sweet spot);
 # tasks on one node get distinct ROS domain ranges. All tasks write into the same out dir (distinct config/seed runs).
-# Env: GPUS (1), GPU_TYPE (default nvidia_geforce_rtx_4090 = the workstation card; GPU_TYPE= for any; avoid A100: no RT cores
+# Env: GPUS (1), NSHARDS (= GPUS) / ARRAY (0-(GPUS-1)): rerun selected shards, e.g. ARRAY=0 NSHARDS=6, GPU_TYPE (default nvidia_geforce_rtx_4090 = the workstation card; GPU_TYPE= for any; avoid A100: no RT cores
 #      for the camera rendering), CPUS (12 per task / GPU: 3 Isaac instances, each with its C3+ planner on the CPU), PAR (3 instances per GPU), MEM_PER_CPU (4G),
 #      TIME (04:00:00), SIF ($SCRATCH/isaac_build/isaac_euler.sif).
 # Results: $SCRATCH/isaac_runs/NAME (fetch: rsync euler:<that>/ ~/ci_mpc_runs/euler/NAME/).
@@ -14,7 +14,7 @@ set -euo pipefail
 NAME=$1; shift
 ARGS=$(printf ' %q' "$@")
 HOST=${EULER_HOST:-euler}
-GPUS=${GPUS:-1}; GPU_TYPE=${GPU_TYPE-nvidia_geforce_rtx_4090}; CPUS=${CPUS:-12}; PAR=${PAR:-3}; MEM_PER_CPU=${MEM_PER_CPU:-4G}; TIME=${TIME:-04:00:00}
+GPUS=${GPUS:-1}; NSHARDS=${NSHARDS:-$GPUS}; ARRAY=${ARRAY:-0-$((GPUS - 1))}; GPU_TYPE=${GPU_TYPE-nvidia_geforce_rtx_4090}; CPUS=${CPUS:-12}; PAR=${PAR:-3}; MEM_PER_CPU=${MEM_PER_CPU:-4G}; TIME=${TIME:-04:00:00}
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
 S=$(ssh "$HOST" 'echo $SCRATCH')
 SIF=${SIF:-$S/isaac_build/isaac_euler.sif}
@@ -29,7 +29,7 @@ ssh "$HOST" bash -s <<EOS
 cat > $S/isaac_runs/$NAME/job.sbatch <<'EOJ'
 #!/bin/bash
 #SBATCH --job-name=isaac_$NAME
-#SBATCH --array=0-$((GPUS - 1))
+#SBATCH --array=$ARRAY
 #SBATCH --gpus=${GPU_TYPE:+$GPU_TYPE:}1
 #SBATCH --cpus-per-task=$CPUS
 #SBATCH --mem-per-cpu=$MEM_PER_CPU
@@ -49,6 +49,12 @@ ln -sfn /opt/data/ci_mpc_assets \$H/ci_mpc_assets
 printf '#!/bin/sh\nexport UV_NO_SYNC=1 UV_PYTHON_INSTALL_DIR=/opt/uv-python UV_CACHE_DIR=/tmp/uv-cache\nexport LD_LIBRARY_PATH="\${LD_LIBRARY_PATH:+\$LD_LIBRARY_PATH:}/.singularity.d/libs"\nexec /usr/local/bin/uv "\$@"\n' > \$H/.local/bin/uv
 chmod +x \$H/.local/bin/uv
 K=\$(apptainer exec $SIF cat /opt/kit_dir)
+# ROS domain per PHYSICAL GPU (unique on a node: one task per GPU), offset 100: the array-index scheme (10 + task * 10)
+# collided across arrays / with other users on shared nodes (night_ab 11-25: every task-0 run failed to load the
+# joint_state_broadcaster on domains 10-12)
+GPU_IDX=\${SLURM_JOB_GPUS:-\${SLURM_STEP_GPUS:-\$SLURM_ARRAY_TASK_ID}}
+DOMAIN_BASE=\$(( 100 + (\${GPU_IDX%%,*} % 13) * 10 ))
+echo "GPU \$GPU_IDX -> ROS_DOMAIN_ID base \$DOMAIN_BASE"
 nvidia-smi --query-gpu=name,memory.total --format=csv
 # --nv mounts the driver libraries but not the Vulkan ICD / EGL vendor files: without them Isaac's renderer fails
 # (vkCreateInstance ERROR_INCOMPATIBLE_DRIVER, "Failed to create any GPU devices") and extensions cascade-fail.
@@ -62,7 +68,7 @@ apptainer exec --nv --home \$H:/home/njohnson \$GL_BINDS --bind /scratch \
   --bind $S/isaac_code/ci_mpc:/opt/franka_ros2_ws/src/ci_mpc \
   --bind \$H/kit/cache:\$K/cache --bind \$H/kit/data:\$K/data --bind \$H/kit/logs:\$K/logs \
   --bind $S \
-  $SIF bash -c "cd /opt/franka_ros2_ws/src/ci_mpc && python3 scripts/isaac/c3plus_batch.py --out $S/isaac_runs/$NAME --parallel $PAR --shard \$SLURM_ARRAY_TASK_ID/$GPUS --domain-base \$(( 10 + (SLURM_ARRAY_TASK_ID % 20) * 10 ))$ARGS"
+  $SIF bash -c "cd /opt/franka_ros2_ws/src/ci_mpc && python3 scripts/isaac/c3plus_batch.py --out $S/isaac_runs/$NAME --parallel $PAR --shard \$SLURM_ARRAY_TASK_ID/$NSHARDS --domain-base \$DOMAIN_BASE$ARGS"
 EOJ
 sbatch $S/isaac_runs/$NAME/job.sbatch
 EOS
