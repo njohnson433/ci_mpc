@@ -36,6 +36,9 @@ cat > $S/isaac_runs/$NAME/job.sbatch <<'EOJ'
 #SBATCH --time=$TIME
 #SBATCH --output=$S/isaac_runs/$NAME/job_%A_%a.out
 set -euo pipefail
+# per-user thread limit on the compute nodes is 4096 (soft; hard ~2M) and counts ALL of this user's threads on the node:
+# 4 tasks x 3 Isaac instances on one node hit it (night_ab_p3 11-25: std::system_error at Kit startup, 3767 threads)
+ulimit -u 65536 || true
 H=$S/isaac_home
 mkdir -p \$H/.local/bin \$H/kit/cache \$H/kit/data \$H/kit/logs $S/isaac_runs/data
 # workstation layout inside HOME
