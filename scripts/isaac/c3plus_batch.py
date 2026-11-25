@@ -229,11 +229,26 @@ REAL_SCENES = ["pinpush_1134", "pinpush_1200", "pinpush_1214", "pinpush_1254"]
 REAL_SCENES += ["pinpush_0853", "pinpush_1106", "pinpush_1142", "pinpush_1148", "pinpush_1216", "pinpush_1232",
                 "pinpush_1244", "pinpush_1537", "pinpush_1757", "pinpush_1809", "pinpush_1905"]
 
+# seeds 100-151 (opt-in, src-f1 2026-11-25): the other 52 real clusters with a fused wrist scan (6-10 pins), not in
+# REAL_SCENES; for push-outcome data (high-level planner learning), not for held-out claims
+EXTRA_SCENES = [
+    "pinpush_0901", "pinpush_0908", "pinpush_0929", "pinpush_0931", "pinpush_0933", "pinpush_0937", "pinpush_0944",
+    "pinpush_0946", "pinpush_0950", "pinpush_1016", "pinpush_1114", "pinpush_1150", "pinpush_1152", "pinpush_1217",
+    "pinpush_1241", "pinpush_1257", "pinpush_1304", "pinpush_1310", "pinpush_1313", "pinpush_1321", "pinpush_1335",
+    "pinpush_1345", "pinpush_1359", "pinpush_1420", "pinpush_1425", "pinpush_1540", "pinpush_1546", "pinpush_1549",
+    "pinpush_1607", "pinpush_1611", "pinpush_1612", "pinpush_1619", "pinpush_1630", "pinpush_1635",
+    "pinpush_1640_2", "pinpush_1647", "pinpush_1654", "pinpush_1658", "pinpush_1723", "pinpush_1724",
+    "pinpush_1741", "pinpush_1742", "pinpush_1749", "pinpush_1754", "pinpush_1819", "pinpush_1826",
+    "pinpush_1834_2", "pinpush_1837", "pinpush_1840", "pinpush_1842", "pinpush_1848", "pinpush_1852"]
+
 
 def declutter_scene(s):
     """pin declutter scenes: seeds 0-5 = the src-eb held-out scenes (pin_lcs/heldout/scene<s>.json, 5 pins each),
     6 = the real zed_snap_1055 cluster (5 pins). Pin 0 = the slider, the rest PUSH_CLUTTER pins (22.6 g)."""
-    if s >= 7:      # 7-10 (11-21: held-out real clusters, see REAL_SCENES): REAL clusters, fused wrist-scan poses (2026-11-18): 1134 (6), 1200 (6), 1214 (8), 1254 (8)
+    if s >= 100:    # extra real clusters (EXTRA_SCENES)
+        P = [q["pose"] for q in json.load(open(os.path.expanduser(
+            f"~/ci_mpc_runs/real/mpc_free/{EXTRA_SCENES[s - 100]}/scan_1/pinsee/pins.json")))["pins"]]
+    elif s >= 7:      # 7-10 (11-21: held-out real clusters, see REAL_SCENES): REAL clusters, fused wrist-scan poses (2026-11-18): 1134 (6), 1200 (6), 1214 (8), 1254 (8)
         run = REAL_SCENES[s - 7]
         P = [q["pose"] for q in json.load(open(os.path.expanduser(
             f"~/ci_mpc_runs/real/mpc_free/{run}/scan_1/pinsee/pins.json")))["pins"]]
