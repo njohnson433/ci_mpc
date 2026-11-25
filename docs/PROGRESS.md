@@ -18,6 +18,15 @@ Read this before starting work (and before re-investigating something "new").
 - 16:52 sudo fixes applied (governor performance on 32 threads, `priority 99` removed; nice 19 stays until re-login).
   communication_test (RT kernel, kEnforce, load 5.9 from Chrome 87 %): 9993 / 10000 cycles, 7 lost robot states in 10 s
   (0.07 %), success avg 1.00, min 0.96 in one 100-cycle block (#9700, i.e. 4 of the 7 in one burst). Next: jointpos pinpush.
+- 16:54 pinpush_1654 (jointpos, RT kernel, taskset 0-15, Chrome pinned to E-cores 16-31): hold clean, 5 joint moves
+  clean, then joint_motion_generator_acceleration_discontinuity 0.67 s into the first Cartesian move (look pose), arm at
+  ~0.01 rad/s. robot_state: lost-cycle episodes at t 37.8 s (sr 0.97, survived) and 67.1 s (sr 0.98 = the reflex). The
+  libfranka rate limiter (robot.cpp:201) does NOT absorb a lost packet. Causes found: deep C-states enabled (C3_ACPI exit
+  latency 1048 us > one cycle; acpi_idle on the i9-13900K) and a Realtek RTL8111 NIC (r8169, Franka advises Intel).
+- 17:00 C2/C3 disabled at runtime (sudo, until reboot; persist later via GRUB if it holds). pinpush_1659 was killed by
+  my communication_test connecting mid-scan (robot serves one FCI client) -> not a data point.
+- 17:03 communication_test x4 after C-states off: min success 0.99 / 0.99 / 1.00 / 1.00 (<= 1 lost per 10 s, last run
+  0 lost) vs 7 lost + a 4-cycle burst before. Next: jointpos pinpush again.
 
 ### 2026-11-25 ~16:20 robot pinpush_1546 (recalibrated, tool_1531, --table-z 0.0025): tracker fixed; stalls = no push force
 - Calibration worked: ZED table fit 3.6-3.8 mm, tilt 0.6-0.7 deg (before 5.8-6.5 / 1.0-1.2); tracker camera disagreement
