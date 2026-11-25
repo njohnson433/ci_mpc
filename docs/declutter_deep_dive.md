@@ -251,3 +251,15 @@ Every C3 plan that moves the pin > 2 mm (robot logs, honest stack):
   promptly, push along the normal). What holds offline: premise (ground truth), direction prediction, V's
   "needs repositioning" flag separates outcomes 4x. Not shown: that choosing contacts by V improves outcomes - that
   needs the closed loop (opt-in scoring in the sampling layer, Isaac A/B, 2 passes).
+
+### Isaac A/B: rollout cost-to-go scoring (cp.ctg_score) - NO effect (2026-11-25, ctg_ab1, 1 pass, s0-21, unloaded)
+| config | reached | graspable /160 | all graspable /22 | median scene | repos/push | sideways / moved | timeouts | planner wall ms med / p90 |
+|---|---|---|---|---|---|---|---|---|
+| PDGlsRCside | 114/115 | 141 | 15 | 56 s | 4.7 | 0.26 | 1 | 84 / 110 |
+| PDGlsRCsideCTG | 126/128 | 146 | 17 | 57 s | 4.8 | 0.26 | 2 | 85 / 118 |
+Paired graspable +0.23 pins/scene (5 better / 3 worse / 14 equal) - within the ~1 pin/scene pass noise; drift, repositioning
+rate and push time unchanged; planning time unchanged (+1 ms median, +8 ms p90). Read: better contact SELECTION inside
+the same structure does not change how pushes go - consistent with the user's point that C3+ does not plan the pin's
+path at all (it reacts locally from whatever contact it has). Track stopped; next: step A (can C3 track a given pin
+reference?) and the enhanced outer level of Push Anything (contact sequences scored by multi-object rollouts, C3
+tracking their reference), with the real-time budget (C3 cycle <= today's, outer replans async, budgeted).
