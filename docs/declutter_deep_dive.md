@@ -137,3 +137,20 @@ C. Low level = track the chosen primitive. C3+ gets the primitive's contact face
 D. Proof steps: (1) model A error on robot / Isaac logs; (2) offline: B vs pin_plan on all logged scans (expected cost,
    P(collision) per step; predict the robot failures of 0908 / 0931 / 0946); (3) Isaac A/B 2 passes, both scene sets:
    (B + C) vs (pin_plan + PDGlsRCside); (4) robot.
+
+### Where "graspable in one push" comes from, and the multi-push search (2026-11-25)
+- 27a7b60 (11-17, first planner): greedy, one push at a time, score = 100 x pins left + mm + yaw; a candidate is valid
+  only if the pushed pin is graspable at its target (or frees another). Reason: a greedy step needs visible progress,
+  and "pins left" only changes when a pin becomes graspable, so a loosening push scores nothing and could never win.
+  The rule is an artefact of greedy search on a count objective.
+- 6fa132d (11-19): plan_search (beam search over sequences; intermediate pushes only legal; clearance deficit as the
+  dense progress term) after pinpush_1321's dense core had no valid single push. But pin_plan "best" runs greedy first
+  and uses the search only when greedy leaves pins blocked, so on every scan where greedy finishes, its one-push plan
+  runs. DECLUTTER_SELECT=centroid also uses the one-push plan_push.
+- Today's scans (first scan, every push's tightest swept gap, earlier pushes applied):
+  | scan | greedy (ran) | outside first | search |
+  | 0946 | 4 pushes, min gaps 2.7 / 13.8 / 12.4 / 5.6 | 6, ends #4 100 mm / 1.9 | 6, all >= 10.7 mm; #4 = 15 mm / 22.0 |
+  | 0931 | 5, first 4.6 | 6, all >= 14.2 | 6, all >= 8.9 |
+  | 0908 | 4, one 5.6 | 5, all >= 9.1 | 4, all >= 8.1 |
+  The search plans are safe on all three without any risk term; the 0946 #4 problem disappears. Page:
+  https://claude.ai/artifact/9eFjqXYn2m6FBN78My2or1
