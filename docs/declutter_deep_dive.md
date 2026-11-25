@@ -1,0 +1,77 @@
+# Declutter deep dive: why the plans are bad and why they are not followed (2026-11-25)
+
+User, after pinpush_0908 / 0931: "the high level planner gives bullshit plans, and then the tracking of the plan" - no
+more patches; find the mechanism, formulate it, prove it, solve it.
+
+## 1. What the stack is today: three layers, three different worlds
+
+| layer | code | world model | uncertainty | how neighbours enter |
+|---|---|---|---|---|
+| run plan (high level) | `scripts/real/pin_plan.py`, `ci_mpc_planner/declutter.py` | kinematic: a step TELEPORTS the pin to its target pose; the path is the straight sweep start -> target | none (point estimates; pin sigma is computed by pin_update but not used) | geometric checks with fixed margins: path sweep >= min(2 mm, start gap), tool strip tool_r + 2 mm, grasp margin 12 mm, reach map |
+| C3+ (low level) | `c3plus/controller.py` + LCS | quasi-static contact dynamics of the tip and ONE pin, cost on the final pose only | none | not in the dynamics (`pp.n_obstacle = 0`); only a touch-down keep-out for the sampler; a hard stop at 1.5 mm (neighbour guard) |
+| pin tracker | `scripts/real/pin_tracker.py` | none (frame-by-frame image fit) | none (fixed gates 15 mm / 45 deg) | masked out of the image |
+
+Every guarantee one layer computes is about its own world, and nothing makes the other layers stay inside it.
+
+## 2. Evidence (robot + Isaac, all from logs)
+
+- **Plans need precision the system does not have.** 0931 replan: pin #1 pushed 100 mm between #4 and #6 with a swept
+  footprint gap of 1.6 / 2.8 mm (path_clear accepts >= 2 mm or the start gap). Pin pose sigma in the same list: up to 6 mm.
+- **Executed paths leave the certified line by far more than the margin.** Max sideways deviation of the pushed pin
+  from the straight line: robot (31 honest pushes) median 16 mm, 0.5-0.7 mm sideways per mm moved; Isaac
+  (245 PDGlsRCside pushes, ideal perception) median 8.9 mm, p90 14.2 mm, yaw change 22 deg, while every push "reaches".
+  The run plan certified 2 mm.
+- **C3+ cannot see neighbours.** 0908 push_2: the horizons predict the pin ending 1.5-4 mm from #4 / #6 (current gap
+  8-9 mm); the push was stopped by the guard. The cost is identical for paths through a neighbour and around it.
+- **The tracker breaks where it matters most.** 0931 (tip 3 mm lower): no accepted fit for 1.0-1.5 s at the pin, then
+  11-17 mm jumps -> false neighbour stops; near-pin states with track age > 0.25 s: 26 % (8 mm push height: 0-1 %).
+  0908: jumps of 10-20 mm / 30-45 deg near the tip.
+- **The accumulated fixes are symptoms of the same gap.** pin_plan / declutter.py carry ~20 dated incident patches
+  (access strip head-only, close start, path_clear min(2 mm, start gap), fragility, REALISTIC, W_LEFT, reach map,
+  blocker stop rules, re-check-on-execute, ...). Each moves a threshold for one observed failure.
+
+## 3. The formal gap (what has to hold for a plan to be executable)
+
+Let the run plan certify step k with the swept set S_k (straight sweep of the pin footprint) and margin m. Execution is
+collision-free and as planned only if the executed sweep E_k stays inside S_k (+) m, i.e.
+`sup_t d(p_exec(t), path_k) + e_est(t) <= m`, with p_exec the real pin pose and e_est the estimation error.
+Measured: sup d ~ 9 mm (Isaac) / 16 mm (robot), e_est 1-6 mm (sigma) with 10-20 mm outliers, m = 2 mm. The inequality
+fails by a factor 5-10 in the typical push, so the plan's validity is not a property of the executed push - the
+outcome is decided by C3+ + physics + perception, which the plan does not model. That is the same structure as the
+propulsion artefact: an optimiser's model (here: teleport + straight sweep; there: phantom force) admits motions the
+plant cannot or will not do, and the optimiser exploits exactly those.
+
+## 4. Principled formulation (no fixed margins)
+
+One model, used by all three layers: quasi-static multi-body pushing (the honest C3+ model, extended to all pins near
+the push), with explicit uncertainty.
+
+1. **State = belief.** Pin poses as mean + covariance from a model-based estimator (prediction: the push model with
+   the known tip trajectory - a pin only moves when touched, as the contact allows; correction: wrist + ZED fits with
+   their measured noise; outlier rejection by Mahalanobis distance; occlusion = prediction with growing covariance).
+2. **Actions = push primitives the low level can execute faithfully**, not target poses: (pin, contact face / point,
+   push direction, length). The feasible set comes from the mechanics (motion cone of the contact; Isaac data: drift
+   grows with misalignment to the stable directions, rho 0.32), not from a strip test.
+3. **Transition = the same model**, including the neighbours as contact bodies (they can block, slide or rotate), rolled
+   out over samples of the belief and of friction -> a distribution over outcomes, incl. the tip-tracking error
+   measured in Isaac / on the robot.
+4. **Objective** = expected task value (graspable pins, time); **constraint** = P(unwanted contact / neighbour moved >
+   delta) <= epsilon, evaluated on that distribution. Margins become a consequence of sigma and epsilon.
+5. **Receding horizon at both levels**: plan a few primitives, execute one, update the belief, replan. The low level
+   (C3+ with neighbours in the LCS) tracks the primitive's reference (contact + pin path), so its deviations are the
+   ones the high level already predicted.
+
+## 5. Plan of proof / experiments (one lever at a time, each falsifiable)
+
+- E1 (done): the guarantee gap above (deviation vs margin), robot and Isaac.
+- E2 (offline, CPU): counterfactual C3+ re-solves on the logged robot states (0908, 0931) with the neighbours in the
+  LCS (fixed and movable): do horizons stop entering neighbours while still progressing? (11-17 "walls lose" was on the
+  pre-honest phantom-force stack.)
+- E3 (offline, CPU): score every run-plan step the robot executed (all logged plans) by rolling it out in the
+  multi-body model under the logged pin sigma: P(contact with a neighbour) per step. Prediction: the steps that failed
+  on the robot are the high-risk ones; the 0931 #1 push is far above any sane epsilon.
+- E4 (offline replay): model-based estimator on the logged tracks + tip trajectories: removes the 10-20 mm jumps and
+  bridges the 0931 occlusions?
+- E5 (Isaac, 2 passes, both scene sets): PDGlsRCside vs C3+ with neighbours in the LCS; then the primitive-based high
+  level vs pin_plan. Metrics: neighbour disturbance, sideways drift per mm, reached, graspable, time.
+- Robot only after E2-E5 show the gain in Isaac.
