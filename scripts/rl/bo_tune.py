@@ -52,7 +52,7 @@ def jobs_for(x, P, TH):
             rand = dict(E.DEFAULT_RAND, **S.FIXED, plan_lat=p["plan_lat"], **S.theta_rand(th), int_gain=g, int_cap=cap,
                         tool_off=(0.00073 * math.cos(ang), 0.00073 * math.sin(ang)))
             theta = dict(p["theta"], w_Q=wq, w_Q_pos=wqp, progress_loops=pl)
-            jobs.append(dict(scene=p["scene"], theta=theta, rand=rand, seed=1000 * pi + ti, landing=True,
+            jobs.append(dict(scene=p["scene"], theta=theta, rand=rand, seed=1000 * pi + ti, landing=True, setpoint={},
                              t_lim=float(min(max(p["robot"]["t"], 10.0), S.T_CAP)), start_tip=p["start_tip"],
                              planner=dict(p["planner"]), record=True, plan_period=p["plan_period"]))
             meta.append(p["scene"]["target"])

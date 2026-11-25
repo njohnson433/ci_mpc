@@ -104,6 +104,16 @@ def infer(simulate, x_obs, n_rounds=3, n_per_round=1000, seed=0):
     return proposal
 
 
+def with_run_config(P):
+    """per-push planner config from that run's summary args (push_env e41411a keys): N and declutter_cost. 24 of 60 pin
+    runs ran WITHOUT --declutter-cost at N 7 (push_env had always simulated DECLUTTER_CP + N 12; push_env session)."""
+    import robot_replay_calib as RC
+    for p in P:
+        a = json.load(open(os.path.join(RC.RUNS, p["src"], "summary.json"))).get("args") or {}
+        p["planner"] = dict(p["planner"], declutter_cost=a.get("declutter_cost") or "", N=int(a.get("N") or 7))
+    return P
+
+
 def fit_pushes(data, exclude=HELD_OUT):
     """full replay dicts (honest_replay_calib.load) of the impedance / no integral / no ffa fit pushes."""
     import honest_replay_calib as HC
@@ -111,7 +121,7 @@ def fit_pushes(data, exclude=HELD_OUT):
     srcs = {p["src"] for p in D if p["run"] not in exclude and p["settings"]["llc"] == "impedance"
             and p["settings"]["push_integral"] == "off" and p["settings"]["ff_adapt"] == "off" and not p["settings"].get("qd_k_ee")}
     runs = sorted({s.split("/")[0] for s in srcs})
-    return [P for P in HC.load(runs) if P["src"] in srcs]
+    return with_run_config([P for P in HC.load(runs) if P["src"] in srcs])
 
 
 def robot_x_capped(P, tcap=T_CAP):
@@ -161,7 +171,7 @@ def build_jobs(pushes, n, seed=0):
         rand = dict(E.DEFAULT_RAND, **FIXED, plan_lat=P["plan_lat"], **theta_rand(th))
         ang = rng.uniform(0, 2 * math.pi)
         rand["tool_off"] = (0.00073 * math.cos(ang), 0.00073 * math.sin(ang))
-        jobs.append(dict(scene=P["scene"], theta=dict(P["theta"]), rand=rand, seed=int(k), landing=True,
+        jobs.append(dict(scene=P["scene"], theta=dict(P["theta"]), rand=rand, seed=int(k), landing=True, setpoint={},
                          t_lim=float(min(max(P["robot"]["t"], 10.0), T_CAP)), start_tip=P["start_tip"],
                          planner=dict(P["planner"]), record=True, plan_period=P["plan_period"]))
         meta.append(dict(src=P["src"], theta=th.tolist(), target=P["scene"]["target"]))

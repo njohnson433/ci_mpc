@@ -40,7 +40,7 @@ def build(k, seed=0):
     TH = post[rng.choice(len(post), k, replace=False)]
     sets = dict(fit=S.fit_pushes(os.path.expanduser("~/ci_mpc_runs/rl/real_push_dataset.jsonl")))
     for g, runs in GROUPS.items():
-        sets[g] = HC.load(runs)
+        sets[g] = S.with_run_config(HC.load(runs))
     jobs, meta, real = [], [], {}
     for g, P in sets.items():
         real[g] = [S.robot_x_capped(p).tolist() for p in P]
@@ -53,7 +53,7 @@ def build(k, seed=0):
                     rand.update(tip_bias=(0.00018, -0.00003), k_imp=2.0e4, d_imp=2.0 * math.sqrt(2.0e4 * 1.5))
                 ang = rng.uniform(0, 2 * math.pi)
                 rand["tool_off"] = (0.00073 * math.cos(ang), 0.00073 * math.sin(ang))
-                jobs.append(dict(scene=p["scene"], theta=dict(p["theta"]), rand=rand, seed=1000 * pi + ti, landing=True,
+                jobs.append(dict(scene=p["scene"], theta=dict(p["theta"]), rand=rand, seed=1000 * pi + ti, landing=True, setpoint={},
                                  t_lim=float(min(max(p["robot"]["t"], 10.0), S.T_CAP)), start_tip=p["start_tip"],
                                  planner=dict(p["planner"]), record=True, plan_period=p["plan_period"]))
                 meta.append(dict(group=g, push=pi, target=p["scene"]["target"]))
