@@ -13,6 +13,16 @@
 
 ## Next tasks
 
+### 0. Principled fixes (2026-11-26, user): plan in `docs/PLAN_principled_2026-11-26.md`
+- [ ] Phase 0 calibrated simulator: 0.1 real push dataset, 0.2 controller model, 0.3 perception model, 0.4 contact /
+      friction posterior (sbi), 0.5 held-out acceptance (fixed in the plan)
+- [ ] Phase 3a jerk decomposition (offline, 1842 / 1848)
+- [ ] Phase 2 probabilistic tracker (physics-consistent filter, gating, data association)
+- [ ] Phase 1 MHE + chance-constrained C3 + BO tuning (after Phase 0)
+- [ ] Phase 4 stochastic push-sequence planner (learned outcome model, expected cost-to-go)
+- [ ] Phase 3b plan-continuity MPC + jerk-limited repositioning
+- [ ] Phase 5 multi-object C3 (neighbour cost, contact-pair activation, learned warm start)
+
 ### 1. Inspect the PdZ controller's Franka dependencies
 - [x] `grep` the controller for `franka_semantic_components`, `FrankaRobotModel`,
       `FrankaRobotState`, `getMassMatrix`, `getCoriolis`, `getZeroJacobian`, `getPoseMatrix`,

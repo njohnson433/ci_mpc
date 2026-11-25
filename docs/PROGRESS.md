@@ -5,6 +5,13 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-26 principled-fixes plan written; Phase 0 started
+- docs/PLAN_principled_2026-11-26.md (user: solve the 11-25 problems with math / MPC tuning / RL, not heuristics, in sim
+  first). Phases: 0 calibrated simulator (gates everything), 1 MHE + chance-constrained C3, 2 probabilistic tracker,
+  3 smooth motion, 4 stochastic push-sequence planner, 5 multi-object C3. ROADMAP task 0.
+- Phase 0 design change vs the four failed push_env calibrations: identify controller (0.2) and perception (0.3) from the
+  data that isolates them, infer only contact / friction jointly (0.4, sbi posterior), acceptance fixed in the plan.
+
 ### 2026-11-25 ~18:45 impedance again; pp.qd_k_ee=2500 not enough; --push-integral option added
 - Wrist video at 1819 push-3 stall (3.0 / 5.0 s, both cameras): tip visibly touching the pin head (no gap >~1 mm) ->
   stall = contact without enough press: C3 commands ~0.2 mm into a pin its model thinks slides at ~0.1 N.
