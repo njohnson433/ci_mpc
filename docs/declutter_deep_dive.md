@@ -263,3 +263,22 @@ the same structure does not change how pushes go - consistent with the user's po
 path at all (it reacts locally from whatever contact it has). Track stopped; next: step A (can C3 track a given pin
 reference?) and the enhanced outer level of Push Anything (contact sequences scored by multi-object rollouts, C3
 tracking their reference), with the real-time budget (C3 cycle <= today's, outer replans async, budgeted).
+
+### Tracking root cause, pass 1 (2026-11-25, track1: 6 scenes s0-2 / s11-13, all configs log the horizon)
+| KPI | PDGlsRCside (mu 0.2) | MU6 (tip-pin mu 0.6, sim + model) | REF (plan line 10 mm/s) |
+|---|---|---|---|
+| pushes / reached | 45 / 45 | 40 / 40 | 31 / 31 |
+| neighbour displacement (median) | 2.0 mm | 0.1 mm | 0.6 mm |
+| push time / repositionings | 8.5 s / 5.6 | 7.2 s / 4.7 | 9.9 s / 6.5 |
+| path ratio / tip per mm progress | 1.31 / 8.3 | 1.20 / 8.5 | 1.25 / 8.4 |
+| max sideways / drift per mm | 9.6 mm / 0.29 | 6.6 mm / 0.20 | 8.4 mm / 0.26 |
+| extra rotation | 79 deg | 59 deg | 85 deg |
+| tip jerk RMS | 8.2 | 6.1 | 5.3 |
+| horizon: heading error / planned progress per horizon | 30 deg / 7.4 mm | 26 deg / 11.4 mm | 32 deg / 7.3 mm |
+- Friction 0.6 (steering cone +-31 instead of +-11 deg) improves every execution KPI together: drift -31 %, sideways
+  -3 mm, rotation -20 deg, fewer repositionings, shorter pushes, neighbours barely touched; C3's horizons plan 54 %
+  more progress. -> the contact mechanics (point contact, low friction) is a real limit on tracking, C3 unchanged.
+- REF: no consistent gain (this pass worse on time / repositionings than the end goal; stepA1 was slightly better) ->
+  a reference alone does not fix tracking.
+- Caveat: one pass, 6 scenes, 31-45 pushes per config. Confirmation: full 22 scenes (doubles as the 6-instance
+  scaling test).
