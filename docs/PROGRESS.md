@@ -30,6 +30,17 @@ Read this before starting work (and before re-investigating something "new").
   the push integral cannot close the offset (free space: no change; contact: partial = shorter stalls 0.8 vs 1.3 s / push).
   Model-derived candidate: integrator_limits xy ~6-7 N (check in the calibrated sim first). Next: contact part of 0.2
   (robot_state 200 Hz), 0.3 perception, sbi env (~/venvs/sbi, installing).
+- User 2026-11-26: no robot time left -> Phase 0 runs on logs only; fixes validated in the calibrated simulator until the
+  next robot session. NEXT ROBOT SESSION: re-apply (or persist) the 11-25 link fixes, they reset on reboot: sudo chrt -f
+  -p 90 ksoftirqd/14,15; echo 14-15 > /proc/irq/130/smp_affinity_list; C-states 2/3 off; NIC ASPM off (PROGRESS 11-25).
+- sbi env: ~/venvs/sbi (sbi 0.27, torch 2.14 cu130, --system-site-packages).
+- 0.3 DONE: scripts/rl/perception_model.py -> ~/ci_mpc_runs/rl/perception_model.json (all 244 pushes):
+  untouched pin (tip > 40 mm): 2 cams 0.60 mm / 1.2 deg, 1 cam 1.50 mm / 6.8 deg. By tip distance to the pin outline:
+  < 10 mm: one-camera 40 %, two-camera disagreement med / p90 2.4 / 9.5 mm, tracked pin overlapping the measured tip
+  > 0.5 mm in 31 % of samples (p90 1.9 mm); 10-25 mm: 28 %, 1.4 / 3.9 mm, 0 %; 25-40: 35 %, 1.7 / 3.8, 0 %.
+  Jumps (> 5 mm / 0.1 s, tip far) 4 / min but only 86 s of far-tip data (weak).
+  => contact-phase perception is 3-4x worse than free space; push_env's fixed 0.7 mm / 1 deg never had that (one reason
+  the four calibrations failed). Next: 0.4 = push_env with the 0.2 tip model + 0.3 perception model, sbi on contact.
 
 ### 2026-11-25 ~18:45 impedance again; pp.qd_k_ee=2500 not enough; --push-integral option added
 - Wrist video at 1819 push-3 stall (3.0 / 5.0 s, both cameras): tip visibly touching the pin head (no gap >~1 mm) ->
