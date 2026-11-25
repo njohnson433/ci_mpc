@@ -16,6 +16,30 @@ Read this before starting work (and before re-investigating something "new").
   Isaac s0-21 after ci-mpc-45's RCC pass (outcomes vs existing baselines, then a fresh pass on disagreeing scenes). push_env
   failed calibration, so this is a proposal only.
 
+### 2026-11-25 ~01:30 rc_held2 (same code, unloaded): run-to-run spread is as big as the effect; RC = same outcome, ~2x faster
+- 2nd pass of PDGls vs PDGlsRC on s11-21 with the machine otherwise idle (rc_held ran at load 32-34 next to the CMA).
+  ~/ci_mpc_runs/isaac_c3plus/rc_held2. Analysis: scratchpad ab2.py (reached, final graspable, all-graspable, sim time,
+  repos switches per push by trigger).
+
+  | run | reached | graspable /91 | all graspable | median sim time | repos/push: progress / cheaper sample |
+  |---|---|---|---|---|---|
+  | PDGls pass 1 (loaded) | 70/83 (84 %) | 70 | 2 | 335 s | 5.5 / 0.1 |
+  | PDGls pass 2 | 64/68 (94 %) | 82 | 7 | 233 s | 3.9 / 0.1 |
+  | PDGlsRC pass 1 (loaded) | 63/79 (80 %) | 75 | 3 | 243 s | 3.1 / 3.0 |
+  | PDGlsRC pass 2 | 76/79 (96 %) | 80 | 5 | 106 s | 1.1 / 3.2 |
+
+  Same config, pass 2 - pass 1: PDGls +1.1 graspable pins/scene (7/2/2), RC +0.45 (6/1/4). Within pass 2: RC - PDGls
+  -0.18/scene (2/4/5). Both passes pooled: reached 89 vs 88 %, graspable 152 vs 155 of 182; RC's median scene time is
+  roughly half (pass 2: 106 vs 233 s).
+- Read: (1) single Isaac passes are noise-dominated here; the pass-to-pass change of ONE config is bigger than the RC
+  effect. Compare only within one load condition, ideally 2 passes. (2) Load may contribute: the planner's wall time
+  per step was 118-119 ms loaded vs 86-90 ms unloaded (sim latency per solve about one physics step more); not separated
+  from plain run-to-run noise. Rule from now on: candidates and baselines run under the same load, no CMA next to Isaac.
+  (3) RC: no outcome gain on held-out scenes, but the same outcome in about half the time; the hab1 "95 vs 73 %" was
+  partly noise too. Mechanism of RC's switching change in e82d23f (cheaper sample 0.1 -> 3 per push).
+- Queued (unloaded): PDGlsRCC s0-21 (rcc), then PDGlsRCside + PDGlsRCCside s0-21 (side). Baselines for them: rc1 (hab1,
+  mostly unloaded; pol3 started 20:41) + rc_held2.
+
 ### 2026-11-24 ~23:50 held-out check of repos_eval_contact (rc_held): MIXED, the hab1 win does not transfer cleanly
 - Scenes 11-21 = the 11 real scan_1 clusters not used anywhere before (mean nearest-pin distance >= 2 cm to every
   earlier layout: 0853 1106 1142 1148 1216 1232 1244 1537 1757 1809 1905; added to c3plus_batch REAL_SCENES).
