@@ -169,3 +169,24 @@ D. Proof steps: (1) model A error on robot / Isaac logs; (2) offline: B vs pin_p
   then the pose cost within 0.2 x 39 mm = 7.8 mm of the goal; a pivot starts inside that radius). Catch: the runner's
   PLANNER_DEFAULTS set cp.ang_tol=0.05 BEFORE the preset's setdefault, so phased runs with a 3 deg yaw tolerance; pass
   --set cp.ang_tol=0.35 explicitly. Not run in Isaac or on the robot yet.
+
+### C3+ horizon vs the goal: the horizon follows the contact, the contact is wrong (2026-11-25)
+Every C3 plan that moves the pin > 2 mm (robot logs, honest stack):
+
+| run | moving horizons | angle(pin motion, goal) median | > 45 deg off | angle(pin motion, tip -> pin) median | angle(tip -> pin, goal): bad / good horizons |
+|---|---|---|---|---|---|
+| 0908 | 439 | 29 deg | 31 % | 5 deg | 70 / 18 deg |
+| 1809 | 251 | 69 deg | 58 % | 5 deg | 86 / 21 deg |
+| 1757 | 104 | 38 deg | 40 % | 2 deg | 64 / 24 deg |
+| 1905 | 99 | 66 deg | 69 % | 5 deg | 74 / 11 deg |
+
+- The predicted pin motion is along the tip -> pin line within 2-5 deg: the horizon is the physics of the current
+  contact, not a bad optimisation. The off-goal horizons are exactly the ones pushed from a tip sitting 64-86 deg off
+  the goal direction.
+- C3+ keeps pushing from such contacts because the position cost still falls (cos 70 deg = 0.34 of the motion is
+  progress) and none of the switching rules looks at the contact direction (push_cos has weight 0). The price is
+  sideways motion: tan(angle) mm sideways per mm of progress (70 deg: 2.7 mm) - the drift into neighbours.
+- Derived admissibility (no tuning): a push from contact angle a (tip -> pin vs pin -> goal) over the remaining length L
+  moves the pin L tan(a) sideways; the run plan certifies a corridor of half width w (its swept clearance). The contact
+  is admissible iff L tan(a) <= w, i.e. a <= atan(w / L) (e.g. 10 mm room over 30 mm: 18 deg). Outside it, C3+ must
+  reposition behind the pin (target inside the cone), not push. This replaces cheaper-sample / push_cos / policy_s.
