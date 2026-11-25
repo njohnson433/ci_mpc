@@ -29,6 +29,15 @@ Read this before starting work (and before re-investigating something "new").
   FIX (plan_ik_check.check, user-approved): a joint that STARTS inside the margin may not get closer than its start
   margin; every other joint / clearance unchanged. Tested offline: home from the 1842 end pose OK, folding j4 0.12 rad
   deeper FAIL, home->home OK.
+- REPEAT pinpush_1848 (impedance + --push-integral on): 7 pushes, 5 graspable, 2 neighbour; static near pin (4 cm)
+  5.4 s, 4.2 s of it in C3 = 0.8 s / push (1546 1.3, 1834_2 3.2, 1842 0.2). While static |sp-tip| 0.45-0.9 mm (was
+  ~2.5): the integral works; remaining C3 standoffs short (<= 0.5 s), e.g. push 1 C3 set-point 0.25 mm BEHIND the tip
+  with perceived gap -1.2 mm (perception says already inside the pin). Last push (pin #7) ran into a neighbour (61 mm /
+  1.8 s) -> 7/8 -> 5/8. Verdict: keep --push-integral on for impedance (halves standoff / push, no overshoot seen).
+- User 11-25 next big tasks: (1) smoother moves (jerky set-points: C3 plan switches 55-70 ms, repos start / stop,
+  200 Hz set-point resets -> first an offline breakdown on 1842 / 1848), (2) multi-object CI-MPC (0946 --multi 2:
+  267 ms / cycle, neighbours free bodies -> speed + neighbour-stay cost, Isaac first).
+
 
 ### 2026-11-25 ~18:30 jointpos LINK FIXED (pinpush_1819: 456 s, no reflex); stalls are planner/perception, not tracking
 - Timing log (franka_hardware FRANKA_TIMING_LOG, scripts/real/franka_timing_analyze.py) located the losses: robot packets
