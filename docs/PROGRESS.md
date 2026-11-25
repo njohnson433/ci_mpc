@@ -141,6 +141,9 @@ Read this before starting work (and before re-investigating something "new").
   (not checked by the planner's grasp rules) pin 4 / pin 5 pushed 30 mm away from pin 7: 0.09 / 0.03 and 0.06 / 0.03 ->
   two short pushes ~0.14 combined. An expected-cost planner with this risk term picks the user's option. Real test =
   Phase 4 offline benchmark on held-out layouts.
+  Held-out (run-grouped) calibration of p(neighbour): logistic predicted / observed per bin 0.07 / 0.08 (n 97), 0.13 / 0.16
+  (90), 0.27 / 0.35 (20), 0.42 / 0.44 (18), 0.73 / 0.53 (19) -> calibrated up to 0.5, ~0.2 overconfident at the top;
+  boosting worse (0.04 / 0.08, ..., 0.41 / 0.25). Use logistic + isotonic recalibration of the top end in the planner.
 - Phase 2 / Track D prototype: scripts/rl/tracker_replay.py - EKF on the pin pose, quasi-static process (large noise
   only with the tip within 3 mm of the outline), per-camera updates with the 0.3 noise, chi2(3) 99.9 % gate, reset after
   6 all-rejected frames, non-penetration projection out of the measured tip. Replay on all 244 pushes (raw vs filtered):
