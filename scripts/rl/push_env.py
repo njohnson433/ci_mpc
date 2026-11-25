@@ -41,6 +41,11 @@ for p_ in (os.path.join(ROOT, "ci_mpc_planner"), os.path.join(ROOT, "scripts", "
 
 G = 9.81
 PIN_HALF = np.array([0.0195, 0.005])          # QSPin footprint half extents (39 x 10 mm)
+# footprint centre in the pin frame (2026-11-25 fix): the parts (objects.make_object "pin": head x -4..16 mm, shank
+# -23..-4 mm) span -23..16 mm -> centre -3.5 mm, as the runner's footprint box and declutter.pin_polys. Was 0, so the
+# rectangle stuck 3.5 mm out past the head face (phantom contact / landing there) and missed 3.5 mm of the shank.
+PIN_C = np.array([-0.0035, 0.0])
+HEAD_C, HEAD_HALF, HEAD_TOP = np.array([0.006, 0.0]), np.array([0.010, 0.005]), 0.010   # head box, top 10 mm
 
 # calibrated 2026-11-20 against the robot (calibrate_env.py): tool offset 7 mm + f_s 1.4 N + 0.2 s solve latency ->
 # near-pin static 45 % (robot 64-71 %), repos/push 1.0 (1-2), landing err 24 mm (13-39); with ff-adapt the env is
@@ -66,12 +71,15 @@ def sample_rand(rng, ranges=RAND_RANGES):
     return r
 
 
-def _rect_sd(p, pose):
-    """signed distance from point p (xy) to the pin footprint rectangle at pose (x, y, yaw); outward normal (world)."""
+def _rect_sd(p, pose, centre=None, half=None):
+    """signed distance from point p (xy) to the pin footprint rectangle at pose (x, y, yaw); outward normal (world).
+    centre / half: a box in the pin frame (default: the whole footprint PIN_C / PIN_HALF)."""
+    centre = PIN_C if centre is None else centre
+    half = PIN_HALF if half is None else half
     c, s = math.cos(pose[2]), math.sin(pose[2])
     d = np.asarray(p, float)[:2] - pose[:2]
-    loc = np.array([c * d[0] + s * d[1], -s * d[0] + c * d[1]])
-    q = np.abs(loc) - PIN_HALF
+    loc = np.array([c * d[0] + s * d[1], -s * d[0] + c * d[1]]) - centre
+    q = np.abs(loc) - half
     if q[0] > 0 or q[1] > 0:
         qq = np.maximum(q, 0.0)
         dist = float(np.linalg.norm(qq))
@@ -346,7 +354,10 @@ def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, d
                 p_c = p.copy()
             if step_i % n_c == 0:
                 F_c = np.zeros(2)
-                if landing and pz > z_push + 0.0015 and pz < z_touch + 0.001 and pz < pz_prev - 1e-6 and sd < r_tool:
+                # landing = the robot's definition (robot_replay_calib: f_z < -4 N with the tip above 9.5 mm): the tip
+                # comes down onto the HEAD top (10 mm; the shank top is 9 mm, below that threshold)
+                if (landing and pz > z_push + 0.0015 and pz < z_touch + 0.001 and pz < pz_prev - 1e-6
+                        and _rect_sd(p, W[k], HEAD_C, HEAD_HALF)[0] < r_tool):
                     stop, success = dict(reason="landing", t=float(t)), False      # came down onto the pin
                     break
                 pz_prev = pz
