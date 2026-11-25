@@ -479,8 +479,14 @@ def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, d
         nf = float(np.linalg.norm(F_ff))
         m["ff_max"], m["ff_sum"] = max(m["ff_max"], nf), m["ff_sum"] + nf * dt
         if record and int(round(t / dt)) % 20 == 0:
+            # appended fields (2026-11-26, src-58): [8] the TRACKED pin pose the planner saw (the robot's traj.npz logs the
+            # tracked pose, rec[1] is the truth -> compute robot-comparable pin statistics on [8]); [9] C3+'s current
+            # config cost (what the progress rule compares; the robot logs it as log.jsonl sw.cfg)
+            prog_ = getattr(ctrl, "progress", None)
             rec.append((t, W[k].copy(), p.copy(), sp.copy(), F_ff.copy(), float(np.linalg.norm(F_c)),
-                        cmd.mode if cmd is not None else None, (cmd.info.get("reason") if cmd is not None else None)))
+                        cmd.mode if cmd is not None else None, (cmd.info.get("reason") if cmd is not None else None),
+                        None if trk is None else np.array(trk, float).copy(),
+                        float(prog_[-1]) if prog_ else None))
         t += dt
     land_err = float(np.linalg.norm(W[k][:2] - target[:2]))
     out = dict(success=bool(success), stop=(stop or {}).get("reason", "timeout"), t=float(t), land_err_mm=1e3 * land_err,
