@@ -16,6 +16,21 @@ Read this before starting work (and before re-investigating something "new").
   Isaac s0-21 after ci-mpc-45's RCC pass (outcomes vs existing baselines, then a fresh pass on disagreeing scenes). push_env
   failed calibration, so this is a proposal only.
 
+### 2026-11-25 ~04:50 PDGlsRCC (current tip also scored in contact, e82d23f) NEGATIVE; mechanism guess wrong
+- ~/ci_mpc_runs/isaac_c3plus/rcc, s0-21, unloaded, 22/22 ok. Against the unloaded baselines (rc1 hab1, rc_held2):
+
+  | config | hab1 reached / graspable (69) / median time | held-out reached / graspable (91) / median time | cheaper-sample switches/push |
+  |---|---|---|---|
+  | PDGls | 73 % / 61 / 312 s | 94 % / 82 / 233 s | 0.1 |
+  | PDGlsRC | 95 % / 64 / 90 s | 96 % / 80 / 106 s | 2.9 / 3.2 |
+  | PDGlsRCC | 86 % / 62 / 78 s | 92 % / 72 / 157 s | 2.5 / 3.1 |
+
+  RCC - PDGls graspable: hab1 +0.09/scene (1/2/8), held-out -0.91/scene (2/5/4; within the ~1 pin/scene pass-to-pass noise).
+- Why it lost / did nothing: the cheaper-sample rate barely moved (3.0 -> 2.8), so the in-contact vs out-of-contact
+  comparison is NOT what drives RC's switches; the correction only acts when the current tip is 0-30 mm off the face,
+  so most of those switches must fire while the tip is already in contact (candidates shifted to 1 mm penetration
+  vs the current contact state). Flag stays off (default). Not pursued further tonight.
+
 ### 2026-11-25 ~01:30 rc_held2 (same code, unloaded): run-to-run spread is as big as the effect; RC = same outcome, ~2x faster
 - 2nd pass of PDGls vs PDGlsRC on s11-21 with the machine otherwise idle (rc_held ran at load 32-34 next to the CMA).
   ~/ci_mpc_runs/isaac_c3plus/rc_held2. Analysis: scratchpad ab2.py (reached, final graspable, all-graspable, sim time,
