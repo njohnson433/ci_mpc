@@ -46,9 +46,12 @@ ln -sfn /opt/data/ci_mpc_assets \$H/ci_mpc_assets
 # uv wrapper: run_impedance_test.sh starts Isaac under env -i, which drops UV_NO_SYNC (the venv is read-only) and
 # LD_LIBRARY_PATH, through which apptainer --nv exposes the driver (/.singularity.d/libs: libGLX_nvidia for the Vulkan
 # ICD, libcuda); without it Isaac's renderer fails with vkCreateInstance ERROR_INCOMPATIBLE_DRIVER
-printf '#!/bin/sh\nexport UV_NO_SYNC=1 UV_PYTHON_INSTALL_DIR=/opt/uv-python UV_CACHE_DIR=/tmp/uv-cache\nexport LD_LIBRARY_PATH="\${LD_LIBRARY_PATH:+\$LD_LIBRARY_PATH:}/.singularity.d/libs"\nexec /usr/local/bin/uv "\$@"\n' > \$H/.local/bin/uv
+printf '#!/bin/sh\nexport UV_NO_SYNC=1 UV_PYTHON_INSTALL_DIR=/opt/uv-python UV_CACHE_DIR=/tmp/uv-cache\nexport LD_LIBRARY_PATH="\${LD_LIBRARY_PATH:+\$LD_LIBRARY_PATH:}/.singularity.d/libs"\nexport ROS_LOCALHOST_ONLY=1\nexec /usr/local/bin/uv "\$@"\n' > \$H/.local/bin/uv
 chmod +x \$H/.local/bin/uv
 K=\$(apptainer exec $SIF cat /opt/kit_dir)
+# ROS 2 DDS discovers peers ACROSS NODES on the cluster network: night_ab 11-25, pass 2's checkers loaded controllers
+# into pass 1's simulators on other nodes (same domain ids) -> "Error loading controller", sim never stepped. Hence
+# ROS_LOCALHOST_ONLY=1 on both sides (Isaac via the uv wrapper, env -i strips it) + distinct domains on a node:
 # ROS domain per PHYSICAL GPU (unique on a node: one task per GPU), offset 100: the array-index scheme (10 + task * 10)
 # collided across arrays / with other users on shared nodes (night_ab 11-25: every task-0 run failed to load the
 # joint_state_broadcaster on domains 10-12)
@@ -68,7 +71,7 @@ apptainer exec --nv --home \$H:/home/njohnson \$GL_BINDS --bind /scratch \
   --bind $S/isaac_code/ci_mpc:/opt/franka_ros2_ws/src/ci_mpc \
   --bind \$H/kit/cache:\$K/cache --bind \$H/kit/data:\$K/data --bind \$H/kit/logs:\$K/logs \
   --bind $S \
-  $SIF bash -c "cd /opt/franka_ros2_ws/src/ci_mpc && python3 scripts/isaac/c3plus_batch.py --out $S/isaac_runs/$NAME --parallel $PAR --shard \$SLURM_ARRAY_TASK_ID/$NSHARDS --domain-base \$DOMAIN_BASE$ARGS"
+  $SIF bash -c "export ROS_LOCALHOST_ONLY=1 && cd /opt/franka_ros2_ws/src/ci_mpc && python3 scripts/isaac/c3plus_batch.py --out $S/isaac_runs/$NAME --parallel $PAR --shard \$SLURM_ARRAY_TASK_ID/$NSHARDS --domain-base \$DOMAIN_BASE$ARGS"
 EOJ
 sbatch $S/isaac_runs/$NAME/job.sbatch
 EOS
