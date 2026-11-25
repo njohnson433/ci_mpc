@@ -15,6 +15,9 @@ Read this before starting work (and before re-investigating something "new").
   0.19 ms avg (a 10 ms flood loses 72 %: the robot rate-limits ICMP, not a link problem).
 - Still open (need sudo): governor -> performance; drop `priority 99` from /etc/security/limits.d/99-realtime.conf
   (login session runs at nice 19). Then: libfranka communication_test, then the jointpos pinpush (robot_honest_test.md).
+- 16:52 sudo fixes applied (governor performance on 32 threads, `priority 99` removed; nice 19 stays until re-login).
+  communication_test (RT kernel, kEnforce, load 5.9 from Chrome 87 %): 9993 / 10000 cycles, 7 lost robot states in 10 s
+  (0.07 %), success avg 1.00, min 0.96 in one 100-cycle block (#9700, i.e. 4 of the 7 in one burst). Next: jointpos pinpush.
 
 ### 2026-11-25 ~16:20 robot pinpush_1546 (recalibrated, tool_1531, --table-z 0.0025): tracker fixed; stalls = no push force
 - Calibration worked: ZED table fit 3.6-3.8 mm, tilt 0.6-0.7 deg (before 5.8-6.5 / 1.0-1.2); tracker camera disagreement
