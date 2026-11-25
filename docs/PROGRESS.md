@@ -183,6 +183,11 @@ Read this before starting work (and before re-investigating something "new").
     Robot tracks: finite-difference speed of a STILL pin (net < 1 mm / 1 s, 96k samples) median 7.3, p90 27, p99 108 mm/s
     -> the robot's C3 sees a still pin drifting at mm/s in random directions. Whether qd mode uses the initial object
     velocity is open (lcs.py qd mobility) -> injection test requested from the push_env session.
+    PLANNER CONFIG MISMATCH (push_env session, e41411a): the runner applies DECLUTTER_CP + N 12 only with --declutter-cost;
+    24 of 60 pin runs ran without it (N 7, default pose cost), push_env always simulated DECLUTTER_CP + N 12. Robot
+    split (approach set-point median, C3 s / push): '' / N 7 48 pushes 4.4 mm/s, 9.2 s; 'position' / N 12 88 pushes
+    7.6 mm/s, 12.3 s. push_env (session's 32 episodes): N 7 4.1 (MATCH), N 12 19.3 -> N 7 runs explained, ~2.5x gap left
+    in the N 12 group. sbi_calib.with_run_config now sets N / declutter_cost per run in all scripts, plus setpoint={}.
 - Phase 3a first pass (jerk sources, offline): traj.npz set-point acceleration (~18 Hz, so kinks at plan-switch scale),
   1546 / 1834_2 / 1842 / 1848, 4210 samples: median 0.08 m/s^2, p95 1.02, max 3.3. Top-5 % spikes (211) attributed to the
   nearest event within 0.12 s: within C3 plans 54 % (median 1.4 m/s^2), pin-estimate jump > 3 mm 25 % (1.4), within
