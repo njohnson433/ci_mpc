@@ -28,7 +28,11 @@ Read this before starting work (and before re-investigating something "new").
   | jointpos | 93 (3) | 0.18 / -0.03 | 38 / 40 | 0.68 | 0.24 | (lag = filter 2/omega 33 ms + latency: cross-check)
   FINDING: integrator_limits xy 2.5 N / K 2500 = at most 1 mm correction; the ~2.3 mm offset needs ~5.8 N + stiction ->
   the push integral cannot close the offset (free space: no change; contact: partial = shorter stalls 0.8 vs 1.3 s / push).
-  Model-derived candidate: integrator_limits xy ~6-7 N (check in the calibrated sim first). Next: contact part of 0.2
+  CORRECTION (push_env session check, 2026-11-26): in 1-10 s pushes the integral is GAIN-limited, not cap-limited
+  (350 N/(m s) x 1.44 mm = 0.5 N/s, ~7 s to cancel 3.6 N); push_env free-space rest: sp - tip x 1.46 -> 0.78 mm with
+  350 / 2.5 N and the SAME 0.78 with a 7 N cap. Raising integrator_limits only matters in long stalls; the lever for
+  short pushes is the gain (to be chosen in the calibrated sim, not guessed). (Robot imped+int at-rest 2.73 mm: n 91, 2 runs,
+  not comparable.) Next: contact part of 0.2
   (robot_state 200 Hz), 0.3 perception, sbi env (~/venvs/sbi, installing).
 - User 2026-11-26: no robot time left -> Phase 0 runs on logs only; fixes validated in the calibrated simulator until the
   next robot session. NEXT ROBOT SESSION: re-apply (or persist) the 11-25 link fixes, they reset on reboot: sudo chrt -f
