@@ -145,9 +145,13 @@ def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, d
               yaw_symmetry=2 * math.pi, w_Q=8000.0, w_Q_pos=5000.0, repos_height=0.04, progress_loops=64,
               progress_drop=0.1, buffer_distance=0.010, sample_clearance=0.008, obstacle_clearance=0.004,
               sample_parts=(0,), z_push=z_push, seed=int(seed) % 100000)
-    cp.update(pc.DECLUTTER_CP)
-    cp.update(theta)
     pl = dict(dict(qd=False, admm=8, rho=1.73), **(planner or {}))     # planner model / ADMM (2026-11-21 qd A/B)
+    # planner "declutter_cost" / "N" (opt-in, 2026-11-26): the runner applies DECLUTTER_CP (position-only cost) and
+    # N = DECLUTTER_N only with --declutter-cost; 24 of 60 logged pin runs ran WITHOUT it at N 7 (pinpush_0908 ... 1905).
+    # Defaults = the former behaviour ("position", N 12).
+    if pl.get("declutter_cost", "position"):
+        cp.update(pc.DECLUTTER_CP)
+    cp.update(theta)
     m_plan = float(pl.get("mass", 0.0226))   # PLANNER's pin mass only (2026-11-23 nominal-mass test); plant keeps r["m_pin"]
     pp = PlannerParams(m_obj=m_plan, inertia=None, mu_ee=0.2, mu_ground=0.46, ee_radius=r_tool)
     pp.n_obstacle = 0
@@ -159,7 +163,7 @@ def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, d
         pp.ground_model = str(pl["ground_model"])
     if "ls_v_nom" in pl:
         pp.ls_v_nom = float(pl["ls_v_nom"])
-    c3o = C3Options(N=pc.DECLUTTER_N, admm_iter=int(pl["admm"]), rho_scale=float(pl["rho"]))
+    c3o = C3Options(N=int(pl.get("N", pc.DECLUTTER_N)), admm_iter=int(pl["admm"]), rho_scale=float(pl["rho"]))
     if pl.get("x_rollout"):
         c3o.x_from_rollout = True
     geom = ObjectGeometry(make_object("pin", m_plan), pp.n_ground)
