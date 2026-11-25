@@ -306,7 +306,7 @@ EOF
 ros2 run controller_manager spawner cartesian_impedance_controller -c /controller_manager --param-file "$PARAMS" \
   --inactive >> "$LOG/spawner.log" 2>&1 || { echo "spawner (inactive) failed:"; tail -5 "$LOG/spawner.log"; exit 1; }
 python3 -u "$HERE/move_monitor.py" --target 0.0,-0.7854,0.0,-2.3562,0.0,1.5708,0.7854 --tol 0.04 --out "$LOG/move_home.npz" \
-  --switch-to cartesian_impedance_controller &
+  --switch-to cartesian_impedance_controller $(grep -qE "^\s*llc_mode:\s*joint_position" "$PARAMS" && echo --two-step) &
 MON=$!
 sleep 1
 ros2 run controller_manager spawner move_to_start_example_controller -c /controller_manager \

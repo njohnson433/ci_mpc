@@ -24,6 +24,10 @@ p.add_argument("--tol", type=float, default=0.02, help="[rad]")
 p.add_argument("--out", required=True)
 p.add_argument("--switch-to", default="", help="controller to activate as soon as the move is done")
 p.add_argument("--timeout", type=float, default=60.0, help="[s] with --switch-to: give up (exit 4)")
+p.add_argument("--two-step", action="store_true", help="with --switch-to: deactivate move_to_start first, wait until the robot "
+               "reports Idle (robot_mode 1) for 0.3 s, then activate (needed for a joint-POSITION controller: libfranka "
+               "rejects starting a position motion while the torque motion is still ending, 'Move command rejected ... "
+               "Idle', 2026-11-25; Franka's own joint_position_example starts fine from idle)")
 args = p.parse_args()
 target = np.array([float(v) for v in args.target.split(",")])
 
@@ -56,10 +60,29 @@ while not stop["now"]:
         moving, zeros = True, 0
     elif moving and r[1] == 2 and all(v == 0 for v in r[16:23]):
         zeros += 1
+    if zeros >= 3 and args.two_step:   # position controller: stop the torque motion, wait for Idle, then start
+        req = SwitchController.Request()
+        req.deactivate_controllers = ["move_to_start_example_controller"]
+        req.strictness = SwitchController.Request.STRICT
+        req.activate_asap = True
+        fut = cli.call_async(req)
+        rclpy.spin_until_future_complete(node, fut, timeout_sec=5.0)
+        ok1 = fut.result() is not None and fut.result().ok
+        t_idle, t_lim = None, time.monotonic() + 3.0
+        while time.monotonic() < t_lim:
+            rclpy.spin_once(node, timeout_sec=0.005)
+            if rows and rows[-1][1] == 1:
+                t_idle = t_idle or time.monotonic()
+                if time.monotonic() - t_idle >= 0.3:
+                    break
+            else:
+                t_idle = None
+        print(f"move: done, move_to_start deactivated: {'ok' if ok1 else 'FAILED'}, robot idle: "
+              f"{'yes' if t_idle else 'NO (3 s)'}", flush=True)
     if zeros >= 3:  # move_to_start finished: hand over now
         req = SwitchController.Request()
         req.activate_controllers = [args.switch_to]
-        req.deactivate_controllers = ["move_to_start_example_controller"]
+        req.deactivate_controllers = [] if args.two_step else ["move_to_start_example_controller"]
         req.strictness = SwitchController.Request.STRICT
         req.activate_asap = True
         fut = cli.call_async(req)
