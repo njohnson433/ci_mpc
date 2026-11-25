@@ -16,6 +16,19 @@ Read this before starting work (and before re-investigating something "new").
   Isaac s0-21 after ci-mpc-45's RCC pass (outcomes vs existing baselines, then a fresh pass on disagreeing scenes). push_env
   failed calibration, so this is a proposal only.
 
+### 2026-11-25 ~12:00 C3+ horizons push the pin INTO neighbours (user, pinpush_0908 98.7 s): neighbours are not in the model
+- 0908 push_2 (stopped "neighbour"): the C3 horizons' predicted pin footprint closes on neighbours to 1.5-4 mm (pin #4,
+  then #6, where the guard stopped the push), while the current gap was 8-9 mm.
+- Cause (code): the real runner gives the other pins to C3+ only as a SAMPLER keep-out for touch-downs
+  (cp.obstacle_clearance 0.004) and sets pp.n_obstacle = 0 (no neighbour contacts in the LCS); cp.w_neighbour (rollout
+  ranking term) is 0. So the MPC's dynamics x+ = LCS(x, u) contain only the pushed pin and the tip: predicted
+  trajectories through a neighbour are feasible and cost the same as any other; the cost has no information about
+  neighbours. Avoidance lives only outside the optimisation (pin_plan's straight-line corridor, sampler keep-out, the
+  hard neighbour guard).
+- History: neighbours as fixed walls in the LCS were tried 11-17 on the PRE-honest stack (fake robot / LCS plant) and lost
+  (timeouts, 27-34 repos): "the model treats a neighbour as a wall, plans shove into it" - with the phantom-force model
+  the plans themselves were wrong. The honest stack removed that artefact, so that verdict needs re-testing.
+
 ### 2026-11-25 ~11:30 robot pinpush_0931 (z_push 5 mm): stalls gone in 3 pushes, but the run broke on TRACKER DROPOUTS
 - Same as 0908 plus --z-push 0.005 --z-floor 0.004 --table-guard 0.002. Tip at 5-6 mm above the ZED table as commanded.
   3 pushes: 1 graspable, 2 neighbour stops; static near pin 8 % (0908: 37 %), pins moved as soon as touched. Only 3
