@@ -1,0 +1,234 @@
+diff --git a/franka_bringup/config/controllers.yaml b/franka_bringup/config/controllers.yaml
+index 653192f..699668b 100644
+--- a/franka_bringup/config/controllers.yaml
++++ b/franka_bringup/config/controllers.yaml
+@@ -47,6 +47,9 @@
+       joint_position_example_controller:
+         type: franka_example_controllers/JointPositionExampleController
+ 
++      joint_position_speed_test_controller:
++        type: franka_example_controllers/JointPositionSpeedTestController
++
+       joint_state_broadcaster:
+         type: joint_state_broadcaster/JointStateBroadcaster
+ 
+@@ -61,7 +64,8 @@
+       
+       swerve_drive_controller:
+         type: franka_mobile/SwerveDriveController
+-
++      cartesian_impedance_controller:
++        type: cartesian_impedance_control/CartesianImpedanceController
+ 
+ /**:
+   joint_impedance_example_controller:
+diff --git a/franka_example_controllers/CMakeLists.txt b/franka_example_controllers/CMakeLists.txt
+index aa758fa..f5a5a4d 100644
+--- a/franka_example_controllers/CMakeLists.txt
++++ b/franka_example_controllers/CMakeLists.txt
+@@ -43,6 +43,7 @@ add_library(
+         src/fr3/joint_impedance_example_controller.cpp
+         src/fr3/joint_impedance_with_ik_example_controller.cpp
+         src/fr3/joint_position_example_controller.cpp
++        src/fr3/joint_position_speed_test_controller.cpp
+         src/fr3/joint_velocity_example_controller.cpp
+         src/fr3/model_example_controller.cpp
+         src/motion_generator.cpp
+diff --git a/franka_example_controllers/franka_example_controllers.xml b/franka_example_controllers/franka_example_controllers.xml
+index af7e980..46c531d 100644
+--- a/franka_example_controllers/franka_example_controllers.xml
++++ b/franka_example_controllers/franka_example_controllers.xml
+@@ -17,6 +17,12 @@
+             The joint velocity example controller moves joint 4 and 5 in a periodic movement.
+         </description>
+     </class>
++    <class name="franka_example_controllers/JointPositionSpeedTestController"
++           type="franka_example_controllers::JointPositionSpeedTestController" base_class_type="controller_interface::ControllerInterface">
++        <description>
++            ci_mpc: joints 1 / 7 oscillate at session-like speed (link test for the joint position interface).
++        </description>
++    </class>
+     <class name="franka_example_controllers/JointPositionExampleController"
+            type="franka_example_controllers::JointPositionExampleController" base_class_type="controller_interface::ControllerInterface">
+         <description>
+diff --git a/franka_example_controllers/include/franka_example_controllers/fr3/joint_position_speed_test_controller.hpp b/franka_example_controllers/include/franka_example_controllers/fr3/joint_position_speed_test_controller.hpp
+new file mode 100644
+index 0000000..a454ef7
+--- /dev/null
++++ b/franka_example_controllers/include/franka_example_controllers/fr3/joint_position_speed_test_controller.hpp
+@@ -0,0 +1,43 @@
++// ci_mpc 2026-11-25: copy of JointPositionExampleController at session-like joint speed, to test whether this PC's
++// 1 kHz link sustains Franka's joint position interface while moving (with / without the wrist cameras).
++#pragma once
++
++#include <array>
++#include <string>
++
++#include <controller_interface/controller_interface.hpp>
++#include <rclcpp/rclcpp.hpp>
++
++using CallbackReturn = rclcpp_lifecycle::node_interfaces::LifecycleNodeInterface::CallbackReturn;
++
++namespace franka_example_controllers {
++
++/**
++ * Joints 1 and 7 oscillate symmetrically about the start pose (tool height unchanged), smoothstep ramp in / out,
++ * then hold. Timing from the robot clock (robot_time), as in JointPositionExampleController.
++ */
++class JointPositionSpeedTestController : public controller_interface::ControllerInterface {
++ public:
++  [[nodiscard]] controller_interface::InterfaceConfiguration command_interface_configuration()
++      const override;
++  [[nodiscard]] controller_interface::InterfaceConfiguration state_interface_configuration()
++      const override;
++  controller_interface::return_type update(const rclcpp::Time& time,
++                                           const rclcpp::Duration& period) override;
++  CallbackReturn on_init() override;
++  CallbackReturn on_configure(const rclcpp_lifecycle::State& previous_state) override;
++  CallbackReturn on_activate(const rclcpp_lifecycle::State& previous_state) override;
++
++ private:
++  std::string robot_type_;
++  std::string arm_prefix_;
++  std::string robot_description_;
++  const int num_joints = 7;
++  std::array<double, 7> initial_q_{0, 0, 0, 0, 0, 0, 0};
++  double initial_robot_time_ = 0.0;
++  bool initialization_flag_{true};
++  bool done_logged_{false};
++  double amp_j1_{0.12}, amp_j7_{0.2}, omega_{2.5}, ramp_{4.0}, duration_{60.0};
++};
++
++}  // namespace franka_example_controllers
+diff --git a/franka_example_controllers/src/fr3/joint_position_speed_test_controller.cpp b/franka_example_controllers/src/fr3/joint_position_speed_test_controller.cpp
+new file mode 100644
+index 0000000..f40adf1
+--- /dev/null
++++ b/franka_example_controllers/src/fr3/joint_position_speed_test_controller.cpp
+@@ -0,0 +1,126 @@
++// ci_mpc 2026-11-25: see the header. Based on joint_position_example_controller.cpp (Franka Robotics, Apache 2.0).
++#include <franka_example_controllers/fr3/joint_position_speed_test_controller.hpp>
++#include <franka_example_controllers/robot_utils.hpp>
++
++#include <algorithm>
++#include <cmath>
++#include <exception>
++#include <string>
++
++namespace franka_example_controllers {
++
++controller_interface::InterfaceConfiguration
++JointPositionSpeedTestController::command_interface_configuration() const {
++  controller_interface::InterfaceConfiguration config;
++  config.type = controller_interface::interface_configuration_type::INDIVIDUAL;
++  for (int i = 1; i <= num_joints; ++i) {
++    config.names.push_back(arm_prefix_ + robot_type_ + "_joint" + std::to_string(i) + "/position");
++  }
++  return config;
++}
++
++controller_interface::InterfaceConfiguration
++JointPositionSpeedTestController::state_interface_configuration() const {
++  controller_interface::InterfaceConfiguration config;
++  config.type = controller_interface::interface_configuration_type::INDIVIDUAL;
++  for (int i = 1; i <= num_joints; ++i) {
++    config.names.push_back(arm_prefix_ + robot_type_ + "_joint" + std::to_string(i) + "/position");
++  }
++  config.names.push_back(arm_prefix_ + robot_type_ + "/robot_time");
++  return config;
++}
++
++// smoothstep envelope: 0 -> 1 over [0, ramp], 1 until ramp + duration, 1 -> 0 over the next ramp, then 0.
++// e(0) = e'(0) = 0 and sin(0) = 0 -> position, velocity and acceleration all start (and end) continuously.
++static double smoothstep(double x) {
++  x = std::clamp(x, 0.0, 1.0);
++  return x * x * (3.0 - 2.0 * x);
++}
++
++controller_interface::return_type JointPositionSpeedTestController::update(
++    const rclcpp::Time& /*time*/,
++    const rclcpp::Duration& /*period*/) {
++  const double robot_time = state_interfaces_.back().get_value();
++  if (initialization_flag_) {
++    for (int i = 0; i < num_joints; ++i) {
++      initial_q_.at(i) = state_interfaces_[i].get_value();
++    }
++    initial_robot_time_ = robot_time;
++    initialization_flag_ = false;
++  }
++  const double t = robot_time - initial_robot_time_;
++  const double e = smoothstep(t / ramp_) - smoothstep((t - ramp_ - duration_) / ramp_);
++  const double s = std::sin(omega_ * t);
++
++  for (int i = 0; i < num_joints; ++i) {
++    double q = initial_q_.at(i);
++    if (i == 0) {
++      q += amp_j1_ * e * s;
++    } else if (i == 6) {
++      q += amp_j7_ * e * s;
++    }
++    command_interfaces_[i].set_value(q);
++  }
++  if (!done_logged_ && t > 2.0 * ramp_ + duration_) {
++    RCLCPP_INFO(get_node()->get_logger(), "speed test done (%.0f s), holding the start pose", t);
++    done_logged_ = true;
++  }
++  return controller_interface::return_type::OK;
++}
++
++CallbackReturn JointPositionSpeedTestController::on_init() {
++  try {
++    auto_declare<std::string>("arm_prefix", "");
++    auto_declare<double>("amp_j1", 0.12);    // rad
++    auto_declare<double>("amp_j7", 0.2);     // rad
++    auto_declare<double>("omega", 2.5);      // rad/s -> peak joint speed amp * omega
++    auto_declare<double>("ramp", 4.0);       // s
++    auto_declare<double>("duration", 60.0);  // s at full amplitude
++  } catch (const std::exception& e) {
++    fprintf(stderr, "Exception thrown during init stage with message: %s \n", e.what());
++    return CallbackReturn::ERROR;
++  }
++  return CallbackReturn::SUCCESS;
++}
++
++CallbackReturn JointPositionSpeedTestController::on_configure(
++    const rclcpp_lifecycle::State& /*previous_state*/) {
++  auto parameters_client =
++      std::make_shared<rclcpp::AsyncParametersClient>(get_node(), "robot_state_publisher");
++  parameters_client->wait_for_service();
++  auto future = parameters_client->get_parameters({"robot_description"});
++  auto result = future.get();
++  if (!result.empty()) {
++    robot_description_ = result[0].value_to_string();
++  } else {
++    RCLCPP_ERROR(get_node()->get_logger(), "Failed to get robot_description parameter.");
++  }
++  robot_type_ =
++      robot_utils::getRobotNameFromDescription(robot_description_, get_node()->get_logger());
++  arm_prefix_ = get_node()->get_parameter("arm_prefix").as_string();
++  arm_prefix_ = arm_prefix_.empty() ? "" : arm_prefix_ + "_";
++
++  amp_j1_ = std::clamp(get_node()->get_parameter("amp_j1").as_double(), 0.0, 0.3);
++  amp_j7_ = std::clamp(get_node()->get_parameter("amp_j7").as_double(), 0.0, 0.5);
++  omega_ = std::clamp(get_node()->get_parameter("omega").as_double(), 0.1, 4.0);
++  ramp_ = std::max(1.0, get_node()->get_parameter("ramp").as_double());
++  duration_ = std::max(0.0, get_node()->get_parameter("duration").as_double());
++  RCLCPP_INFO(get_node()->get_logger(),
++              "speed test: j1 +-%.2f rad, j7 +-%.2f rad, omega %.2f rad/s (peak %.2f / %.2f rad/s), "
++              "ramp %.0f s, %.0f s at full amplitude",
++              amp_j1_, amp_j7_, omega_, amp_j1_ * omega_, amp_j7_ * omega_, ramp_, duration_);
++  return CallbackReturn::SUCCESS;
++}
++
++CallbackReturn JointPositionSpeedTestController::on_activate(
++    const rclcpp_lifecycle::State& /*previous_state*/) {
++  initialization_flag_ = true;
++  done_logged_ = false;
++  return CallbackReturn::SUCCESS;
++}
++
++}  // namespace franka_example_controllers
++#include "pluginlib/class_list_macros.hpp"
++// NOLINTNEXTLINE
++PLUGINLIB_EXPORT_CLASS(franka_example_controllers::JointPositionSpeedTestController,
++                       controller_interface::ControllerInterface)
