@@ -54,6 +54,13 @@ Read this before starting work (and before re-investigating something "new").
 - Buzz (user: "bang-bang"): 200 Hz robot_state, tau_J > ~25 Hz std, push phase: jointpos 0.10-0.12 Nm (j1-j4) vs impedance
   1635 0.16-0.40 -> no excess in the < 100 Hz band; peaks 14-17 Hz (j2/j4). Higher-frequency content not visible at 200 Hz;
   next run: 1 kHz robot_state capture during a push. Tip vs set-point 2.1 mm median (filter lag ~2/omega x v at omega 60).
+- 17:37 pinpush_1737 (pinning 14,15 + NIC IRQ 14-15): communication_constraints_violation at rest after 19 s (sr 0.78).
+- 17:42 CONTROL EXPERIMENT: Franka's stock joint_position_example_controller, no cameras / session (Desk open): 141 s, no
+  reflex, 3 small loss episodes (min sr 0.98). Today's sessions: impedance runs had 3-12 loss episodes/min too (torque
+  mode tolerates them). => the losses come from the session load, and the 11-16 entry (c3push_1259/1301/1304/1307, below)
+  already found the cause: wrist Geminis' colour + SW registration (CAMERA=3, which pinpush uses) degrade the link to
+  success 0.19 while the arm moves; GEMINI_DEPTH=only = 1.000. I missed that entry and chased kernel / NIC / pinning
+  first. Next: confirm with Franka's example + Geminis in pinpush config, then a fix that keeps pin detection working.
 
 ### 2026-11-25 ~16:20 robot pinpush_1546 (recalibrated, tool_1531, --table-z 0.0025): tracker fixed; stalls = no push force
 - Calibration worked: ZED table fit 3.6-3.8 mm, tilt 0.6-0.7 deg (before 5.8-6.5 / 1.0-1.2); tracker camera disagreement
