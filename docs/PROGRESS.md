@@ -37,6 +37,14 @@ Read this before starting work (and before re-investigating something "new").
   filter in 1 ms sub-steps per elapsed robot cycle, joint-move clock likewise; lost cycles logged (throttled WARN
   "robot cycle(s) since the last update"). franka_hardware joint-position rate limiter back OFF (Franka default).
   Isaac path unchanged. Untested on the robot.
+- 17:09 pinpush_1709 (with f06caf1): reflex at REST 13 s after homing (velocity + acceleration discontinuity +
+  communication_constraints_violation): success rate 0.05 for ~270 ms (t 17.8-18.05 s) = ~95 % of commands not received.
+  No "robot cycle(s)" warning -> robot_time advanced 1 ms per update (libfranka drains to the newest state, so a stalled
+  CM thread WOULD show a jump): the PC got every state on time and sent every command, the commands arrived late / not at
+  all = outgoing / NIC path, not our clock. Nothing in the kernel journal; no swap in use (48 GB free).
+  Found: the Realtek NIC has ALL PCIe link power saving on (l1_aspm, l1_1/l1_2 aspm + pcipm, clkpm = 1); r8169 + L1
+  substates is a known source of packet stalls. Next: disable them (sudo, runtime), then rerun; if stalls persist ->
+  Intel NIC. Also open: memlock limit (CM "Unable to lock the memory").
 
 ### 2026-11-25 ~16:20 robot pinpush_1546 (recalibrated, tool_1531, --table-z 0.0025): tracker fixed; stalls = no push force
 - Calibration worked: ZED table fit 3.6-3.8 mm, tilt 0.6-0.7 deg (before 5.8-6.5 / 1.0-1.2); tracker camera disagreement
