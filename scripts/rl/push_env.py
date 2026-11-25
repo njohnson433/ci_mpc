@@ -117,7 +117,7 @@ def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, d
     from ci_mpc_planner import declutter as DC
     from ci_mpc_planner.c3plus.c3plus import C3Options
     from ci_mpc_planner.c3plus.controller import ControllerParams, SamplingC3
-    from ci_mpc_planner.c3plus.lcs import IPE, IPO, IQ, IVE, NX, ObjectGeometry, PlannerParams, quat_yaw, obstacle_discs
+    from ci_mpc_planner.c3plus.lcs import IPE, IPO, IQ, IVE, IVO, IW, NX, ObjectGeometry, PlannerParams, quat_yaw, obstacle_discs
     from ci_mpc_planner.c3plus.objects import make_object
     from pin_qs_plant import QSPin
     import push_c3plus as pc
@@ -235,6 +235,7 @@ def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, d
     F_res0 = r["mu_g"] * r["m_pin"] * G
     n_touch = 0                                       # neighbours the pushed pin drove in the last shove (chains incl.)
     hist, trk, next_track, next_plan, cmd, t = [], None, 0.0, 0.0, None, 0.0
+    trk_tw = None
     pending = None                                    # (t_apply, cmd, ee) while the robot "solves" (plan_lat > 0)
     m = dict(n_plans=0, n_repos=0, mode_prev=None, near_t=0.0, near_static_t=0.0, contact_t=0.0, peak_fc=0.0,
              nb_contacts=0, solve_ms=[], ff_max=0.0, ff_sum=0.0)
@@ -292,6 +293,11 @@ def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, d
     ou = ou_sd3 * rng.standard_normal(3) if ou_on else np.zeros(3)
     flip_h = np.r_[flip_sd * rng.standard_normal(2), flip_yaw * rng.standard_normal()] if flip_on else np.zeros(3)
     two_near = False
+    # tracker twist (opt-in, src-58 2026-11-26): the robot's pin_tracker publishes a finite-difference velocity of its
+    # own track, smoothed v <- ema v + (1 - ema) v_fd (pin_tracker.py ~211-215, ema 0.6), and the runner feeds it to C3+
+    # as the object velocity (x[13:19]); push_env gave C3+ zero object velocity. rand "trk_twist_ema" = ema (absent = off).
+    tw_ema = r.get("trk_twist_ema")
+    tw_v, tw_w = np.zeros(2), 0.0
     while t < t_lim:
         # tracker
         if t >= next_track:
@@ -328,10 +334,19 @@ def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, d
                 if flip_on and two_near and rng.random() < flip_p:
                     extra += np.r_[Rp @ flip_h[:2], flip_h[2]]
                 hist[-1] = (hist[-1][0], hist[-1][1] + extra)
+            if tw_ema is not None:
+                if len(hist) > 1:
+                    dt_ = hist[-1][0] - hist[-2][0]
+                    v_fd = (hist[-1][1][:2] - hist[-2][1][:2]) / dt_
+                    w_fd = ((hist[-1][1][2] - hist[-2][1][2] + math.pi) % (2 * math.pi) - math.pi) / dt_
+                    tw_v = float(tw_ema) * tw_v + (1.0 - float(tw_ema)) * v_fd
+                    tw_w = float(tw_ema) * tw_w + (1.0 - float(tw_ema)) * w_fd
+                hist[-1] = (hist[-1][0], hist[-1][1], (tw_v.copy(), tw_w))
             next_track = t + 1.0 / r["trk_rate"]
         av = [s_ for s_ in hist if s_[0] <= t - r["latency"]]
         if av:
             trk = av[-1][1]
+            trk_tw = av[-1][2] if len(av[-1]) > 2 else None
         # a plan whose (simulated) solve has finished takes over BEFORE the next solve starts (else a plan due exactly
         # at the next solve time was overwritten and never applied: plan_lat = plan_period froze the tip, 97 % "stall")
         if pending is not None and t >= pending[0]:
@@ -347,6 +362,9 @@ def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, d
             x = np.zeros(NX)
             x[IPE] = np.r_[sp if cmd is None else p - tool_off, pz]
             x[IVE] = np.r_[v, 0.0]
+            if tw_ema is not None and trk_tw is not None:
+                x[IW] = [0.0, 0.0, trk_tw[1]]
+                x[IVO] = [trk_tw[0][0], trk_tw[0][1], 0.0]
             x[IQ] = quat_yaw(trk[2])
             x[IPO] = [trk[0], trk[1], h]
             if n_multi > 0:
