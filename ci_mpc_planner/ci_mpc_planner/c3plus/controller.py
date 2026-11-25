@@ -141,6 +141,14 @@ class ControllerParams:
     # REFERENCE TRACKING (step A of the deep dive, 2026-11-25): > 0 = C3 gets a time-indexed pin reference instead of the
     # end goal at every knot: the straight line pin start -> goal (what the run plan certifies), advancing at ref_speed
     # [m/s] from the first contact (tip gap <= ref_start_gap); before that the reference holds the start. 0 = off.
+    # MULTI-OBJECT, made affordable and priced (ci-mpc-45, 2026-11-25; robot pinpush_0946: 267 ms per cycle with 2
+    # neighbours vs 35 ms, and 62 % of the horizons ended < 2 mm from a neighbour). multi_scope "current": the candidate
+    # contacts (and the current one, for the switch comparison) are scored with the SINGLE-object model in the pool;
+    # only the executed plan of the current contact is solved with the neighbours ("all" = every candidate multi-object,
+    # as before). extra_stay > 0: each neighbour's x, y is held at its current pose with extra_stay x the pushed pin's
+    # position weight (1 = a mm of neighbour motion costs as much as a mm of pin position error); 0 = q_extra as set.
+    multi_scope: str = "all"
+    extra_stay: float = 0.0
     ref_speed: float = 0.0
     ref_start_gap: float = 0.002
     ctg_score: bool = False
@@ -450,6 +458,8 @@ class SamplingC3:
             for b in range(1, 1 + len(self.extras)):
                 o = 19 + 13 * (b - 1)
                 Qx[o:o + 13, o:o + 13] = cp.w_extra * np.diag(cp.q_extra)
+                if cp.extra_stay > 0:
+                    Qx[o + 4:o + 6, o + 4:o + 6] = cp.extra_stay * Q[7:9, 7:9]
             Q = Qx
         if cp.line_track > 0 and getattr(self, "line_p0", None) is not None:
             u = self.goal_xy - self.line_p0
@@ -790,7 +800,23 @@ class SamplingC3:
             if 0 < gap <= cp.repos_eval_contact_max:
                 x_curr_c = x.copy()
                 x_curr_c[IPE] = x[IPE] + (gap + cp.repos_eval_contact) * np.array([nrm[0], nrm[1], 0.0])
-        evals = list(self._evaluate_all(xss + ([x_curr_c] if x_curr_c is not None else []), Q, R, xg_eval))
+        if self.extras and cp.multi_scope == "current" and self.pool is not None:
+            # candidates single-object in the pool (fair comparison incl. the current contact), the executed plan of the
+            # current contact multi-object here, in parallel
+            nx1 = 19
+            Q1, xg1 = Q[:nx1, :nx1], (xg_eval[..., :nx1])
+            xs_all = xss + ([x_curr_c] if x_curr_c is not None else [])
+            try:
+                futs = [self.pool.submit(_worker_eval, self.c3.o, self.obstacles, [], xs_[:nx1], Q1, R, xg1)
+                        for xs_ in xs_all]
+                multi0 = self._evaluate(xss[0], Q, R, xg_eval)
+                evals = [f_.result() for f_ in futs]
+                evals[0] = (evals[0][0], multi0[1])      # rank by the single-object cost, execute the multi-object plan
+            except Exception as e:                       # noqa: BLE001
+                print(f"SamplingC3: multi_scope current failed ({e!r}), evaluating all multi-object", flush=True)
+                evals = list(self._evaluate_all(xs_all, Q, R, xg_eval))
+        else:
+            evals = list(self._evaluate_all(xss + ([x_curr_c] if x_curr_c is not None else []), Q, R, xg_eval))
         curr_c = evals.pop()[0] if x_curr_c is not None else None
         costs, plans = [], []
         for (c, plan), tag in zip(evals, tags):
