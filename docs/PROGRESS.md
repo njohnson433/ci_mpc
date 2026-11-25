@@ -5,6 +5,25 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-25 ~21:45 Euler: CPU push_env verified; Isaac image building; push_env landing geometry bug (src-f1)
+- Euler access: account gimenol (ssh alias `euler`, key login; group es_meboldt). Home quota 50 GB (26.5 used) ->
+  everything under $SCRATCH (2.5 TB, purged after ~2 weeks).
+- CPU: scripts/rl/euler/{setup_env,submit,fetch}.sh WORK: venv numpy 2.2.6 / scipy 1.15.3 / osqp 1.1.3 (module
+  stack/2024-06 python/3.11.6, hidden but loadable); test array 2 shards x 4 CPUs: 8/8 episodes identical to local.
+- Isaac image: scripts/isaac/euler/{make_payload.sh, isaac_euler.def, build.sh, run_batch.sh}. Built ON Euler with
+  `apptainer build --fakeroot` (no docker / sudo here): ros:humble-ros-base-jammy + apt ros2_control / pinocchio 4.0 /
+  coal, the workstation's libfranka 0.21.3 files, colcon build of the 11 packages, Isaac Lab 46d6cc3d `uv sync --frozen
+  --extra isaacsim` (Isaac Sim 6.2). Run: HOME on scratch with the workstation layout (~/IsaacLab, ~/franka_ros2_ws ->
+  /opt), current ci_mpc code bind-mounted, kit cache / data / logs bound writable, uv wrapper (env -i drops UV_NO_SYNC).
+  Multi-GPU = Slurm array, one GPU per task (c3plus_batch --shard I/N, 3 instances / GPU, 12 CPUs, 48 GB), default RTX
+  4090 (partition gpuhe, ~80 nodes x 8; A100 avoided: no RT cores for camera rendering). Build job 22418747 queued;
+  first test pending. NOT yet run.
+- BUG (push_env, src-f1's): _rect_sd centred the pin footprint on the pose origin; the parts span -23..+16 mm (runner
+  and declutter use -3.5 mm). The rectangle stuck 3.5 mm out past the head face -> phantom landings / contact there.
+  Fixed (e8cd9f9): centre -3.5 mm; landing = descending onto the HEAD top (robot def: tip above 9.5 mm; shank top 9 mm).
+  sbi batch jobs: landing 19.0 % -> 9.6 % (robot 7 %), remainder flat over the prior (structural). src-58 reran
+  perception_model.py with the fixed geometry (<10 mm overlap > 0.5 mm 31 % -> 18 %) and restarted the sbi batch.
+
 ### 2026-11-25 ~20:00 push_env: identified-model keys (Phase 0.4 plant side) + throughput / multi-machine runner (src-f1)
 - Split with src-58: src-f1 owns push_env.py (plant), src-58 owns sbi / acceptance (0.4 inference, 0.5).
 - New opt-in rand keys (absent = unchanged; 8/8 identical episodes vs before): int_gain / int_cap (controller integral,
