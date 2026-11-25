@@ -135,6 +135,15 @@ Read this before starting work (and before re-investigating something "new").
     success. Sent to the push_env session (landing stop vs robot definition, descent height / tip-pin vertical geometry).
     Next: fix landing in push_env, rerun the same 2000 jobs. The inference worked as a test: it refused to fit a
     structurally wrong simulator (the four grid calibrations could not tell).
+  * POSTERIOR 2 (landing fix e8cd9f9 + perception bins recomputed): still NOT usable (mu_g -> 1.2, qd_k_plant -> 5000,
+    e -> 1, perc_bias_sd -> 0.2 mm, i.e. prior edges). Landing fixed: 0.09-0.13 vs robot 0.07. Remaining gap: the sim gets
+    repositions only WITH stalls (perc_bias_mu low -> high: repos 0.68 -> 1.12, static 0.23 -> 0.41) while the robot has
+    repos 1.65 at static 0.23 (35 % of robot repos are non-stall candidate switches, push_env session's breakdown).
+    PPC / gate skipped (pointless on an edge posterior). Mechanism hypothesis: the sim's perception noise is i.i.d. per
+    sample; the real error is quasi-constant per push (46 scan pushes: per-push sd ~1.6 mm, along-axis -0.94 mm;
+    untouched windows autocorrelation 0.94 @ 50 ms, 0.69 @ 1 s, 0.58 @ 2 s, tau ~3-4 s, only 3 windows) plus two-camera
+    flip-flops -> a fluctuating estimate drives C3's candidate switches. Requested from the push_env session: opt-in OU
+    pose error (sd ~1.4 mm, tau ~3.5 s), along-axis bias, two-camera flip. Then sbi with OU sd / tau in the prior.
 - Phase 3a first pass (jerk sources, offline): traj.npz set-point acceleration (~18 Hz, so kinks at plan-switch scale),
   1546 / 1834_2 / 1842 / 1848, 4210 samples: median 0.08 m/s^2, p95 1.02, max 3.3. Top-5 % spikes (211) attributed to the
   nearest event within 0.12 s: within C3 plans 54 % (median 1.4 m/s^2), pin-estimate jump > 3 mm 25 % (1.4), within
