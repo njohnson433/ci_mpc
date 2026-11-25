@@ -92,8 +92,27 @@ def _rect_sd(p, pose, centre=None, half=None):
     return dist, np.array([c * nl[0] - s * nl[1], s * nl[0] + c * nl[1]])
 
 
+SETPOINT_ROBOT = dict(leash=0.006, z_first=0.0, plan_blend=0.12, max_speed=0.10, max_speed_z=0.05, cmd_rate=200.0,
+                      flat_push=True)   # the real runner's set-point shaping as used in the pin runs (sp_guards off -> z_first 0)
+
+
+def _plan_pv(c, t):
+    """push_c3plus.interp for push_env's plan objects (attributes): first-order hold of the knots -> position, velocity
+    (segment slope; zero before / after the plan)."""
+    tk = c.t
+    if t <= tk[0]:
+        return np.asarray(c.p[0], float), np.zeros(3)
+    if t >= tk[-1]:
+        return np.asarray(c.p[-1], float), np.zeros(3)
+    i = int(np.searchsorted(tk, t, side="right") - 1)
+    a = (t - tk[i]) / (tk[i + 1] - tk[i])
+    p0_, p1_ = np.asarray(c.p[i], float), np.asarray(c.p[i + 1], float)
+    return (1 - a) * p0_ + a * p1_, (p1_ - p0_) / (tk[i + 1] - tk[i])
+
+
 def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, dt=0.001, record=False, start_tip=None,
-            nb_resist=True, planner=None, stop_rules=True, clutter_aware=True, plant="lcs", contact_dt=0.01, landing=False):
+            nb_resist=True, planner=None, stop_rules=True, clutter_aware=True, plant="lcs", contact_dt=0.01, landing=False,
+            setpoint=None):
     """scene: dict(pins=[(x, y, yaw)...], pin=index, target=(x, y, yaw)). Returns a metrics dict."""
     from ci_mpc_planner import declutter as DC
     from ci_mpc_planner.c3plus.c3plus import C3Options
@@ -196,6 +215,14 @@ def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, d
     v = np.zeros(2)
     sp = start.copy()
     vmax = 0.10
+    # setpoint (opt-in, 2026-11-26, src-58 finding: C3 approach set-point 6.9 mm/s on the robot vs 19.4 mm/s here): the real
+    # runner's publish() shaping (push_c3plus_real.py ~1040-1095, plan blend ~1637-1650), at cmd_rate: plan p / v
+    # (segment slope) cross-faded from the previous plan over plan_blend (smoothstep); flat_push: z = z_push, vz = 0 in
+    # C3 mode; z_first (height first, xy waits); step limited by max_speed * dt and max_speed_z * dt; set-point leashed
+    # per axis to the MEASURED tip +- leash, velocity ff = the plan velocity (clipped to max_speed) zeroed on leashed
+    # axes. setpoint={} = SETPOINT_ROBOT. None = the former shaping (xy rate limit, ff = set-point rate).
+    spc = None if setpoint is None else dict(SETPOINT_ROBOT, **setpoint)
+    sp_v, next_pub, blend, cmd_seen, t_pub = np.zeros(2), 0.0, None, None, 0.0
     # tip height (2026-11-22): a real state, tracking the set-point z at the runner's --max-speed-z 0.05 m/s. Formerly
     # reset to z_push at every replan -> each repositioning plan restarted its lift phase and the tip never moved
     # sideways (C3+ parked in repos mode; isaac_calib debug PDGc8d1p64/s4 push 0)
@@ -352,7 +379,47 @@ def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, d
             next_plan = t + max(plan_period, r["plan_lat"])
         # set-point (rate-limited, like the runner) and feed-forward
         F_ff, v_sp = np.zeros(2), np.zeros(2)
-        if cmd is not None:
+        if cmd is not None and spc is not None:
+            if cmd is not cmd_seen:                   # a new plan took over: cross-fade from the previous one
+                blend = (cmd_seen, t) if (cmd_seen is not None and spc["plan_blend"] > 0) else None
+                cmd_seen = cmd
+            if t >= next_pub:
+                dtp = min(max(t - t_pub, 1e-4), 0.05)
+                t_pub = t
+                pp_, vp_ = _plan_pv(cmd, t)
+                if blend is not None:
+                    w_ = (t - blend[1]) / spc["plan_blend"]
+                    if w_ >= 1.0:
+                        blend = None
+                    else:
+                        w_ = w_ * w_ * (3 - 2 * w_)
+                        po_, vo_ = _plan_pv(blend[0], t)
+                        pp_, vp_ = (1 - w_) * po_ + w_ * pp_, (1 - w_) * vo_ + w_ * vp_
+                if spc["flat_push"] and cmd.mode == "c3":
+                    pp_, vp_ = np.r_[pp_[:2], z_push], np.r_[vp_[:2], 0.0]
+                sp3 = np.r_[sp, pz]
+                step = pp_ - sp3
+                if spc["z_first"] > 0 and abs(step[2]) > spc["z_first"]:
+                    step[:2] = 0.0
+                n_ = float(np.linalg.norm(step))
+                if n_ > spc["max_speed"] * dtp:
+                    step *= spc["max_speed"] * dtp / n_
+                if abs(step[2]) > spc["max_speed_z"] * dtp:
+                    step *= spc["max_speed_z"] * dtp / abs(step[2])
+                sp3 = sp3 + step
+                vv_ = np.asarray(vp_, float).copy()
+                if np.linalg.norm(vv_) > spc["max_speed"]:
+                    vv_ *= spc["max_speed"] / np.linalg.norm(vv_)
+                if spc["leash"] > 0:
+                    meas = np.r_[p - tool_off, pz]       # the robot's measured pusher (kinematics in its own frame)
+                    lo_, hi_ = meas - spc["leash"], meas + spc["leash"]
+                    leashed = (sp3 < lo_) | (sp3 > hi_)
+                    sp3 = np.clip(sp3, lo_, hi_)
+                    vv_[leashed] = 0.0
+                sp, pz, sp_v = sp3[:2].copy(), float(sp3[2]), vv_[:2].copy()
+                next_pub = max(next_pub + 1.0 / spc["cmd_rate"], t)
+            v_sp = sp_v
+        elif cmd is not None:
             pd, _ = interp(cmd, t)
             step = pd[:2] - sp
             n_ = float(np.linalg.norm(step))
@@ -361,6 +428,8 @@ def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, d
             sp = sp + step
             v_sp = step / dt
             pz += float(np.clip(pd[2] - pz, -vz_max * dt, vz_max * dt))
+        if cmd is not None:
+            pd, _ = interp(cmd, t)
             if ffa is not None and trk is not None:
                 act_ = cmd.mode == "c3"
                 if cmd.mode == "repos":
