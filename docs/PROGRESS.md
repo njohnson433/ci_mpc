@@ -18,6 +18,11 @@ Read this before starting work (and before re-investigating something "new").
   push, push 1 62.5 s with 32 s static / 11 repos; pushes 2-5 fast. C3 lead toward a static pin median 0.83 mm vs 1.83 mm
   in 1546 (correction: on impedance C3 already commanded ~1.8 mm when stuck - it replans from the lagging tip; the 0.2 mm
   was jointpos 1819). Mechanism unclear; dropped. Next: impedance + --push-integral on alone vs 1546.
+- RESULT pinpush_1842 (impedance + --push-integral on, no qd_k_ee): best so far but n = 4 pushes: run ENDED itself 8/8
+  graspable; static share 8 % (1546 38 %, 1819 jointpos 19 %, 1834_2 42 %), repos 0.75 / push, median push 0.85 s;
+  |sp-tip| in C3 median 1.48 mm (1546 2.48); pin peak speeds 60-202 mm/s = same range as earlier runs (tracker jumps),
+  no sign of integral overshoot. Push 1 moved 67 mm in 1.1 s then stopped (check replay: launch vs track swap). Layout may
+  be easier (4 pushes vs 8). Next: repeat on a fresh comparable layout before making --push-integral the default.
 
 ### 2026-11-25 ~18:30 jointpos LINK FIXED (pinpush_1819: 456 s, no reflex); stalls are planner/perception, not tracking
 - Timing log (franka_hardware FRANKA_TIMING_LOG, scripts/real/franka_timing_analyze.py) located the losses: robot packets
