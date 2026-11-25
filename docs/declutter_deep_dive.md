@@ -75,3 +75,25 @@ the push), with explicit uncertainty.
 - E5 (Isaac, 2 passes, both scene sets): PDGlsRCside vs C3+ with neighbours in the LCS; then the primitive-based high
   level vs pin_plan. Metrics: neighbour disturbance, sideways drift per mm, reached, graspable, time.
 - Robot only after E2-E5 show the gain in Isaac.
+
+## 6. Results
+
+### E2 (2026-11-25, `scripts/sim/multi_pin/e2_neighbours_robot.py`, pinpush_0908, 48 C3 states, one C3+ solve each)
+Honest model, K = 2 nearest neighbours; every plan's inputs rolled out in the multi-body model (truth).
+
+| config | true min gap median | gap < 1 mm | gap closes > 0.5 mm | progress median | neighbour moved max | solve |
+|---|---|---|---|---|---|---|
+| single (as on the robot) | 9.9 mm | 17 % | 35 % | +10.5 mm | 10.2 mm | 19 ms |
+| multi (neighbours free) | 10.4 mm | 17 % | 29 % | +10.0 mm | 5.6 mm | 82 ms |
+| multi + stay cost (1:1 per mm) | 10.0 mm | 17 % | 35 % | +4.9 mm | 8.7 mm | 107 ms |
+
+- In push_2 (the 98.7 s case) all three drive the pin into the neighbour (gap 0); multi predicts the neighbour's motion
+  physically (moves 2-6 mm instead of 9-10 mm in truth for the single plan) and gains progress, but does NOT avoid it.
+  With the stay cost it still trades a few mm of neighbour motion for ~10 mm progress - exactly what that cost says.
+- Mechanism: from the contact C3+ has, the straight-line target (planned sweep gap 5.6 mm, start gap 8.3 mm) is only
+  reachable through the neighbour, because a single contact cannot translate the pin straight (it drifts / rotates).
+  A one-solve horizon can modulate the push, not change the contact; avoiding the neighbour is a choice of contact (the
+  sampler / repositioning) and, before that, of the target (the run plan).
+- So multi-object C3+ is necessary for CONSISTENT predictions (the horizon then shows what the neighbour will do, and
+  the cost can price it), but not sufficient: the infeasibility originates in the run plan's target and in the
+  contact choice. Next: closed loop with sampling in Isaac (multi changes candidate ranking), and E3 on the run plan.
