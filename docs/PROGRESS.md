@@ -24,6 +24,12 @@ Read this before starting work (and before re-investigating something "new").
   cma_exec.logged_pushes reads PUSH_SCENES=~/ci_mpc_runs/rl/push_scenes.json (244 push starts, identical to the logs)
   -> no 31 GB logs needed. scripts/rl/euler/{setup_env,submit,fetch}.sh: CPU Slurm array, no Docker / GPU (push_env is
   numpy / scipy / osqp only). UNTESTED on Euler: needs an ssh alias `euler` + setup_env.sh once (user).
+- k_c acts only in the old qs plant; new rand qd_k_plant = the lcs plant's contact compliance (default 1000), sbi prior.
+- Repos gap of the first sbi smoke (env 0.38 vs robot 1.62 / push): robot c3->repos reasons over 250 pushes (log.jsonl)
+  65 % progress rule, 20 % cheaper sample, 15 % infeasible side -> driven by stalls (env static share lower) and windows
+  that never fill. Job mismatches sent to src-58: per-run cp.progress_loops (48 in 31 pushes, 64 in 176) and tracker
+  timing (tracker_model 18.4 Hz / 51 ms vs jobs 10 Hz / 80 ms). Replan timing is right: honest runs cycle at 70 ms with
+  40-47 ms latency; 100-336 ms cycles are other planner stacks, covered by per-run plan_lat (cycle = max(period, lat)).
 
 ### 2026-11-26 principled-fixes plan written; Phase 0 started
 - docs/PLAN_principled_2026-11-26.md (user: solve the 11-25 problems with math / MPC tuning / RL, not heuristics, in sim
