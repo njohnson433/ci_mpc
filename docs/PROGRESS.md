@@ -16,6 +16,21 @@ Read this before starting work (and before re-investigating something "new").
   Isaac s0-21 after ci-mpc-45's RCC pass (outcomes vs existing baselines, then a fresh pass on disagreeing scenes). push_env
   failed calibration, so this is a proposal only.
 
+### 2026-11-25 ~10:00 robot pinpush_0946: PDGlsRCside + --multi 2 (8 mm push height), stopped by the user after 2 pushes
+- Planning 267 ms median / 377 p90 per cycle, a new plan every 280 ms (0908 single-object: 35 ms, every 70 ms): each
+  cycle scores several candidates, each a multi-body solve -> stale plans, hesitant motion.
+- Push 1 (pin 5, run-plan target 99 mm, broadside between neighbours centred 26-29 mm either side of the line): 26 s,
+  7 repositionings; the tip spent ~22 s 25-45 mm behind / beside the pin, pin within +-3 mm; then a short push and a
+  tracker jump (+16 -> +33 mm along, yaw 43 -> 117 deg in 1 s, tip lifted) -> neighbour guard stop.
+- C3 horizons that move the pin > 2 mm: 13 (0908: 439); 62 % end < 2 mm from a neighbour, 92 % close on one (0908: 5 %,
+  16 %). Expected without a neighbour stay cost: the neighbours are free bodies in the model, so pushing through them
+  is physically predicted and costs nothing (E2 showed the same at 0908 states).
+- Push 2 (pin 1): aborted, the wrist tracker found no pin at the listed pose in 62 s (0 of 485 fits accepted) - the pin
+  list after push 1 was wrong (push 1 ended on a tracker jump).
+- Read: not a test of multi-object C3+ itself (4x slower replanning, a 99 mm target through a gap, perception failures);
+  confirms the order in docs/declutter_deep_dive.md: run plan and estimator first, multi-object C3+ needs a stay cost
+  and a fast enough solve (Isaac first).
+
 ### 2026-11-25 ~12:00 C3+ horizons push the pin INTO neighbours (user, pinpush_0908 98.7 s): neighbours are not in the model
 - 0908 push_2 (stopped "neighbour"): the C3 horizons' predicted pin footprint closes on neighbours to 1.5-4 mm (pin #4,
   then #6, where the guard stopped the push), while the current gap was 8-9 mm.
