@@ -56,22 +56,35 @@ stiffness to the robot's K. Check it in push_env first.
 - per solve: plan vs exact-physics vs real pin travel. `scripts/real/propulsion_page_export.py` on the run gives the same
   replay page as for pinpush_1216.
 
-## Next session (after 2026-11-24): position-control LLC + pin-tracker check
+## Next session (after 2026-11-25): PDGlsRCside on Franka position control, directly in a clutter run
 
-1. **Franka position control (`llc_mode: joint_position`)**, free space only first: hold a pose 10 s, slow lines (10-50 mm/s)
-   at push height in x / y, a repositioning-like move. Check: tip vs set-point (expect < 0.5 mm, impedance had 2.3 mm + 1 mm),
-   no `discontinuity` / `communication_constraints_violation` reflexes, no ringing. Then gentle single-pin pushes.
-2. **Pin-tracker drift test (no pushing)**: park one pin, move the tool at push height 30-60 mm past it at 20-50 mm/s in 4
-   directions, log /perception/tracks. A still pin must not move. src-f1 11-24 (offline, untouched push prefixes, n 124):
-   the track shifts ALONG the arm motion with a time offset Delta = +14 ms [8, 19] (per run +16..+30 ms in 5/7) =
-   0.4 mm at 30 mm/s, 1.5-3 mm at push-onset speeds (50-100 mm/s). (An earlier "pin moves ~20 mm before contact" was an
-   onset-detector artefact, retracted.) Cause: wrist Gemini 'system time' image stamps (receive time) -> FK at the wrong
-   time. The sweep with camera linear + angular velocity gives Delta; fix = device timestamps or q_at(stamp - Delta).
-3. **Clutter pushes with PDGlsRCside** (Isaac 11-25, 2 passes x 22 scenes incl. 11 held-out real clusters: 0 timeouts in
-   245 pushes vs PDGlsRC 14 / 274, graspable equal (149 / 148 of 160), scene time ~35 % shorter). On the honest stack add:
-   `--set cp.repos_eval_contact=0.001 --set "cp.policy_c=(-1.0,2.0,2.0,2.0,0.0,0.0,0.0,0.0,0.0,0.0)"
-   --set "cp.policy_r=(-1.0,2.0,0.0,0.0,0.0,0.0)" --set "cp.policy_s=(1.26,0.0,0.0)"` (policy_c / policy_r = the hand
-   rules; policy_s = candidate cost x 0.28 behind the pin, x 3.5 in front). Compare with 1757 / 1809 / 1905 via
-   `scripts/real/honest_run_stats.py` (static share, repos/push, tip side).
-   Watch (src-f1 11-25): repos per push (Isaac 4.5) and its time cost; share of repos landings BEHIND the pin (robot
-   honest baseline 26 %). The preference does not depend on the LLC: run it on impedance if position mode is not ready.
+User 11-25: no separate free-space test; position control is checked in the normal run (the session's hold before the
+first push is the free-space check). Controller build is current (4118238, built 11-24 20:28; sources unchanged since).
+
+    PARAMS=~/franka_ros2_ws/src/ci_mpc/scripts/real/controller_configs/real_robot_controllers_push_jointpos.yaml \
+    mpc_free_space_session.sh pinpush --tool ~/ci_mpc_runs/real/mpc_free/tool_1746/tipcal/tool_tip.yaml --pin-hint auto --admm 8 \
+      --table-tilt-max 1.5 \
+      --set cp.buffer_distance=0.010 --set cp.sample_clearance=0.008 --set cp.eval_workers=4 \
+      --set cp.progress_drop=0.1 --set cp.progress_loops=64 \
+      --set cp.c3_vertical_first=0.002 --set cp.repos_vertical_descent=True --ff-adapt off \
+      --set pp.quasi_dynamic=True --set pp.ground_model=limit_surface --set pp.ls_v_nom=0.1 \
+      --set c3.x_from_rollout=True \
+      --set cp.repos_eval_contact=0.001 \
+      --set "cp.policy_c=(-1.0,2.0,2.0,2.0,0.0,0.0,0.0,0.0,0.0,0.0)" --set "cp.policy_r=(-1.0,2.0,0.0,0.0,0.0,0.0)" \
+      --set "cp.policy_s=(1.26,0.0,0.0)"
+
+- **First minute = position-control check.** Controller log must say `llc_mode joint_position` (not EMULATED). During
+  the hold and the first moves: no `discontinuity` / `communication_constraints_violation` / joint-limit reflexes, no
+  ringing or buzzing, tip vs set-point < 0.5 mm (impedance: 2.3 mm offset + 1 mm). Any reflex or audible vibration ->
+  stop, rerun without `PARAMS=` (impedance); PDGlsRCside does not depend on the LLC.
+- **Contact is stiffer now**: position control does not yield like K 2500 impedance, so wrist force on a jammed pin
+  rises faster. Keep a hand on the stop for the first pushes; watch f_xy in honest_run_stats (honest runs on
+  impedance: median peak |f_xy| 3.1-3.9 N per push).
+- **What PDGlsRCside should show** (Isaac 11-25, 2 passes x 22 scenes: 0 timeouts in 245 pushes vs 14 / 274 for
+  PDGlsRC, graspable equal, scene time ~1/3 shorter): repos per push (Isaac 4.5) and its time cost; share of repos
+  landings BEHIND the pin (robot honest baseline 26 %); static share (honest 30-32 %). Compare with 1757 / 1809 / 1905
+  via `scripts/real/honest_run_stats.py`.
+- **Pin-tracker drift test** (still open, 5 min, no pushing): park one pin, move the tool at push height 30-60 mm past it
+  at 20-50 mm/s in 4 directions, log /perception/tracks. A still pin must not move. src-f1 11-24 (offline, n 124): track
+  shifts along the arm motion with Delta = +14 ms [8, 19] (0.4 mm at 30 mm/s, 1.5-3 mm at push onset). Cause: wrist
+  Gemini 'system time' stamps -> FK at the wrong time; fix = device timestamps or q_at(stamp - Delta).
