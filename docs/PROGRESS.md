@@ -16,6 +16,17 @@ Read this before starting work (and before re-investigating something "new").
   Isaac s0-21 after ci-mpc-45's RCC pass (outcomes vs existing baselines, then a fresh pass on disagreeing scenes). push_env
   failed calibration, so this is a proposal only.
 
+### 2026-11-25 ~11:30 robot pinpush_0931 (z_push 5 mm): stalls gone in 3 pushes, but the run broke on TRACKER DROPOUTS
+- Same as 0908 plus --z-push 0.005 --z-floor 0.004 --table-guard 0.002. Tip at 5-6 mm above the ZED table as commanded.
+  3 pushes: 1 graspable, 2 neighbour stops; static near pin 8 % (0908: 37 %), pins moved as soon as touched. Only 3
+  pushes, so no claim on stalls beyond "not seen".
+- Both stops: the wrist tracker had no accepted fit for 1.0-1.5 s while the tip was at the pin (push 1: "last fit 1.46 s
+  ago", 6 relocations), then the estimate jumped 11-17 mm -> neighbour guard "pin within 0.0 mm of another pin (contact
+  or track swap)". Near-pin states with track age > 0.25 s: 26 % (0908 1 %, 1809 / 1905 0 %).
+- Likely mechanism (to confirm by projecting the tool mask into the recorded wrist frames): the tracker masks the held
+  tool (robot_ignore_mask) and fits the remaining pin pixels; with the tip 3 mm lower the tool covers more of the pin
+  in both wrist views -> too few pixels -> no fit. The height change moved the failure from mechanics to perception.
+
 ### 2026-11-25 ~11:00 pins do not follow the planned line: first hypothesis test (user: no heuristics, find the mechanism)
 - H1 (stable pushing): a single point push translates the pin only if the force line passes through its centre of
   friction (head: the shank hangs) within the friction cone (+-atan 0.2 = 11 deg) -> only ~4 straight directions (pin
