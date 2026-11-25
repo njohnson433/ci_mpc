@@ -5,6 +5,18 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-25 ~15:40 re-calibration: ZED moved, wrist cameras drifted again, table = 2.5 mm in the kinematic frame
+- ZED moved ~238 mm / 3.6 deg (almost purely horizontal, so the table-height check still passed). Checker runs
+  1443 / 1449 / 1457 and ChArUco 1505 / 1511 / 1516 (rigid board read in every ZED frame); refit on the ChArUco runs:
+  wrist cam-vs-cam 3.5-4.2 -> 0.39-0.57 mm (held out), ZED hold-out in-plane 0.12-0.71 mm. Installed (63f6b87).
+- The wrist cameras drift ~4 mm (~0.7 deg) between sessions without being touched (11-23 1 mm -> 11-24 4.2 mm -> refit
+  0.5 -> 11-25 4.2 mm): mount not rigid enough or knocked. This is a direct cause of the tracker's 3-4 mm camera
+  disagreement (the table-height re-fit, 12:30 entry, partly compensated it). Needed: a session-start check.
+- Tool re-gripped: tool_1531, ZED side view 269.4 mm, ruler 269.3 mm with the table at 2.5 mm (table at 0 would give
+  266.8 mm). User: no sheet under the pins, base on the table -> the arm's kinematic zero is ~2.5 mm below the table
+  surface. Runner + tracker: --table-z 0.0025 (docs/robot_honest_test.md).
+- camera_2 stalled silently at the tool session start (no driver error); replug fixed it.
+
 ### 2026-11-25 ~14:40 Isaac scaling test: 6 instances are NOT faster than 3 (stopped after 10 of 44 runs)
 - Same scenes, PDGlsRCside: wall time per run 3 -> 6 instances: s0 94 -> 249 s, s1 249 -> 447, s2 110 -> 512, s3 160 -> 380,
   s4 41 -> 147 (2-4.6x); throughput ~0.9 vs ~0.8 runs/min; planner wall ms per cycle 85 / 110 (median / p90) -> 101 / 131

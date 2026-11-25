@@ -88,3 +88,28 @@ first push is the free-space check). Tool: tool_0856 (11-25 08:56, ZED 266.1 mm 
   at 20-50 mm/s in 4 directions, log /perception/tracks. A still pin must not move. src-f1 11-24 (offline, n 124): track
   shifts along the arm motion with Delta = +14 ms [8, 19] (0.4 mm at 30 mm/s, 1.5-3 mm at push onset). Cause: wrist
   Gemini 'system time' stamps -> FK at the wrong time; fix = device timestamps or q_at(stamp - Delta).
+
+## Next session (after 2026-11-25 15:40): recalibrated cameras, tool_1531, measured table height
+
+- Calibration 11-25: ZED moved (~238 mm / 3.6 deg) -> new pose from 3 ChArUco placements (hold-out 0.12-0.71 mm); wrist
+  cameras had drifted again (cam-vs-cam 3.5-4.2 mm) -> hand-eye + joint offsets refit (0.39-0.57 mm). Both installed
+  (63f6b87). Tool re-gripped: tool_1531, ZED side view 269.4 mm vs ruler 269.3 mm (with table 2.5 mm).
+- Table: 2.5 mm in the arm's kinematic frame (ZED + ruler tool lengths agree only there; wrist depth 2.5 mm; no sheet
+  under the pins, user: the base stands on the table -> a ~2.5 mm offset of the kinematic zero). Use it explicitly for the
+  runner AND the pin tracker (the runner passes it on): --table-z 0.0025. The ZED plane is still printed at startup
+  ("ZED table in the region") as a check of the new ZED pose: expect ~2.5 mm, tilt << 1 deg.
+
+    ~/franka_ros2_ws/src/ci_mpc/scripts/real/mpc_free_space_session.sh pinpush --tool ~/ci_mpc_runs/real/mpc_free/tool_1531/tipcal/tool_tip.yaml --pin-hint auto --admm 8 \
+      --table-tilt-max 1.5 --table-z 0.0025 \
+      --set cp.buffer_distance=0.010 --set cp.sample_clearance=0.008 --set cp.eval_workers=4 \
+      --set cp.progress_drop=0.1 --set cp.progress_loops=64 \
+      --set cp.c3_vertical_first=0.002 --set cp.repos_vertical_descent=True --ff-adapt off \
+      --set pp.quasi_dynamic=True --set pp.ground_model=limit_surface --set pp.ls_v_nom=0.1 \
+      --set c3.x_from_rollout=True \
+      --set cp.repos_eval_contact=0.001 \
+      --set "cp.policy_c=(-1.0,2.0,2.0,2.0,0.0,0.0,0.0,0.0,0.0,0.0)" --set "cp.policy_r=(-1.0,2.0,0.0,0.0,0.0,0.0)" \
+      --set "cp.policy_s=(1.26,0.0,0.0)"
+
+  z_push stays at the default 8 mm: with the correct table that is really 8 mm above the table (11-25 0908 was ~11.5 mm).
+- camera_2 stalled silently again (15:22, no driver error); replugging fixed it. Both Geminis are on USB bus 2 (one
+  controller): if it recurs, move one to another controller.
