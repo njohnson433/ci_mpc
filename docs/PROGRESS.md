@@ -146,6 +146,12 @@ Read this before starting work (and before re-investigating something "new").
   26 deg motion at 117.2-117.5 is kept (tip within 3.5 mm = contact); real vs single-camera drift not decidable from
   tracks. Limit: with one camera the gate keeps whatever is consistent with the history. NEXT for D: score raw vs
   filtered end-of-push poses against the following scan (true resting poses), tune gate / reset on that.
+  GROUND-TRUTH TEST (46 pushes followed directly by a scan, scan pose of the nearest pin = truth): end-of-push position
+  error raw median 1.38 / p90 3.64 mm vs filtered 1.49 / 4.79 mm; yaw raw 1.8 / 4.8 deg vs 1.7 / 5.6; filter better in
+  48 % -> NEGATIVE: smoother and consistent, not more accurate, worse tail. Likely: (1) hard non-penetration projection
+  trusts the measured tip (its own ~1 mm tool / calibration error) and pushes the pin estimate away by 1-2 mm; (2) gating
+  against history can keep a stale pose after real motion. Next for Phase 2: soft constraint with the tip as an uncertain
+  measurement (jointly estimate pin pose + tip offset), tune gate / reset on the 46 scan-validated pushes, not smoothness.
 
 ### 2026-11-25 ~18:45 impedance again; pp.qd_k_ee=2500 not enough; --push-integral option added
 - Wrist video at 1819 push-3 stall (3.0 / 5.0 s, both cameras): tip visibly touching the pin head (no gap >~1 mm) ->
