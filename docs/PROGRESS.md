@@ -5,6 +5,28 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-25 ~23:30 batched C3+ P0-P2 (docs/DESIGN_batched_c3plus.md): accuracy gates MET, GPU speed NOT yet a win (src-f1)
+- P0 scripts/rl/c3_dump.py -> ~/ci_mpc_runs/c3gpu/regset (24 honest-stack push_env episodes, ~6k C3Plus.solve calls with
+  inputs, relin LCS, outputs, replan grouping + cost_roll). Re-running them on the CPU reproduces every recorded plan
+  exactly. Honest stack QP: 379 variables, 295 equality rows, nl 4 (tip-pin only), OSQP eps 1e-5, 100-500 iterations.
+- P1 ci_mpc_planner/c3plus/batched_qp.py: eta substituted out -> LQ in (x, v = (u, lam)); boxes by ADMM (over-relaxation
+  1.6, OSQP-style adaptive rho per problem), LQ subproblem by Riccati (factored once per adaptation, affine passes per
+  iteration). vs a TIGHT OSQP reference (eps 1e-10, polish): objective exact (median rel gap -4e-15, p99 2e-8); default
+  OSQP sits 2.6e-4 BELOW the optimum (equality slack at eps 1e-5). FP32: plan errors up to 5-7 mm -> FP64 only.
+- P2 ci_mpc_planner/c3plus/batched_c3.py solve_batch = C3Plus.solve batched (scaling, 8 ADMM rounds, projection, final
+  QP with final_scaling, GetFullSolution; exact LCP rollouts stay on the CPU). scripts/rl/c3_batched_check.py p1 / p2 /
+  p2ref. Vs tight-OSQP C3+ (400 solves): full-solution u0 p99 0.017 mm / max 0.24 mm (default OSQP: 0.027 / 1.1 mm =
+  same noise floor), final-QP u0 p99 0.23 / max 0.36 mm. Same best sample per replan as OSQP C3+ in 535/537 (99.6 %;
+  gate 98 %; frozen-LCS rollout cost as the ranking proxy, relin needs the factory -> next dump stores it).
+- Lessons: (1) carrying the ADMM state (z, y, adapted rho) across C3's 9 QPs left 5 % of solves 14-18 mm off; a COLD
+  start per QP (150 iterations, final QP 300) is at the noise floor. (2) "hess" vs box-width rho scaling made no
+  difference (adaptive rho washes the start out). (3) The EE-velocity box (u / dt + contact term) and the u box are
+  near-duplicates (0.14 m/s x 0.075 s = 0.0105 m = u_xy_max) -> the slow tail of the box ADMM.
+- SPEED (RTX 4090, FP64): 3.0 ms per C3+ solve at batch 3000 (OSQP 20 ms on one P-core) = 6.6x one core but ~0.4x the
+  32-thread box running OSQP in parallel. Plateaus at batch >= 13k: tiny batched FP64 GEMMs at ~8 % of FP64 peak.
+  Next for speed (P1b): fused Riccati sweeps (Triton / CUDA, est. ~10x), Euler A100 (FP64 9.7 vs 1.3 TFLOPS), CUDA graphs,
+  OSQP-style Ruiz scaling for fewer iterations. Until then batched C3+ is a correct reference, not a throughput tool.
+
 ### 2026-11-25 ~21:45 Euler: CPU push_env verified; Isaac image building; push_env landing geometry bug (src-f1)
 - Euler access: account gimenol (ssh alias `euler`, key login; group es_meboldt). Home quota 50 GB (26.5 used) ->
   everything under $SCRATCH (2.5 TB, purged after ~2 weeks).
