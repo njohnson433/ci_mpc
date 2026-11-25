@@ -135,10 +135,16 @@ def robot_x_capped(P, tcap=T_CAP):
 
 
 def sim_x(r, target):
+    """per-push sim statistics, computed on the TRACKED pin pose the planner saw (rec[8], push_env b442b61) like the
+    robot's traj.npz; older records (no rec[8]) fall back to the true pose (2026-11-26 method fix)."""
     import honest_replay_calib as HC
     if r is None or r.get("stop") == "error":
         return None
-    sh = HC.env_shape(r.get("rec"), target)
+    rec = r.get("rec")
+    if rec and len(rec[0]) > 8:
+        first = next((i for i, q in enumerate(rec) if q[8] is not None), None)
+        rec = [q[:1] + (np.asarray(q[8], float),) + q[2:] for q in rec[first:]] if first is not None else rec
+    sh = HC.env_shape(rec, target)
     return np.array([float(r["success"]), float(r["stop"] == "neighbour"), float(r["stop"] == "landing"),
                      r.get("n_repos", 0), sh.get("static", np.nan), sh.get("behind", np.nan)], float)
 

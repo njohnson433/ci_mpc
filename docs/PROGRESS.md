@@ -153,6 +153,16 @@ Read this before starting work (and before re-investigating something "new").
     motion toward target / pin path while pushed: robot 0.08 over 95 mm (track jitter) vs sim 0.68 over 10 mm (truth).
     Fix requested from the push_env session: record the tracked pose in rec; compute all sim statistics on it
     (observation model applied to the simulation). The repos count is unaffected (C3 sees tracked poses in both).
+  * POSTERIOR 3 (true-pose statistics, superseded): edges again (perc_ou_sd -> 3 mm max, flip -> 0, mu_ee -> 0.8,
+    perc_bias_mu -> 4 mm, tau -> 0.5 s). Not usable. push_env b442b61 now records rec[8] = tracked pin pose, rec[9] = C3
+    config cost; sbi_calib.sim_x computes statistics on rec[8].
+  * PROGRESS RULE (push_env session): fires when the squared distance to the FINAL goal (honest Q: quat weights 0) drops
+    < 10 % over progress_loops cycles (64 x 70 ms = 4.5 s), two single noisy samples; deque cleared at crossing / repos.
+    ROBOT (133 fit pushes, first 30 s): c3->repos reasons progress 167, cheaper sample 46. C3 time with the tip > 6 mm
+    from the pin outline: 50 %. Progress fires: tip > 6 mm at the fire 54 % (= approach / standoff, invisible to the
+    near-pin static metric), tip near + tracked pin static 22 %, tip near + pin moved >= 2 mm 25 %; net progress toward
+    the goal in the 4.5 s before a fire median 0.0 mm. => candidate (a) dominates: the robot's C3 spends half its time
+    not touching the pin. Sim comparison: 400-job diagnostic batch with rec[8] / rec[9] (diag/).
 - Phase 3a first pass (jerk sources, offline): traj.npz set-point acceleration (~18 Hz, so kinks at plan-switch scale),
   1546 / 1834_2 / 1842 / 1848, 4210 samples: median 0.08 m/s^2, p95 1.02, max 3.3. Top-5 % spikes (211) attributed to the
   nearest event within 0.12 s: within C3 plans 54 % (median 1.4 m/s^2), pin-estimate jump > 3 mm 25 % (1.4), within
