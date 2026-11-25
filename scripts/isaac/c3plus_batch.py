@@ -437,6 +437,8 @@ def main():
     ap.add_argument("--domain-base", type=int, default=60, help="ROS_DOMAIN_ID = base + slot (another batch next to "
                     "this one needs a different base)")
     ap.add_argument("--job-timeout", type=float, default=5400.0, help="wall seconds per run")
+    ap.add_argument("--shard", default="", help="I/N: only every N-th (config, seed) run starting at I (one GPU per "
+                    "Slurm array task on Euler, scripts/isaac/euler/run_batch.sh); default = all runs")
     a = ap.parse_args()
     out = os.path.abspath(os.path.expanduser(a.out))
     os.makedirs(out, exist_ok=True)
@@ -445,6 +447,9 @@ def main():
         open(mp_file, "w").write(f"{a.parallel}\n")
     json.dump({c: COMMON + CONFIGS[c] + [f"{k}={v}" for k, v in CONFIG_ENV.get(c, {}).items()] for c in a.configs}, open(os.path.join(out, "jobs.json"), "w"), indent=1)
     jobs = [(c, s) for s in a.seeds for c in a.configs]
+    if a.shard:
+        si, sn = (int(v) for v in a.shard.split("/"))
+        jobs = jobs[si::sn]
     todo = [j for j in jobs if not os.path.exists(os.path.join(out, j[0], f"s{j[1]}", "summary.json"))]
     log = open(os.path.join(out, "batch.log"), "a")
 
