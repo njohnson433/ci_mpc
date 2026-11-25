@@ -108,6 +108,38 @@ def push_kpis(run):
     return out
 
 
+def horizon_kpis(run):
+    """C3's predicted pin trajectory (log.jsonl 'hz', per solve) against the plan line of its push: heading error of the
+    planned pin motion, cross-track change planned within the horizon, planned progress along the line."""
+    log = open(run + "/run.log").read()
+    goals = [tuple(map(float, m)) for m in re.findall(r"push pin \d+ to \(([-0-9.]+), ([-0-9.]+), ([-0-9.]+) deg\)", log)]
+    Z = np.load(run + "/traj.npz", allow_pickle=True)
+    start = {}
+    for gi in range(len(goals)):
+        m = np.where(Z["goal"] == gi)[0]
+        if len(m):
+            start[gi] = Z["obj"][m[0], :2]
+    H = []
+    for l in open(run + "/log.jsonl"):
+        x = json.loads(l)
+        hz, gi = x.get("hz"), x.get("goal")
+        if not hz or x.get("mode") != "c3" or gi not in start or gi >= len(goals):
+            continue
+        hz = np.asarray(hz)
+        p0, g = start[gi], np.array(goals[gi][:2])
+        L = np.linalg.norm(g - p0)
+        if L < 0.01:
+            continue
+        u = (g - p0) / L
+        n = np.array([-u[1], u[0]])
+        d = hz[-1, :2] - hz[0, :2]
+        if np.linalg.norm(d) < 0.001:
+            continue                                     # the horizon does not move the pin: no heading
+        c0, c1 = abs((hz[0, :2] - p0) @ n), abs((hz[-1, :2] - p0) @ n)
+        H.append((np.degrees(np.arccos(np.clip(d @ u / np.linalg.norm(d), -1, 1))), 1e3 * (c1 - c0), 1e3 * (d @ u)))
+    return H
+
+
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     sd = [a for a in sys.argv[1:] if a.startswith("--seeds=")]
@@ -135,6 +167,19 @@ def main():
               f"{100 * med('static'):5.0f}% {med('cross_max'):7.1f} {med('drift'):5.2f} {med('yaw_extra'):5.0f} "
               f"{np.nanmean(A['breaks']):6.1f} {100 * med('backtrack'):4.0f}% {med('jerk'):6.2f} "
               f"{np.nanmedian(ms):4.0f}/{np.nanpercentile(ms, 90):<4.0f}")
+    print("\nhorizon vs the plan line (C3 solves in contact mode whose horizon moves the pin >= 1 mm; needs log.jsonl 'hz'):")
+    for cfg in args[1:]:
+        H = []
+        for run in sorted(glob.glob(os.path.join(out_dir, cfg, "s*"))):
+            s_ = int(os.path.basename(run)[1:])
+            if lo <= s_ <= hi and os.path.exists(run + "/traj.npz"):
+                H += horizon_kpis(run)
+        if not H:
+            print(f"  {cfg:16s}: no horizons logged"); continue
+        H = np.array(H)
+        print(f"  {cfg:16s}: solves {len(H):5d} | heading error median {np.median(H[:, 0]):4.0f} deg, > 45 deg {100 * np.mean(H[:, 0] > 45):3.0f} %"
+              f" | planned move away from the line median {np.median(H[:, 1]):+5.2f} mm, > 1 mm {100 * np.mean(H[:, 1] > 1):3.0f} %"
+              f" | planned progress along the line median {np.median(H[:, 2]):+5.1f} mm per horizon")
     print("medians over pushes (repos, breaks: means); nb mm = max other-pin displacement during the push; path x = pin path /"
           " straight; tip/prog = tip path per mm of pin progress; static = in contact and pin < 2 mm/s; side mm = max"
           " sideways from the plan line; drift = side / mm moved; yaw+ = rotation beyond the goal's need [deg]; back ="

@@ -459,6 +459,20 @@ def _line_step(x, t, ep, ea):
                 curr=float("nan"), best=float("nan"), route_left=None, n_route=0, viz=None)
 
 
+def _hz(r):
+    """C3's predicted pin trajectory of this solve for log.jsonl: [[x, y, yaw], ...] per knot (deep dive 2026-11-25:
+    horizon vs the planner's desired path). None if no plan."""
+    try:
+        v = r.get("viz") or {}
+        if v.get("obj") is None or v.get("quat") is None:
+            return None
+        q = np.asarray(v["quat"])
+        yaw = 2 * np.arctan2(q[:, 3], q[:, 0])
+        return np.round(np.c_[np.asarray(v["obj"])[:, :2], yaw], 4).tolist()
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def _viz_fields(inf, pl):
     """what the live viewer draws (scripts/real/c3_viz.py, 2026-11-16): the C3+ state plan (object / pusher knots,
     planner frame = table-relative z), the candidate pusher spots with their rollout costs and the lookahead goal.
@@ -1428,7 +1442,8 @@ def main():
                                              crossed=r["crossed"], reason=r["reason"], curr=r["curr"], best=r["best"],
                                              psi=psi, dec_contact=r["dec_contact"], dec_k0=r["dec_k0"],
                                              viol=r["viol"], lam_ee0=r["lam_ee0"], route_left=r.get("route_left"),
-                                             n_route=r.get("n_route"), sw=r.get("sw"), ref=r.get("ref"))) + "\n")
+                                             n_route=r.get("n_route"), sw=r.get("sw"), ref=r.get("ref"),
+                                             hz=_hz(r))) + "\n")
         # a held (stale-track) run must still reach its goal timeout: the timeout is evaluated on a solve result, and
         # with no solves while held a run hung until the batch job limit (ovn_b1 ON/s0, src-eb 2026-11-16)
         if fut is None and t >= next_solve and (not held or t - t_goal0 > a.timeout):
