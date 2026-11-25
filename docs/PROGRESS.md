@@ -31,6 +31,26 @@ Read this before starting work (and before re-investigating something "new").
   confirms the order in docs/declutter_deep_dive.md: run plan and estimator first, multi-object C3+ needs a stay cost
   and a fast enough solve (Isaac first).
 
+### 2026-11-25 ~12:30 pin tracker deep dive: the ZED table height is ~3.5 mm too high (proven); 0931 dropouts = camera_2 stalled
+- Jumps: of 75 track jumps (> 5 mm / 20 deg between messages) in 0908, 47 come from the two wrist cameras disagreeing by
+  > 5 mm and 25 from a camera dropping out of the fused mean; camera_1 vs camera_2 disagreement median 3.0-4.0 mm (p90
+  5-11) in every run. Not a timing effect (a few ms equivalent), not a constant offset (only ~2 mm of it).
+- Mechanism: the tracker intersects each camera's rays with the table plane at the ZED table height; a plane too high
+  shifts each camera's estimate toward that camera (opposite sides -> they disagree). Per push, the height-only model
+  gives |dz| 3.3-4.9 mm (signs flip with the logged camera order).
+- Proof (scripts/real/refit_tracker_table_z.py, 0908 pushes 4-6, recorded wrist frames re-fitted as the tracker does):
+  |cam1 - cam2| median 3.43 mm at the ZED table 6.1 mm -> 1.26 mm at 2.5 mm; sweep 0.5 / 1.5 / 2.5 / 3.5 / 4.5 mm:
+  1.86 / 1.31 / 1.26 / 1.60 / 2.17 mm -> the cameras agree best with the table at ~2 mm. Three independent estimates
+  of the real table: wrist depth at tipcheck 2.5 mm, ZED tool length + ruler ~2.3 mm, camera agreement ~2 mm; the ZED
+  plane says 5.8-6.5 mm.
+- The same error sets the push height (runner: tip at ZED table + z_push): 0908 pushed ~3.5 mm higher than intended
+  (stalls on the head's top edge), 0931 (z_push 5 mm) was actually at about the intended 8 mm.
+- 0931 dropouts: camera_2 delivered NO frames from 70 s to 203 s (133 s gap covering all 3 pushes; driver log: device
+  lock errors at start); the tracker ran on camera_1 alone (2-camera share 0 %). The earlier reading "the lower tip
+  occludes the pin" (~11:30 entry) is WRONG - retracted. Nothing checks camera health during a run.
+- Fixes (no heuristics): one measured table height for runner + tracker (wrist depth / a tip touch / ZED re-calibration)
+  instead of the ZED plane; camera health check (stalled stream -> stop, not silent single-camera tracking).
+
 ### 2026-11-25 ~12:00 C3+ horizons push the pin INTO neighbours (user, pinpush_0908 98.7 s): neighbours are not in the model
 - 0908 push_2 (stopped "neighbour"): the C3 horizons' predicted pin footprint closes on neighbours to 1.5-4 mm (pin #4,
   then #6, where the guard stopped the push), while the current gap was 8-9 mm.
@@ -51,9 +71,7 @@ Read this before starting work (and before re-investigating something "new").
 - Both stops: the wrist tracker had no accepted fit for 1.0-1.5 s while the tip was at the pin (push 1: "last fit 1.46 s
   ago", 6 relocations), then the estimate jumped 11-17 mm -> neighbour guard "pin within 0.0 mm of another pin (contact
   or track swap)". Near-pin states with track age > 0.25 s: 26 % (0908 1 %, 1809 / 1905 0 %).
-- Likely mechanism (to confirm by projecting the tool mask into the recorded wrist frames): the tracker masks the held
-  tool (robot_ignore_mask) and fits the remaining pin pixels; with the tip 3 mm lower the tool covers more of the pin
-  in both wrist views -> too few pixels -> no fit. The height change moved the failure from mechanics to perception.
+- RETRACTED (12:30 entry): the dropouts were camera_2 not streaming (133 s gap), not occlusion by the lower tip.
 
 ### 2026-11-25 ~11:00 pins do not follow the planned line: first hypothesis test (user: no heuristics, find the mechanism)
 - H1 (stable pushing): a single point push translates the pin only if the force line passes through its centre of
