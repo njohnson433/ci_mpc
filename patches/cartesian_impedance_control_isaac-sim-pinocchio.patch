@@ -1,7 +1,7 @@
 From 8b4a7e26233de0ecf96989198f05eead07b242a0 Mon Sep 17 00:00:00 2001
 From: Nils Johnson <njohnson@ethz.ch>
 Date: Thu, 22 Oct 2026 11:27:20 +0200
-Subject: [PATCH 01/21] Pinocchio model source so the controller runs in Isaac
+Subject: [PATCH 01/22] Pinocchio model source so the controller runs in Isaac
  Sim
 
 model_source param (franka | pinocchio), optional input server, rate-independent
@@ -686,7 +686,7 @@ index 0000000..54b211a
 From ad90645480042edc63650cfd4afca5cdd261bf7e Mon Sep 17 00:00:00 2001
 From: Nils Johnson <njohnson@ethz.ch>
 Date: Thu, 22 Oct 2026 12:34:36 +0200
-Subject: [PATCH 02/21] Optional nullspace damping; Isaac config documents it
+Subject: [PATCH 02/22] Optional nullspace damping; Isaac config documents it
  as off
 
 - New parameter nullspace_damping [Nms/rad], default 0 (unchanged behavior):
@@ -770,7 +770,7 @@ index 2b2ee40..a97308b 100644
 From 0fe0271f4e82d4e5ebedbf35a5be34478d56a83a Mon Sep 17 00:00:00 2001
 From: Nils Johnson <njohnson@ethz.ch>
 Date: Thu, 22 Oct 2026 14:37:06 +0200
-Subject: [PATCH 03/21] Friction compensation and integrator as parameters
+Subject: [PATCH 03/22] Friction compensation and integrator as parameters
  (defaults unchanged)
 
 - integrator_weights / integrator_limits replace the hard-coded integral
@@ -956,7 +956,7 @@ index a97308b..1c6d626 100644
 From acc11b205e5d2750350b03179055f5ea90e1a846 Mon Sep 17 00:00:00 2001
 From: Nils Johnson <njohnson@ethz.ch>
 Date: Thu, 22 Oct 2026 15:04:02 +0200
-Subject: [PATCH 04/21] Conditional integration (anti-windup) as parameters;
+Subject: [PATCH 04/22] Conditional integration (anti-windup) as parameters;
  Isaac config uses it
 
 - integrator_windows, integrator_velocity_window, integrator_freeze_on_saturation,
@@ -1100,7 +1100,7 @@ index 1c6d626..639f311 100644
 From e6d5f8de57c0f76457c60dd36a908dd26270758d Mon Sep 17 00:00:00 2001
 From: Nils Johnson <njohnson@ethz.ch>
 Date: Thu, 22 Oct 2026 15:23:21 +0200
-Subject: [PATCH 05/21] MPC tracking interface (ci_mpc_msgs/MpcCommand)
+Subject: [PATCH 05/22] MPC tracking interface (ci_mpc_msgs/MpcCommand)
 
 - Subscribes /cartesian_impedance_controller/mpc_command through a realtime
   buffer. The newest command sets the pose directly (no reference filter),
@@ -1343,7 +1343,7 @@ index 639f311..5768c51 100644
 From 916e4dba2e1e5e7afff8853cd9c5c0be8011d3b5 Mon Sep 17 00:00:00 2001
 From: Nils Johnson <njohnson@ethz.ch>
 Date: Thu, 22 Oct 2026 15:46:37 +0200
-Subject: [PATCH 06/21] Optional joint armature in the Pinocchio model
+Subject: [PATCH 06/22] Optional joint armature in the Pinocchio model
 
 Parameter `armature` (7 values, default none): rotor inertia added to the
 mass matrix (Lambda, critical damping). Tested with the stage-1 MPC in sim:
@@ -1443,7 +1443,7 @@ index 8839acf..aa79ffd 100644
 From 153c12b96b8765e2c432e72beb2353e5765f234e Mon Sep 17 00:00:00 2001
 From: Nils Johnson <njohnson@ethz.ch>
 Date: Fri, 23 Oct 2026 13:42:28 +0200
-Subject: [PATCH 07/21] External wrench estimate: momentum observer on measured
+Subject: [PATCH 07/22] External wrench estimate: momentum observer on measured
  link torques (or commanded), ~/external_wrench
 
 Franka sign convention, fed into F_ext. Optional gravity (real FR3), observer-only armature, sim torque sensor
@@ -1763,7 +1763,7 @@ index aa79ffd..fe89454 100644
 From e56a1c5afbb27b498e0bc8c33e42fe81a7f699c3 Mon Sep 17 00:00:00 2001
 From: Nils Johnson <njohnson@ethz.ch>
 Date: Tue, 27 Oct 2026 15:14:12 +0100
-Subject: [PATCH 08/21] real_robot_controllers.yaml: full parameter set for the
+Subject: [PATCH 08/22] real_robot_controllers.yaml: full parameter set for the
  real FR3 (franka model, no friction compensation, input server off, Isaac
  integral settings)
 
@@ -1813,7 +1813,7 @@ index fd766c0..148007c 100644
 From d09356ac33c96ac785e4edb0a4333111e4faeb64 Mon Sep 17 00:00:00 2001
 From: Nils Johnson <njohnson@ethz.ch>
 Date: Wed, 28 Oct 2026 17:01:01 +0100
-Subject: [PATCH 09/21] Parameters: per-joint friction values, joint torque
+Subject: [PATCH 09/22] Parameters: per-joint friction values, joint torque
  offset, rotational damping scale / z floor; real config: half rotational
  damping
 
@@ -1920,7 +1920,7 @@ index f0a1e3a..b5fbc20 100644
 From 5c5749e3bd2172dbd23cbb51880aeb6dc4fc56f1 Mon Sep 17 00:00:00 2001
 From: Nils Johnson <njohnson@ethz.ch>
 Date: Wed, 28 Oct 2026 17:36:04 +0100
-Subject: [PATCH 10/21] Momentum observer on the real arm (model_source
+Subject: [PATCH 10/22] Momentum observer on the real arm (model_source
  franka): Pinocchio side model, franka mass / gravity; reset on activation
 
 observer_side_model (default false). Real config enables it. Isaac regression: run_impedance_test hold / reach PASS.
@@ -2041,7 +2041,7 @@ index b5fbc20..86bfd19 100644
 From 347044fd233d3f4425747bdc81373d1d55e9f6a6 Mon Sep 17 00:00:00 2001
 From: Nils Johnson <njohnson@ethz.ch>
 Date: Wed, 28 Oct 2026 17:38:15 +0100
-Subject: [PATCH 11/21] Hybrid friction compensation: velocity direction while
+Subject: [PATCH 11/22] Hybrid friction compensation: velocity direction while
  moving, torque direction (friction_scale_rest) at rest
 
 Real FR3 2026-10-28: velocity 0.75 tracks best, coulomb 0.5 halves the breakaway but wobbles in motion.
@@ -2120,7 +2120,7 @@ index 86bfd19..cc9288b 100644
 From 6bcebfa2028bf73a1a29777f519f8deb03802a1c Mon Sep 17 00:00:00 2001
 From: Nils Johnson <njohnson@ethz.ch>
 Date: Thu, 29 Oct 2026 08:53:50 +0100
-Subject: [PATCH 12/21] Real FR3 default: hybrid friction compensation (0.75
+Subject: [PATCH 12/22] Real FR3 default: hybrid friction compensation (0.75
  moving / 0.5 at rest, also in contact), identified joint values
 
 User decision 2026-10-29. Evidence, realfric Isaac scene vs no compensation: D1 30/30 vs 10/10 (16.9 vs 16.0 s);
@@ -2167,7 +2167,7 @@ index 4906306..dbb37a4 100644
 From 0bdcaf136f9f53b47bbd964ca8193353aa784cb3 Mon Sep 17 00:00:00 2001
 From: Nils Johnson <njohnson@ethz.ch>
 Date: Thu, 29 Oct 2026 16:34:08 +0100
-Subject: [PATCH 13/21] Real FR3: nullspace_damping 2.0 (hybrid compensation
+Subject: [PATCH 13/22] Real FR3: nullspace_damping 2.0 (hybrid compensation
  let the elbow swing at 1.7 Hz, 12 mrad; now 0.02 mrad)
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
@@ -2197,7 +2197,7 @@ index dbb37a4..1aa3713 100644
 From bd47fa4ab8e52ac6f9d9be41d4b284676de13b37 Mon Sep 17 00:00:00 2001
 From: Nils <njohnson@ethz.ch>
 Date: Sat, 7 Nov 2026 12:09:26 +0100
-Subject: [PATCH 14/21] Opt-in nullspace posture spring
+Subject: [PATCH 14/22] Opt-in nullspace posture spring
  (nullspace_posture_stiffness, nullspace_q_d), default off
 
 Without a posture term the self-motion drifts freely: in Isaac pushing, q1/q3 reached +-2.9 rad and q4 its
@@ -2305,7 +2305,7 @@ index cc9288b..a1fbb47 100644
 From 67fe94c9988ce81a5852e1aca32508d1377f1412 Mon Sep 17 00:00:00 2001
 From: Nils <njohnson@ethz.ch>
 Date: Mon, 16 Nov 2026 10:09:32 +0100
-Subject: [PATCH 15/21] Real FR3 default: matteo branch-point behaviour
+Subject: [PATCH 15/22] Real FR3 default: matteo branch-point behaviour
  (f8d5fe2) - no friction comp / nullspace damping / joint offset, plain 350
  integral
 
@@ -2400,7 +2400,7 @@ index 1aa3713..c49a11e 100644
 From 901cd21e179797c5bc02fb7dae6edf408d50a5c2 Mon Sep 17 00:00:00 2001
 From: Nils <njohnson@ethz.ch>
 Date: Mon, 16 Nov 2026 10:58:47 +0100
-Subject: [PATCH 16/21] Real FR3 default: rotational damping 0.65 / rz floor
+Subject: [PATCH 16/22] Real FR3 default: rotational damping 0.65 / rz floor
  0.5 (1.3 buzzed at 37 Hz at low poses)
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
@@ -2431,7 +2431,7 @@ index c49a11e..aba8fc6 100644
 From fa0f8eda88b49e1a188bf72a208607e6f490f1d1 Mon Sep 17 00:00:00 2001
 From: Nils <njohnson@ethz.ch>
 Date: Mon, 16 Nov 2026 11:23:45 +0100
-Subject: [PATCH 17/21] translational_damping_scale parameter (default 1.0);
+Subject: [PATCH 17/22] translational_damping_scale parameter (default 1.0);
  real FR3: half damping everywhere (0.5 / 0.325 / rz floor 0.25)
 
 Critical Cartesian D put 68-133 Nms/rad on joint 4 (Franka move_to_start: 30); the elastic joint drives rang at 37 Hz
@@ -2515,7 +2515,7 @@ index a1fbb47..f6e032c 100644
 From 4118238d55449b4a3bcaa25e28a1d890db2d9c41 Mon Sep 17 00:00:00 2001
 From: Nils <njohnson@ethz.ch>
 Date: Tue, 24 Nov 2026 20:47:33 +0100
-Subject: [PATCH 18/21] llc_mode joint_position (opt-in): Cartesian set-point
+Subject: [PATCH 18/22] llc_mode joint_position (opt-in): Cartesian set-point
  -> DLS IK + jerk-limited joint filter -> Franka joint POSITION interfaces
  (real) / emulated Franka joint impedance (Isaac, effort)
 
@@ -2753,7 +2753,7 @@ index f6e032c..88d77db 100644
 From 223a69f7934bfdd5c64915ccc64af499ec8f9ba5 Mon Sep 17 00:00:00 2001
 From: Nils <njohnson@ethz.ch>
 Date: Wed, 25 Nov 2026 16:06:23 +0100
-Subject: [PATCH 19/21] llc_mode joint_position: joint-space moves via
+Subject: [PATCH 19/22] llc_mode joint_position: joint-space moves via
  /cartesian_impedance_controller/joint_target (IK bypassed, speed <=
  jp_joint_move_max_velocity 0.4 rad/s); empty array ends the move and holds
  the pose in Cartesian
@@ -2908,7 +2908,7 @@ index 88d77db..5f47dfd 100644
 From af32f46178f9a8476e5f7e7cabd9b364bb374ce6 Mon Sep 17 00:00:00 2001
 From: Nils <njohnson@ethz.ch>
 Date: Wed, 25 Nov 2026 16:08:56 +0100
-Subject: [PATCH 20/21] llc_mode joint_position: integrate the joint filter
+Subject: [PATCH 20/22] llc_mode joint_position: integrate the joint filter
  with the robot's fixed 1 ms cycle on the real robot (measured-period jitter
  -> velocity / acceleration discontinuity reflex 0.47 s into the first joint
  move)
@@ -2953,7 +2953,7 @@ index 5f47dfd..6583eec 100644
 From 9df961f929a3e0f7d9647ebcf81c234dcfb46768 Mon Sep 17 00:00:00 2001
 From: Nils <njohnson@ethz.ch>
 Date: Wed, 25 Nov 2026 16:14:44 +0100
-Subject: [PATCH 21/21] joint_target: coordinated minimum-jerk profile (all
+Subject: [PATCH 21/22] joint_target: coordinated minimum-jerk profile (all
  joints start / stop together, peak <= jp_joint_move_max_velocity) instead of
  the saturating filter (bang-bang)
 
@@ -3011,6 +3011,127 @@ index 6583eec..aac4bb3 100644
          jt_active_ = true;
          RCLCPP_INFO(get_node()->get_logger(), "joint_target: moving to [%.3f %.3f %.3f %.3f %.3f %.3f %.3f]", jt_q_(0),
                      jt_q_(1), jt_q_(2), jt_q_(3), jt_q_(4), jt_q_(5), jt_q_(6));
+-- 
+2.34.1
+
+
+From f06caf10d5e20471fec7fc5444fa8792ebfb5cf4 Mon Sep 17 00:00:00 2001
+From: Nils <njohnson@ethz.ch>
+Date: Wed, 25 Nov 2026 17:07:19 +0100
+Subject: [PATCH 22/22] joint_position: advance the joint filter / joint move
+ by the robot clock (robot_time), 1 ms sub-steps per robot cycle
+
+A fixed 1 ms per update fell 1 ms behind the robot on every lost packet; the commanded velocity halved for
+one cycle -> velocity / acceleration discontinuity reflex whenever a loss hit a move (pinpush_1654, 1702).
+Same scheme as Franka's joint_position_example_controller. Lost cycles are logged (throttled).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../cartesian_impedance_controller.hpp        |  6 +++
+ src/cartesian_impedance_controller.cpp        | 44 +++++++++++++++++--
+ 2 files changed, 46 insertions(+), 4 deletions(-)
+
+diff --git a/include/cartesian_impedance_control/cartesian_impedance_controller.hpp b/include/cartesian_impedance_control/cartesian_impedance_controller.hpp
+index 08a851d..f11cb9a 100644
+--- a/include/cartesian_impedance_control/cartesian_impedance_controller.hpp
++++ b/include/cartesian_impedance_control/cartesian_impedance_controller.hpp
+@@ -236,6 +236,12 @@ public:
+     double jt_t_{0.0};      // time into the joint move [s]
+     const double delta_tau_max_{1.0};  // per 1 ms step, scaled with dt_
+     double dt_ = 0.001;                // control period [s], set from update()'s period
++    // real robot, joint_position: robot clock (franka_hardware 'robot_time'). A lost packet = 2+ ms of robot time in one
++    // update; the joint filter / joint move must advance by that, else the robot sees a velocity drop -> discontinuity reflex
++    int robot_time_idx_{-1};
++    double last_robot_time_{-1.0};
++    int robot_steps_{1};            // 1 ms robot cycles since the last update
++    long lost_cycles_{0};
+                 
+     //Impedance control variables              
+     Eigen::Matrix<double, 6, 6> Lambda = IDENTITY;                                           // operational space mass matrix
+diff --git a/src/cartesian_impedance_controller.cpp b/src/cartesian_impedance_controller.cpp
+index aac4bb3..d636acc 100644
+--- a/src/cartesian_impedance_controller.cpp
++++ b/src/cartesian_impedance_controller.cpp
+@@ -227,6 +227,10 @@ controller_interface::InterfaceConfiguration CartesianImpedanceController::state
+     }
+   }
+ 
++  if (!usePinocchio() && jointPosition()) {  // last: robot clock for the joint filter (see robot_steps_)
++    state_interfaces_config.names.push_back(arm_id_ + "/robot_time");
++  }
++
+   const std::string full_interface_name = arm_id_ + "/" + state_interface_name_;
+ 
+   return state_interfaces_config;
+@@ -532,6 +536,19 @@ CallbackReturn CartesianImpedanceController::on_activate(
+     jp_q_ik_ = q_;
+     jp_v_.setZero();
+     jp_a_.setZero();
++    robot_time_idx_ = -1;
++    last_robot_time_ = -1.0;
++    robot_steps_ = 1;
++    lost_cycles_ = 0;
++    if (!usePinocchio()) {
++      for (size_t k = 0; k < state_interfaces_.size(); ++k) {
++        if (state_interfaces_[k].get_name() == arm_id_ + "/robot_time") robot_time_idx_ = static_cast<int>(k);
++      }
++      if (robot_time_idx_ < 0) {
++        RCLCPP_ERROR(get_node()->get_logger(), "joint_position: no %s/robot_time state interface", arm_id_.c_str());
++        return CallbackReturn::ERROR;
++      }
++    }
+     ik_model_->compute(q_, Eigen::Matrix<double, 7, 1>::Zero());
+     ik_ee_offset_ = ik_model_->pose().inverse() * initial_transform;
+     RCLCPP_INFO(get_node()->get_logger(), "joint_position: ik EE -> controller EE offset %.1f %.1f %.1f mm",
+@@ -697,7 +714,7 @@ void CartesianImpedanceController::jointPositionStep(const Eigen::Vector3d& p_re
+   static const double q_hi[7] = {2.7437, 1.7837, 2.9007, -0.1518, 2.8065, 4.5169, 3.0159};
+   const Eigen::Matrix<double, 7, 1> zero = Eigen::Matrix<double, 7, 1>::Zero();
+   if (jt_active_) {  // joint-space move: minimum-jerk reference start -> target (within the limits), no IK
+-    jt_t_ += usePinocchio() ? dt_ : 0.001;
++    jt_t_ += usePinocchio() ? dt_ : 0.001 * robot_steps_;
+     const double tau = std::min(1.0, jt_t_ / jt_T_);
+     const double sj = tau * tau * tau * (10.0 - 15.0 * tau + 6.0 * tau * tau);
+     for (int i = 0; i < 7; ++i) {
+@@ -735,10 +752,14 @@ void CartesianImpedanceController::jointPositionStep(const Eigen::Vector3d& p_re
+     for (int i = 0; i < 7; ++i) jp_q_ik_(i) = std::max(q_lo[i] + 0.03, std::min(q_hi[i] - 0.03, jp_q_ik_(i)));
+   }
+   // jerk-limited critically damped filter towards the IK solution (libfranka rejects jumps in v / a / jerk).
+-  // Real robot: integrate with the robot's FIXED 1 ms cycle - libfranka differentiates the commanded positions at 1 kHz,
+-  // so integrating with the jittery measured period produced velocity / acceleration discontinuity reflexes
+-  // (2026-11-25, 0.47 s into the first joint move). Isaac: the measured period.
++  // Real robot: integrate in 1 ms steps of the ROBOT clock, one per robot cycle since the last update (robot_steps_).
++  // The jittery CM period gave discontinuity reflexes (2026-11-25, af32f46); a fixed 1 ms per update falls behind the
++  // robot by 1 ms per lost packet -> commanded velocity halves for one cycle -> velocity / acceleration discontinuity
++  // reflex whenever a loss hits a move (pinpush_1654 / 1702). Same as Franka's examples (elapsed = robot_time - t0).
++  // Isaac: the measured period, one step.
+   const double fdt = usePinocchio() ? dt_ : 0.001;
++  const int nsub = usePinocchio() ? 1 : robot_steps_;
++  for (int sub = 0; sub < nsub; ++sub)
+   for (int i = 0; i < 7; ++i) {
+     const double a_des = jp_omega_ * jp_omega_ * (jp_q_ik_(i) - jp_q_(i)) - 2.0 * jp_omega_ * jp_v_(i);
+     const double jerk = std::max(-jp_jmax_(i), std::min(jp_jmax_(i), (a_des - jp_a_(i)) / fdt));
+@@ -755,6 +776,21 @@ controller_interface::return_type CartesianImpedanceController::update(const rcl
+     dt_ = 0.001;
+   }
+   updateJointStates();  // first: the Pinocchio model needs q_, dq_
++  if (robot_time_idx_ >= 0) {
++    const double rt = state_interfaces_[robot_time_idx_].get_value();
++    robot_steps_ = 1;
++    if (last_robot_time_ >= 0.0) {
++      const long n = std::lround((rt - last_robot_time_) * 1000.0);
++      robot_steps_ = static_cast<int>(std::max(1L, std::min(20L, n)));
++      if (n > 1) {
++        lost_cycles_ += n - 1;
++        RCLCPP_WARN_THROTTLE(get_node()->get_logger(), *get_node()->get_clock(), 1000,
++                             "joint_position: %ld robot cycle(s) since the last update (lost total %ld) - filter advanced %d ms",
++                             n, lost_cycles_, robot_steps_);
++      }
++    }
++    last_robot_time_ = rt;
++  }
+   Eigen::Matrix<double, 7, 7> M;
+   Eigen::Matrix<double, 7, 1> coriolis;
+   Eigen::Affine3d transform;
 -- 
 2.34.1
 

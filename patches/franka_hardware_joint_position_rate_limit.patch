@@ -1,15 +1,14 @@
 diff --git a/franka_hardware/include/franka_hardware/robot.hpp b/franka_hardware/include/franka_hardware/robot.hpp
-index 07559bc..84ef45b 100644
+index 07559bc..fc6537b 100644
 --- a/franka_hardware/include/franka_hardware/robot.hpp
 +++ b/franka_hardware/include/franka_hardware/robot.hpp
-@@ -338,7 +338,9 @@ class Robot {
+@@ -338,6 +338,9 @@ class Robot {
    bool cartesian_pose_low_pass_filter_active_{false};
    bool cartesian_pose_command_rate_limit_active_{false};
  
--  bool joint_position_command_rate_limit_active_{false};
-+  // ci_mpc 2026-11-25: ON - our joint-position controller hit acceleration-discontinuity reflexes on the non-RT kernel
-+  // (a late 1 kHz cycle); libfranka limitRate against the robot's own last command q_d / dq_d / ddq_d removes the jump
-+  bool joint_position_command_rate_limit_active_{true};
++  // ci_mpc 2026-11-25: back OFF (Franka default). limitRate assumes a fixed 1 ms step against q_d / dq_d / ddq_d, so after
++  // a lost packet it clamps the controller's correct 2 ms advance (robot_time) back to 1 ms = the discontinuity it was
++  // meant to prevent; it did not stop the reflexes in pinpush_1611 / 1654 / 1702
+   bool joint_position_command_rate_limit_active_{false};
    bool joint_position_command_low_pass_filter_active_{false};
  
-   double low_pass_filter_cut_off_freq{100.0};
