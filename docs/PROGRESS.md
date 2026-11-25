@@ -20,6 +20,16 @@ Read this before starting work (and before re-investigating something "new").
   | imped int     |  11 | 0.73 | 0.27 | 0.82 | 1.42 | 0.88 | 1.78 | 0.04 | 1.85 |
   | imped qd_k_ee |   6 | 0.67 | 0.17 | 3.00 | 1.99 | 1.76 | 1.12 | 0.54 | 2.48 |
   (jointpos / int / qd groups are small: 1-3 runs.) Next: 0.2 controller model, 0.3 perception model, sbi environment.
+- 0.2 first fit (free space, tip > 25 mm from the pin, traj.npz ~18 Hz): e = sp - tip = bias + tau * v_sp + resid
+  | condition | n | bias x / y mm | tau x / y ms | resid sd mm | |e| at rest med mm |
+  | impedance | 6244 (35 runs) | 1.44 / -0.35 | 41 / 50 | 1.45 | 2.27 |
+  | imped + ffa | 6011 (17) | 1.22 / -0.35 | 39 / 48 | 1.39 | 1.67 |
+  | imped + int | 91 (2) | 1.31 / -0.29 | 42 / 34 | 1.62 | 2.73 |
+  | jointpos | 93 (3) | 0.18 / -0.03 | 38 / 40 | 0.68 | 0.24 | (lag = filter 2/omega 33 ms + latency: cross-check)
+  FINDING: integrator_limits xy 2.5 N / K 2500 = at most 1 mm correction; the ~2.3 mm offset needs ~5.8 N + stiction ->
+  the push integral cannot close the offset (free space: no change; contact: partial = shorter stalls 0.8 vs 1.3 s / push).
+  Model-derived candidate: integrator_limits xy ~6-7 N (check in the calibrated sim first). Next: contact part of 0.2
+  (robot_state 200 Hz), 0.3 perception, sbi env (~/venvs/sbi, installing).
 
 ### 2026-11-25 ~18:45 impedance again; pp.qd_k_ee=2500 not enough; --push-integral option added
 - Wrist video at 1819 push-3 stall (3.0 / 5.0 s, both cameras): tip visibly touching the pin head (no gap >~1 mm) ->
