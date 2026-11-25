@@ -178,10 +178,12 @@ echo "--- 1. franka_hardware on $ROBOT_IP (ROS_DOMAIN_ID $ROS_DOMAIN_ID), log $L
 # else this script starts (cameras, ZED, tracker, runner, recorder) OTHER_CPUS (0-23; USB IRQ is on 27). PIN=0 = off.
 # omar-OMEN (i9-13900K, since 10-27): CPUs 0-15 = 8 P-cores x 2 threads, 16-31 = E-cores. The old 28-31 put the 1 kHz loop
 # on E-cores shared with Chrome / Desk (GPU process 80-93 %) -> late commands, discontinuity reflexes during planning
-# (pinpush_1723, 2026-11-25). Now: franka stack alone on P-core 7 (CPUs 14,15; NIC IRQ 130 belongs there too), rest 0-13.
+# (pinpush_1723, 2026-11-25). P-core 7 alone (14,15) starved the franka stack (compute 0.07 -> 0.9 ms, communication reflex
+# pinpush_1816 / 1832). Now: franka stack on P-cores 5-7 (CPUs 10-15; NIC IRQ 130 + ksoftirqd/14,15 FIFO 90 live there),
+# rest 0-9. pinpush_1819 with this split: 456 s position control, no reflex.
 if [ "${PIN:-1}" = 1 ]; then
-  taskset -cp "${OTHER_CPUS:-0-13}" $$ > /dev/null      # children inherit
-  ROBOT_PIN="taskset -c ${ROBOT_CPUS:-14,15}"
+  taskset -cp "${OTHER_CPUS:-0-9}" $$ > /dev/null      # children inherit
+  ROBOT_PIN="taskset -c ${ROBOT_CPUS:-10-15}"
 else
   ROBOT_PIN=""
 fi
