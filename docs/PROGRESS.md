@@ -5,6 +5,20 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-25 ~16:20 robot pinpush_1546 (recalibrated, tool_1531, --table-z 0.0025): tracker fixed; stalls = no push force
+- Calibration worked: ZED table fit 3.6-3.8 mm, tilt 0.6-0.7 deg (before 5.8-6.5 / 1.0-1.2); tracker camera disagreement
+  median 1.0 mm, p90 3.5 (0908: 3.8 / 10.9), jumps > 5 mm / 20 deg 1.3 per 1000 messages (0908: 6.3), two-camera share
+  90 %. Tip at the intended height (7.2-8.4 mm above the table; 0908 ~11.5).
+- Stop at 7/8 graspable: the push budget (declutter loop PIN_LOOP 8) was used up with one planned step (#0) left.
+- Stalls (static 38 %: pushes 2 / 6 / 7 / 8, 3-11 s each): tip touching the target (gap -1.2..+2.3 mm; one episode 5 mm),
+  set-point 2.1-3.4 mm ahead of the tip, NO neighbour within 15 mm, and the bias-corrected wrist force toward the pin
+  is -1.7..+0.4 N (raw 1-4 N = sensor bias, free-air bias 1.6-3.5 N). Mechanism: C3 commands a 2-3 mm set-point lead
+  (its pusher model expects the light pin to move), the impedance controller's steady offset (~2.3 mm + ~1 mm dead band,
+  measured 11-24) eats it -> no contact force, the pin does not move, C3 waits. Position control (removes the offset)
+  was rejected by libfranka this morning.
+- Near-collision: push 4 (pin #4) started 28 mm from a neighbour and was driven 23 mm in 0.9 s straight to 1.6 mm of it
+  (guard stop); push 5 started 3.1 mm away -> contact in 0.4 s (guard stop). Single-object C3 does not see neighbours.
+
 ### 2026-11-25 ~15:40 re-calibration: ZED moved, wrist cameras drifted again, table = 2.5 mm in the kinematic frame
 - ZED moved ~238 mm / 3.6 deg (almost purely horizontal, so the table-height check still passed). Checker runs
   1443 / 1449 / 1457 and ChArUco 1505 / 1511 / 1516 (rigid board read in every ZED frame); refit on the ChArUco runs:
