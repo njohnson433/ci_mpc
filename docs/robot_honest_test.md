@@ -67,3 +67,9 @@ stiffness to the robot's K. Check it in push_env first.
    0.4 mm at 30 mm/s, 1.5-3 mm at push-onset speeds (50-100 mm/s). (An earlier "pin moves ~20 mm before contact" was an
    onset-detector artefact, retracted.) Cause: wrist Gemini 'system time' image stamps (receive time) -> FK at the wrong
    time. The sweep with camera linear + angular velocity gives Delta; fix = device timestamps or q_at(stamp - Delta).
+3. **Clutter pushes with PDGlsRCside** (Isaac 11-25, 2 passes x 22 scenes incl. 11 held-out real clusters: 0 timeouts in
+   245 pushes vs PDGlsRC 14 / 274, graspable equal (149 / 148 of 160), scene time ~35 % shorter). On the honest stack add:
+   `--set cp.repos_eval_contact=0.001 --set "cp.policy_c=(-1.0,2.0,2.0,2.0,0.0,0.0,0.0,0.0,0.0,0.0)"
+   --set "cp.policy_r=(-1.0,2.0,0.0,0.0,0.0,0.0)" --set "cp.policy_s=(1.26,0.0,0.0)"` (policy_c / policy_r = the hand
+   rules; policy_s = candidate cost x 0.28 behind the pin, x 3.5 in front). Compare with 1757 / 1809 / 1905 via
+   `scripts/real/honest_run_stats.py` (static share, repos/push, tip side).

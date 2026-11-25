@@ -16,6 +16,21 @@ Read this before starting work (and before re-investigating something "new").
   Isaac s0-21 after ci-mpc-45's RCC pass (outcomes vs existing baselines, then a fresh pass on disagreeing scenes). push_env
   failed calibration, so this is a proposal only.
 
+### 2026-11-25 ~07:00 PDGlsRCside CONFIRMED on pass 2 (side2): 0 timeouts, ~35 % faster, same graspable -> robot candidate
+- ~/ci_mpc_runs/isaac_c3plus/side2: PDGlsRCside vs PDGlsRC fresh, s0-21, unloaded, 44/44 ok.
+
+  | | reached | timeouts | graspable /160 | all graspable /22 | median scene time | median reached-push time |
+  |---|---|---|---|---|---|---|
+  | PDGlsRC pass 2 | 130/138 (94 %) | 8 | 148 | 15 | 93 s | 12.2 s |
+  | PDGlsRCside pass 2 | 125/125 (100 %) | 0 | 149 | 16 | 62 s | 10.0 s |
+  | PDGlsRCside pass 1 | 120/120 (100 %) | 0 | 148 | 17 | 68 s | 10.2 s |
+
+  Paired graspable RCside - RC (pass 2): +0.05/scene (3/3/16). Over both passes RCside: 0 timeouts in 245 pushes vs RC
+  14 in 274 and PDGls 22 in 134.
+- Read: the learned 'prefer behind' ranking does not raise the share of graspable pins (within noise, as expected) but
+  removes timeouts and cuts scene time by about a third; consistent over 2 passes and both scene sets. Robot candidate
+  for the next session (docs/robot_honest_test.md item 3), together with position control.
+
 ### 2026-11-25 ~05:50 PDGlsRCside (src-f1's learned 'prefer behind' candidate ranking on PDGlsRC): best so far, pass 1
 - ~/ci_mpc_runs/isaac_c3plus/side, s0-21, unloaded, 44/44 ok (PDGlsRCside + PDGlsRCCside). policy_c / policy_r = the hand
   rules, policy_s = (1.26, 0, 0): candidate cost x 0.28 behind the pin, x 3.5 in front. Baselines: rc1 (hab1), rc_held2.
