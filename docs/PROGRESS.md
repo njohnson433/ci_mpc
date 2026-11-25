@@ -144,6 +144,15 @@ Read this before starting work (and before re-investigating something "new").
     untouched windows autocorrelation 0.94 @ 50 ms, 0.69 @ 1 s, 0.58 @ 2 s, tau ~3-4 s, only 3 windows) plus two-camera
     flip-flops -> a fluctuating estimate drives C3's candidate switches. Requested from the push_env session: opt-in OU
     pose error (sd ~1.4 mm, tau ~3.5 s), along-axis bias, two-camera flip. Then sbi with OU sd / tau in the prior.
+  * POSTERIOR-3 BATCH (push_env c7fe5c2 time-structured perception: OU per push, along-axis bias -0.9 mm, two-camera
+    flip; prior 8-D incl. perc_ou_sd [0.3, 3] mm, perc_ou_tau [0.5, 10] s, perc_flip_sd [0, 8] mm; 3000 sims, 2643 usable):
+    NEGATIVE for the hypothesis - perc_ou_sd small -> large: repos 0.99 -> 0.79, static 0.34 -> 0.27, nb 0.20 -> 0.29;
+    flip 0 -> 8 mm: repos 0.89 -> 0.75, nb 0.19 -> 0.29. Repos ceiling still ~1.0 vs robot 1.65.
+  * METHOD FLAW found (pre-existing, honest_replay_calib too): push_env rec stores the TRUE pin pose, robot traj.npz the
+    TRACKED pose -> static / behind / pin-motion statistics compare truth (sim) with tracker output (robot). Example: pin
+    motion toward target / pin path while pushed: robot 0.08 over 95 mm (track jitter) vs sim 0.68 over 10 mm (truth).
+    Fix requested from the push_env session: record the tracked pose in rec; compute all sim statistics on it
+    (observation model applied to the simulation). The repos count is unaffected (C3 sees tracked poses in both).
 - Phase 3a first pass (jerk sources, offline): traj.npz set-point acceleration (~18 Hz, so kinks at plan-switch scale),
   1546 / 1834_2 / 1842 / 1848, 4210 samples: median 0.08 m/s^2, p95 1.02, max 3.3. Top-5 % spikes (211) attributed to the
   nearest event within 0.12 s: within C3 plans 54 % (median 1.4 m/s^2), pin-estimate jump > 3 mm 25 % (1.4), within
