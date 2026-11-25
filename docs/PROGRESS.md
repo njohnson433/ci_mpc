@@ -16,6 +16,27 @@ Read this before starting work (and before re-investigating something "new").
   Isaac s0-21 after ci-mpc-45's RCC pass (outcomes vs existing baselines, then a fresh pass on disagreeing scenes). push_env
   failed calibration, so this is a proposal only.
 
+### 2026-11-25 ~10:00 robot pinpush_0908 (PDGlsRCside, impedance, tool_0856): 7/7 graspable, but stalls at the pin; PUSH HEIGHT
+- Position control did not start on the robot (session_090708): libfranka "Move command rejected: command not possible in
+  the current mode (Idle)" in startJointPositionControl at the switch from move_to_start -> ros2_control_node aborted.
+  Not debugged yet; Franka's joint_position_example_controller would separate robot setup from our switch sequence.
+- pinpush_0908 on impedance: ends 7/7 graspable, 8 pushes (4 graspable, 2 neighbour, 2 interrupted by the next plan);
+  static near pin 37 % (honest 1757/1809/1905: 29-34 %), repos 5.5/push, tip behind 47 % of near-pin states (was 6-17 %).
+  Pushes 3 / 6 / 7: 15-17 s static each. User: stalls at the screw, landings on pins, pushes feel 1-2 mm high.
+- Height (main suspect): the runner pushes at ZED table + z_push 8 mm; ZED table 5.8-6.5 mm (drifts +0.6 mm over the
+  session). The wrist-camera table at tipcheck is 2.5 mm, and the ZED side-view tool length (266.12) agrees with the
+  ruler length computed from that table (266.34) to 0.2 mm -> real table ~2.3 mm, i.e. the push height is ~3.5 mm higher
+  than intended (11-24: ~1.3 mm). Pusher centre ~12 mm above the table, sphere bottom ~9 mm: the shank (dia 8, 1-9 mm)
+  is missed and the 10 mm head is only touched at its top edge. Even the intended 8 mm centre hits the shank 3 mm above
+  its axis (contact normal ~49 deg downward: pushes the pin into the table).
+- Perception also contributes: 1/3 of near-pin states have the tracked pin footprint overlapping the tip surface
+  (median 1.8 mm, p10 4.7 mm), more than the height alone allows (<= ~1 mm at that engagement) -> tracker error >= 1 mm
+  (known: 0.9 mm jitter + 14 ms stamp lag).
+- Plan force: in static states with the tracker gap 0-1.5 mm, the set-point is only 0.3-1.4 mm ahead of the tip
+  (0.3-1.0 mm inside the pin) -> <= ~1-3 N at K 2500 before the ~1 mm dead band: weak pushes.
+- Next run: `--z-push 0.005 --z-floor 0.004 --table-guard 0.002` (centre 5 mm above the ZED table: shank axis / head
+  middle if the real table is ~3 mm lower; if the ZED were right, the sphere bottom is still 1.9 mm above the table).
+
 ### 2026-11-25 ~07:00 PDGlsRCside CONFIRMED on pass 2 (side2): 0 timeouts, ~35 % faster, same graspable -> robot candidate
 - ~/ci_mpc_runs/isaac_c3plus/side2: PDGlsRCside vs PDGlsRC fresh, s0-21, unloaded, 44/44 ok.
 
