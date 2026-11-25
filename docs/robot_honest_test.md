@@ -59,10 +59,10 @@ stiffness to the robot's K. Check it in push_env first.
 ## Next session (after 2026-11-25): PDGlsRCside on Franka position control, directly in a clutter run
 
 User 11-25: no separate free-space test; position control is checked in the normal run (the session's hold before the
-first push is the free-space check). Controller build is current (4118238, built 11-24 20:28; sources unchanged since).
+first push is the free-space check). Tool: tool_0856 (11-25 08:56, ZED 266.1 mm vs ruler 266.3 mm). Controller build is current (4118238, built 11-24 20:28; sources unchanged since).
 
     PARAMS=~/franka_ros2_ws/src/ci_mpc/scripts/real/controller_configs/real_robot_controllers_push_jointpos.yaml \
-    mpc_free_space_session.sh pinpush --tool ~/ci_mpc_runs/real/mpc_free/tool_1746/tipcal/tool_tip.yaml --pin-hint auto --admm 8 \
+    mpc_free_space_session.sh pinpush --tool ~/ci_mpc_runs/real/mpc_free/tool_0856/tipcal/tool_tip.yaml --pin-hint auto --admm 8 \
       --table-tilt-max 1.5 \
       --set cp.buffer_distance=0.010 --set cp.sample_clearance=0.008 --set cp.eval_workers=4 \
       --set cp.progress_drop=0.1 --set cp.progress_loops=64 \
