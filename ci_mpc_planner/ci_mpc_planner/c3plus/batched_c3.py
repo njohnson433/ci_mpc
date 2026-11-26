@@ -42,7 +42,7 @@ def _check_opts(items):
 
 def solve_batch(items, device="cuda", dtype=torch.float64, iters_first=150, iters_warm=150, rho_rel=0.1,
                 adapt_every=25, rollout=True, rho_mode="hess", warm_qp="none", iters_final=300,
-                backend="torch"):
+                backend="torch", qp_tol=0.0):
     o = _check_opts(items)
     dev = torch.device(device)
     T = lambda a: torch.as_tensor(np.stack(a), dtype=dtype, device=dev)  # noqa: E731
@@ -82,13 +82,13 @@ def solve_batch(items, device="cuda", dtype=torch.float64, iters_first=150, iter
     d_eta = torch.zeros_like(d_lam)
     w_lam, w_eta = torch.zeros_like(d_lam), torch.zeros_like(d_lam)
     su, se = float(np.sqrt(o.u_lam)), float(np.sqrt(o.u_eta))
-    state, viol_hist, warm_z, warm_xv = None, [], None, None
+    state, viol_hist, warm_z, warm_xv, used_hist = None, [], None, None, []
     u_delta = None
     for it in range(o.admm_iter):
         p = QPBatch(**base, G_lam=G_lam, G_eta=G_eta, t_lam=d_lam - w_lam, t_eta=d_eta - w_eta)
         r = solve_qp(p, iters=iters_first if it == 0 else iters_warm, rho_rel=rho_rel, adapt_every=adapt_every,
                      state=state if isinstance(state, dict) else None, rho_mode=rho_mode,
-                     warm=None if (it == 0 or warm_z is None) else warm_z, backend=backend)
+                     warm=None if (it == 0 or warm_z is None) else warm_z, backend=backend, tol=qp_tol)
         # warm start across C3's QPs (2026-11-25 check, 400 solves vs tight OSQP): carrying (z, y, adapted rho) left 5 %
         # of solves 14-18 mm off at 60 warm iterations; a cold start per QP (150 iterations) is at OSQP's noise floor
         if warm_qp == "full":
@@ -109,6 +109,8 @@ def solve_batch(items, device="cuda", dtype=torch.float64, iters_first=150, iter
         d_lam = torch.clamp(torch.where(eta_larger, torch.zeros_like(a_l), a_l), min=0.0)
         d_eta = torch.clamp(torch.where(eta_larger, a_e, torch.zeros_like(a_e)), min=0.0)
         u_delta = r["U"]
+        if r.get("iters_used") is not None:
+            used_hist.append(r["iters_used"])
         viol_hist.append(torch.maximum((r["Lam"] - d_lam).abs().amax(dim=(1, 2)), (r["Eta"] - d_eta).abs().amax(dim=(1, 2))))
         w_lam = (w_lam + r["Lam"] - d_lam) / o.rho_scale
         w_eta = (w_eta + r["Eta"] - d_eta) / o.rho_scale
@@ -121,7 +123,10 @@ def solve_batch(items, device="cuda", dtype=torch.float64, iters_first=150, iter
     Gf_e[:, :, fi] = torch.where(zero, Gf_e[:, :, fi], Gf_e[:, :, fi] * o.final_scaling)
     p = QPBatch(**base, G_lam=Gf_l, G_eta=Gf_e, t_lam=d_lam, t_eta=d_eta)
     r = solve_qp(p, iters=iters_final or iters_warm, rho_rel=rho_rel, adapt_every=adapt_every,
-                 state=state if isinstance(state, dict) else None, rho_mode=rho_mode, warm=warm_z, backend=backend)
+                 state=state if isinstance(state, dict) else None, rho_mode=rho_mode, warm=warm_z, backend=backend, tol=qp_tol)
+    if r.get("iters_used") is not None:
+        used_hist.append(r["iters_used"])
+    qp_iters = torch.stack(used_hist, 1).sum(1).cpu().numpy() if used_hist else None
     # assembly batched on the device (was ~100 us of numpy per item, dominating once the QPs ran fused, 2026-11-26)
     st3 = st[:, None, None]
     lam_full_t = d_lam * st3
@@ -143,6 +148,8 @@ def solve_batch(items, device="cuda", dtype=torch.float64, iters_first=150, iter
     for i, item in enumerate(items):
         res = dict(ok=True, X=X[i], U=U[i], Lam=Lam_s[i], Eta=Eta[i], X_full=X_full[i], U_full=u_full[i],
                    Lam_full=lam_full[i], viol=list(viol[i]), scale=s[i], prim=float(prim[i]))
+        if qp_iters is not None:
+            res["qp_iters"] = int(qp_iters[i])
         if o.x_from_rollout and rollout:
             lcs, x0 = item["lcs"], np.asarray(item["x0"], float)
             res.update(X_admm=X[i], X_full_admm=X_full[i], Lam_admm=Lam_s[i])

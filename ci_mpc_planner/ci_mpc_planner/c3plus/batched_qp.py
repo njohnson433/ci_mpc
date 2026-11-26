@@ -119,7 +119,8 @@ class Riccati:
 
 
 def solve_qp(p: QPBatch, iters: int = 60, rho_rel: float = 0.1, rho_floor: float = 1e-6, warm=None, alpha: float = 1.6,
-             adapt_every: int = 10, adapt_clip: float = 10.0, state=None, rho_mode: str = "hess", backend: str = "torch"):
+             adapt_every: int = 10, adapt_clip: float = 10.0, state=None, rho_mode: str = "hess", backend: str = "torch",
+             tol: float = 0.0):
     """Batched QP. Returns dict(X (b,N+1,nx), U (b,N,nu), Lam (b,N,nl), Eta (b,N,nl), prim (b,) max box violation of
     the returned primal, dual (b,) last dual residual, iters). warm: optional (X, V) initial guess for the slack copy.
     alpha: over-relaxation (OSQP's 1.6). adapt_every > 0: every that many iterations each problem's penalty is scaled by
@@ -128,7 +129,10 @@ def solve_qp(p: QPBatch, iters: int = 60, rho_rel: float = 0.1, rho_floor: float
     state: the "state" entry of a previous call on problems with the same constraints (slack z, scaled dual y, penalty
     rho): warm start, as OSQP's warm_starting between C3's consecutive QPs (only G / targets change).
     backend: "torch" (reference) or "triton" (P1b, batched_qp_triton: the iterations between adaptations fused into one
-    kernel launch; same arithmetic, CUDA float64 only)."""
+    kernel launch; same arithmetic, CUDA float64 only).
+    tol > 0 (triton only, opt-in): a problem stops once, at an adaptation check (every adapt_every iterations), its
+    relative primal residual max|Zs - z| / max(|Zs|, |z|) and dual residual max|rho dz| / max|rho y| are both <= tol;
+    `iters` stays the cap. Result key "iters_used" (b,)."""
     nx, nu, nl = p.A.shape[1], p.B.shape[2], p.D.shape[2]
     N = p.Q.shape[1]
     Hs, gs, HN, gN = stage_terms(p)
@@ -189,17 +193,37 @@ def solve_qp(p: QPBatch, iters: int = 60, rho_rel: float = 0.1, rho_floor: float
         scale = scale.clamp(1.0 / adapt_clip, adapt_clip)[:, None, None]
         return rho * scale, y / scale          # scaled dual y = lambda / rho keeps lambda
 
+    used = None
     if backend == "triton":
         it = 0
+        active = torch.ones(Zs.shape[0], dtype=torch.int32, device=Zs.device)
+        used = torch.zeros(Zs.shape[0], dtype=torch.int32, device=Zs.device)
+        out = None
+        if X is not None:
+            out = (X.contiguous().clone(), V.contiguous().clone(), dual)
         while it < iters:
             n = min(adapt_every - it % adapt_every if adapt_every > 0 else iters, iters - it)
-            X, V, dual = admm_iters(pr, p.A, Bv, p.d, p.x0, gN, gs, rho, lo, hi, z, y, alpha, n)
+            X, V, dual = admm_iters(pr, p.A, Bv, p.d, p.x0, gN, gs, rho, lo, hi, z, y, alpha, n, active=active, out=out)
+            out = (X, V, dual)
+            used += n * active
             it += n
             Zs = torch.cat([X[:, :N], V], dim=2)
+            if tol > 0:
+                m = mask
+                zero = torch.zeros_like(z)
+                r_p = (Zs - z).where(m, zero).abs().amax(dim=(1, 2))
+                n_p = torch.maximum(Zs.where(m, zero).abs().amax(dim=(1, 2)), z.where(m, zero).abs().amax(dim=(1, 2)))
+                n_d = (rho * y).abs().amax(dim=(1, 2))
+                conv = (r_p <= tol * n_p.clamp_min(tiny)) & (dual <= tol * n_d.clamp_min(tiny))
+                active = active * (~conv).to(torch.int32)
+                if int(active.sum()) == 0:
+                    break
             if adapt_every > 0 and it % adapt_every == 0 and it < iters:
-                rho, y = adapt(Zs, z, y, rho, dual)
-                rho, y = rho.contiguous(), y.contiguous()
-                pr = factor(Hs, rho, HN, p.A, Bv, p.d)
+                rho_new, y_new = adapt(Zs, z, y, rho, dual)
+                keep = active.bool()[:, None, None]
+                rho = torch.where(keep, rho_new, rho).contiguous()
+                y = torch.where(keep, y_new, y).contiguous()
+                pr = factor(Hs, rho, HN, p.A, Bv, p.d, active=active)
     else:
         for it in range(iters):
             X, V = fac.solve(gs - rho * (z - y), gN, p.d, p.x0)
@@ -216,4 +240,5 @@ def solve_qp(p: QPBatch, iters: int = 60, rho_rel: float = 0.1, rho_floor: float
     U, Lam = V[:, :, :nu], V[:, :, nu:]
     Eta = (p.E.unsqueeze(1) @ X[:, :N].unsqueeze(-1)).squeeze(-1) + (p.F.unsqueeze(1) @ Lam.unsqueeze(-1)).squeeze(-1) \
         + (p.H.unsqueeze(1) @ U.unsqueeze(-1)).squeeze(-1) + p.c.unsqueeze(1)
-    return dict(X=X, U=U, Lam=Lam, Eta=Eta, prim=viol, dual=dual, iters=iters, state=dict(z=z, y=y, rho=rho))
+    return dict(X=X, U=U, Lam=Lam, Eta=Eta, prim=viol, dual=dual, iters=iters, state=dict(z=z, y=y, rho=rho),
+                iters_used=used)

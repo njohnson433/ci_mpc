@@ -21,9 +21,10 @@ def _p2(n):
 
 @triton.jit
 def _admm_kernel(Qi_ptr, c_ptr, K_ptr, A_ptr, Bv_ptr, d_ptr, x0_ptr, gN_ptr,
-                 gs_ptr, rho_ptr, lo_ptr, hi_ptr, z_ptr, y_ptr, kk_ptr, X_ptr, V_ptr, dual_ptr, alpha, keep_y, n_iter,
-                 N: tl.constexpr, NX: tl.constexpr, NV: tl.constexpr, PX: tl.constexpr, PV: tl.constexpr):
+                 gs_ptr, rho_ptr, lo_ptr, hi_ptr, z_ptr, y_ptr, kk_ptr, X_ptr, V_ptr, dual_ptr, act_ptr, alpha, keep_y,
+                 n_iter, N: tl.constexpr, NX: tl.constexpr, NV: tl.constexpr, PX: tl.constexpr, PV: tl.constexpr):
     b = tl.program_id(0).to(tl.int64)
+    act = tl.load(act_ptr + b)                          # 0 = converged (tol mode): no iterations, outputs untouched
     NZ: tl.constexpr = NX + NV
     ix = tl.arange(0, PX)
     iv = tl.arange(0, PV)
@@ -40,7 +41,7 @@ def _admm_kernel(Qi_ptr, c_ptr, K_ptr, A_ptr, Bv_ptr, d_ptr, x0_ptr, gN_ptr,
     x0 = tl.load(x0_ptr + b * NX + ix, mask=mx, other=0.0)
     gN = tl.load(gN_ptr + b * NX + ix, mask=mx, other=0.0)
     dual = tl.zeros([PX], dtype=tl.float64)
-    for it in range(n_iter):
+    for it in range(n_iter * act):
         dual = tl.zeros([PX], dtype=tl.float64)
         p = gN
         for kr in range(N):
@@ -89,11 +90,11 @@ def _admm_kernel(Qi_ptr, c_ptr, K_ptr, A_ptr, Bv_ptr, d_ptr, x0_ptr, gN_ptr,
             x = tl.sum(A * x[None, :], 1) + tl.sum(Bv * v[None, :], 1) + d
         tl.store(X_ptr + (b * (N + 1) + N) * NX + ix, x, mask=mx)
         tl.debug_barrier()
-    tl.store(dual_ptr + b, tl.max(dual, 0))
+    tl.store(dual_ptr + b, tl.max(dual, 0), mask=act != 0)
 
 
 @triton.jit
-def _factor_kernel(H_ptr, rho_ptr, HN_ptr, A_ptr, Bv_ptr, d_ptr, K_ptr, Qi_ptr, c_ptr,
+def _factor_kernel(H_ptr, rho_ptr, HN_ptr, A_ptr, Bv_ptr, d_ptr, K_ptr, Qi_ptr, c_ptr, act_ptr,
                    N: tl.constexpr, NX: tl.constexpr, NV: tl.constexpr, PX: tl.constexpr, PV: tl.constexpr):
     """Riccati backward sweep of one problem (batched_qp.Riccati with Hs + diag(rho)): stores K_k, Qvv_k^-1 and
     c_k = P_{k+1} d. Qvv^-1 by Gauss-Jordan (Qvv SPD, no pivoting); padding rows / columns stay zero (identity in Qvv)."""
@@ -114,7 +115,8 @@ def _factor_kernel(H_ptr, rho_ptr, HN_ptr, A_ptr, Bv_ptr, d_ptr, K_ptr, Qi_ptr, 
     d = tl.load(d_ptr + b * NX + ix, mask=ix < NX, other=0.0)
     P = tl.load(HN_ptr + b * NX * NX + rx * NX + cx, mask=mxx, other=0.0)
     eye_v = (rv == cv).to(tl.float64)
-    for kr in range(N):
+    act = tl.load(act_ptr + b)
+    for kr in range(N * act):
         k = N - 1 - kr
         s = b * N + k
         ho = s * NZ * NZ
@@ -155,7 +157,7 @@ def _factor_kernel(H_ptr, rho_ptr, HN_ptr, A_ptr, Bv_ptr, d_ptr, K_ptr, Qi_ptr, 
         P = 0.5 * (P + tl.trans(P))
 
 
-def factor(Hs, rho, HN, A, Bv, d, num_warps=4):
+def factor(Hs, rho, HN, A, Bv, d, num_warps=4, active=None):
     """Fused Riccati factorization of Hs + diag(rho): dict(K, Qi, c) as pre() returns from a torch Riccati."""
     b, N, nz, _ = Hs.shape
     nx = A.shape[1]
@@ -164,7 +166,9 @@ def factor(Hs, rho, HN, A, Bv, d, num_warps=4):
     Qi = torch.empty(b, N, nv, nv, dtype=Hs.dtype, device=Hs.device)
     c = torch.empty(b, N, nx, dtype=Hs.dtype, device=Hs.device)
     ct = lambda t: t.contiguous()  # noqa: E731
-    _factor_kernel[(b,)](ct(Hs), ct(rho), ct(HN), ct(A), ct(Bv), ct(d), K, Qi, c,
+    if active is None:
+        active = torch.ones(b, dtype=torch.int32, device=Hs.device)
+    _factor_kernel[(b,)](ct(Hs), ct(rho), ct(HN), ct(A), ct(Bv), ct(d), K, Qi, c, active,
                          N=N, NX=nx, NV=nv, PX=max(16, _p2(nx)), PV=max(16, _p2(nv)), num_warps=num_warps)
     return dict(K=K, Qi=Qi, c=c)
 
@@ -178,18 +182,25 @@ def pre(fac, d):
     return dict(Qi=Qi.contiguous(), c=c.contiguous(), K=K.contiguous())
 
 
-def admm_iters(pr, A, Bv, d, x0, gN, gs, rho, lo, hi, z, y, alpha, n_iter, num_warps=1, keep_y=True):
+def admm_iters(pr, A, Bv, d, x0, gN, gs, rho, lo, hi, z, y, alpha, n_iter, num_warps=1, keep_y=True, active=None,
+               out=None):
     """n_iter fused ADMM iterations; z, y updated in place. Returns X (b, N+1, nx), V (b, N, nv), dual (b,).
-    keep_y=False with z = y = 0, alpha 1, n_iter 1 = solve_qp's cold start (unconstrained LQ, z = clip, y = 0)."""
+    keep_y=False with z = y = 0, alpha 1, n_iter 1 = solve_qp's cold start (unconstrained LQ, z = clip, y = 0).
+    active (b,) int32: 0 skips that problem (its z, y and out buffers stay as they are); out = (X, V, dual) to reuse."""
     b, N, nz = gs.shape
     nx = A.shape[1]
     nv = nz - nx
-    X = torch.empty(b, N + 1, nx, dtype=gs.dtype, device=gs.device)
-    V = torch.empty(b, N, nv, dtype=gs.dtype, device=gs.device)
+    if out is None:
+        X = torch.empty(b, N + 1, nx, dtype=gs.dtype, device=gs.device)
+        V = torch.empty(b, N, nv, dtype=gs.dtype, device=gs.device)
+        dual = torch.zeros(b, dtype=gs.dtype, device=gs.device)
+    else:
+        X, V, dual = out
     kk = torch.empty(b, N, nv, dtype=gs.dtype, device=gs.device)
-    dual = torch.empty(b, dtype=gs.dtype, device=gs.device)
+    if active is None:
+        active = torch.ones(b, dtype=torch.int32, device=gs.device)
     c = lambda t: t.contiguous()  # noqa: E731
     _admm_kernel[(b,)](pr["Qi"], pr["c"], pr["K"], c(A), c(Bv), c(d), c(x0), c(gN),
-                       c(gs), c(rho), c(lo), c(hi), z, y, kk, X, V, dual, float(alpha), float(keep_y), int(n_iter),
+                       c(gs), c(rho), c(lo), c(hi), z, y, kk, X, V, dual, active, float(alpha), float(keep_y), int(n_iter),
                        N=N, NX=nx, NV=nv, PX=_p2(nx), PV=_p2(nv), num_warps=num_warps)
     return X, V, dual
