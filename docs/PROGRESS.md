@@ -5,12 +5,28 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-26 ~05:00 push_env ADMM x latency grid: latency does NOT explain the converged-ADMM loss; at N 12 converged plans are worse (src-f1 + src-58)
+- Question: Isaac A16 and TOL1 (src-58, local, 2 batches) reach ~91 % vs 100 % of push goals, with more repos, and their
+  sim-time plan latency doubles. Is the cause the later plans or the converged plans themselves?
+- Grid: src-58's diag_cfg push_env jobs (400 pushes, 143 N 7 honest + 257 N 12 default, robot per-push plan_lat), with
+  admm {8, 16} x plan_lat {x1, x1.36 (measured wall ratio), x2 (Isaac sim-latency ratio)}. Same seeds / scenes, run on
+  Euler CPU: `~/ci_mpc_runs/rl/sbi_contact/diag_lat_a{8,16}_x{1p36,2p0}`. First submission: 400 / 400 errors, because
+  rand["perc"] was a workstation path. Inlined the dict and resubmitted (src-58 fixed sbi_calib.FIXED at the source).
+- Paired success vs a8 x1 (src-58 score_diag_cells.py):
+  - N 7: everything within noise (a16 x1 -0.021 +- 0.038, a16 x1.36 -0.028, a16 x2 +0.049 +- 0.040).
+  - N 12: a16 x1 -0.074 +- 0.023, a16 x1.36 -0.117 +- 0.025, a16 x2 -0.121 +- 0.024, a8 x1.36 +0.008, a8 x2 -0.054 +- 0.022.
+- So the measured latency increase costs nothing at admm 8. On N 12, converged ADMM gives worse plans at every latency.
+- CAVEAT (src-58): Isaac PDGlsRCside carries --declutter-cost, which makes it an N 12 stack, and so does the Euler overnight
+  A/B above (summary args N 12, declutter_cost position). The robot's pinpush 1842 / 1848 ran declutter_cost '' (N 7).
+  So no Isaac test of A16 / TOL1 on the robot's stack exists yet. src-58 is running PDGlsRCsideN7 / N7A16 / N7TOL1
+  (s0-21) locally until ~06:50.
+
 ### >>> MORNING SUMMARY 2026-11-26 (overnight, principled-fixes plan; details in the entries below) <<<
 | Track | Result | Status |
 |---|---|---|
 | 0 calibrated sim | 3 posteriors, all at prior edges = sim STRUCTURALLY wrong, not mis-parameterised. Structural bugs found + fixed with the push_env session: off-centre pin footprint (landing 19 -> 10 %), tracker timing 10 -> 18.4 Hz, k_c inert -> qd_k_plant, per-run planner config (24 / 60 runs N 7 no declutter cost), runner set-point shaping, tracked pose in rec (METHOD FLAW: sim stats used the true pin pose), per-cycle solve latency | blocked: closed-loop state distribution still differs (see below) |
 | ROOT CAUSE of the robot's slow / dithering approach | c3_replay (robot's exact inputs through push_env's controller): controller identical (100 % mode agreement); at the robot's approach states C3's ADMM 8 is UNCONVERGED (viol ~3.7, spurious contact 0.36, plan 0.6 mm/s); ADMM 16 / admm_tol 1 (~17 rounds) -> fast free approach (~50 mm/s) | understood |
-| ADMM fix A/B | push_env closed loop: honest stack neutral (-0.02 +- 0.04), default stack worse. ISAAC (2 batches): ADMM 16 and admm_tol 1 BOTH worse (reached ~91 vs 100 %, more repos, longer) and both double plan latency (17 -> 33 ms) | NOT a robot candidate yet; latency confound pending (Euler grid admm x latency) |
+| ADMM fix A/B | push_env: N 7 honest (= robot stack) neutral at any latency; N 12 converged plans worse (-7..-12 pts, not latency). ISAAC batches (A16, TOL1) both worse, BUT Isaac PDGlsRCside = N 12 + declutter cost, not the robot's N 7 stack | Isaac batch on the robot's actual stack (PDGlsRCsideN7 vs +A16 / +TOL1) running, done ~06:50 |
 | 2 tracker | physics-consistent filter removes the two-camera flip-flop but is NOT more accurate (46 scan-validated pushes: 1.38 vs 1.39-1.49 mm); end-pose error = per-push offset (sd ~1.6 mm) + 0.9 mm along-axis shift, not noise | redirect: fix the measurement (occlusion in the pose fit) |
 | 3a jerk | set-point spikes: within-C3 plan changes 54 %, pin-estimate jumps 25 %, repos 13 %, mode switches 9 % | 3b plan continuity is the lever |
 | 4 outcome model | neighbour-hit risk predictable from geometry (run-grouped AUC 0.73-0.77, calibrated to 0.5); flags the 1848 70 mm push (0.61-0.75 vs ~0.1 for 2 short pushes) | ready for an expected-cost planner |
@@ -311,6 +327,15 @@ Robot settings unchanged: honest stack, ADMM 8, impedance + --push-integral on.
     / 22 across batches); CONSISTENT across both batches: converged ADMM (16 or tol 1) reaches fewer push goals (~91 vs
     100 %), more repos, longer sim time, and doubles plan latency (tol 1 still averages > 8 rounds in Isaac). Not a robot
     candidate as is; latency confound pending (Euler grid). Honest-stack ADMM 8 stays the robot setting for now.
+    LATENCY x ADMM GRID (Euler, push_env session; scored paired with score_diag_cells.py vs a8 x1): N 7 honest: a16 x1
+    -0.021 +- 0.038, a8 x1.36 +0.014 +- 0.033, a16 x1.36 -0.028 +- 0.037, a8 x2 -0.007 +- 0.038, a16 x2 +0.049 +- 0.040;
+    N 12 default: a16 x1 -0.074 +- 0.023, a8 x1.36 +0.008 +- 0.022, a16 x1.36 -0.117 +- 0.025, a8 x2 -0.054 +- 0.022, a16 x2
+    -0.121 +- 0.024. => latency is NOT why converged ADMM loses; at N 12 converged plans are worse; at N 7 nothing moves.
+    STACK MISMATCH FOUND: Isaac PDGlsRCside has --declutter-cost (N 12 position cost + honest pp sets); the robot's actual
+    pinpush runs (1842 / 1848) ran declutter_cost '' (N 7 default cost + honest pp sets). Both Isaac ADMM batches tested an
+    N 12 stack. New configs PDGlsRCsideN7 / N7A16 / N7TOL1 (c3plus_batch) = the robot's stack; Isaac batch n7_admm_ab
+    (66 runs, seeds 0-21) running. (Also: Isaac evaluations of "PDGlsRCside" so far were on a different horizon / cost than
+    the robot used.)
 - Phase 3a first pass (jerk sources, offline): traj.npz set-point acceleration (~18 Hz, so kinks at plan-switch scale),
   1546 / 1834_2 / 1842 / 1848, 4210 samples: median 0.08 m/s^2, p95 1.02, max 3.3. Top-5 % spikes (211) attributed to the
   nearest event within 0.12 s: within C3 plans 54 % (median 1.4 m/s^2), pin-estimate jump > 3 mm 25 % (1.4), within
