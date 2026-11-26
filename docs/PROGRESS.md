@@ -22,6 +22,14 @@ Read this before starting work (and before re-investigating something "new").
   (graspable 1.2 s), then camera_1 stopped answering on USB (113 x "Device response size(0)" in camera_1.log), pin_tracker
   1428 fits / 0 ok, push 2 aborted "no pin track at the look pose after 62 s". Same failure class as camera_2 stalls 11-25;
   both Geminis on USB bus 2 (one controller). Fix: replug; if recurring, move one Gemini to another controller. Rerun B.
+- Run B rerun pinpush_1004 (--admm 8 --declutter-cost, after camera_1 replug; cameras OK): 5 pushes, 3 graspable, 1
+  neighbour, push 5 ABORTED by the force guard: during the C3 descent the tip landed on a pin top (stopped at z 11.9 mm,
+  sp 8.0, f_z -11.5 N, 21 mm from the target centre). Approach set-point 99.4 mm/s (= the 0.1 m/s max_speed), C3 0.7 s /
+  push, median push 1.0 s, static 0.06; SOLVE 78 / p90 86 / max 94 ms, 75 % over the 70 ms period (N 12 heavier).
+  => B is ~3x faster as Isaac predicted but over the compute budget, and its full-speed approach + descent likely
+  contributed to the landing (n = 1). DECISION PROPOSAL: robot default = A (N 7 honest + --admm 16 + push integral):
+  0921 + 0947 = 14 pushes, 11 graspable, 1 neighbour, 0 aborts. B only after its solves fit the period (fewer evaluated
+  candidates or 80 ms) and a descent clearance check.
 - Next: repeat ADMM 16 on a second layout before more tuning; the Isaac-validated declutter-cost config (N 12) is the other
   candidate (robot stack ~2x repos / time in Isaac).
 
