@@ -5,6 +5,20 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-26 ~11:30 push_env: --period 0.08 vs 0.07 on N 7 + admm 16 gains NOTHING (slight minus, n.s.) (src-f1, for src-58)
+- Cells `~/ci_mpc_runs/rl/sbi_contact/per_a16_p0{70,80}`: diag_cfg N 7 jobs x 3 seeds = 429 pairs, admm 16. Per-cycle
+  latency drawn from the 759 robot admm 16 solves (pinpush 0921 + 0947: median 57, p90 73 ms; 15 % > 70, 3.7 % > 80 ms).
+  Euler CPU, 0 errors. Scored with `score_diag_cells.py`.
+
+  | period | succ | nb | repos | episode t | C3 t | approach mm/s |
+  |---|---|---|---|---|---|---|
+  | 0.07 | 0.55 | 0.28 | 1.61 | 6.1 s | 4.0 s | 14.6 |
+  | 0.08 | 0.52 | 0.29 | 1.64 | 6.4 s | 4.3 s | 14.4 |
+- Paired success at 0.08: -0.033 +- 0.020. In the sim, 0.08 removes most overruns but replans every cycle 14 % less
+  often, and that costs slightly more than the occasional late plan at 0.07. The sim does not model robot-side costs of an
+  overrun (e.g. trajectory hand-over glitches), so a robot run at 0.08 is a valid check of those. Without such a robot-side
+  problem, keep 0.07.
+
 ### 2026-11-26 ~10:00 FINAL pooled N7 ADMM A/B (5 Euler passes + 1 local, 131 scene pairs): ADMM 16 wins, TOL1 neutral (src-f1 + src-58)
 - `scripts/isaac/pool_ab.py` (src-58) over `~/ci_mpc_runs/isaac_euler/n7ab_p{1..5}` + `~/ci_mpc_runs/isaac_c3plus/n7_admm_ab`.
   p5 lacks N7/s7: rc -9 = most likely c3plus_batch's own --job-timeout (5400 s per run; no OOM in the job logs), so that pair is dropped.
