@@ -244,6 +244,13 @@ Read this before starting work (and before re-investigating something "new").
     convergence-based termination (residual tolerance + cap) / push-seeded warm start (5147405); needs Isaac A/B (rule).
     Calibration consequence: the remaining sim / robot mismatch is the closed-loop STATE distribution, not contact /
     perception parameters - don't let sbi absorb it. Running: closed-loop A/B admm 16 vs 8 on the 400 diag_cfg jobs.
+    CLOSED-LOOP A/B admm 16 vs 8 (400 diag_cfg jobs, paired, first 30 s): N 7 honest (143): success 0.52 -> 0.50 (paired
+    -0.021 +- 0.038, neutral), repos 1.47 / 1.43, C3 4.5 / 4.2 s, approach 14.1 / 14.4 mm/s, solve 130 -> 163 ms (+25 %,
+    loaded box). N 12 default stack (257): success 0.44 -> 0.36 (-0.074 +- 0.023, WORSE), approach 14.3 -> 0.8 mm/s, C3
+    7.3 / 8.3 s. => honest stack (current robot stack): admm 16 neutral in closed loop + fixes the robot's unconverged
+    approach states in replay -> Isaac then robot candidate (robot solve ~40 -> ~50 ms, inside 70 ms). Default stack: the
+    converged solution does not move (its known propulsion / friction-variable issue). Iteration count interacts with
+    the model -> convergence-based termination (admm_tol, opt-in, push_env session) is the right form.
 - Phase 3a first pass (jerk sources, offline): traj.npz set-point acceleration (~18 Hz, so kinks at plan-switch scale),
   1546 / 1834_2 / 1842 / 1848, 4210 samples: median 0.08 m/s^2, p95 1.02, max 3.3. Top-5 % spikes (211) attributed to the
   nearest event within 0.12 s: within C3 plans 54 % (median 1.4 m/s^2), pin-estimate jump > 3 mm 25 % (1.4), within
