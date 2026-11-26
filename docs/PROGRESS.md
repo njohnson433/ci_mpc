@@ -45,6 +45,17 @@ Read this before starting work (and before re-investigating something "new").
   contributed to the landing (n = 1). DECISION PROPOSAL: robot default = A (N 7 honest + --admm 16 + push integral):
   0921 + 0947 = 14 pushes, 11 graspable, 1 neighbour, 0 aborts. B only after its solves fit the period (fewer evaluated
   candidates or 80 ms) and a descent clearance check.
+- pinpush_1017 (A + --period 0.08): push 1 ok, push 2 force abort f_z -9.1 N: tip stopped at z 11.9 mm (pin top) at
+  (467, -44) mm; wrist video: the tip sits on the pin directly beneath it. Tool tip was recalibrated this morning (user).
+- LOOK-BEFORE-LANDING replay (scripts/real/check_descent_clearance.py; fresh pin_detect_zed detection from both wrist
+  cameras at the hover point, clearance where the tip passes pin-top height 13.5 mm; 0921 / 0947 / 1004 / 1017: 22
+  descents, 2 landings): fresh detection flags 1 / 2 landings, 1 / 20 false alarms; the runner's own MAP flags 1 / 2,
+  2 / 20. 1004: map clearance -4.8 mm = C3 descended into a pin footprint its own map showed (descent ignores other
+  pins' tops). 1017: map +4.5, fresh +7.0 mm = invisible to both: the tool occludes the spot beneath its tip from both
+  wrist cameras at hover (likely stale / wrong pin pose; target tracker vs scan yaw differed 31 deg).
+  => wrist "look before landing" cannot see the critical spot. Principled fixes (sim first): (1) other pins' tops as
+  obstacles in C3's descent / landing-point choice (would have prevented 1004); (2) landing = recoverable contact event:
+  resistance above push height during a descent -> stop, lift, mark occupied, replan (force saw both landings).
 - Next: repeat ADMM 16 on a second layout before more tuning; the Isaac-validated declutter-cost config (N 12) is the other
   candidate (robot stack ~2x repos / time in Isaac).
 
