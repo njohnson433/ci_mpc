@@ -215,6 +215,16 @@ Read this before starting work (and before re-investigating something "new").
     replay the robot's exact per-cycle C3 inputs (log.jsonl sw.obj / sw.ee, run config) through push_env's controller
     and compare first-knot displacement with rec.npy -> controller internal state / timing vs closed-loop state feed.
     Batches paused until localised (posterior on a simulator whose C3 plans differ would be meaningless).
+    LOCALISED (push_env session, scripts/rl/c3_replay.py, push_env.build_controller): robot per-cycle C3 inputs replayed
+    through push_env's controller (1757/3, 1546/7; both N 7 honest per summary): mode agreement 100 % (693 cycles), plan
+    speed robot 2.6 / 3.4 vs replay 2.5 / 3.1 mm/s -> NO controller / timing difference. Approach slowness = PLAN
+    SWITCHING: each plan alone moves 67.3 / 24.9 mm/s, the robot target 24.1 / 7.6; replayed plans through the runner's
+    switching (active from t_i + solve_i) + 0.12 s cross-fade -> 15.4 / 7.7 mm/s (1546/7 matches 7.6). Each new plan
+    starts from the measured tip and sits behind the previous one at the switch; the cross-fade averages them
+    (re-anchoring). Tip lag is NOT why the robot re-anchors more: lag behind the moving set-point along the motion robot
+    0.73 / sim 1.08 mm (C3), 0.42 / 0.64 at matched 5-15 mm/s. Next: jump decomposition at each switch (along-direction
+    vs plan-direction change vs activation-timing spread), push_env session adding plan history to rec. Principled
+    robot-side fix if direction changes dominate: plan continuity (Phase 3b) - also the jerk lever found in 3a (54 %).
 - Phase 3a first pass (jerk sources, offline): traj.npz set-point acceleration (~18 Hz, so kinks at plan-switch scale),
   1546 / 1834_2 / 1842 / 1848, 4210 samples: median 0.08 m/s^2, p95 1.02, max 3.3. Top-5 % spikes (211) attributed to the
   nearest event within 0.12 s: within C3 plans 54 % (median 1.4 m/s^2), pin-estimate jump > 3 mm 25 % (1.4), within
