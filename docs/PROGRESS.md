@@ -28,7 +28,26 @@ Read this before starting work (and before re-investigating something "new").
   tracking effectively inert) -> geometric pushing. Stalls are cut by the progress check: C3 only 42 % of the time,
   288 "unproductive in C3" -> reposition switches in 15 min (~every 3 s of pushing); all goal progress in C3
   (3.3 m vs -0.02 m while repositioning).
-- Running: 4-object exact (G R A S, 0.05 kg sim / 1 kg model), 30 min, logged.
+- 4-object exact (G R A S, 0.05 kg sim / 1 kg model), alone, 30 min: **2 all-4 goals in 1797 s sim** (rtf 1.00), then
+  stuck ~26 min on A (yaw error ~pi, 3.3 cm). Paper hardware: 5.3 min / 4-object goal. Untouched objects 160-360 mm
+  from the EE are planned to move 10-40 mm / horizon (the phantom-neighbour motion of multi-object C3, cf. 11-19).
+- Deciding variable (pa_mechanism.py --max-dist 120, plans with the EE near the object), phantom % vs planned EE
+  travel along the push:
+  | | plans with planned EE > 5 mm | phantom all | phantom if planned EE <= 0 | phantom if > 5 mm |
+  | Push-T | 71 % | 31 % | 9 % | 37 % |
+  | 4-obj G / R | 76 / 68 % | 45 / 34 % | 54 / 38 % | 43 / 29 % |
+  | 4-obj A / S (stuck ones) | 21 / 14 % | **78 / 82 %** | 87 / 85 % | 43 / 37 % |
+  Moving plans: actual object motion follows the actual EE path (corr 0.48-0.87) more than the plan (-0.08..0.52).
+  4-obj mode budget: C3 53 %, 402 "unproductive in C3" -> reposition switches in 30 min.
+- **Answer (why the artefact hurt us, not them):** they have the same propulsion artefact (table supplies ~87 % of
+  the planned forward force, friction sign reversed). Their stack makes progress only when the plan ALSO drives the
+  pusher forward (then the OSC-tracked path shoves the object geometrically); when it does not (planned EE <= 0, as
+  in our light-pin plans: -8..-22 mm/s), their phantom rate is 78-87 % = our 74 % and they stall too (A: 26 min).
+  What hides it: (1) 1 kg nominal model on every object -> forward pusher paths far more often (cf. 11-23 mass test);
+  (2) light real objects (0.05 kg) are shoved easily by that path; (3) a progress check that abandons a stalled push
+  after ~3 s of C3 and resamples the contact (288 / 15 min Push-T, 402 / 30 min 4-obj). Caveat: 11-24 closed loop
+  found the 1 kg planner alone no gain in push_env -> the forward-path + fast-abandon combination is the candidate,
+  to be tested as one lever at a time in Isaac. Not done: QP force split for the 4-object case (replay is Push-T only).
 
 ### 2026-11-26 ~13:30 batched C3+ P1b: fused Triton kernels ~2x (4090) / ~3.5x (A100) on the QP; Ruiz scaling NEGATIVE; rho carry halves iterations but fails the u0 gate (src-f1)
 - Fused kernels (`c3plus/batched_qp_triton.py`, opt-in `backend="triton"` in solve_qp / solve_batch): one program per

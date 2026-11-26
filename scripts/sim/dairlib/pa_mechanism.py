@@ -31,6 +31,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument("run")
 ap.add_argument("--obj", type=int, default=0)
 ap.add_argument("--every", type=int, default=1, help="use every k-th plan")
+ap.add_argument("--max-dist", type=float, default=1e9, help="only plans with EE-object centre distance < this [mm]")
 args = ap.parse_args()
 meta = json.load(open(os.path.join(args.run, "meta.json")))
 chans = meta["channels"]
@@ -95,6 +96,7 @@ for t0, X in plans[::args.every]:
                      act_ee=1e3 * float((e1 - e0) @ d), dist=1e3 * float(np.linalg.norm(e0 - a0)),
                      v_ee1=float(X[nq: nq + 2, 1] @ d)))
 
+rows = [r for r in rows if r["dist"] < args.max_dist]
 g = lambda sel, k: np.array([r[k] for r in sel])  # noqa: E731
 ph = [r for r in rows if r["act_abs"] < 1.0]
 mv = [r for r in rows if r["act_abs"] >= 1.0]
@@ -136,4 +138,4 @@ for i in range(len(arr) - 1):
     prog[bool(dbg[k][1])] += before - after
 print(f"object {o} progress toward the goal (sum of distance decrease, m): in C3 {prog[True]:.3f}, while repositioning "
       f"{prog[False]:.3f}")
-json.dump(rows, open(os.path.join(args.run, "mechanism_rows.json"), "w"))
+json.dump(rows, open(os.path.join(args.run, f"mechanism_rows_obj{o}.json"), "w"))
