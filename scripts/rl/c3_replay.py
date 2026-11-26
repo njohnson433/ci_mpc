@@ -76,7 +76,7 @@ def replay(src, seed=0):
     ctrl, h = bc["ctrl"], bc["geom"].h
     L, rec = s["L"], s["rec"]
     tr, p_meas, tgt = rec[:, 0], rec[:, 1:4], rec[:, 7:10]
-    out, last_solve, acts = [], None, []           # acts: (activation time, cmd) as the runner applies plans
+    out, last_solve, acts, acts_d = [], None, [], []           # acts: (activation time, cmd) as the runner applies plans
     for i, e in enumerate(L):
         sw = e.get("sw") or {}
         if "obj" not in sw or "ee" not in sw:
@@ -96,6 +96,8 @@ def replay(src, seed=0):
         cmd = ctrl.step(x, t)
         if e.get("solve") is not None:
             acts.append((t + float(e["solve"]), cmd))
+            acts_d.append(dict(ta=t + float(e["solve"]), t=np.asarray(cmd.t, float), p=np.asarray(cmd.p, float),
+                               mode=cmd.mode, tip=np.asarray(sw["ee"], float)[:2], obj=np.array([ox, oy, oyaw])))
         last_solve = e.get("solve")
         if i + 1 >= len(L) or e.get("solve") is None or L[i + 1].get("solve") is None:
             continue
@@ -114,7 +116,54 @@ def replay(src, seed=0):
         v_blend = float(np.linalg.norm(q1[:2] - q0[:2]) / (w1 - w0)) if q0 is not None and q1 is not None else float("nan")
         out.append(dict(t=t, mode_robot=e["mode"], mode_rep=cmd.mode, v_robot=v_robot, v_rep=v_rep, v_blend=v_blend, gap=sd,
                         reason_robot=e.get("reason", ""), reason_rep=(cmd.info or {}).get("reason", "")))
+    s["acts"] = acts_d
     return s, out
+
+
+def _pv(a, t):
+    from types import SimpleNamespace
+    return E._plan_pv(SimpleNamespace(t=a["t"], p=a["p"]), t)
+
+
+def switch_stats(acts, approach_mm=6.0):
+    """re-anchor decomposition at every plan switch k (both plans C3, tip > approach_mm from the tracked outline at the
+    switch): jump = p_k(ta_k) - p_k-1(ta_k) (xy); 'along' = jump . d_old (d_old = unit displacement of plan k-1 over its
+    active window [ta_k-1, ta_k]; negative = the new plan starts BEHIND); 'turn' = angle between plan k-1's and plan
+    k's displacements over their own active windows; 'dt' = activation interval. Returns arrays."""
+    J, A, TU, DT, SP = [], [], [], [], []
+    for k in range(1, len(acts) - 1):
+        a0, a1, a2 = acts[k - 1], acts[k], acts[k + 1]
+        if a0["mode"] != "c3" or a1["mode"] != "c3" or a1.get("obj") is None:
+            continue
+        gap = E._rect_sd(a1["tip"], np.asarray(a1["obj"], float))[0] - R_TIP
+        if gap * 1e3 <= approach_mm:
+            continue
+        ta0, ta1, ta2 = a0["ta"], a1["ta"], a2["ta"]
+        if ta1 - ta0 < 1e-3 or ta2 - ta1 < 1e-3:
+            continue
+        d_old = _pv(a0, ta1)[0][:2] - _pv(a0, ta0)[0][:2]
+        d_new = _pv(a1, ta2)[0][:2] - _pv(a1, ta1)[0][:2]
+        jump = _pv(a1, ta1)[0][:2] - _pv(a0, ta1)[0][:2]
+        n_old, n_new = np.linalg.norm(d_old), np.linalg.norm(d_new)
+        if n_old < 1e-5 or n_new < 1e-5:
+            continue
+        J.append(np.linalg.norm(jump))
+        A.append(float(jump @ d_old / n_old))
+        TU.append(math.degrees(math.acos(np.clip(d_old @ d_new / (n_old * n_new), -1, 1))))
+        DT.append(ta1 - ta0)
+        SP.append(n_old / (ta1 - ta0))
+    return dict(jump=np.array(J), along=np.array(A), turn=np.array(TU), dt=np.array(DT), plan_speed=np.array(SP))
+
+
+def fmt_stats(name, st):
+    if len(st["jump"]) == 0:
+        return f"   {name}: no approach switches"
+    q = lambda v, p: float(np.percentile(v, p))  # noqa: E731
+    return (f"   {name:34s} n {len(st['jump']):4d}: |jump| med {1e3 * np.median(st['jump']):.2f} mm, along med "
+            f"{1e3 * np.median(st['along']):+.2f} mm (p10 {1e3 * q(st['along'], 10):+.2f}), turn med {np.median(st['turn']):.0f} deg "
+            f"(p75 {q(st['turn'], 75):.0f}, share > 45 deg {np.mean(st['turn'] > 45):.0%}), switch interval med "
+            f"{1e3 * np.median(st['dt']):.0f} ms (p10-p90 {1e3 * q(st['dt'], 10):.0f}-{1e3 * q(st['dt'], 90):.0f}), "
+            f"plan speed med {1e3 * np.median(st['plan_speed']):.1f} mm/s")
 
 
 def report(src, out, s):
@@ -139,6 +188,7 @@ def main():
     for src in sys.argv[1:] or ["pinpush_1757/push_3", "pinpush_1546/push_7"]:
         s, out = replay(src)
         report(src, out, s)
+        print(fmt_stats("ROBOT switches (replayed plans)", switch_stats(s["acts"])), flush=True)
 
 
 if __name__ == "__main__":

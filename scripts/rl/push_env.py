@@ -96,6 +96,12 @@ SETPOINT_ROBOT = dict(leash=0.006, z_first=0.0, plan_blend=0.12, max_speed=0.10,
                       flat_push=True)   # the real runner's set-point shaping as used in the pin runs (sp_guards off -> z_first 0)
 
 
+def _act(t, c, tip, trk):
+    """a plan activation for the switch statistics (c3_replay.switch_stats): time, knots, measured tip, tracked pin."""
+    return dict(ta=float(t), t=np.asarray(c.t, float).copy(), p=np.asarray(c.p, float).copy(), mode=c.mode,
+                tip=np.asarray(tip, float)[:2].copy(), obj=None if trk is None else np.asarray(trk, float).copy())
+
+
 def _plan_pv(c, t):
     """push_c3plus.interp for push_env's plan objects (attributes): first-order hold of the knots -> position, velocity
     (segment slope; zero before / after the plan)."""
@@ -253,6 +259,7 @@ def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, d
     hist, trk, next_track, next_plan, cmd, t = [], None, 0.0, 0.0, None, 0.0
     trk_tw = None
     pending = None                                    # (t_apply, cmd, ee) while the robot "solves" (plan_lat > 0)
+    acts = []                                         # record=True: every plan activation (switch statistics, c3_replay)
     m = dict(n_plans=0, n_repos=0, mode_prev=None, near_t=0.0, near_static_t=0.0, contact_t=0.0, peak_fc=0.0,
              nb_contacts=0, solve_ms=[], ff_max=0.0, ff_sum=0.0)
     win = []                                          # (t, pin xy) for the near-pin static share (3 mm / 3 s rule)
@@ -367,6 +374,8 @@ def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, d
         # at the next solve time was overwritten and never applied: plan_lat = plan_period froze the tip, 97 % "stall")
         if pending is not None and t >= pending[0]:
             cmd, ee, pending = pending[1], pending[2], None
+            if record:
+                acts.append(_act(t, cmd, p - tool_off, trk))
         # planner (lockstep)
         if t >= next_plan and trk is not None:
             # stop_rules=False: Isaac per-push rule (target reached or timeout only; no graspable / neighbour stop)
@@ -414,6 +423,8 @@ def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, d
                 pending = (t + r["plan_lat"], cmd_new, ee_new)   # the old plan keeps running while "solving"
             else:
                 cmd, ee = cmd_new, ee_new
+                if record:
+                    acts.append(_act(t, cmd, p - tool_off, trk))
             next_plan = t + max(plan_period, r["plan_lat"])
         # set-point (rate-limited, like the runner) and feed-forward
         F_ff, v_sp = np.zeros(2), np.zeros(2)
@@ -604,6 +615,7 @@ def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, d
                all_graspable=bool(all(DC.graspable(W, g))))
     if record:
         out["rec"] = rec
+        out["acts"] = acts
     return out
 
 
