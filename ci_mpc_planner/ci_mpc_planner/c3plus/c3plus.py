@@ -38,6 +38,13 @@ class C3Options:
     N: int = 7
     admm_iter: int = 3
     rho_scale: float = 3.0
+    # convergence-based ADMM stop (opt-in, src-f1 2026-11-26; c3_replay.sensitivity: at the robot's slow C3 approach
+    # states ADMM 8 had not converged and planned spurious contact, 16 / 32 planned the free approach). admm_tol > 0:
+    # after at least admm_min_iter rounds, stop when the primal consensus residual max|z_c - delta| < admm_tol AND the
+    # dual residual max|G (delta_k - delta_k-1)| < admm_tol_dual (0 = not checked); admm_iter stays the cap. 0 = off.
+    admm_tol: float = 0.0
+    admm_tol_dual: float = 0.0
+    admm_min_iter: int = 2
     scale_lcs: bool = True
     # per-contact LCS scaling (src-f1, 2026-11-21, light-pin conditioning experiment): a positive (n_lam,) vector S used
     # INSTEAD of the single scalar s = ||A||/||D||: lam = S lam~, eta~ = S^-1 eta -> D S, S^-1 E, S^-1 F S, S^-1 H,
@@ -251,6 +258,8 @@ class C3Plus:
         dec_contact, dec_k0 = [], []      # per round: share of knots / knot 0 projected to pusher contact (lam > 0)
         pidx = list(o.final_idx)
         ok = True
+        delta_prev = None
+        self.admm_rounds = o.admm_iter
         for it in range(o.admm_iter):
             z = qp(G, delta - w)
             if z is None:                         # c3.cc SetFallbackSolution: x0, zero lam / u
@@ -268,6 +277,15 @@ class C3Plus:
             u_delta = np.stack([z[us(k)] for k in range(N)])    # delta_u = (w + z)_u, w_u stays 0 (G_u = 0)
             viol.append(float(np.abs(zc - delta).max()))
             self.viol_by = np.abs(zc - delta).reshape(N, 2, nl).max(axis=(0, 1))   # per lam index (diagnostics)
+            if o.admm_tol > 0:
+                dual_r = float(np.abs(G * (delta - delta_prev)).max()) if delta_prev is not None else np.inf
+                delta_prev = delta.copy()
+                self.admm_rounds = it + 1
+                if (it + 1 >= o.admm_min_iter and viol[-1] < o.admm_tol
+                        and (o.admm_tol_dual <= 0 or dual_r < o.admm_tol_dual)):
+                    w = (w + zc - delta) / o.rho_scale
+                    G = G * o.rho_scale
+                    break
             w = (w + zc - delta) / o.rho_scale
             G = G * o.rho_scale
         # final QP (c3_plus.cc AddAugmentedCost, is_final_solve)
