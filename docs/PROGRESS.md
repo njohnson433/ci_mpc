@@ -18,6 +18,10 @@ Read this before starting work (and before re-investigating something "new").
   static 0.066, repos 1.71 / push; approach 18.7 mm/s, C3 2.0 s / push, progress repos 0.00, cheaper-sample 1.57 / push;
   solve 65 / p90 75 / max 89 ms, 24 % over 70 ms. => ADMM 16 effect REPLICATES (approach ~19 mm/s, static ~7 %, no
   progress-rule repos); more cheaper-sample switches (1.14-1.57 vs 0.57); solve time over the period in ~1 / 4 cycles.
+- Run B pinpush_0958 (--admm 8 --declutter-cost = Isaac-validated N 12 config): INVALID, hardware - push 1 fine
+  (graspable 1.2 s), then camera_1 stopped answering on USB (113 x "Device response size(0)" in camera_1.log), pin_tracker
+  1428 fits / 0 ok, push 2 aborted "no pin track at the look pose after 62 s". Same failure class as camera_2 stalls 11-25;
+  both Geminis on USB bus 2 (one controller). Fix: replug; if recurring, move one Gemini to another controller. Rerun B.
 - Next: repeat ADMM 16 on a second layout before more tuning; the Isaac-validated declutter-cost config (N 12) is the other
   candidate (robot stack ~2x repos / time in Isaac).
 
