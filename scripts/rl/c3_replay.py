@@ -166,6 +166,87 @@ def fmt_stats(name, st):
             f"plan speed med {1e3 * np.median(st['plan_speed']):.1f} mm/s")
 
 
+def sensitivity(src, slow=0.003, seed=0):
+    """one-input sensitivity at the robot's SLOW approach cycles (C3, tip > 6 mm from the tracked outline, replayed plan
+    < `slow` m/s over its active window): deep-copy the controller (internal state as in the replay) and replan with ONE
+    input changed: z = z_push exactly, EE velocity 0, pin yaw + pi (head / shank flip), pin yaw + 3 deg. Per variant: plan
+    xy speed over the same window, max ADMM complementarity violation, contact share of the knots (dec_contact)."""
+    import copy
+    from ci_mpc_planner.c3plus.lcs import IPE, IPO, IQ, IVE, NX, quat_yaw
+    s = setup(src)
+    bc = E.build_controller(s["theta"], s["planner"], seed, s["others"], s["target"], True)
+    ctrl, h, z_push = bc["ctrl"], bc["geom"].h, bc["z_push"]
+    L, rec = s["L"], s["rec"]
+    tr, p_meas = rec[:, 0], rec[:, 1:4]
+    rows, last_solve = [], None
+    variants = {"base": lambda x: x, "z = z_push": lambda x: _set(x, IPE, 2, z_push), "EE v = 0": lambda x: _zero(x, IVE),
+                "yaw + 180": lambda x: _yaw(x, IQ, math.pi), "yaw + 3 deg": lambda x: _yaw(x, IQ, math.radians(3.0)),
+                "ADMM 32": lambda x: x, "ADMM 16": lambda x: x}
+    for i, e in enumerate(L):
+        sw = e.get("sw") or {}
+        if "obj" not in sw or "ee" not in sw:
+            last_solve = e.get("solve")
+            continue
+        t = float(e["t"])
+        j = int(np.clip(np.searchsorted(tr, t), 2, len(tr) - 3))
+        x = np.zeros(NX)
+        x[IPE] = np.asarray(sw["ee"], float)
+        x[IVE] = (p_meas[j + 2] - p_meas[j - 2]) / max(tr[j + 2] - tr[j - 2], 1e-6)
+        ox, oy, oyaw = (float(c) for c in sw["obj"])
+        x[IQ] = quat_yaw(oyaw)
+        x[IPO] = [ox, oy, h]
+        if last_solve is not None:
+            ctrl.record_solve_time(float(last_solve))
+        nxt = L[i + 1] if i + 1 < len(L) else None
+        test = (e["mode"] == "c3" and e.get("solve") is not None and nxt is not None and nxt.get("solve") is not None
+                and E._rect_sd(x[IPE][:2], np.array([ox, oy, oyaw]))[0] - R_TIP > 0.006)
+        snap = copy.deepcopy(ctrl) if test else None
+        cmd = ctrl.step(x, t)
+        last_solve = e.get("solve")
+        if not test or cmd.mode != "c3":
+            continue
+        w0, w1 = t + float(e["solve"]), float(nxt["t"]) + float(nxt["solve"])
+        if w1 - w0 < 0.02:
+            continue
+        sp_ = lambda c: float(np.linalg.norm(E._plan_pv(c, w1)[0][:2] - E._plan_pv(c, w0)[0][:2]) / (w1 - w0))  # noqa: E731
+        if sp_(cmd) >= slow:
+            continue
+        row = {}
+        for name, f in variants.items():
+            c2 = copy.deepcopy(snap)
+            if c2 is None:
+                continue
+            x2 = f(x.copy())
+            if name.startswith("ADMM "):
+                c2.c3.o.admm_iter = int(name.split()[1])
+            if name != "base" and last_solve is not None:
+                pass
+            cm = c2.step(x2, t)
+            pl = (cm.info or {}).get("plan") or {}
+            viol = pl.get("viol")
+            row[name] = dict(speed=sp_(cm) if cm.mode == "c3" else float("nan"), mode=cm.mode,
+                             viol=float(np.max(viol)) if viol is not None and len(viol) else float("nan"),
+                             contact=float(np.mean(pl["dec_contact"])) if pl.get("dec_contact") else float("nan"))
+        rows.append(row)
+    return rows
+
+
+def _set(x, sl, k, v):
+    x[sl.start + k] = v
+    return x
+
+
+def _zero(x, sl):
+    x[sl] = 0.0
+    return x
+
+
+def _yaw(x, IQ, d):
+    from ci_mpc_planner.c3plus.lcs import quat_yaw, yaw_of
+    x[IQ] = quat_yaw(float(yaw_of(x[IQ])) + d)
+    return x
+
+
 def report(src, out, s):
     c3 = [o for o in out if o["mode_robot"] == "c3"]
     agree = np.mean([o["mode_rep"] == o["mode_robot"] for o in out]) if out else float("nan")
