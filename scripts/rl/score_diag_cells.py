@@ -47,6 +47,9 @@ def main():
     for N, stack in ((7, "honest"), (12, "default")):
         print(f"--- N {N} ({stack} stack)")
         common = sorted(set.intersection(*[set(i for i, v in C[n].items() if v["N"] == N) for n in names]))
+        if not common:
+            print("  (no jobs with this horizon in these cells)")
+            continue
         for n in names:
             D = C[n]
             X = np.array([D[i]["x"] for i in common], float)
