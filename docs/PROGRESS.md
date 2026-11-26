@@ -261,6 +261,12 @@ Read this before starting work (and before re-investigating something "new").
     viol < ~1. Robot candidates: honest stack + admm_tol 1 (cap 32) or admm 16. Isaac batch 2 chained after batch 1:
     PDGlsRCside vs PDGlsRCsideTOL1 (+ c3.admm_tol=1.0, c3.admm_iter=32), seeds 0-21, ~/ci_mpc_runs/isaac_c3plus/admmtol_ab.
     Note: the push_env session's replay (12 workers, ~10 min) overlapped batch 1's first runs (check early planner times).
+    ISAAC BATCH 1 RESULT (admm16_ab, 44 runs, 0 fails, 67 min): PDGlsRCside done 20/22, reached 122/122, repos 4.5 / push,
+    last-round viol 5.0, sim 64 s | PDGlsRCsideA16 done 16/22, reached 114/125, repos 5.3, viol 0.8, sim 73 s -> NEGATIVE
+    in Isaac (converges as intended but closed loop worse). Confound: planner wall 80 -> 109 ms median (p90 105 -> 138),
+    plan latency in SIM time 17 -> 33 ms (p90 33 -> 67): Isaac charges the longer solve, push_env replayed robot
+    latencies. Isaac run-to-run spread ~ effect size (rc_held2), so 16 vs 20 / 22 is suggestive, not conclusive.
+    Batch 2 (tol 1, stops when converged) running.
 - Phase 3a first pass (jerk sources, offline): traj.npz set-point acceleration (~18 Hz, so kinks at plan-switch scale),
   1546 / 1834_2 / 1842 / 1848, 4210 samples: median 0.08 m/s^2, p95 1.02, max 3.3. Top-5 % spikes (211) attributed to the
   nearest event within 0.12 s: within C3 plans 54 % (median 1.4 m/s^2), pin-estimate jump > 3 mm 25 % (1.4), within
