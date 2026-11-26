@@ -166,7 +166,7 @@ def fmt_stats(name, st):
             f"plan speed med {1e3 * np.median(st['plan_speed']):.1f} mm/s")
 
 
-def sensitivity(src, slow=0.003, seed=0):
+def sensitivity(src, slow=0.003, seed=0, tol_variants=None):
     """one-input sensitivity at the robot's SLOW approach cycles (C3, tip > 6 mm from the tracked outline, replayed plan
     < `slow` m/s over its active window): deep-copy the controller (internal state as in the replay) and replan with ONE
     input changed: z = z_push exactly, EE velocity 0, pin yaw + pi (head / shank flip), pin yaw + 3 deg. Per variant: plan
@@ -182,6 +182,10 @@ def sensitivity(src, slow=0.003, seed=0):
     variants = {"base": lambda x: x, "z = z_push": lambda x: _set(x, IPE, 2, z_push), "EE v = 0": lambda x: _zero(x, IVE),
                 "yaw + 180": lambda x: _yaw(x, IQ, math.pi), "yaw + 3 deg": lambda x: _yaw(x, IQ, math.radians(3.0)),
                 "ADMM 32": lambda x: x, "ADMM 16": lambda x: x}
+    if tol_variants:
+        variants = {"base": lambda x: x, "ADMM 16": lambda x: x, "ADMM 32": lambda x: x}
+        for tv in tol_variants:
+            variants[f"tol {tv:g}"] = lambda x: x
     for i, e in enumerate(L):
         sw = e.get("sw") or {}
         if "obj" not in sw or "ee" not in sw:
@@ -219,13 +223,16 @@ def sensitivity(src, slow=0.003, seed=0):
             x2 = f(x.copy())
             if name.startswith("ADMM "):
                 c2.c3.o.admm_iter = int(name.split()[1])
+            if name.startswith("tol "):
+                c2.c3.o.admm_iter, c2.c3.o.admm_tol, c2.c3.o.admm_min_iter = 32, float(name.split()[1]), 2
             if name != "base" and last_solve is not None:
                 pass
             cm = c2.step(x2, t)
             pl = (cm.info or {}).get("plan") or {}
             viol = pl.get("viol")
             row[name] = dict(speed=sp_(cm) if cm.mode == "c3" else float("nan"), mode=cm.mode,
-                             viol=float(np.max(viol)) if viol is not None and len(viol) else float("nan"),
+                             viol=float(viol[-1]) if viol is not None and len(viol) else float("nan"),
+                             rounds=int(getattr(c2.c3, "admm_rounds", c2.c3.o.admm_iter)),
                              contact=float(np.mean(pl["dec_contact"])) if pl.get("dec_contact") else float("nan"))
         rows.append(row)
     return rows
