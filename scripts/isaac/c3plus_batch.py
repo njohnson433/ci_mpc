@@ -405,6 +405,13 @@ CONFIGS["PDGlsRCsideA16"], CONFIG_ENV["PDGlsRCsideA16"] = CONFIGS["PDGlsRCside"]
 # convergence-based ADMM stop (C3Options admm_tol, 48ba04e): at the robot's slow states tol 1 stops at a median 17 rounds
 CONFIGS["PDGlsRCsideTOL1"], CONFIG_ENV["PDGlsRCsideTOL1"] = CONFIGS["PDGlsRCside"] + [
     "--set", "c3.admm_tol=1.0", "--set", "c3.admm_iter=32"], PIN_ENV
+# the robot's ACTUAL pinpush stack (2026-11-25 runs 1842 / 1848: no --declutter-cost -> N 7, default cost; honest pp sets):
+# PDGlsRCside has --declutter-cost (N 12 position cost), so the A16 / TOL1 Isaac batches tested a different stack
+_RN7 = [x for x in CONFIGS["PDGlsRCside"] if x != "--declutter-cost"]
+CONFIGS["PDGlsRCsideN7"], CONFIG_ENV["PDGlsRCsideN7"] = _RN7, PIN_ENV
+CONFIGS["PDGlsRCsideN7A16"], CONFIG_ENV["PDGlsRCsideN7A16"] = _RN7 + ["--admm", "16"], PIN_ENV
+CONFIGS["PDGlsRCsideN7TOL1"], CONFIG_ENV["PDGlsRCsideN7TOL1"] = _RN7 + [
+    "--set", "c3.admm_tol=1.0", "--set", "c3.admm_iter=32"], PIN_ENV
 # rollout cost-to-go in the sampling layer (deep dive 2026-11-25): PDGlsRCside + cp.ctg_score
 CONFIGS["PDGlsRCsideCTG"], CONFIG_ENV["PDGlsRCsideCTG"] = CONFIGS["PDGlsRCside"] + ["--set", "cp.ctg_score=True"], PIN_ENV
 # tracking root cause (deep dive 2026-11-25): tip-pin friction 0.6 instead of 0.2 (steering cone +-31 instead of +-11 deg),
