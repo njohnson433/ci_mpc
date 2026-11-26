@@ -29,7 +29,7 @@ Read this before starting work (and before re-investigating something "new").
   P(pushed pin graspable) 0.78 -> 0.91, expected pins left 3.94 -> 3.73, planned slack p50 7.1 -> 11.7 mm, same push
   length (30 mm). Planner time p50 1.0 -> 4.0 s (max 12 s).
 - **Isaac A/B (landab_p{1,2,3}, s0-21 x 3 passes, seed-sharded so pairs share a node): LAND WINS on push quality,
-  trend on done.** Landing model loaded in 66/66 LAND runs, 0/66 base.
+  trend on done** (replication below halves the effect). Landing model loaded in 66/66 LAND runs, 0/66 base.
   | | done | pushes total | gain / push | pushes with gain <= 0 | pins left at end |
   |---|---|---|---|---|---|
   | N7A16 (robot default) | 50/66 | 365 | 1.05 | 25 % | 0.53 |
@@ -45,6 +45,28 @@ Read this before starting work (and before re-investigating something "new").
   -> `data/landing_residuals_isaac_n7a16.json`, config PDGlsRCsideN7A16LAND7. Running on Euler: land7_p{1,2,3}
   (22556390 / 22556499 / 22556565) = N7A16 vs LAND vs LAND7, s0-21, 8 shards: one pre-registered comparison (residual
   source matched to the controller, chosen from training data, not tuned on s0-21) + replication of the LAND win.
+- **Replication + LAND7 (land7_p{1,2,3}, 66 runs per config): the LAND effect shrinks to +0.06 pins/push (CI includes
+  0); LAND7 = LAND. Pooled over both A/Bs (6 passes) the push-quality gain holds but is half the first estimate.**
+  | land7 passes | done | pushes | gain / push | gain <= 0 | pins left |
+  |---|---|---|---|---|---|
+  | N7A16 | 55/66 | 343 | 1.16 | 18 % | 0.30 |
+  | N7A16LAND | 56/66 | 320 | 1.22 | 14 % | 0.39 |
+  | N7A16LAND7 | 58/66 | 328 | 1.21 | 16 % | 0.30 |
+  - Scene-bootstrap dgain/push: LAND - base -0.06..+0.18, LAND7 - base -0.07..+0.18, LAND7 - LAND -0.13..+0.15.
+    Done: no comparison near significance (scenes 4/5, 5/4, 3/2). Same picture on the 45 hardware-paired seeds (all 3
+    configs in the original job).
+  - Pooled base vs LAND, 6 passes (132 runs each): gain/push 1.10 -> 1.24, CI +0.05..+0.23; wasted pushes 22 -> 13 %;
+    pushes 708 -> 628; done 105 -> 110 (scenes 6 better / 4 worse, p 0.75). Sim time per scene equal (254 vs 255 s).
+  - Why smaller: the base had a better replication (1.05 -> 1.16 gain/push, wasted 25 -> 18 %) with the same code, i.e.
+    pass-to-pass Isaac noise of ~0.1 pins/push. The first A/B's effect was partly a weak base draw.
+  - LAND7 = LAND: the narrower robot-stack residuals (yaw 10 vs 22 deg) don't change decisions measurably; the
+    along/across scatter (~4 mm), which is nearly the same in both, is what moves the targets.
+  - Verdict: landing-aware goals = small real push-efficiency gain (~10 % fewer pushes, fewer wasted pushes), no
+    measurable effect on scenes finished, +3 s planning per decision. Keep opt-in; not a robot default on this evidence
+    (and the robot's scatter is ~3x Isaac's, where DECLUTTER_REALISTIC found nothing).
+  - Incidents: LAND7 residual file was a bare list (runner expects {note, residuals}) -> all early LAND7 runs crashed
+    and the next runs in the same slots failed too ("controller already loaded"); fixed c716e8c, missing runs re-run
+    (skip-finished), so 21 of 66 seeds per config ran on other nodes than their pairs (hardware-paired subset above).
 - Fits docs/PLAN_principled Phase 4 (stochastic push outcomes, expected cost). The collateral share (29-36 %) is what
   Track C's real-push neighbour-risk model (`scripts/rl/push_outcome_model.py`) targets: next term for the same score.
 - Incident: my first version of the Isaac outcome script overwrote Track C's push_outcome_model.py (8ab603a). Restored
