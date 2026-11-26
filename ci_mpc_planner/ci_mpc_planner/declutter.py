@@ -442,7 +442,7 @@ def inner_cost(poses, i, w_in=W_IN, target=None):
 def plan_push(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35)), radii=(0.03, 0.05, 0.07, 0.10),
               n_dir=24, yaw_opts=(0.0, math.radians(30), -math.radians(30)), w_yaw=10.0, why=None, avoid=(),
               movable=None, tool_r=0.004, select="score", keep_free=False, w_out=0.5, w_dir=20.0, w_sep=0.0,
-              r_cap=0.03, w_in=W_IN):
+              r_cap=0.03, w_in=W_IN, landing=None, n_land=16):
     """Best single push (greedy). Returns None when every pin is already graspable (done) or no valid push exists.
     why: a dict -> filled with rejection counts per reason (diagnose dead ends).
     avoid: [(pin, target_xy)] pushes that already failed (timed out without progress): targets within 15 mm of one
@@ -457,7 +457,12 @@ def plan_push(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35))
     overriding "pins left" (100 per pin): w_out * (how much closer to the centroid than the outermost candidate) [per mm]
     = peel from the outside; w_dir * (1 - cos(push direction, outward radial)) = push away from the pile, not into it.
     w_sep (user's separation term, any select): subtract w_sep * sum_j min(gap(target, pin j), r_cap) [per mm] - reward
-    for moving the pushed pin away from ALL others, capped at r_cap (spread until graspable, not infinitely)."""
+    for moving the pushed pin away from ALL others, capped at r_cap (spread until graspable, not infinitely).
+    landing (opt-in, src-f1 2026-11-26): measured landing residuals [(along, across, dyaw)] of the pushed pin vs its
+    target, in the push frame (Isaac declutter pushes: they stop ~2.7 mm short inside pos_tol, +-2 mm across, ~22 deg
+    yaw). "Pins left" in the score becomes its EXPECTATION over n_land residuals (same draws for every candidate), so
+    targets that are graspable only by a hair (62-69 % of the pushes that freed fewer pins than planned) lose to ones
+    that stay graspable where the pin really lands."""
     if select == "centroid":
         P = [np.asarray(p, float) for p in poses]
         ok0 = graspable(P, g)
@@ -468,7 +473,7 @@ def plan_push(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35))
                        key=lambda i: -np.linalg.norm(P[i][:2] - cen))
         for i in order:
             pu = plan_push(P, g, reach, radii, n_dir, yaw_opts, w_yaw, why, avoid, [i], tool_r, "score", keep_free,
-                           w_out, w_dir, w_sep, r_cap)
+                           w_out, w_dir, w_sep, r_cap, landing=landing, n_land=n_land)
             if pu is not None:
                 return pu
         return None
@@ -481,6 +486,10 @@ def plan_push(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35))
         return None
     n_bad0 = ok.count(False)
     best = None
+    land = None
+    if landing is not None and len(landing):
+        L = np.asarray(landing, float)
+        land = L[np.random.default_rng(0).integers(len(L), size=n_land)] if len(L) > n_land else L
     for i, p in enumerate(poses):
         if movable is not None and i not in movable:
             continue
@@ -524,7 +533,18 @@ def plan_push(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35))
                         why["breaks a free pin"] = why.get("breaks a free pin", 0) + 1
                         continue
                     n_left = ok_new.count(False)
-                    score = 100.0 * n_left + 1e3 * r + w_yaw * abs(dy) + inner_cost(poses, i, w_in, target=t)
+                    n_left_s = float(n_left)
+                    if land is not None:
+                        u = np.array([math.cos(th), math.sin(th)])
+                        w = np.array([-u[1], u[0]])
+                        acc = 0
+                        for al, ac, dyl in land:
+                            tl = np.array([t[0] + al * u[0] + ac * w[0], t[1] + al * u[1] + ac * w[1], t[2] + dyl])
+                            new_l = poses[:i] + [tl] + poses[i + 1:]
+                            ok_l = graspable(new_l, g, only=near(new_l, [p[:2], tl[:2]]), prev=ok)
+                            acc += ok_l.count(False)
+                        n_left_s = acc / len(land)
+                    score = 100.0 * n_left_s + 1e3 * r + w_yaw * abs(dy) + inner_cost(poses, i, w_in, target=t)
                     if select == "hybrid":
                         rad = p[:2] - cen
                         rn = float(np.linalg.norm(rad))

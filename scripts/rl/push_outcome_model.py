@@ -1,95 +1,105 @@
 #!/usr/bin/env python3
-"""Phase 4 groundwork (docs/PLAN_principled_2026-11-26.md): probabilistic push-outcome model from logged real pushes.
+"""Push-outcome models for the high-level declutter planner (src-f1 2026-11-26).
 
-p(outcome | push geometry, controller) for the declutter sequence planner's missing risk term (pinpush_1848 at 376.6 s:
-one 70 mm push of a pinched pin through the cluster beat two short pushes of its neighbours - the cost had no risk).
-Features (scene at push start, declutter geometry): push length; pushed pin's gap to the nearest pin at the start, the
-minimum along the straight push path (pin swept start -> target, yaw interpolated) and at the target; number of pins
-whose centre is within 50 mm of the path; controller condition (impedance / +ffa / +integral / jointpos) as covariates.
-Labels: neighbour stop, success (graspable / at goal), long push (> 15 s).
-Evaluation: GroupKFold by RUN (no run in both train and test): ROC AUC and Brier score vs the base rate; L2 logistic
-regression (interpretable) vs gradient boosting (non-linear check).
-    ~/venvs/sbi/bin/python push_outcome_model.py      (needs sklearn: the sbi venv has it)
+Targets (push_outcome_data.py rows):
+  short     the push frees fewer pins than the geometric planner expected (gain < gain_plan)
+  coll      another pin moved > 3 mm (n_moved > 0)
+  fail      the push did not reach its goal (not success)
+  time      push duration [s] (log1p regression)
+Train on the training clusters (s100-151), 5-fold GroupKFold by scene there, and test on the held-out benchmark
+scenes (s0-21 rows: other configs too; reported overall and per config). Baseline "len": push length + yaw only.
+
+  push_outcome_model.py eval  --train train_rows.pkl --test test_rows.pkl
+  push_outcome_model.py fit   --train train_rows.pkl --out model.pkl
 """
-import json
-import math
-import os
-import sys
+import argparse
+import pickle
 
 import numpy as np
+from scipy.stats import spearmanr
+from sklearn.ensemble import HistGradientBoostingClassifier, HistGradientBoostingRegressor
+from sklearn.metrics import roc_auc_score
+from sklearn.model_selection import GroupKFold
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, "..", "..", "ci_mpc_planner"))
-from ci_mpc_planner import declutter as DC  # noqa: E402
+TARGETS = {"short": ("clf", lambda r: float(r["gain"] < r["gain_plan"])),
+           "coll": ("clf", lambda r: float(r["n_moved"] > 0)),
+           "fail": ("clf", lambda r: float(not r["success"])),
+           "time": ("reg", lambda r: float(np.log1p(r["time"])) if np.isfinite(r["time"]) else np.nan)}
+KW = dict(max_iter=200, learning_rate=0.05, max_leaf_nodes=15, min_samples_leaf=20, l2_regularization=1.0)
 
-DATA = os.path.expanduser("~/ci_mpc_runs/rl/real_push_dataset.jsonl")
-FEAT = ["length_mm", "gap_start_mm", "gap_path_mm", "gap_target_mm", "n_near_path", "ffa", "integral", "jointpos"]
+
+def load(f):
+    D = pickle.load(open(f, "rb"))
+    return D["rows"], D["features"]
 
 
-def geometry(scene):
-    P = [np.asarray(q, float) for q in scene["pins"]]
-    i = scene["pin"]
-    a, t = P[i], np.asarray(scene["target"], float)
-    L = float(np.linalg.norm(t[:2] - a[:2]))
-    dyaw = (t[2] - a[2] + math.pi) % (2 * math.pi) - math.pi
-    gaps = []
-    for s in np.linspace(0, 1, 15):
-        Q = list(P)
-        Q[i] = np.r_[a[:2] + s * (t[:2] - a[:2]), a[2] + s * dyaw]
-        gaps.append(DC.min_pin_dist(i, Q))
-    seg = t[:2] - a[:2]
-    near = 0
-    for j, q in enumerate(P):
-        if j == i:
-            continue
-        u = np.clip(np.dot(q[:2] - a[:2], seg) / max(np.dot(seg, seg), 1e-12), 0, 1)
-        near += np.linalg.norm(q[:2] - (a[:2] + u * seg)) < 0.05
-    cap = lambda g: min(float(g), 0.1) * 1e3          # inf (no neighbour) -> 100 mm
-    return [L * 1e3, cap(gaps[0]), cap(min(gaps)), cap(gaps[-1]), near]
+def model(kind):
+    return HistGradientBoostingClassifier(**KW) if kind == "clf" else HistGradientBoostingRegressor(**KW)
+
+
+def score(kind, y, p):
+    if kind == "clf":
+        return roc_auc_score(y, p) if 0 < y.sum() < len(y) else np.nan
+    return spearmanr(y, p).statistic
+
+
+def predict(m, kind, X):
+    return m.predict_proba(X)[:, 1] if kind == "clf" else m.predict(X)
+
+
+def evaluate(a):
+    tr, feats = load(a.train)
+    te, _ = load(a.test)
+    Xtr, Xte = np.array([r["x"] for r in tr]), np.array([r["x"] for r in te])
+    gtr = np.array([r["seed"] for r in tr])
+    ilen = [feats.index("dist"), feats.index("dyaw")]
+    cfg_te = np.array([r["cfg"] for r in te])
+    print(f"train {len(tr)} pushes ({len(set(gtr))} scenes), test {len(te)} pushes "
+          f"({len({r['seed'] for r in te})} scenes, configs {sorted(set(cfg_te))})")
+    for name, (kind, fy) in TARGETS.items():
+        ytr, yte = np.array([fy(r) for r in tr]), np.array([fy(r) for r in te])
+        ktr, kte = np.isfinite(ytr), np.isfinite(yte)
+        cv, cvl = np.full(len(tr), np.nan), np.full(len(tr), np.nan)
+        for a_, b_ in GroupKFold(5).split(Xtr[ktr], ytr[ktr], gtr[ktr]):
+            ia, ib = np.where(ktr)[0][a_], np.where(ktr)[0][b_]
+            cv[ib] = predict(model(kind).fit(Xtr[ia], ytr[ia]), kind, Xtr[ib])
+            cvl[ib] = predict(model(kind).fit(Xtr[ia][:, ilen], ytr[ia]), kind, Xtr[ib][:, ilen])
+        m = model(kind).fit(Xtr[ktr], ytr[ktr])
+        ml = model(kind).fit(Xtr[ktr][:, ilen], ytr[ktr])
+        pte, plen = predict(m, kind, Xte), predict(ml, kind, Xte[:, ilen])
+        rate = f"rate train {np.nanmean(ytr):.2f} test {np.nanmean(yte):.2f}" if kind == "clf" else \
+            f"median {np.expm1(np.nanmedian(ytr)):.1f} / {np.expm1(np.nanmedian(yte)):.1f} s"
+        metric = "AUC" if kind == "clf" else "Spearman"
+        print(f"{name:6s} ({rate}): {metric} CV train {score(kind, ytr[ktr], cv[ktr]):.3f} (len-only "
+              f"{score(kind, ytr[ktr], cvl[ktr]):.3f}) | held-out test {score(kind, yte[kte], pte[kte]):.3f} "
+              f"(len-only {score(kind, yte[kte], plen[kte]):.3f})")
+        per = []
+        for c in sorted(set(cfg_te)):
+            k = kte & (cfg_te == c)
+            per.append(f"{c.replace('PDGlsRCside', 'base')}: {score(kind, yte[k], pte[k]):.2f}")
+        print("        per config:", ", ".join(per))
+
+
+def fit(a):
+    tr, feats = load(a.train)
+    X = np.array([r["x"] for r in tr])
+    out = dict(features=feats, models={})
+    for name, (kind, fy) in TARGETS.items():
+        y = np.array([fy(r) for r in tr])
+        k = np.isfinite(y)
+        out["models"][name] = (kind, model(kind).fit(X[k], y[k]))
+    pickle.dump(out, open(a.out, "wb"))
+    print("->", a.out)
 
 
 def main():
-    from sklearn.ensemble import GradientBoostingClassifier
-    from sklearn.linear_model import LogisticRegression
-    from sklearn.metrics import brier_score_loss, roc_auc_score
-    from sklearn.model_selection import GroupKFold
-    from sklearn.pipeline import make_pipeline
-    from sklearn.preprocessing import StandardScaler
-    D = [json.loads(l) for l in open(DATA)]
-    X, Y, G = [], {"neighbour": [], "success": [], "long": []}, []
-    for p in D:
-        s = p["settings"]
-        X.append(geometry(p["scene"]) + [float(s["ff_adapt"] == "on"), float(s["push_integral"] == "on"),
-                                         float(s["llc"] == "joint_position")])
-        Y["neighbour"].append(int(p["robot"]["nb"]))
-        Y["success"].append(int(p["robot"]["succ"]))
-        Y["long"].append(int(p["robot"]["t"] > 15.0))
-        G.append(p["run"])
-    X, G = np.array(X), np.array(G)
-    print(f"{len(X)} pushes, {len(set(G))} runs; feature medians: "
-          + ", ".join(f"{n} {v:.1f}" for n, v in zip(FEAT, np.median(X, 0))))
-    out = {}
-    for lab, y in Y.items():
-        y = np.array(y)
-        base = y.mean()
-        res = {}
-        for name, mk in (("logistic", lambda: make_pipeline(StandardScaler(), LogisticRegression(C=1.0, max_iter=2000))),
-                         ("boosting", lambda: GradientBoostingClassifier(n_estimators=100, max_depth=2, learning_rate=0.05))):
-            pr = np.zeros(len(y))
-            for tr, te in GroupKFold(n_splits=5).split(X, y, G):
-                m = mk().fit(X[tr], y[tr])
-                pr[te] = m.predict_proba(X[te])[:, 1]
-            res[name] = dict(auc=roc_auc_score(y, pr), brier=brier_score_loss(y, pr))
-        bb = brier_score_loss(y, np.full(len(y), base))
-        lr = make_pipeline(StandardScaler(), LogisticRegression(C=1.0, max_iter=2000)).fit(X, y)
-        coef = dict(zip(FEAT, lr[-1].coef_[0]))
-        out[lab] = dict(base=base, brier_base=bb, **{k: v for k, v in res.items()}, coef_std=coef)
-        print(f"\n{lab}: base rate {base:.2f}, Brier of the base rate {bb:.3f}")
-        for name, r in res.items():
-            print(f"  {name:9s} grouped-CV AUC {r['auc']:.2f}  Brier {r['brier']:.3f} ({100 * (1 - r['brier'] / bb):+.0f} % vs base)")
-        print("  logistic coefficients (per 1 sd, + = more likely): "
-              + ", ".join(f"{k} {v:+.2f}" for k, v in sorted(coef.items(), key=lambda kv: -abs(kv[1]))))
-    json.dump(out, open(os.path.expanduser("~/ci_mpc_runs/rl/push_outcome_model.json"), "w"), indent=1, default=float)
+    ap = argparse.ArgumentParser()
+    ap.add_argument("cmd", choices=["eval", "fit"])
+    ap.add_argument("--train", required=True)
+    ap.add_argument("--test")
+    ap.add_argument("--out")
+    a = ap.parse_args()
+    dict(eval=evaluate, fit=fit)[a.cmd](a)
 
 
 if __name__ == "__main__":

@@ -412,6 +412,10 @@ CONFIGS["PDGlsRCsideN7"], CONFIG_ENV["PDGlsRCsideN7"] = _RN7, PIN_ENV
 CONFIGS["PDGlsRCsideN7A16"], CONFIG_ENV["PDGlsRCsideN7A16"] = _RN7 + ["--admm", "16"], PIN_ENV
 CONFIGS["PDGlsRCsideN7TOL1"], CONFIG_ENV["PDGlsRCsideN7TOL1"] = _RN7 + [
     "--set", "c3.admm_tol=1.0", "--set", "c3.admm_iter=32"], PIN_ENV
+# landing-aware declutter goals (src-f1 2026-11-26, high-level planner from the Euler night_data pushes): the robot default
+# (N7A16) + plan_push scoring EXPECTED pins left over the measured landing residuals (training clusters s100-151 only)
+CONFIGS["PDGlsRCsideN7A16LAND"], CONFIG_ENV["PDGlsRCsideN7A16LAND"] = _RN7 + [
+    "--admm", "16", "--declutter-landing", "data/landing_residuals_isaac.json"], PIN_ENV
 # rollout cost-to-go in the sampling layer (deep dive 2026-11-25): PDGlsRCside + cp.ctg_score
 CONFIGS["PDGlsRCsideCTG"], CONFIG_ENV["PDGlsRCsideCTG"] = CONFIGS["PDGlsRCside"] + ["--set", "cp.ctg_score=True"], PIN_ENV
 # tracking root cause (deep dive 2026-11-25): tip-pin friction 0.6 instead of 0.2 (steering cone +-31 instead of +-11 deg),
