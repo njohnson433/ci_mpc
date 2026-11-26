@@ -5,6 +5,23 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-26 ~06:30 Euler Isaac N7 ADMM A/B (robot's stack, s0-21 x 3 passes): ADMM 16 WINS on done, TOL1 in between (src-f1)
+- Configs: src-58 f88154f PDGlsRCsideN7 / N7A16 / N7TOL1, i.e. PDGlsRCside minus --declutter-cost (N 7, the pinpush
+  1842 / 1848 stack). Runs: `~/ci_mpc_runs/isaac_euler/n7ab_p{1,2,3}`. Euler jobs 22464160/62/63, 6x3090 each, 198 / 198 runs.
+
+  | config | done (3 passes) | per pass | scenes better / worse vs N7 (sign p) | pushes / reached | repos / push | viol | wall ms med | sim lat ms med / p90 |
+  |---|---|---|---|---|---|---|---|---|
+  | N7 (admm 8) | 48 / 66 | 17 / 15 / 16 | - | 383 / 314 | 7.7-8.6 | 2.2-2.4 | 99 | 0 / 17 |
+  | N7A16 | **60 / 66** | 20 / 22 / 18 | 8 / 1 (0.039) | 343 / 280 | 9.9-11.9 | 0.1-0.2 | 128 | 17 / 33 |
+  | N7TOL1 | 54 / 66 | 17 / 18 / 19 | 4 / 0 (0.125) | 361 / 286 | 9.2-11.1 | 0.7 | 107 | 0 / 17 |
+- On the robot's stack, converged ADMM helps where it hurt on N 12 (Isaac A16 / TOL1, push_env N 12 grid). A16 wins in
+  every pass. The reach rate is unchanged (~85 % for N7 and A16), and it needs ~10 % fewer pushes for more done scenes.
+  Repos per push rise (8 -> 10-12), so the per-push "approach but don't push" metric moves the wrong way while the task
+  metric improves. This matches push_env N 7 (neutral within +-0.04) only loosely: push_env scores single pushes, Isaac
+  scores whole declutter scenes.
+- Euler numbers compare only with each other (wall ~1.3-2x the workstation's). The direction still has to be checked against
+  src-58's local N7 batch (~06:50) before A16 is proposed for the robot.
+
 ### 2026-11-26 ~05:00 push_env ADMM x latency grid: latency does NOT explain the converged-ADMM loss; at N 12 converged plans are worse (src-f1 + src-58)
 - Question: Isaac A16 and TOL1 (src-58, local, 2 batches) reach ~91 % vs 100 % of push goals, with more repos, and their
   sim-time plan latency doubles. Is the cause the later plans or the converged plans themselves?
