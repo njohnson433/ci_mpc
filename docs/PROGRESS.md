@@ -14,6 +14,10 @@ Read this before starting work (and before re-investigating something "new").
 - COST: C3 solve median 61 / p90 74 / max 90 ms (ADMM 8: 45-49 / 55-57 / 70-83); 20 % of solves exceed the 70 ms period.
   No visible harm in this run, no margin left. Options if needed: fewer evaluated candidates per cycle, period 80 ms, or
   ADMM 12 (replay: motion appears at viol < ~1 = ~16 rounds, so 12 needs a check first).
+- REPEAT pinpush_0947 (same command, fresh layout): 8 pushes (one 0.1 s contact stop), 6 graspable, 0 neighbour stops,
+  static 0.066, repos 1.71 / push; approach 18.7 mm/s, C3 2.0 s / push, progress repos 0.00, cheaper-sample 1.57 / push;
+  solve 65 / p90 75 / max 89 ms, 24 % over 70 ms. => ADMM 16 effect REPLICATES (approach ~19 mm/s, static ~7 %, no
+  progress-rule repos); more cheaper-sample switches (1.14-1.57 vs 0.57); solve time over the period in ~1 / 4 cycles.
 - Next: repeat ADMM 16 on a second layout before more tuning; the Isaac-validated declutter-cost config (N 12) is the other
   candidate (robot stack ~2x repos / time in Isaac).
 
