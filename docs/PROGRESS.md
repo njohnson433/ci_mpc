@@ -204,6 +204,17 @@ Read this before starting work (and before re-investigating something "new").
     split (approach set-point median, C3 s / push): '' / N 7 48 pushes 4.4 mm/s, 9.2 s; 'position' / N 12 88 pushes
     7.6 mm/s, 12.3 s. push_env (session's 32 episodes): N 7 4.1 (MATCH), N 12 19.3 -> N 7 runs explained, ~2.5x gap left
     in the N 12 group. sbi_calib.with_run_config now sets N / declutter_cost per run in all scripts, plus setpoint={}.
+    RETRACTION (push_env session): its N 7 4.1 mm/s came from honest_jobs starting the tip at z 40 mm (vertical descent
+    counted as approach) and tool_off 3-7 mm (old range); from the robot's start tips the sim approaches at 25-100 mm/s.
+    Config-matched diag (my jobs, started after e41411a): approach set-point N 7 robot 4.4 / sim 15.0 mm/s, N 12 7.6 /
+    14.9 (60 ms sampling) -> config fix correct but NOT the explanation.
+    SETTLED with the runner's rec.npy (t, measured p, shaped sp, plan target, f_ext, mode): robot plan target == shaped
+    set-point in C3 (|diff| median 0.0, p90 0.0 mm: leash / blend never bind); plan target speed all-C3 54 ms steps:
+    N 7 5.1, N 12 8.0 mm/s (tip 3.3 / 4.5); sim set-point N 7 17.5, N 12 12.4 (tip 9.2 / 7.2). => C3's PLANS are slower
+    on the robot (3.4x honest N 7, 1.5x default N 12) with the same code / config. Next (asked the push_env session):
+    replay the robot's exact per-cycle C3 inputs (log.jsonl sw.obj / sw.ee, run config) through push_env's controller
+    and compare first-knot displacement with rec.npy -> controller internal state / timing vs closed-loop state feed.
+    Batches paused until localised (posterior on a simulator whose C3 plans differ would be meaningless).
 - Phase 3a first pass (jerk sources, offline): traj.npz set-point acceleration (~18 Hz, so kinks at plan-switch scale),
   1546 / 1834_2 / 1842 / 1848, 4210 samples: median 0.08 m/s^2, p95 1.02, max 3.3. Top-5 % spikes (211) attributed to the
   nearest event within 0.12 s: within C3 plans 54 % (median 1.4 m/s^2), pin-estimate jump > 3 mm 25 % (1.4), within
