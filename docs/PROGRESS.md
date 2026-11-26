@@ -5,6 +5,36 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-26 ~14:00 high-level planner from the overnight Isaac pushes: planned targets are graspable "by a hair", pushes land ~4.5 mm off -> landing-aware plan_push (Phase 4 piece; src-f1)
+- Data (`scripts/rl/push_outcome_data.py`): one row per declutter push from the Euler runs (pre-push poses, pin,
+  target, outcome from the next state). TRAIN = night_data s100-151 (635 pushes, PDGlsRCside). HELD-OUT = the s0-21
+  A/B runs (3362 pushes, 7 configs). The planner expects 1.52 pins freed per push, but only 1.04 are.
+- Why pushes free fewer pins than planned (37-38 % of pushes, both sets):
+  - the PUSHED pin itself is not graspable after the push: 62-69 %. Planned clearance slack (clearance - 12 mm margin)
+    p50 4-5 mm vs landing error p50 4.3-4.7 mm; pushes that deliver had ~10 mm slack;
+  - a pin the push should free stays blocked: 36-37 %;
+  - an already graspable pin got broken (collateral): 29-36 %.
+- Landing residuals of the pushed pin vs its target, push frame (training clusters, PDGlsRCside): along p50 -2.7 mm
+  (pushes stop short inside pos_tol 5 mm), |across| 2.2 mm, |yaw| 22 deg. Robot default N7A16 (s0-21, check only):
+  -1.6 mm, 1.5 mm, 9.7 deg.
+- Monte-Carlo P(pushed pin graspable at landing) over those residuals is CALIBRATED on held-out s0-21 (1121 pushes):
+  predicted 0-0.25 / 0.25-0.5 / 0.5-0.75 / 0.75-1 -> observed 0.10 / 0.35 / 0.60 / 0.84 (AUC 0.75). Expected pins
+  left 2.88 vs real 3.04 (planned 2.50).
+- Generic boosted outcome models (`scripts/rl/push_outcome_isaac.py`, 23 geometric features, GroupKFold by scene on
+  train, then held-out s0-21): "frees fewer than planned" AUC 0.67, collateral AUC 0.64, fail 0.60, time Spearman 0.26.
+  Length + yaw alone gets 0.63 / 0.61. Modest; the mechanistic landing model is the stronger lever.
+- Planner change (opt-in): `declutter.plan_push(landing=residuals, n_land=16)` scores the EXPECTED pins left over the
+  residuals (same draws for every candidate). Runner flag `--declutter-landing`; residuals in
+  `ci_mpc_planner/data/landing_residuals_isaac.json` (training clusters only). Offline on s0-21 (64 decision states):
+  P(pushed pin graspable) 0.78 -> 0.91, expected pins left 3.94 -> 3.73, planned slack p50 7.1 -> 11.7 mm, same push
+  length (30 mm). Planner time p50 1.0 -> 4.0 s (max 12 s).
+- Isaac A/B running on Euler: landab_p{1,2,3} = N7A16 vs N7A16LAND, s0-21, seed-sharded. Also n7a16_data_p1 = N7A16
+  on s100-151, to give robot-stack landing residuals (the current ones are from PDGlsRCside, more pessimistic).
+- Fits docs/PLAN_principled Phase 4 (stochastic push outcomes, expected cost). The collateral share (29-36 %) is what
+  Track C's real-push neighbour-risk model (`scripts/rl/push_outcome_model.py`) targets: next term for the same score.
+- Incident: my first version of the Isaac outcome script overwrote Track C's push_outcome_model.py (8ab603a). Restored
+  byte-identical from 803eb95 in f465491; mine is push_outcome_isaac.py.
+
 ### 2026-11-26 ~13:45 the mass effect is C3+'s LCS scaling (slip penalty ~ 1/m^2); visual derivation published (src-pa)
 - Grid on their solver (pa_replay, 7 masses x 6 goal distances x 50 logged solves; pa_grid_summary.py): pusher-forward
   share ~0 for m <= 0.05 kg at any distance, rises with d for m >= 0.1, mass-independent above ~0.25 kg.
