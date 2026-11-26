@@ -51,7 +51,9 @@ def theta_rand(th):
                 perc_bias_along=-0.0009)
 
 
-FIXED = dict(f_s=2.5, tip_bias=(0.00144, -0.00035), perc=os.path.expanduser("~/ci_mpc_runs/rl/perception_model.json"),
+_PERC = os.path.expanduser("~/ci_mpc_runs/rl/perception_model.json")
+# the perception model INLINED as a dict (push_env accepts it): a workstation path broke every job on Euler (2026-11-26)
+FIXED = dict(f_s=2.5, tip_bias=(0.00144, -0.00035), perc=(json.load(open(_PERC)) if os.path.exists(_PERC) else None),
              trk_rate=18.36, latency=0.0511)   # tracker timing from tracker_model.json (push_env default 10 Hz / 80 ms)
 STATS = ["succ", "nb", "land", "repos", "static", "stall_med", "behind", "lead_static"]
 HELD_OUT = {"pinpush_1819", "pinpush_1834_2", "pinpush_1842", "pinpush_1848"}
