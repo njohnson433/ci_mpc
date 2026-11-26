@@ -110,35 +110,14 @@ def _plan_pv(c, t):
     return (1 - a) * p0_ + a * p1_, (p1_ - p0_) / (tk[i + 1] - tk[i])
 
 
-def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, dt=0.001, record=False, start_tip=None,
-            nb_resist=True, planner=None, stop_rules=True, clutter_aware=True, plant="lcs", contact_dt=0.01, landing=False,
-            setpoint=None):
-    """scene: dict(pins=[(x, y, yaw)...], pin=index, target=(x, y, yaw)). Returns a metrics dict."""
-    from ci_mpc_planner import declutter as DC
+def build_controller(theta, planner, seed, others_scan, target, clutter_aware=True):
+    """push_env's C3+ (SamplingC3) for one push: the cp / planner / C3Options construction of episode(), shared with the
+    robot-log replay (c3_replay.py). theta: ControllerParams overrides (ffa / ff_plan already removed)."""
+    import push_c3plus as pc
     from ci_mpc_planner.c3plus.c3plus import C3Options
     from ci_mpc_planner.c3plus.controller import ControllerParams, SamplingC3
-    from ci_mpc_planner.c3plus.lcs import IPE, IPO, IQ, IVE, IVO, IW, NX, ObjectGeometry, PlannerParams, quat_yaw, obstacle_discs
+    from ci_mpc_planner.c3plus.lcs import ObjectGeometry, PlannerParams, obstacle_discs
     from ci_mpc_planner.c3plus.objects import make_object
-    from pin_qs_plant import QSPin
-    import push_c3plus as pc
-    from declutter_e2e import shove_pins
-    from multi_lcs_test import interp
-
-    theta = dict(theta or {})
-    ffa_kw = theta.pop("ffa", None)
-    # planned-force feed-forward (runner --ff-force, Push Anything's OSC feed-forward; src-f1 / src-40132 2026-11-23):
-    # C3+'s planned pusher force in C3 mode, clipped to this many N; None = off. Exclusive with ffa (ffa wins).
-    ff_plan_max = theta.pop("ff_plan", None)
-    r = dict(DEFAULT_RAND, **(rand or {}))
-    rng = np.random.default_rng(seed)
-    W = [np.asarray(q, float).copy() for q in scene["pins"]]
-    k = int(scene["pin"])
-    target = np.asarray(scene["target"], float)
-    others_scan = [W[j].copy() for j in range(len(W)) if j != k]
-    g = DC.Gripper(margin=0.012)
-    need = DC.freed_by(W[k], target, others_scan, g)
-    gap0 = DC.min_pin_dist(0, [W[k]] + others_scan)
-
     # ---- C3+ exactly as declutter_e2e / the real runner (declutter cost, admm 8, N 12, head-only samples) + theta
     r_tool, z_push = 0.0031, 0.008
     cp = dict(n_samples_c3=4, g_scale=0.1, radius_lim=(0.28, 0.78), pos_tol=0.005, ang_tol=0.2, repos_speed=0.1,
@@ -174,6 +153,43 @@ def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, d
     if clutter_aware:   # False = Isaac PDG configs (no --clutter-aware): C3+ samples without neighbour discs
         ctrl.set_obstacles([d for o in others_scan for d in obstacle_discs(make_object("pin"), o[0], o[1], o[2], r_min=0.004)])
     ctrl.reset_goal(target[:2], float(target[2]))
+    return dict(r_tool=r_tool, z_push=z_push, pl=pl, m_plan=m_plan, pp=pp, c3o=c3o, geom=geom, ctrl=ctrl, n_multi=n_multi,
+                cp=cp)
+
+
+def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, dt=0.001, record=False, start_tip=None,
+            nb_resist=True, planner=None, stop_rules=True, clutter_aware=True, plant="lcs", contact_dt=0.01, landing=False,
+            setpoint=None):
+    """scene: dict(pins=[(x, y, yaw)...], pin=index, target=(x, y, yaw)). Returns a metrics dict."""
+    from ci_mpc_planner import declutter as DC
+    from ci_mpc_planner.c3plus.c3plus import C3Options
+    from ci_mpc_planner.c3plus.controller import ControllerParams, SamplingC3
+    from ci_mpc_planner.c3plus.lcs import IPE, IPO, IQ, IVE, IVO, IW, NX, ObjectGeometry, PlannerParams, quat_yaw, obstacle_discs
+    from ci_mpc_planner.c3plus.objects import make_object
+    from pin_qs_plant import QSPin
+    import push_c3plus as pc
+    from declutter_e2e import shove_pins
+    from multi_lcs_test import interp
+
+    theta = dict(theta or {})
+    ffa_kw = theta.pop("ffa", None)
+    # planned-force feed-forward (runner --ff-force, Push Anything's OSC feed-forward; src-f1 / src-40132 2026-11-23):
+    # C3+'s planned pusher force in C3 mode, clipped to this many N; None = off. Exclusive with ffa (ffa wins).
+    ff_plan_max = theta.pop("ff_plan", None)
+    r = dict(DEFAULT_RAND, **(rand or {}))
+    rng = np.random.default_rng(seed)
+    W = [np.asarray(q, float).copy() for q in scene["pins"]]
+    k = int(scene["pin"])
+    target = np.asarray(scene["target"], float)
+    others_scan = [W[j].copy() for j in range(len(W)) if j != k]
+    g = DC.Gripper(margin=0.012)
+    need = DC.freed_by(W[k], target, others_scan, g)
+    gap0 = DC.min_pin_dist(0, [W[k]] + others_scan)
+
+    # ---- C3+ exactly as declutter_e2e / the real runner (build_controller: shared with c3_replay.py)
+    _bc = build_controller(theta, planner, seed, others_scan, target, clutter_aware)
+    r_tool, z_push, pl, m_plan, pp, c3o, geom, ctrl, n_multi = (_bc[k] for k in (
+        "r_tool", "z_push", "pl", "m_plan", "pp", "c3o", "geom", "ctrl", "n_multi"))
     # executor (2026-11-24, robot line-executor port): "line" = push_c3plus._line_step (Isaac PDGc8L / the runner's
     # --executor line) instead of C3+; line_lead / line_clear as the runner (robot defaults 2 mm / 2 mm)
     exe = str(pl.get("executor", "c3"))
