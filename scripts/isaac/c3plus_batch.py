@@ -438,6 +438,9 @@ CONFIGS["PDGlsRCsideN7TOL1"], CONFIG_ENV["PDGlsRCsideN7TOL1"] = _RN7 + [
 # (N7A16) + plan_push scoring EXPECTED pins left over the measured landing residuals (training clusters s100-151 only)
 CONFIGS["PDGlsRCsideN7A16LAND"], CONFIG_ENV["PDGlsRCsideN7A16LAND"] = _RN7 + [
     "--admm", "16", "--declutter-landing", "data/landing_residuals_isaac.json"], PIN_ENV
+# same, residuals matched to the robot stack: N7A16's own landings on the training clusters s100-151 (n7a16_data_p1)
+CONFIGS["PDGlsRCsideN7A16LAND7"], CONFIG_ENV["PDGlsRCsideN7A16LAND7"] = _RN7 + [
+    "--admm", "16", "--declutter-landing", "data/landing_residuals_isaac_n7a16.json"], PIN_ENV
 # rollout cost-to-go in the sampling layer (deep dive 2026-11-25): PDGlsRCside + cp.ctg_score
 CONFIGS["PDGlsRCsideCTG"], CONFIG_ENV["PDGlsRCsideCTG"] = CONFIGS["PDGlsRCside"] + ["--set", "cp.ctg_score=True"], PIN_ENV
 # tracking root cause (deep dive 2026-11-25): tip-pin friction 0.6 instead of 0.2 (steering cone +-31 instead of +-11 deg),

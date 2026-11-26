@@ -28,8 +28,23 @@ Read this before starting work (and before re-investigating something "new").
   `ci_mpc_planner/data/landing_residuals_isaac.json` (training clusters only). Offline on s0-21 (64 decision states):
   P(pushed pin graspable) 0.78 -> 0.91, expected pins left 3.94 -> 3.73, planned slack p50 7.1 -> 11.7 mm, same push
   length (30 mm). Planner time p50 1.0 -> 4.0 s (max 12 s).
-- Isaac A/B running on Euler: landab_p{1,2,3} = N7A16 vs N7A16LAND, s0-21, seed-sharded. Also n7a16_data_p1 = N7A16
-  on s100-151, to give robot-stack landing residuals (the current ones are from PDGlsRCside, more pessimistic).
+- **Isaac A/B (landab_p{1,2,3}, s0-21 x 3 passes, seed-sharded so pairs share a node): LAND WINS on push quality,
+  trend on done.** Landing model loaded in 66/66 LAND runs, 0/66 base.
+  | | done | pushes total | gain / push | pushes with gain <= 0 | pins left at end |
+  |---|---|---|---|---|---|
+  | N7A16 (robot default) | 50/66 | 365 | 1.05 | 25 % | 0.53 |
+  | N7A16LAND | 54/66 | 308 | 1.27 | 11 % | 0.41 |
+  Scene-bootstrap 95 % CI (LAND - base): gain/push +0.11 .. +0.34, wasted-push share -19 .. -8 pts, pushes -92 .. -24
+  (all exclude 0). Done: scenes better 6 / worse 2 / tie 14 (sign p 0.29), run pairs 10 / 6: positive, not significant.
+  Mechanism as predicted offline: targets with slack for the ~4 mm landing scatter -> the pushed pin is graspable when
+  the push ends, fewer re-pushes (pushes -16 %). Planner time +3 s per decision (offline 1 -> 4 s) not yet in sim time.
+  Real-robot caveat: DECLUTTER_REALISTIC (robot residual model, line ~10174) found no gain on the robot (residual
+  scatter |side| p75 11 mm); this is the Isaac controller's scatter (3.6-4 mm), so robot transfer is untested.
+- Robot-stack residuals (n7a16_data_p1 = N7A16 on s100-151, 323 pushes, training clusters): along p50 -2.1 mm,
+  |across| 1.4 mm, |yaw| 9.8 deg, |e| 3.9 mm vs the PDGlsRCside residuals used above -2.7 / 2.2 / 22.4 deg / 4.1 mm.
+  -> `data/landing_residuals_isaac_n7a16.json`, config PDGlsRCsideN7A16LAND7. Running on Euler: land7_p{1,2,3}
+  (22556390 / 22556499 / 22556565) = N7A16 vs LAND vs LAND7, s0-21, 8 shards: one pre-registered comparison (residual
+  source matched to the controller, chosen from training data, not tuned on s0-21) + replication of the LAND win.
 - Fits docs/PLAN_principled Phase 4 (stochastic push outcomes, expected cost). The collateral share (29-36 %) is what
   Track C's real-push neighbour-risk model (`scripts/rl/push_outcome_model.py`) targets: next term for the same score.
 - Incident: my first version of the Isaac outcome script overwrote Track C's push_outcome_model.py (8ab603a). Restored
