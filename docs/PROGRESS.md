@@ -234,6 +234,16 @@ Read this before starting work (and before re-investigating something "new").
     177 deg); N 12 gap likely timing (per-cycle latency vs one plan_lat per push). Next: one-input sensitivity at robot
     slow approach states (EE z vs z_push, EE velocity, pin yaw / head flip, tip-pin distance; log viol / planned force:
     cold-ADMM no-contact minimum, 5147405) - push_env session running it.
+    SENSITIVITY (c3_replay.sensitivity, 12 N 7 pushes, 285 slow approach cycles: robot C3, tip > 6 mm, replayed plan
+    < 3 mm/s; controller deep-copied, ONE input changed): plan speed / share > 10 mm/s / knot contact share: base 0.6 mm/s
+    0 % 0.36 | z = z_push 1.3, 14 %, 0.36 | EE v = 0 0.6, 0 %, 0.36 | yaw + 180 13.9, 54 %, 0.14 | yaw + 3 deg 5.5, 41 %,
+    0.66 | ADMM 16 52.9, 81 %, 0.18 | ADMM 32 49.5, 81 %, 0.09. => MECHANISM: at these robot states the honest stack's
+    ADMM 8 has NOT converged; its plan keeps spurious contact (0.36 with the tip > 6 mm away) and ~does not move; 16 / 32
+    iterations give a fast free approach (~50 mm/s). EE z / v don't matter; yaw only shifts the unconverged solution.
+    (log.jsonl / info viol is not per variant - don't use it.) Principled robot-side fix: more ADMM iterations or
+    convergence-based termination (residual tolerance + cap) / push-seeded warm start (5147405); needs Isaac A/B (rule).
+    Calibration consequence: the remaining sim / robot mismatch is the closed-loop STATE distribution, not contact /
+    perception parameters - don't let sbi absorb it. Running: closed-loop A/B admm 16 vs 8 on the 400 diag_cfg jobs.
 - Phase 3a first pass (jerk sources, offline): traj.npz set-point acceleration (~18 Hz, so kinks at plan-switch scale),
   1546 / 1834_2 / 1842 / 1848, 4210 samples: median 0.08 m/s^2, p95 1.02, max 3.3. Top-5 % spikes (211) attributed to the
   nearest event within 0.12 s: within C3 plans 54 % (median 1.4 m/s^2), pin-estimate jump > 3 mm 25 % (1.4), within
