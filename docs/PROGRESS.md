@@ -253,6 +253,14 @@ Read this before starting work (and before re-investigating something "new").
     the model -> convergence-based termination (admm_tol, opt-in, push_env session) is the right form.
     ISAAC A/B started (rule: Isaac before robot): c3plus_batch PDGlsRCside vs PDGlsRCsideA16 (= + --admm 16), seeds 0-21,
     parallel 3, ~/ci_mpc_runs/isaac_c3plus/admm16_ab (44 runs).
+    admm_tol (C3Options admm_tol / admm_tol_dual / admm_min_iter, cap = admm_iter, default off; 48ba04e, push_env
+    session; 600 / 600 regression solves identical off). Replay of the 285 slow N 7 approach states, last-round primal
+    violation / rounds / plan speed / contact share: ADMM 8 viol 3.73 (p90 6.34), 0.6 mm/s, 0.36 | 16: 1.19, 52.9, 0.18 |
+    32: 6e-7, 49.5, 0.09 | tol 1 (cap 32): median 17 rounds, 98 % need > 8, viol 0.81, 52.0 mm/s, 0.17 | tol 0.1: 21
+    rounds, 49.6 | tol 0.01: 23 rounds, 49.4. => essentially all robot slow states need > 8 rounds; motion appears once
+    viol < ~1. Robot candidates: honest stack + admm_tol 1 (cap 32) or admm 16. Isaac batch 2 chained after batch 1:
+    PDGlsRCside vs PDGlsRCsideTOL1 (+ c3.admm_tol=1.0, c3.admm_iter=32), seeds 0-21, ~/ci_mpc_runs/isaac_c3plus/admmtol_ab.
+    Note: the push_env session's replay (12 workers, ~10 min) overlapped batch 1's first runs (check early planner times).
 - Phase 3a first pass (jerk sources, offline): traj.npz set-point acceleration (~18 Hz, so kinks at plan-switch scale),
   1546 / 1834_2 / 1842 / 1848, 4210 samples: median 0.08 m/s^2, p95 1.02, max 3.3. Top-5 % spikes (211) attributed to the
   nearest event within 0.12 s: within C3 plans 54 % (median 1.4 m/s^2), pin-estimate jump > 3 mm 25 % (1.4), within
