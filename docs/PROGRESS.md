@@ -5,6 +5,31 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-26 ~12:30 DAIRLab's EXACT Push Anything sim (their docker image) runs; their plans carry the propulsion artefact too; progress = pusher path + reposition loop (src-pa)
+- Setup (scripts/sim/dairlib/, README in run_pa_sim.py docstring): image xuanhien070594/push-anything-env (sha256 2dc5538),
+  container `pa-exact`, clean clone ~/ext/dairlib_docker @9d988c8 built inside with their `bazel build ...` (13.8 min),
+  launched by THEIR procman script start_experiment_no_logs (procman_headless.py: libbot2's headless sheriff exits /
+  demotes before its first 1 Hz order, so it never launched anything; the driver keeps sending orders like the GUI).
+  Scoring passive over LCM (their goal test 2 cm / 0.1 rad), --lcmlog records everything (3.3 GB / 15 min).
+  Earlier native-build runs (two stacks in parallel, rtf 0.89) are INVALID (Push-T pushed off the workspace).
+- Mass: every controller model is 1.0 kg / ixx 0.003 (paper: identical model); sim objects: push_t demo 1.0 kg (=model),
+  letters + push_t_white 0.05 kg (20x lighter than the model).
+- Push-T exact, alone, 15 min: **23 goals in 898 s sim (~39 s / goal), rtf 0.98.**
+- Their published plan forces are NOT the ones that move the planned object: end_on_qp_step false -> lambda/u
+  exported = projection delta, x = LCS rollout with the last QP lambda. QP split via offline replay
+  (~/ext/c3/compare/pa_replay.py: their LCS / costs incl. quaternion-dependent Q / workspace constraints / OSQP
+  settings in pyc3): **200/200 logged plans reproduced within 1 mm** -> exact. First knot, along the planned push:
+  pusher **+0.038 mu m g**, table **+0.245 mu m g** (~87 % of the forward force), table friction vs planned slip
+  **-0.42** (physics +1.0: the table propels). Phantom plans (plan >= 2 mm, actual < 1 mm) **32 %** of 12 427
+  C3-mode plans (our robot sweep 74 %); planned 38 mm vs actual 9.8 mm per 0.75 s horizon.
+- Why it still works (pa_mechanism.py, all C3-mode plans): object motion follows the ACTUAL pusher path
+  (corr 0.80) not the planned object motion (0.31); 65 % of plans drive the EE > 5 mm forward along the push
+  (median +10 mm / horizon, v1 +20 mm/s) and the OSC tracks it (set-point lead 0.13 mm; OSC lambda_e ~0, force
+  tracking effectively inert) -> geometric pushing. Stalls are cut by the progress check: C3 only 42 % of the time,
+  288 "unproductive in C3" -> reposition switches in 15 min (~every 3 s of pushing); all goal progress in C3
+  (3.3 m vs -0.02 m while repositioning).
+- Running: 4-object exact (G R A S, 0.05 kg sim / 1 kg model), 30 min, logged.
+
 ### 2026-11-26 ~13:30 batched C3+ P1b: fused Triton kernels ~2x (4090) / ~3.5x (A100) on the QP; Ruiz scaling NEGATIVE; rho carry halves iterations but fails the u0 gate (src-f1)
 - Fused kernels (`c3plus/batched_qp_triton.py`, opt-in `backend="triton"` in solve_qp / solve_batch): one program per
   problem runs the ADMM iterations between rho adaptations (folded affine pass: only K, Qvv^-1, P d per knot), and the
