@@ -5,6 +5,18 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### >>> MORNING SUMMARY 2026-11-26 (overnight, principled-fixes plan; details in the entries below) <<<
+| Track | Result | Status |
+|---|---|---|
+| 0 calibrated sim | 3 posteriors, all at prior edges = sim STRUCTURALLY wrong, not mis-parameterised. Structural bugs found + fixed with the push_env session: off-centre pin footprint (landing 19 -> 10 %), tracker timing 10 -> 18.4 Hz, k_c inert -> qd_k_plant, per-run planner config (24 / 60 runs N 7 no declutter cost), runner set-point shaping, tracked pose in rec (METHOD FLAW: sim stats used the true pin pose), per-cycle solve latency | blocked: closed-loop state distribution still differs (see below) |
+| ROOT CAUSE of the robot's slow / dithering approach | c3_replay (robot's exact inputs through push_env's controller): controller identical (100 % mode agreement); at the robot's approach states C3's ADMM 8 is UNCONVERGED (viol ~3.7, spurious contact 0.36, plan 0.6 mm/s); ADMM 16 / admm_tol 1 (~17 rounds) -> fast free approach (~50 mm/s) | understood |
+| ADMM fix A/B | push_env closed loop: honest stack neutral (-0.02 +- 0.04), default stack worse. ISAAC (2 batches): ADMM 16 and admm_tol 1 BOTH worse (reached ~91 vs 100 %, more repos, longer) and both double plan latency (17 -> 33 ms) | NOT a robot candidate yet; latency confound pending (Euler grid admm x latency) |
+| 2 tracker | physics-consistent filter removes the two-camera flip-flop but is NOT more accurate (46 scan-validated pushes: 1.38 vs 1.39-1.49 mm); end-pose error = per-push offset (sd ~1.6 mm) + 0.9 mm along-axis shift, not noise | redirect: fix the measurement (occlusion in the pose fit) |
+| 3a jerk | set-point spikes: within-C3 plan changes 54 %, pin-estimate jumps 25 %, repos 13 %, mode switches 9 % | 3b plan continuity is the lever |
+| 4 outcome model | neighbour-hit risk predictable from geometry (run-grouped AUC 0.73-0.77, calibrated to 0.5); flags the 1848 70 mm push (0.61-0.75 vs ~0.1 for 2 short pushes) | ready for an expected-cost planner |
+| robot link (11-25) | fixed (456 s jointpos, no reflex); runtime settings reset on reboot - re-apply before the next robot session (entry 11-26 "NEXT ROBOT SESSION") | |
+Robot settings unchanged: honest stack, ADMM 8, impedance + --push-integral on.
+
 ### 2026-11-26 ~03:00 Euler overnight Isaac A/B (s0-21 x 3 passes) + 52-scene data set: N (clutter-aware) LOSES clearly, MU6 / Z5 not separable from base (src-f1)
 - Runs: `$SCRATCH/isaac_runs/night_{ab_p1..3,data_p1..2}` on Euler 3090s, copied to `~/ci_mpc_runs/isaac_euler/` (no
   isaac.log). 368 / 368 runs have summaries; the 40 FAIL lines in batch.log are pre-fix attempts (ROS domains / thread
