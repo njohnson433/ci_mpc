@@ -293,6 +293,12 @@ Read this before starting work (and before re-investigating something "new").
     Latency x ADMM separation (push_env session, Euler 22452679/81/85/87): diag_cfg jobs with admm 8 / 16 x plan_lat
     x1 (existing diag_cfg / diag_cfg_admm16) / x1.36 (59 ms) / x2.0 (87 ms), nothing else changed; dirs
     ~/ci_mpc_runs/rl/sbi_contact/diag_lat_a{8,16}_x{1p36,2p0}. Read split by stack (N 7 honest vs N 12 default).
+    ISAAC BATCH 2 (admmtol_ab, 44 runs, 0 fails, 72 min): PDGlsRCside done 15/22 (!), reached 130/130, repos 4.2, sim 63 s,
+    latency 17 / 33 ms | PDGlsRCsideTOL1 done 16/22, reached 121/133, repos 5.6, sim 84 s, latency 33 / 83 ms (wall 100
+    ms), last-round viol 0.77 (base 4.67), C3 cycles 4951 vs 2603. => "done" is too noisy (identical baseline 20 vs 15
+    / 22 across batches); CONSISTENT across both batches: converged ADMM (16 or tol 1) reaches fewer push goals (~91 vs
+    100 %), more repos, longer sim time, and doubles plan latency (tol 1 still averages > 8 rounds in Isaac). Not a robot
+    candidate as is; latency confound pending (Euler grid). Honest-stack ADMM 8 stays the robot setting for now.
 - Phase 3a first pass (jerk sources, offline): traj.npz set-point acceleration (~18 Hz, so kinks at plan-switch scale),
   1546 / 1834_2 / 1842 / 1848, 4210 samples: median 0.08 m/s^2, p95 1.02, max 3.3. Top-5 % spikes (211) attributed to the
   nearest event within 0.12 s: within C3 plans 54 % (median 1.4 m/s^2), pin-estimate jump > 3 mm 25 % (1.4), within
