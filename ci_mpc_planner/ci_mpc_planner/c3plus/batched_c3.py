@@ -122,33 +122,44 @@ def solve_batch(items, device="cuda", dtype=torch.float64, iters_first=150, iter
     p = QPBatch(**base, G_lam=Gf_l, G_eta=Gf_e, t_lam=d_lam, t_eta=d_eta)
     r = solve_qp(p, iters=iters_final or iters_warm, rho_rel=rho_rel, adapt_every=adapt_every,
                  state=state if isinstance(state, dict) else None, rho_mode=rho_mode, warm=warm_z, backend=backend)
+    # assembly batched on the device (was ~100 us of numpy per item, dominating once the QPs ran fused, 2026-11-26)
+    st3 = st[:, None, None]
+    lam_full_t = d_lam * st3
+    u_full_t = u_delta if o.admm_iter > 0 else r["U"]
+    mv = lambda M, v: (M @ v.unsqueeze(-1)).squeeze(-1)  # noqa: E731
+    xN = mv(base["A"], r["X"][:, N - 1]) + mv(base["B"], u_full_t[:, N - 1]) + mv(base["D"], d_lam[:, N - 1]) + base["d"]
+    X_full_t = torch.cat([r["X"][:, :N], xN[:, None]], 1)
+    if not (o.x_from_rollout and rollout):
+        e = r["X"] - base["xg"]
+        cost_t = (torch.einsum("bki,bkij,bkj->b", e[:, :N], base["Q"], e[:, :N])
+                  + torch.einsum("bki,bkij,bkj->b", r["U"], base["R"], r["U"])
+                  + torch.einsum("bi,bij,bj->b", e[:, N], base["QN"], e[:, N])).cpu().numpy()
     X, U, Lam, Eta = (r[k].cpu().numpy() for k in ("X", "U", "Lam", "Eta"))
-    dl, ud = d_lam.cpu().numpy(), u_delta.cpu().numpy()
+    Lam_s, lam_full, u_full, X_full = (Lam * s[:, None, None], lam_full_t.cpu().numpy(), u_full_t.cpu().numpy(),
+                                       X_full_t.cpu().numpy())
     viol = torch.stack(viol_hist, 1).cpu().numpy() if viol_hist else np.zeros((b, 0))
     prim = r["prim"].cpu().numpy()
     out = []
     for i, item in enumerate(items):
-        lcs, x0 = item["lcs"], np.asarray(item["x0"], float)
-        Lam_i, lam_full = Lam[i] * s[i], dl[i] * s[i]
-        u_full = ud[i] if o.admm_iter > 0 else U[i]
-        x_full_N = lcs.A @ X[i, N - 1] + lcs.B @ u_full[N - 1] + lcs.D @ lam_full[N - 1] + lcs.d
-        X_full = np.vstack([X[i, :N], x_full_N])
-        Qs, Rs = np.asarray(item["Q"]), np.asarray(item["R"])
-        xg = np.asarray(item["xg"])
-        xgs = np.repeat(xg[None], N + 1, 0) if xg.ndim == 1 else xg
-        res = dict(ok=True, X=X[i], U=U[i], Lam=Lam_i, Eta=Eta[i], X_full=X_full, U_full=u_full, Lam_full=lam_full,
-                   viol=list(viol[i]), scale=s[i], prim=float(prim[i]))
+        res = dict(ok=True, X=X[i], U=U[i], Lam=Lam_s[i], Eta=Eta[i], X_full=X_full[i], U_full=u_full[i],
+                   Lam_full=lam_full[i], viol=list(viol[i]), scale=s[i], prim=float(prim[i]))
         if o.x_from_rollout and rollout:
-            res.update(X_admm=X[i], X_full_admm=X_full, Lam_admm=Lam_i)
+            lcs, x0 = item["lcs"], np.asarray(item["x0"], float)
+            res.update(X_admm=X[i], X_full_admm=X_full[i], Lam_admm=Lam_s[i])
             Xr, Lr = lcs_rollout(lcs, x0, U[i], item.get("relin"))
-            Xf, lf = lcs_rollout(lcs, x0, u_full, item.get("relin"))
+            Xf, lf = lcs_rollout(lcs, x0, u_full[i], item.get("relin"))
             res.update(X=Xr, Lam=Lr, X_full=Xf, Lam_full=lf,
                        Eta=np.stack([lcs.E @ Xr[k] + lcs.F @ Lr[k] + lcs.H @ U[i][k] + lcs.c for k in range(N)]))
-        Xc = res["X"]
-        Qk = (lambda k: Qs if Qs.ndim == 2 else Qs[k])
-        Rk = (lambda k: Rs if Rs.ndim == 2 else Rs[k])
-        cost = sum((Xc[k] - xgs[k]) @ Qk(k) @ (Xc[k] - xgs[k]) + U[i][k] @ Rk(k) @ U[i][k] for k in range(N))
-        cost += (Xc[N] - xgs[N]) @ np.asarray(item["QN"]) @ (Xc[N] - xgs[N])
-        res["cost"] = float(cost)
+            Qs, Rs = np.asarray(item["Q"]), np.asarray(item["R"])
+            xg = np.asarray(item["xg"])
+            xgs = np.repeat(xg[None], N + 1, 0) if xg.ndim == 1 else xg
+            Qk = (lambda k: Qs if Qs.ndim == 2 else Qs[k])
+            Rk = (lambda k: Rs if Rs.ndim == 2 else Rs[k])
+            Xc = res["X"]
+            cost = sum((Xc[k] - xgs[k]) @ Qk(k) @ (Xc[k] - xgs[k]) + U[i][k] @ Rk(k) @ U[i][k] for k in range(N))
+            cost += (Xc[N] - xgs[N]) @ np.asarray(item["QN"]) @ (Xc[N] - xgs[N])
+            res["cost"] = float(cost)
+        else:
+            res["cost"] = float(cost_t[i])
         out.append(res)
     return out
