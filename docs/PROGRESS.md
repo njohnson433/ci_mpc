@@ -7,7 +7,7 @@ Read this before starting work (and before re-investigating something "new").
 
 ### 2026-11-26 ~10:00 FINAL pooled N7 ADMM A/B (5 Euler passes + 1 local, 131 scene pairs): ADMM 16 wins, TOL1 neutral (src-f1 + src-58)
 - `scripts/isaac/pool_ab.py` (src-58) over `~/ci_mpc_runs/isaac_euler/n7ab_p{1..5}` + `~/ci_mpc_runs/isaac_c3plus/n7_admm_ab`.
-  p5 lacks N7/s7: killed (rc -9) at ~118 min, inside the Euler time cap, so that pair is dropped.
+  p5 lacks N7/s7: rc -9 = most likely c3plus_batch's own --job-timeout (5400 s per run; no OOM in the job logs), so that pair is dropped.
 
   | arm vs N7 (admm 8) | done base -> arm | scenes better / worse | sign p | reach-rate diff | passes where arm is better / worse |
   |---|---|---|---|---|---|
