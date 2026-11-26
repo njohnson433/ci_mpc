@@ -267,6 +267,9 @@ Read this before starting work (and before re-investigating something "new").
     plan latency in SIM time 17 -> 33 ms (p90 33 -> 67): Isaac charges the longer solve, push_env replayed robot
     latencies. Isaac run-to-run spread ~ effect size (rc_held2), so 16 vs 20 / 22 is suggestive, not conclusive.
     Batch 2 (tol 1, stops when converged) running.
+    Latency x ADMM separation (push_env session, Euler 22452679/81/85/87): diag_cfg jobs with admm 8 / 16 x plan_lat
+    x1 (existing diag_cfg / diag_cfg_admm16) / x1.36 (59 ms) / x2.0 (87 ms), nothing else changed; dirs
+    ~/ci_mpc_runs/rl/sbi_contact/diag_lat_a{8,16}_x{1p36,2p0}. Read split by stack (N 7 honest vs N 12 default).
 - Phase 3a first pass (jerk sources, offline): traj.npz set-point acceleration (~18 Hz, so kinks at plan-switch scale),
   1546 / 1834_2 / 1842 / 1848, 4210 samples: median 0.08 m/s^2, p95 1.02, max 3.3. Top-5 % spikes (211) attributed to the
   nearest event within 0.12 s: within C3 plans 54 % (median 1.4 m/s^2), pin-estimate jump > 3 mm 25 % (1.4), within
