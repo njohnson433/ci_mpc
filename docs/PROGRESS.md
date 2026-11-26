@@ -5,6 +5,22 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-26 ~01:30 push_env vs robot: approach-speed gap still OPEN; my N7 "match" RETRACTED (src-f1, with src-58)
+- src-58 (sbi): the sim's repos deficit (0.8 vs robot 1.65 / push) = C3 TIME (robot 11.5 s vs sim 5.2 s / push; progress
+  fires per C3-second similar). Robot C3 APPROACH (tip > 6 mm from the tracked outline) set-point speed 6.9 mm/s, sim
+  19.4: the robot's C3 plans slow motion. Ruled out so far (all opt-in in push_env, defaults verified 8/8 each time):
+  runner set-point shaping (setpoint={}, f24a0c3: 19.4 -> 19.7 mm/s, landing 0.10 -> 0.04), tracker twist as the object
+  velocity (trk_twist_ema, 6fc0b88: 19.9 -> 18.5), time-structured perception (c7fe5c2, src-58 posterior 3).
+- REAL config mismatch found (e41411a): the runner uses DECLUTTER_CP + N 12 only with --declutter-cost; 24 of 60 pin
+  runs ran without it at N 7. push_env planner keys declutter_cost / N; src-58's jobs now take them per run.
+- RETRACTION: my "N 7 config -> 4.1 mm/s, matches robot 4.4" came from bench_push_env.honest_jobs, which start the
+  tip at z 40 mm (C3 descends with xy still, counted as approach) and use sample_rand's OLD tool_off 3-7 mm. Ablation
+  on src-58's config-matched jobs (robot start tips): start z 40 mm alone drops the metric to 1.5-2.3 mm/s; with robot
+  start tips the sim approaches at 25-100 mm/s (job 137 at the 0.1 m/s limit) vs robot 4.4 (N 7) / 7.6 (N 12). Earlier
+  honest_jobs-based numbers (bench, setpoint check) are not robot-comparable. Open: C3's planned approach itself
+  (candidates: per-cycle solve latency vs knot timing, first-knot planned velocity robot vs sim at matched states).
+- Also added for sbi: rec[8] tracked pose / rec[9] config cost (b442b61), qd_k_plant (203550f).
+
 ### 2026-11-25 ~22:05 batched C3+ P0-P2 (docs/DESIGN_batched_c3plus.md): accuracy gates MET, GPU speed NOT yet a win (src-f1)
 - P0 scripts/rl/c3_dump.py -> ~/ci_mpc_runs/c3gpu/regset (24 honest-stack push_env episodes, ~6k C3Plus.solve calls with
   inputs, relin LCS, outputs, replan grouping + cost_roll). Re-running them on the CPU reproduces every recorded plan
