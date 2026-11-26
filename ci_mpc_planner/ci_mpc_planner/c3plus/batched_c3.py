@@ -42,7 +42,7 @@ def _check_opts(items):
 
 def solve_batch(items, device="cuda", dtype=torch.float64, iters_first=150, iters_warm=150, rho_rel=0.1,
                 adapt_every=25, rollout=True, rho_mode="hess", warm_qp="none", iters_final=300,
-                backend="torch", qp_tol=0.0):
+                backend="torch", qp_tol=0.0, ruiz=0):
     o = _check_opts(items)
     dev = torch.device(device)
     T = lambda a: torch.as_tensor(np.stack(a), dtype=dtype, device=dev)  # noqa: E731
@@ -83,16 +83,23 @@ def solve_batch(items, device="cuda", dtype=torch.float64, iters_first=150, iter
     w_lam, w_eta = torch.zeros_like(d_lam), torch.zeros_like(d_lam)
     su, se = float(np.sqrt(o.u_lam)), float(np.sqrt(o.u_eta))
     state, viol_hist, warm_z, warm_xv, used_hist = None, [], None, None, []
+    rho_carry = None
     u_delta = None
     for it in range(o.admm_iter):
         p = QPBatch(**base, G_lam=G_lam, G_eta=G_eta, t_lam=d_lam - w_lam, t_eta=d_eta - w_eta)
         r = solve_qp(p, iters=iters_first if it == 0 else iters_warm, rho_rel=rho_rel, adapt_every=adapt_every,
                      state=state if isinstance(state, dict) else None, rho_mode=rho_mode,
-                     warm=None if (it == 0 or warm_z is None) else warm_z, backend=backend, tol=qp_tol)
+                     warm=None if (it == 0 or warm_z is None) else warm_z, backend=backend, tol=qp_tol, ruiz=ruiz,
+                     rho0=rho_carry)
         # warm start across C3's QPs (2026-11-25 check, 400 solves vs tight OSQP): carrying (z, y, adapted rho) left 5 %
         # of solves 14-18 mm off at 60 warm iterations; a cold start per QP (150 iterations) is at OSQP's noise floor
         if warm_qp == "full":
             state = r["state"]
+        elif warm_qp == "rho":                      # cold (z, y), the previous QP's adapted penalty as the start
+            state = None
+            rho_carry = r["state"]["rho"]
+        elif warm_qp == "zy":                       # (z, lambda) carried, penalty reset to the default each QP
+            state = dict(r["state"], reset_rho=True)
         elif warm_qp == "z":
             state = "z"
             z_prev = r["state"]["z"]
@@ -123,7 +130,8 @@ def solve_batch(items, device="cuda", dtype=torch.float64, iters_first=150, iter
     Gf_e[:, :, fi] = torch.where(zero, Gf_e[:, :, fi], Gf_e[:, :, fi] * o.final_scaling)
     p = QPBatch(**base, G_lam=Gf_l, G_eta=Gf_e, t_lam=d_lam, t_eta=d_eta)
     r = solve_qp(p, iters=iters_final or iters_warm, rho_rel=rho_rel, adapt_every=adapt_every,
-                 state=state if isinstance(state, dict) else None, rho_mode=rho_mode, warm=warm_z, backend=backend, tol=qp_tol)
+                 state=state if isinstance(state, dict) else None, rho_mode=rho_mode, warm=warm_z, backend=backend, tol=qp_tol, ruiz=ruiz,
+                 rho0=rho_carry)
     if r.get("iters_used") is not None:
         used_hist.append(r["iters_used"])
     qp_iters = torch.stack(used_hist, 1).sum(1).cpu().numpy() if used_hist else None

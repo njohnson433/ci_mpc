@@ -5,6 +5,47 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-26 ~13:30 batched C3+ P1b: fused Triton kernels ~2x (4090) / ~3.5x (A100) on the QP; Ruiz scaling NEGATIVE; rho carry halves iterations but fails the u0 gate (src-f1)
+- Fused kernels (`c3plus/batched_qp_triton.py`, opt-in `backend="triton"` in solve_qp / solve_batch): one program per
+  problem runs the ADMM iterations between rho adaptations (folded affine pass: only K, Qvv^-1, P d per knot), and the
+  12-knot Riccati factorization (tl.dot FP64, Gauss-Jordan 7x7). Parity with the torch reference: |dX| 1.7e-8 after 150
+  iterations, K / Qinv 4e-13. Full C3+ u0 statistics are identical, best sample 535 / 537. Also: solve_batch output
+  assembly is batched on the device (identical to 2e-16).
+- Speed (`scripts/rl/c3_batched_check.py p2 --backend`, 3000 regression-set solves; local box loaded by another
+  user's Drake build / sim, so +-20 %):
+
+  | | torch | triton |
+  |---|---|---|
+  | 4090 (local), GPU QP time per C3+ solve | ~1.2 ms | ~0.62 ms (end to end 0.8 ms) |
+  | A100 80GB (Euler), us / QP, batch 11.5k (`c3_triton_check.py qp`) | 75 | 21 |
+  | A100, end to end per C3+ solve, batch 9.4k (before the assembly fix) | 1.06 ms | 0.56 ms |
+- Why not ~10x on the 4090: the factorization is FP64-bound (4090 FP64 1/64 rate) with 19 -> 32 tile padding (~8x
+  wasted MACs). The iteration kernel runs at ~20 % of FP64 peak, latency-bound: 168 regs / thread -> ~12 warps / SM,
+  each a chain of dependent loads + reductions. Variants (A^T reduction axis, A / B reloaded per knot) gave no gain.
+- Ruiz equilibration (`solve_qp(ruiz=k)`, OSQP-style, one diagonal per problem shared over knots, + cost scaling): NEGATIVE.
+  Transform verified (mild random scaling converges to the same optimum, 6e-8). Mechanism: with the "hess" penalty
+  rho_i = rho_rel * H_ii, box-ADMM is invariant under diagonal variable scaling (D_i^2 scales H_ii and rho_i alike), so
+  Ruiz changes nothing: ruiz 3 == ruiz 10 exactly. OSQP's uniform rho on the scaled box rows (rho e^2) does NOT converge
+  in 3000 iterations: Ruiz drives Dx to 1e-5 and e to 1e5 on this LCS. The convergence limit is the dynamics coupling,
+  which no diagonal fixes.
+- Iteration count (opt-in `qp_tol` per-problem early stop; `warm_qp` modes; caps first / warm / final 150 / 150 / 300 unless noted):
+
+  | mode | QP iterations per C3+ solve (mean / p50 / p90) | full-solution u0 p99 | best sample |
+  |---|---|---|---|
+  | cold, fixed (default) | 1500 | 0.056 mm | 535 / 537 |
+  | cold, tol 1e-4 | 1388 / 1425 / 1475 | 0.057 mm | 535 / 537 |
+  | cold, tol 1e-5, caps 500 / 500 / 1000 | 1853 / 1875 / 2000 | **0.025 mm** | 535 / 537 |
+  | full (z, y, rho) carry, tol 1e-4 | 752 / 600 / 1175 | 2.5 mm | 535 / 537 |
+  | (z, lambda) carry, rho reset | 1357 / 1425 / 1475 | 0.049 mm | 535 / 537 |
+  | rho carry only, tol 1e-4 | **644 / 425 / 1225** | 2.0 mm | 535 / 537 |
+  | rho carry only, tol 1e-5, caps 500 / 500 / 1000 | 1027 / 425 / 2427 | 0.28 mm | 535 / 537 |
+- Reading: (1) a cold QP needs ~200 iterations to reach 1e-5, so the fixed 150 slightly under-iterates. (2) The speed-up
+  of a warm start comes entirely from the carried ADMM-adapted rho (z / lambda alone save nothing). It cuts the median 4x,
+  but leaves a slow tail with stale rho, and C3's non-convex projection amplifies the small QP differences
+  (u0 p99 0.28-2 mm vs the gate's 0.1 mm). Not adopted. The default stays cold / fixed. (3) Next real levers: a CUDA
+  kernel without padding (thread per problem), or an A100 for FP64. For P3 (push_env batched), the CPU LCP rollouts and
+  the LCS factory will dominate before the QP does.
+
 ### 2026-11-26 ~12:00 CORRECTION: Euler ignores the requested GPU type for array tasks; the N7 A/B configs ran on different hardware within passes 1-4 (src-f1)
 - sacct of the Isaac arrays: tasks requesting `nvidia_geforce_rtx_3090` got 3090, 4090 or Quadro RTX 6000 (Turing). E.g.
   n7ab_p4 = 5 x 4090 + 1 x 3090, n7ab_p5 = 6 x Quadro, night_ab_p1 = 9 Quadro / 4 3090. The "6x3090" in the entries

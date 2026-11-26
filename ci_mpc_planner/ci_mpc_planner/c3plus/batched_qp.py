@@ -118,9 +118,46 @@ class Riccati:
         return torch.stack(X, 1), torch.stack(V, 1)
 
 
+def ruiz_scaling(Hs, HN, A, Bv, mask, iters=10, lim=1e4):
+    """OSQP-style modified Ruiz equilibration of the stage-structured KKT matrix, with ONE diagonal scaling per problem
+    shared by all knots (so the dynamics keep their Riccati structure): variables z = Dz z~ (Dz = (Dx, Dv)), dynamics
+    rows scaled by Ex, box rows by e. Column / row inf-norms over all knots, `iters` sweeps, each norm clipped to
+    [1/lim, lim]. Returns Dx (b, nx), Dv (b, nv), e (b, nz) (box-row scaling, the per-dim ADMM penalty weight e^2),
+    c (b,) cost scaling (OSQP: 1 / max(mean column inf-norm of the scaled Hessian, ...))."""
+    b, N, nz, _ = Hs.shape
+    nx = A.shape[1]
+    nv = nz - nx
+    dt, dev = Hs.dtype, Hs.device
+    Hab = Hs.abs().amax(dim=1)                                    # (b, nz, nz) max over knots
+    HNa, Aa, Ba = HN.abs(), A.abs(), Bv.abs()
+    m = mask.any(dim=1).to(dt)                                    # (b, nz) dims boxed at some knot
+    Dz = torch.ones(b, nz, dtype=dt, device=dev)
+    Ex = torch.ones(b, nx, dtype=dt, device=dev)
+    e = torch.ones(b, nz, dtype=dt, device=dev)
+    cl = lambda t: t.clamp(1.0 / lim, lim)  # noqa: E731
+    for _ in range(iters):
+        Dx, Dv = Dz[:, :nx], Dz[:, nx:]
+        Hsc = Hab * Dz[:, :, None] * Dz[:, None, :]
+        HNc = HNa * Dx[:, :, None] * Dx[:, None, :]
+        Asc = Aa * Ex[:, :, None] * Dx[:, None, :]                # rows: dynamics, cols: x_k
+        Bsc = Ba * Ex[:, :, None] * Dv[:, None, :]
+        ident = Ex * Dx                                            # coefficient of x_{k+1} in its dynamics row
+        box = e * Dz * m
+        col_x = torch.stack([Hsc[:, :, :nx].amax(1), HNc.amax(1), Asc.amax(1), ident, box[:, :nx]], 0).amax(0)
+        col_v = torch.stack([Hsc[:, :, nx:].amax(1), Bsc.amax(1), box[:, nx:]], 0).amax(0)
+        row_d = torch.stack([Asc.amax(2), Bsc.amax(2), ident], 0).amax(0)
+        col = torch.cat([col_x, col_v], 1)
+        Dz = Dz / torch.sqrt(cl(torch.where(col > 0, col, torch.ones_like(col))))
+        Ex = Ex / torch.sqrt(cl(torch.where(row_d > 0, row_d, torch.ones_like(row_d))))
+        e = torch.where(m > 0, e / torch.sqrt(cl(torch.where(box > 0, box, torch.ones_like(box)))), e)
+    Hsc = Hab * Dz[:, :, None] * Dz[:, None, :]
+    c = 1.0 / cl(Hsc.amax(1).mean(1))
+    return Dz[:, :nx], Dz[:, nx:], e, c
+
+
 def solve_qp(p: QPBatch, iters: int = 60, rho_rel: float = 0.1, rho_floor: float = 1e-6, warm=None, alpha: float = 1.6,
              adapt_every: int = 10, adapt_clip: float = 10.0, state=None, rho_mode: str = "hess", backend: str = "torch",
-             tol: float = 0.0):
+             tol: float = 0.0, ruiz: int = 0, rho0=None):
     """Batched QP. Returns dict(X (b,N+1,nx), U (b,N,nu), Lam (b,N,nl), Eta (b,N,nl), prim (b,) max box violation of
     the returned primal, dual (b,) last dual residual, iters). warm: optional (X, V) initial guess for the slack copy.
     alpha: over-relaxation (OSQP's 1.6). adapt_every > 0: every that many iterations each problem's penalty is scaled by
@@ -132,7 +169,10 @@ def solve_qp(p: QPBatch, iters: int = 60, rho_rel: float = 0.1, rho_floor: float
     kernel launch; same arithmetic, CUDA float64 only).
     tol > 0 (triton only, opt-in): a problem stops once, at an adaptation check (every adapt_every iterations), its
     relative primal residual max|Zs - z| / max(|Zs|, |z|) and dual residual max|rho dz| / max|rho y| are both <= tol;
-    `iters` stays the cap. Result key "iters_used" (b,)."""
+    `iters` stays the cap. Result key "iters_used" (b,).
+    ruiz > 0 (opt-in): solve in Ruiz-equilibrated coordinates (ruiz_scaling, that many sweeps; per-dim penalty
+    rho_rel * e^2 = OSQP's uniform rho on the scaled box rows, unless rho_mode is given as "hess" / "box" explicitly via
+    rho_mode="ruiz-hess" / "ruiz-box"); results are returned unscaled. Not with `state`."""
     nx, nu, nl = p.A.shape[1], p.B.shape[2], p.D.shape[2]
     N = p.Q.shape[1]
     Hs, gs, HN, gN = stage_terms(p)
@@ -142,19 +182,52 @@ def solve_qp(p: QPBatch, iters: int = 60, rho_rel: float = 0.1, rho_floor: float
     hi = torch.cat([p.x_hi[:, :N], p.v_hi], dim=2)
     lo[:, 0, :nx], hi[:, 0, :nx] = -torch.inf, torch.inf
     mask = torch.isfinite(lo) | torch.isfinite(hi)
+    lo0, hi0 = lo, hi
+    A_, d_, x0_ = p.A, p.d, p.x0
+    Dz = None
+    if ruiz > 0:
+        assert state is None, "ruiz scaling: no state warm start"
+        Dx, Dv, e_box, c_cost = ruiz_scaling(Hs, HN, p.A, Bv, mask, iters=ruiz)
+        Dz = torch.cat([Dx, Dv], 1)
+        cc = c_cost[:, None, None]
+        Hs = Hs * Dz[:, None, :, None] * Dz[:, None, None, :] * cc[..., None]
+        gs = gs * Dz[:, None, :] * cc
+        HN = HN * Dx[:, :, None] * Dx[:, None, :] * cc
+        gN = gN * Dx * c_cost[:, None]
+        A_ = p.A * Dx[:, None, :] / Dx[:, :, None]
+        Bv = Bv * Dv[:, None, :] / Dx[:, :, None]
+        d_, x0_ = p.d / Dx, p.x0 / Dx
+        lo, hi = lo / Dz[:, None, :], hi / Dz[:, None, :]
+        if warm is not None:
+            warm = (warm[0] / Dx[:, None, :], warm[1] / Dv[:, None, :])
     diag = torch.diagonal(Hs, dim1=-2, dim2=-1)
+    if state is not None and state.get("reset_rho"):
+        # warm (z, lambda) with a fresh penalty: y = lambda / rho rescaled to the default rho below
+        zy_old = state
+        state = None
+        warm_zy = True
+    else:
+        warm_zy = False
     if state is not None:
         rho = state["rho"]
+    elif ruiz > 0 and not rho_mode.startswith("ruiz-"):
+        rho = torch.where(mask, rho_rel * (e_box * e_box)[:, None, :], torch.zeros_like(diag))
     else:
+        rho_mode = rho_mode.replace("ruiz-", "")
         if rho_mode == "box":
             w = torch.where(torch.isfinite(lo) & torch.isfinite(hi), 0.5 * (hi - lo),
                             torch.where(torch.isfinite(lo), lo.abs(), hi.abs())).clamp_min(1e-6)
             rho = torch.where(mask, rho_rel / (w * w), torch.zeros_like(diag))
         else:
             rho = torch.where(mask, rho_rel * diag.clamp_min(rho_floor), torch.zeros_like(diag))
+    if rho0 is not None and state is None:       # cold start with a given initial penalty (e.g. the previous QP's)
+        rho = torch.where(mask, rho0, torch.zeros_like(rho)).contiguous()
+    if warm_zy:
+        y_new = torch.where(rho > 0, zy_old["y"] * zy_old["rho"] / rho.clamp_min(1e-300), torch.zeros_like(rho))
+        state = dict(z=zy_old["z"], y=y_new, rho=rho)
     if backend == "triton":
         from .batched_qp_triton import admm_iters, factor
-        pr = factor(Hs, rho, HN, p.A, Bv, p.d)
+        pr = factor(Hs, rho, HN, A_, Bv, d_)
         if state is not None:
             z, y = state["z"].contiguous().clone(), state["y"].contiguous().clone()
             X, V = None, None
@@ -164,17 +237,17 @@ def solve_qp(p: QPBatch, iters: int = 60, rho_rel: float = 0.1, rho_floor: float
             y = torch.zeros_like(z)
         else:
             z, y = torch.zeros_like(gs), torch.zeros_like(gs)
-            X, V, _ = admm_iters(pr, p.A, Bv, p.d, p.x0, gN, gs, rho, lo, hi, z, y, 1.0, 1, keep_y=False)
+            X, V, _ = admm_iters(pr, A_, Bv, d_, x0_, gN, gs, rho, lo, hi, z, y, 1.0, 1, keep_y=False)
         Zs = torch.cat([X[:, :N], V], dim=2) if X is not None else z.clone()
     else:
-        fac = Riccati(Hs + torch.diag_embed(rho), HN, p.A, Bv)
+        fac = Riccati(Hs + torch.diag_embed(rho), HN, A_, Bv)
         if state is not None:
             z, y = state["z"], state["y"]
-            X, V = fac.solve(gs - rho * (z - y), gN, p.d, p.x0)
+            X, V = fac.solve(gs - rho * (z - y), gN, d_, x0_)
             Zs = torch.cat([X[:, :N], V], dim=2)
         else:
             if warm is None:
-                X, V = fac.solve(gs, gN, p.d, p.x0)
+                X, V = fac.solve(gs, gN, d_, x0_)
             else:
                 X, V = warm
             Zs = torch.cat([X[:, :N], V], dim=2)
@@ -203,7 +276,7 @@ def solve_qp(p: QPBatch, iters: int = 60, rho_rel: float = 0.1, rho_floor: float
             out = (X.contiguous().clone(), V.contiguous().clone(), dual)
         while it < iters:
             n = min(adapt_every - it % adapt_every if adapt_every > 0 else iters, iters - it)
-            X, V, dual = admm_iters(pr, p.A, Bv, p.d, p.x0, gN, gs, rho, lo, hi, z, y, alpha, n, active=active, out=out)
+            X, V, dual = admm_iters(pr, A_, Bv, d_, x0_, gN, gs, rho, lo, hi, z, y, alpha, n, active=active, out=out)
             out = (X, V, dual)
             used += n * active
             it += n
@@ -223,10 +296,10 @@ def solve_qp(p: QPBatch, iters: int = 60, rho_rel: float = 0.1, rho_floor: float
                 keep = active.bool()[:, None, None]
                 rho = torch.where(keep, rho_new, rho).contiguous()
                 y = torch.where(keep, y_new, y).contiguous()
-                pr = factor(Hs, rho, HN, p.A, Bv, p.d, active=active)
+                pr = factor(Hs, rho, HN, A_, Bv, d_, active=active)
     else:
         for it in range(iters):
-            X, V = fac.solve(gs - rho * (z - y), gN, p.d, p.x0)
+            X, V = fac.solve(gs - rho * (z - y), gN, d_, x0_)
             Zs = torch.cat([X[:, :N], V], dim=2)
             Zr = alpha * Zs + (1.0 - alpha) * z
             z_new = torch.minimum(torch.maximum(Zr + y, lo), hi)
@@ -235,7 +308,12 @@ def solve_qp(p: QPBatch, iters: int = 60, rho_rel: float = 0.1, rho_floor: float
             y = y + Zr - z
             if adapt_every > 0 and (it + 1) % adapt_every == 0 and it + 1 < iters:
                 rho, y = adapt(Zs, z, y, rho, dual)
-                fac = Riccati(Hs + torch.diag_embed(rho), HN, p.A, Bv)
+                fac = Riccati(Hs + torch.diag_embed(rho), HN, A_, Bv)
+    if Dz is not None:                         # back to the original coordinates
+        X, V = X * Dx[:, None, :], V * Dv[:, None, :]
+        Zs = torch.cat([X[:, :N], V], dim=2)
+        z, y = z * Dz[:, None, :], y * Dz[:, None, :]
+        lo, hi = lo0, hi0
     viol = (torch.relu(lo - Zs) + torch.relu(Zs - hi)).where(mask, torch.zeros_like(Zs)).amax(dim=(1, 2))
     U, Lam = V[:, :, :nu], V[:, :, nu:]
     Eta = (p.E.unsqueeze(1) @ X[:, :N].unsqueeze(-1)).squeeze(-1) + (p.F.unsqueeze(1) @ Lam.unsqueeze(-1)).squeeze(-1) \

@@ -168,7 +168,7 @@ def p1(a):
         if dev.type == "cuda":
             torch.cuda.synchronize()
         t1 = time.time()
-        res = solve_qp(p, iters=it, rho_rel=rr)
+        res = solve_qp(p, iters=it, rho_rel=rr, backend=a.backend, tol=a.qp_tol, ruiz=a.ruiz, adapt_every=a.adapt_every)
         if dev.type == "cuda":
             torch.cuda.synchronize()
         dt = time.time() - t1
@@ -210,6 +210,10 @@ def p1(a):
               f"p99 {np.percentile(gaps, 99):+.1e}; |du0| p50 / p99 / max {np.median(du0):.1e} / {np.percentile(du0, 99):.1e} / "
               f"{du0.max():.1e} m; |du| p99 {np.percentile(du, 99):.1e}; |dlam| p99 {np.percentile(dlam, 99):.1e}; "
               f"box viol max {pv.max():.1e}", flush=True)
+        if res.get("iters_used") is not None:
+            iu = res["iters_used"].cpu().numpy()
+            print(f"   iterations used: mean {iu.mean():.0f} p50 {np.median(iu):.0f} p90 {np.percentile(iu, 90):.0f} "
+                  f"max {iu.max()}", flush=True)
     print("OSQP iterations of these QPs: median", int(np.median([q["iters"] for q in qps])), flush=True)
 
 
@@ -235,7 +239,7 @@ def p2(a):
     t0 = time.time()
     res = solve_batch(items, device=a.device, iters_first=a.it_first, iters_warm=a.it_warm, rollout=False,
                       rho_mode=a.rho_mode, rho_rel=a.rho_rel, warm_qp=a.warm_qp,
-                      iters_final=a.it_final or None, backend=a.backend, qp_tol=a.qp_tol)
+                      iters_final=a.it_final or None, backend=a.backend, qp_tol=a.qp_tol, ruiz=a.ruiz)
     if a.device == "cuda":
         torch.cuda.synchronize()
     dt = time.time() - t0
@@ -309,6 +313,8 @@ def main():
     ap.add_argument("--max-solves", type=int, default=2000)
     ap.add_argument("--device", default="cuda")
     ap.add_argument("--backend", default="torch", help="solve_qp backend for p2: torch | triton (P1b)")
+    ap.add_argument("--ruiz", type=int, default=0, help="Ruiz equilibration sweeps (0 = off)")
+    ap.add_argument("--adapt-every", type=int, default=25, help="p1: rho adaptation period")
     ap.add_argument("--qp-tol", type=float, default=0.0, help="triton only: per-problem early stop tolerance (0 = fixed)")
     ap.add_argument("--grid", default="150:0.1")
     ap.add_argument("--tight", type=int, default=200, help="QPs re-solved with tight OSQP as the reference (0 = off)")
