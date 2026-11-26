@@ -4,7 +4,7 @@
 Each pass dir holds <config>/s<seed>/ (c3plus_batch layout). Per (pass, scene) pair, base vs arm: done (all pins
 graspable), reached / pushes, repositions per push (declutter_report.run_stats). Reports per pass and pooled, with an
 exact two-sided sign test on 'done' over discordant pairs and the paired reach-rate difference (mean +- se over pairs).
-    pool_ab.py --base PDGlsRCsideN7 --arms PDGlsRCsideN7A16 PDGlsRCsideN7TOL1 DIR [DIR ...]
+    pool_ab.py --base PDGlsRCsideN7 --arms PDGlsRCsideN7A16 PDGlsRCsideN7TOL1 --dirs DIR [DIR ...]
 """
 import argparse
 import glob
@@ -41,7 +41,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--base", required=True)
     ap.add_argument("--arms", nargs="+", required=True)
-    ap.add_argument("dirs", nargs="+")
+    ap.add_argument("--dirs", nargs="+", required=True)
     a = ap.parse_args()
     for arm in a.arms:
         print(f"=== {arm} vs {a.base}")
