@@ -6,7 +6,7 @@
 # tasks on one node get distinct ROS domain ranges. All tasks write into the same out dir (distinct config/seed runs).
 # Env: GPUS (1), NSHARDS (= GPUS) / ARRAY (0-(GPUS-1)): rerun selected shards, e.g. ARRAY=0 NSHARDS=6, GPU_TYPE (default nvidia_geforce_rtx_4090 = the workstation card; GPU_TYPE= for any; avoid A100: no RT cores
 #      for the camera rendering), CPUS (12 per task / GPU: 3 Isaac instances, each with its C3+ planner on the CPU), PAR (3 instances per GPU), MEM_PER_CPU (4G),
-#      TIME (04:00:00), SIF ($SCRATCH/isaac_build/isaac_euler.sif).
+#      TIME (04:00:00), EXCLUDE (nodes to avoid, e.g. eu-lo-g3-059: GPU device lost / ECC + wrong FP64 results 2026-11-26), SIF ($SCRATCH/isaac_build/isaac_euler.sif).
 # Results: $SCRATCH/isaac_runs/NAME (fetch: rsync euler:<that>/ ~/ci_mpc_runs/euler/NAME/).
 # The current ci_mpc code is synced to $SCRATCH/isaac_code/ci_mpc and bind-mounted over the image's copy (Python / planner
 # changes need no rebuild; C++ controller changes do: build.sh). HOME inside = $SCRATCH/isaac_home (Isaac caches persist).
@@ -25,6 +25,7 @@ rsync -az --delete --exclude .git --exclude __pycache__ --exclude 'mujoco_push/r
 # scene inputs (pins.json / heldout scenes): straight from the payload / the local runs dir (no in-image seeding)
 DATA=${DATA:-$HOME/ci_mpc_runs/euler_isaac/payload/data/ci_mpc_runs}
 rsync -az "$DATA/" "$HOST:$S/isaac_runs/data/"
+EXCL_LINE=""; [ -n "${EXCLUDE:-}" ] && EXCL_LINE="#SBATCH --exclude=$EXCLUDE"
 ssh "$HOST" bash -s <<EOS
 cat > $S/isaac_runs/$NAME/job.sbatch <<'EOJ'
 #!/bin/bash
@@ -35,6 +36,7 @@ cat > $S/isaac_runs/$NAME/job.sbatch <<'EOJ'
 #SBATCH --mem-per-cpu=$MEM_PER_CPU
 #SBATCH --time=$TIME
 #SBATCH --output=$S/isaac_runs/$NAME/job_%A_%a.out
+$EXCL_LINE
 set -euo pipefail
 # per-user thread limit on the compute nodes is 4096 (soft; hard ~2M) and counts ALL of this user's threads on the node:
 # 4 tasks x 3 Isaac instances on one node hit it (night_ab_p3 11-25: std::system_error at Kit startup, 3767 threads)
