@@ -402,6 +402,9 @@ CONFIGS["PDGlsRCside"], CONFIG_ENV["PDGlsRCside"] = CONFIGS["PDGlsRC"] + SIDE, P
 # ADMM 16 on the robot stack (2026-11-26 c3_replay.sensitivity: at the robot's slow approach states ADMM 8 is unconverged,
 # spurious contact, ~no motion; 16 / 32 give a fast free approach; closed-loop push_env A/B neutral for the honest stack)
 CONFIGS["PDGlsRCsideA16"], CONFIG_ENV["PDGlsRCsideA16"] = CONFIGS["PDGlsRCside"] + ["--admm", "16"], PIN_ENV
+# convergence-based ADMM stop (C3Options admm_tol, 48ba04e): at the robot's slow states tol 1 stops at a median 17 rounds
+CONFIGS["PDGlsRCsideTOL1"], CONFIG_ENV["PDGlsRCsideTOL1"] = CONFIGS["PDGlsRCside"] + [
+    "--set", "c3.admm_tol=1.0", "--set", "c3.admm_iter=32"], PIN_ENV
 # rollout cost-to-go in the sampling layer (deep dive 2026-11-25): PDGlsRCside + cp.ctg_score
 CONFIGS["PDGlsRCsideCTG"], CONFIG_ENV["PDGlsRCsideCTG"] = CONFIGS["PDGlsRCside"] + ["--set", "cp.ctg_score=True"], PIN_ENV
 # tracking root cause (deep dive 2026-11-25): tip-pin friction 0.6 instead of 0.2 (steering cone +-31 instead of +-11 deg),
