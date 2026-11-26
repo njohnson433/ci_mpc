@@ -258,6 +258,8 @@ def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, d
     n_touch = 0                                       # neighbours the pushed pin drove in the last shove (chains incl.)
     hist, trk, next_track, next_plan, cmd, t = [], None, 0.0, 0.0, None, 0.0
     trk_tw = None
+    lat_samples = r.get("plan_lat_samples")
+    lat_prev = lat_cur = float(r["plan_lat"])
     pending = None                                    # (t_apply, cmd, ee) while the robot "solves" (plan_lat > 0)
     acts = []                                         # record=True: every plan activation (switch statistics, c3_replay)
     m = dict(n_plans=0, n_repos=0, mode_prev=None, near_t=0.0, near_static_t=0.0, contact_t=0.0, peak_fc=0.0,
@@ -403,8 +405,13 @@ def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, d
             if ctrl.at_goal(x):
                 stop, success = dict(reason="at_goal", t=float(t)), True
                 break
-            if r["plan_lat"] > 0:
-                ctrl.record_solve_time(r["plan_lat"])  # as the real runner: C3+ times its knots for the solve latency
+            # per-cycle latency (opt-in rand "plan_lat_samples", 2026-11-26): one draw from the run's measured solve times
+            # per replan; as the runner, C3+ times its knots with the PREVIOUS cycle's latency (w_cycle last_solve), the
+            # current draw sets when this plan takes over and when the next solve starts. Absent: both = plan_lat.
+            if lat_samples is not None:
+                lat_prev, lat_cur = lat_cur, float(lat_samples[int(rng.integers(len(lat_samples)))])
+            if lat_prev > 0:
+                ctrl.record_solve_time(lat_prev)  # as the real runner: C3+ times its knots for the solve latency
             t_s = time.perf_counter()
             if exe == "line":
                 from types import SimpleNamespace
@@ -419,13 +426,13 @@ def episode(scene, theta=None, rand=None, seed=0, t_lim=60.0, plan_period=0.2, d
                 m["n_repos"] += 1
             m["mode_prev"] = cmd_new.mode
             ee_new = pc._ee_contact(ctrl, x)
-            if r["plan_lat"] > 0 and cmd is not None:
-                pending = (t + r["plan_lat"], cmd_new, ee_new)   # the old plan keeps running while "solving"
+            if lat_cur > 0 and cmd is not None:
+                pending = (t + lat_cur, cmd_new, ee_new)   # the old plan keeps running while "solving"
             else:
                 cmd, ee = cmd_new, ee_new
                 if record:
                     acts.append(_act(t, cmd, p - tool_off, trk))
-            next_plan = t + max(plan_period, r["plan_lat"])
+            next_plan = t + max(plan_period, lat_cur)
         # set-point (rate-limited, like the runner) and feed-forward
         F_ff, v_sp = np.zeros(2), np.zeros(2)
         if cmd is not None and spc is not None:
