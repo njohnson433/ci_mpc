@@ -44,6 +44,10 @@ Read this before starting work (and before re-investigating something "new").
   | 4090 (local), GPU QP time per C3+ solve | ~1.2 ms | ~0.62 ms (end to end 0.8 ms) |
   | A100 80GB (Euler), us / QP, batch 11.5k (`c3_triton_check.py qp`) | 75 | 21 |
   | A100, end to end per C3+ solve, batch 9.4k (before the assembly fix) | 1.06 ms | 0.56 ms |
+  | A100 40GB (rerun after the assembly fix; Euler gave the 40GB card for an 80GB request), end to end, batch 9.4k | 1.19 ms | 0.64 ms |
+- The assembly fix did not change A100 end to end (0.56 -> 0.64 ms on a different card). There, the remaining ~0.4 ms
+  outside the fused QP kernels (~0.21 ms per solve) is the per-QP torch glue (stage_terms, projection, rho adaptation)
+  and the input stacking.
 - Why not ~10x on the 4090: the factorization is FP64-bound (4090 FP64 1/64 rate) with 19 -> 32 tile padding (~8x
   wasted MACs). The iteration kernel runs at ~20 % of FP64 peak, latency-bound: 168 regs / thread -> ~12 warps / SM,
   each a chain of dependent loads + reductions. Variants (A^T reduction axis, A / B reloaded per knot) gave no gain.
