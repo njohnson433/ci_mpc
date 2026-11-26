@@ -111,6 +111,9 @@ def with_run_config(P):
     for p in P:
         a = json.load(open(os.path.join(RC.RUNS, p["src"], "summary.json"))).get("args") or {}
         p["planner"] = dict(p["planner"], declutter_cost=a.get("declutter_cost") or "", N=int(a.get("N") or 7))
+        # per-cycle solve latency (push_env rand plan_lat_samples, 2026-11-26): that push's measured solve times
+        L = [json.loads(l) for l in open(os.path.join(RC.RUNS, p["src"], "log.jsonl")) if l.strip()]
+        p["plan_lat_samples"] = [float(x["solve"]) for x in L if x.get("solve")]
     return P
 
 
@@ -169,6 +172,8 @@ def build_jobs(pushes, n, seed=0):
         P = pushes[rng.integers(len(pushes))]
         th = R_LOW + rng.random(len(R_NAMES)) * (R_HIGH - R_LOW)
         rand = dict(E.DEFAULT_RAND, **FIXED, plan_lat=P["plan_lat"], **theta_rand(th))
+        if P.get("plan_lat_samples"):
+            rand["plan_lat_samples"] = P["plan_lat_samples"]
         ang = rng.uniform(0, 2 * math.pi)
         rand["tool_off"] = (0.00073 * math.cos(ang), 0.00073 * math.sin(ang))
         jobs.append(dict(scene=P["scene"], theta=dict(P["theta"]), rand=rand, seed=int(k), landing=True, setpoint={},
