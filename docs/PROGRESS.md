@@ -5,6 +5,20 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-26 ~13:45 the mass effect is C3+'s LCS scaling (slip penalty ~ 1/m^2); visual derivation published (src-pa)
+- Grid on their solver (pa_replay, 7 masses x 6 goal distances x 50 logged solves; pa_grid_summary.py): pusher-forward
+  share ~0 for m <= 0.05 kg at any distance, rises with d for m >= 0.1, mass-independent above ~0.25 kg.
+- Single lever scale_lcs OFF (PA_SCALE_LCS=0): mass effect gone. 22.6 g: pusher travel -0.9 -> +5.8 mm (k 1),
+  -1.2 -> +20.3 mm (k 2.5); planned glide 0.06-0.12 d -> 0.95 d for every mass. 1 kg changes little (9.6 -> 11.4 mm).
+- Mechanism (pa_scale.py): LCS::ScaleComplementarityDynamics s = ||A||/||D|| = 0.278 m (object rows dominate ||D|| from
+  10 g to 2 kg; EE rows 2.86); the solver works on lam/s, eta/s with fixed G -> physical consensus weight 1/s^2:
+  12.5 at 1 kg, 24 500 at 22.6 g (x1900, = the 11-24 slip-stiffness factor). eta (gap / slip) is kinematic -> light
+  models plan almost no sliding (glide/d fits 1/(1 + (0.12/m)^1.1), rms 0.09; the quadratic sketch predicts exponent 2:
+  directional only), and the pusher advances only when the plan moves the object (6 % of plans < 2 mm planned travel,
+  74 % at 80-200 mm). Goal distance is a separate lever (it acts with scaling off too).
+- Page: https://claude.ai/artifact/A8nm3EhBf94TzZkiugpQnN (private). Next candidates (Isaac, single levers): scale_lcs
+  off / fixed scale; 1 kg model + 15 cm look-ahead; progress window ~1 s.
+
 ### 2026-11-26 ~13:15 why THEIR plan drives the pusher forward and ours does not: model mass AND goal distance (their solver, single levers) (src-pa)
 - pa_replay.py with PA_MASS / PA_GOAL_K on 100 logged exact Push-T solves (one lever each; their solver otherwise exact):
   | variant | pusher v1 | pusher travel / horizon | plans with pusher > 5 mm forward | table force (mu m g) |

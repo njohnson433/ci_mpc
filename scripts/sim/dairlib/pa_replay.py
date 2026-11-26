@@ -1,5 +1,5 @@
 """Replay logged DAIRLab Push-T solves through their own C3Plus (pyc3) and split the plan's forces (ci_mpc, 2026-11-26).
-# copy of ~/ext/c3/compare/pa_replay.py (run there: cd ~/ext/c3 && bazel run --define=WITH_GUROBI=OFF //compare:pa_replay -- <cases.npz>; env PA_MASS, PA_GOAL_K, PA_MAXC, PA_TAG)
+# copy of ~/ext/c3/compare/pa_replay.py (run there: cd ~/ext/c3 && bazel run --define=WITH_GUROBI=OFF //compare:pa_replay -- <cases.npz>; env PA_MASS, PA_GOAL_K, PA_SCALE_LCS, PA_MAXC, PA_TAG)
 
 Input: cases.npz from ci_mpc scripts/sim/dairlib/pa_extract_cases.py (exact run: their docker image, dairlib 9d988c8,
 c3 5c08cb2). Per case the solve is rebuilt as in SamplingC3Controller (sampling_based_c3_controller.cc):
@@ -160,7 +160,8 @@ def main():
         co = C.C3Options()
         co.admm_iter, co.rho_scale = OPT["admm_iter"], float(OPT["rho_scale"])
         co.warm_start, co.penalize_input_change = OPT["warm_start"], OPT["penalize_input_change"]
-        co.end_on_qp_step, co.scale_lcs = OPT["end_on_qp_step"], OPT["scale_lcs"]
+        co.end_on_qp_step = OPT["end_on_qp_step"]
+        co.scale_lcs = OPT["scale_lcs"] if os.environ.get("PA_SCALE_LCS", "") == "" else bool(int(os.environ["PA_SCALE_LCS"]))
         co.num_threads, co.delta_option, co.gamma = 0, OPT["delta_option"], float(OPT["gamma"])
         co.final_augmented_cost_contact_scaling = float(OPT["final_augmented_cost_contact_scaling"])
         co.final_augmented_cost_contact_indices = list(OPT["final_augmented_cost_contact_indices"])
