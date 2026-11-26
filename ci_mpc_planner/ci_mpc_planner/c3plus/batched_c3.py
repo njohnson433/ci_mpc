@@ -41,7 +41,8 @@ def _check_opts(items):
 
 
 def solve_batch(items, device="cuda", dtype=torch.float64, iters_first=150, iters_warm=150, rho_rel=0.1,
-                adapt_every=25, rollout=True, rho_mode="hess", warm_qp="none", iters_final=300):
+                adapt_every=25, rollout=True, rho_mode="hess", warm_qp="none", iters_final=300,
+                backend="torch"):
     o = _check_opts(items)
     dev = torch.device(device)
     T = lambda a: torch.as_tensor(np.stack(a), dtype=dtype, device=dev)  # noqa: E731
@@ -87,7 +88,7 @@ def solve_batch(items, device="cuda", dtype=torch.float64, iters_first=150, iter
         p = QPBatch(**base, G_lam=G_lam, G_eta=G_eta, t_lam=d_lam - w_lam, t_eta=d_eta - w_eta)
         r = solve_qp(p, iters=iters_first if it == 0 else iters_warm, rho_rel=rho_rel, adapt_every=adapt_every,
                      state=state if isinstance(state, dict) else None, rho_mode=rho_mode,
-                     warm=None if (it == 0 or warm_z is None) else warm_z)
+                     warm=None if (it == 0 or warm_z is None) else warm_z, backend=backend)
         # warm start across C3's QPs (2026-11-25 check, 400 solves vs tight OSQP): carrying (z, y, adapted rho) left 5 %
         # of solves 14-18 mm off at 60 warm iterations; a cold start per QP (150 iterations) is at OSQP's noise floor
         if warm_qp == "full":
@@ -120,7 +121,7 @@ def solve_batch(items, device="cuda", dtype=torch.float64, iters_first=150, iter
     Gf_e[:, :, fi] = torch.where(zero, Gf_e[:, :, fi], Gf_e[:, :, fi] * o.final_scaling)
     p = QPBatch(**base, G_lam=Gf_l, G_eta=Gf_e, t_lam=d_lam, t_eta=d_eta)
     r = solve_qp(p, iters=iters_final or iters_warm, rho_rel=rho_rel, adapt_every=adapt_every,
-                 state=state if isinstance(state, dict) else None, rho_mode=rho_mode, warm=warm_z)
+                 state=state if isinstance(state, dict) else None, rho_mode=rho_mode, warm=warm_z, backend=backend)
     X, U, Lam, Eta = (r[k].cpu().numpy() for k in ("X", "U", "Lam", "Eta"))
     dl, ud = d_lam.cpu().numpy(), u_delta.cpu().numpy()
     viol = torch.stack(viol_hist, 1).cpu().numpy() if viol_hist else np.zeros((b, 0))

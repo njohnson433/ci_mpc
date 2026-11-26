@@ -235,7 +235,7 @@ def p2(a):
     t0 = time.time()
     res = solve_batch(items, device=a.device, iters_first=a.it_first, iters_warm=a.it_warm, rollout=False,
                       rho_mode=a.rho_mode, rho_rel=a.rho_rel, warm_qp=a.warm_qp,
-                      iters_final=a.it_final or None)
+                      iters_final=a.it_final or None, backend=a.backend)
     if a.device == "cuda":
         torch.cuda.synchronize()
     dt = time.time() - t0
@@ -304,6 +304,7 @@ def main():
     ap.add_argument("--reg", default=REG)
     ap.add_argument("--max-solves", type=int, default=2000)
     ap.add_argument("--device", default="cuda")
+    ap.add_argument("--backend", default="torch", help="solve_qp backend for p2: torch | triton (P1b)")
     ap.add_argument("--grid", default="150:0.1")
     ap.add_argument("--tight", type=int, default=200, help="QPs re-solved with tight OSQP as the reference (0 = off)")
     a = ap.parse_args()

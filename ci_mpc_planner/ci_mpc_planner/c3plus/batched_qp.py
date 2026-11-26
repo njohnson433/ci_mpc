@@ -119,14 +119,16 @@ class Riccati:
 
 
 def solve_qp(p: QPBatch, iters: int = 60, rho_rel: float = 0.1, rho_floor: float = 1e-6, warm=None, alpha: float = 1.6,
-             adapt_every: int = 10, adapt_clip: float = 10.0, state=None, rho_mode: str = "hess"):
+             adapt_every: int = 10, adapt_clip: float = 10.0, state=None, rho_mode: str = "hess", backend: str = "torch"):
     """Batched QP. Returns dict(X (b,N+1,nx), U (b,N,nu), Lam (b,N,nl), Eta (b,N,nl), prim (b,) max box violation of
     the returned primal, dual (b,) last dual residual, iters). warm: optional (X, V) initial guess for the slack copy.
     alpha: over-relaxation (OSQP's 1.6). adapt_every > 0: every that many iterations each problem's penalty is scaled by
     sqrt(normalized primal / dual residual) (OSQP's adaptive rho, clipped to [1/adapt_clip, adapt_clip] per step) and the
     Riccati factorization redone (cheap); 0 = fixed penalty.
     state: the "state" entry of a previous call on problems with the same constraints (slack z, scaled dual y, penalty
-    rho): warm start, as OSQP's warm_starting between C3's consecutive QPs (only G / targets change)."""
+    rho): warm start, as OSQP's warm_starting between C3's consecutive QPs (only G / targets change).
+    backend: "torch" (reference) or "triton" (P1b, batched_qp_triton: the iterations between adaptations fused into one
+    kernel launch; same arithmetic, CUDA float64 only)."""
     nx, nu, nl = p.A.shape[1], p.B.shape[2], p.D.shape[2]
     N = p.Q.shape[1]
     Hs, gs, HN, gN = stage_terms(p)
@@ -146,40 +148,70 @@ def solve_qp(p: QPBatch, iters: int = 60, rho_rel: float = 0.1, rho_floor: float
             rho = torch.where(mask, rho_rel / (w * w), torch.zeros_like(diag))
         else:
             rho = torch.where(mask, rho_rel * diag.clamp_min(rho_floor), torch.zeros_like(diag))
-    fac = Riccati(Hs + torch.diag_embed(rho), HN, p.A, Bv)
-    if state is not None:
-        z, y = state["z"], state["y"]
-        X, V = fac.solve(gs - rho * (z - y), gN, p.d, p.x0)
-        Zs = torch.cat([X[:, :N], V], dim=2)
-    else:
-        if warm is None:
-            X, V = fac.solve(gs, gN, p.d, p.x0)
-        else:
+    if backend == "triton":
+        from .batched_qp_triton import admm_iters, factor
+        pr = factor(Hs, rho, HN, p.A, Bv, p.d)
+        if state is not None:
+            z, y = state["z"].contiguous().clone(), state["y"].contiguous().clone()
+            X, V = None, None
+        elif warm is not None:
             X, V = warm
-        Zs = torch.cat([X[:, :N], V], dim=2)
-        z = torch.minimum(torch.maximum(Zs, lo), hi)
-        y = torch.zeros_like(z)
+            z = torch.minimum(torch.maximum(torch.cat([X[:, :N], V], dim=2), lo), hi).contiguous()
+            y = torch.zeros_like(z)
+        else:
+            z, y = torch.zeros_like(gs), torch.zeros_like(gs)
+            X, V, _ = admm_iters(pr, p.A, Bv, p.d, p.x0, gN, gs, rho, lo, hi, z, y, 1.0, 1, keep_y=False)
+        Zs = torch.cat([X[:, :N], V], dim=2) if X is not None else z.clone()
+    else:
+        fac = Riccati(Hs + torch.diag_embed(rho), HN, p.A, Bv)
+        if state is not None:
+            z, y = state["z"], state["y"]
+            X, V = fac.solve(gs - rho * (z - y), gN, p.d, p.x0)
+            Zs = torch.cat([X[:, :N], V], dim=2)
+        else:
+            if warm is None:
+                X, V = fac.solve(gs, gN, p.d, p.x0)
+            else:
+                X, V = warm
+            Zs = torch.cat([X[:, :N], V], dim=2)
+            z = torch.minimum(torch.maximum(Zs, lo), hi)
+            y = torch.zeros_like(z)
     dual = torch.zeros(Zs.shape[0], dtype=Zs.dtype, device=Zs.device)
     tiny = 1e-12
-    for it in range(iters):
-        X, V = fac.solve(gs - rho * (z - y), gN, p.d, p.x0)
-        Zs = torch.cat([X[:, :N], V], dim=2)
-        Zr = alpha * Zs + (1.0 - alpha) * z
-        z_new = torch.minimum(torch.maximum(Zr + y, lo), hi)
-        dual = (rho * (z_new - z)).abs().amax(dim=(1, 2))
-        z = z_new
-        y = y + Zr - z
-        if adapt_every > 0 and (it + 1) % adapt_every == 0 and it + 1 < iters:
-            m = mask
-            r_p = (Zs - z).where(m, torch.zeros_like(z)).abs().amax(dim=(1, 2))
-            n_p = torch.maximum(Zs.where(m, torch.zeros_like(z)).abs().amax(dim=(1, 2)),
-                                z.where(m, torch.zeros_like(z)).abs().amax(dim=(1, 2))).clamp_min(tiny)
-            n_d = (rho * y).abs().amax(dim=(1, 2)).clamp_min(tiny)
-            scale = torch.sqrt((r_p / n_p).clamp_min(tiny) / (dual / n_d).clamp_min(tiny))
-            scale = scale.clamp(1.0 / adapt_clip, adapt_clip)[:, None, None]
-            rho = rho * scale
-            y = y / scale                      # scaled dual y = lambda / rho keeps lambda
-            fac = Riccati(Hs + torch.diag_embed(rho), HN, p.A, Bv)
+
+    def adapt(Zs, z, y, rho, dual):
+        m = mask
+        r_p = (Zs - z).where(m, torch.zeros_like(z)).abs().amax(dim=(1, 2))
+        n_p = torch.maximum(Zs.where(m, torch.zeros_like(z)).abs().amax(dim=(1, 2)),
+                            z.where(m, torch.zeros_like(z)).abs().amax(dim=(1, 2))).clamp_min(tiny)
+        n_d = (rho * y).abs().amax(dim=(1, 2)).clamp_min(tiny)
+        scale = torch.sqrt((r_p / n_p).clamp_min(tiny) / (dual / n_d).clamp_min(tiny))
+        scale = scale.clamp(1.0 / adapt_clip, adapt_clip)[:, None, None]
+        return rho * scale, y / scale          # scaled dual y = lambda / rho keeps lambda
+
+    if backend == "triton":
+        it = 0
+        while it < iters:
+            n = min(adapt_every - it % adapt_every if adapt_every > 0 else iters, iters - it)
+            X, V, dual = admm_iters(pr, p.A, Bv, p.d, p.x0, gN, gs, rho, lo, hi, z, y, alpha, n)
+            it += n
+            Zs = torch.cat([X[:, :N], V], dim=2)
+            if adapt_every > 0 and it % adapt_every == 0 and it < iters:
+                rho, y = adapt(Zs, z, y, rho, dual)
+                rho, y = rho.contiguous(), y.contiguous()
+                pr = factor(Hs, rho, HN, p.A, Bv, p.d)
+    else:
+        for it in range(iters):
+            X, V = fac.solve(gs - rho * (z - y), gN, p.d, p.x0)
+            Zs = torch.cat([X[:, :N], V], dim=2)
+            Zr = alpha * Zs + (1.0 - alpha) * z
+            z_new = torch.minimum(torch.maximum(Zr + y, lo), hi)
+            dual = (rho * (z_new - z)).abs().amax(dim=(1, 2))
+            z = z_new
+            y = y + Zr - z
+            if adapt_every > 0 and (it + 1) % adapt_every == 0 and it + 1 < iters:
+                rho, y = adapt(Zs, z, y, rho, dual)
+                fac = Riccati(Hs + torch.diag_embed(rho), HN, p.A, Bv)
     viol = (torch.relu(lo - Zs) + torch.relu(Zs - hi)).where(mask, torch.zeros_like(Zs)).amax(dim=(1, 2))
     U, Lam = V[:, :, :nu], V[:, :, nu:]
     Eta = (p.E.unsqueeze(1) @ X[:, :N].unsqueeze(-1)).squeeze(-1) + (p.F.unsqueeze(1) @ Lam.unsqueeze(-1)).squeeze(-1) \
