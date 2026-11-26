@@ -26,6 +26,7 @@ Read this before starting work (and before re-investigating something "new").
 |---|---|---|
 | 0 calibrated sim | 3 posteriors, all at prior edges = sim STRUCTURALLY wrong, not mis-parameterised. Structural bugs found + fixed with the push_env session: off-centre pin footprint (landing 19 -> 10 %), tracker timing 10 -> 18.4 Hz, k_c inert -> qd_k_plant, per-run planner config (24 / 60 runs N 7 no declutter cost), runner set-point shaping, tracked pose in rec (METHOD FLAW: sim stats used the true pin pose), per-cycle solve latency | blocked: closed-loop state distribution still differs (see below) |
 | ROOT CAUSE of the robot's slow / dithering approach | c3_replay (robot's exact inputs through push_env's controller): controller identical (100 % mode agreement); at the robot's approach states C3's ADMM 8 is UNCONVERGED (viol ~3.7, spurious contact 0.36, plan 0.6 mm/s); ADMM 16 / admm_tol 1 (~17 rounds) -> fast free approach (~50 mm/s) | understood |
+| ROBOT CONFIG MISMATCH (interim) | robot's 11-25 runs used N 7 / no declutter cost; Isaac validated PDGlsRCside WITH --declutter-cost (N 12). Interim Isaac (8 scenes): robot's stack 10.1 repos / push, 242 s sim vs validated 4.2-4.5, 63-64 s | if confirmed (full batch ~09:45): next robot test = add --declutter-cost |
 | ADMM fix A/B | push_env: N 7 honest (= robot stack) neutral at any latency; N 12 converged plans worse (-7..-12 pts, not latency). ISAAC batches (A16, TOL1) both worse, BUT Isaac PDGlsRCside = N 12 + declutter cost, not the robot's N 7 stack | Isaac batch on the robot's actual stack (PDGlsRCsideN7 vs +A16 / +TOL1) running, done ~06:50 |
 | 2 tracker | physics-consistent filter removes the two-camera flip-flop but is NOT more accurate (46 scan-validated pushes: 1.38 vs 1.39-1.49 mm); end-pose error = per-push offset (sd ~1.6 mm) + 0.9 mm along-axis shift, not noise | redirect: fix the measurement (occlusion in the pose fit) |
 | 3a jerk | set-point spikes: within-C3 plan changes 54 %, pin-estimate jumps 25 %, repos 13 %, mode switches 9 % | 3b plan continuity is the lever |
@@ -336,6 +337,12 @@ Robot settings unchanged: honest stack, ADMM 8, impedance + --push-integral on.
     N 12 stack. New configs PDGlsRCsideN7 / N7A16 / N7TOL1 (c3plus_batch) = the robot's stack; Isaac batch n7_admm_ab
     (66 runs, seeds 0-21) running. (Also: Isaac evaluations of "PDGlsRCside" so far were on a different horizon / cost than
     the robot used.)
+    INTERIM (06:09, 8 scenes / config, n7_admm_ab): PDGlsRCsideN7 done 8/8, reached 40/47, repos 10.1 / push, sim 242 s |
+    N7A16 8/8, 34/41, 11.0, 181 s | N7TOL1 5/7, 33/38, 11.5, 253 s. ADMM question open (needs all 22). BIGGER SIGNAL: the
+    robot's ACTUAL stack (N 7, no declutter cost) is far worse in Isaac than the Isaac-validated PDGlsRCside (N 12 +
+    declutter cost: repos 4.2-4.5 / push, sim 63-64 s in batches 1-2) -> the 11-25 robot runs did not run the config
+    Isaac validated (runbook command lacks --declutter-cost). If it holds on 22 scenes: next robot test = PDGlsRCside AS
+    VALIDATED (add --declutter-cost). Pending: full batch (~09:45) + 3 Euler passes.
 - Phase 3a first pass (jerk sources, offline): traj.npz set-point acceleration (~18 Hz, so kinks at plan-switch scale),
   1546 / 1834_2 / 1842 / 1848, 4210 samples: median 0.08 m/s^2, p95 1.02, max 3.3. Top-5 % spikes (211) attributed to the
   nearest event within 0.12 s: within C3 plans 54 % (median 1.4 m/s^2), pin-estimate jump > 3 mm 25 % (1.4), within
