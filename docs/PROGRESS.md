@@ -5,6 +5,18 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-26 ~09:20 ROBOT pinpush_0921: ADMM 16 confirms the mechanism (approach 2-4x faster, standoff gone)
+- Command = 1848 (impedance + --push-integral on, N 7 honest stack, no declutter cost) with --admm 16 only; link fix:
+  irqbalance stopped + NIC IRQ 130 back on 14-15 (had drifted to CPU 10). No reflex.
+- vs 1842 / 1848 (ADMM 8): pushes 7, graspable 5, neighbour 1 (1848: 7 / 5 / 2); C3 approach set-point median 19.1 mm/s
+  (8.6 / 4.9); C3 time 1.9 s / push (1.8 / 3.7); static share 0.07 (0.08 / 0.36); progress repos 0.00 / push (0.00 / 0.29);
+  cheaper-sample switches 1.14 (0.75 / 0.57); median push 3.6 s (0.8 / 3.8).
+- COST: C3 solve median 61 / p90 74 / max 90 ms (ADMM 8: 45-49 / 55-57 / 70-83); 20 % of solves exceed the 70 ms period.
+  No visible harm in this run, no margin left. Options if needed: fewer evaluated candidates per cycle, period 80 ms, or
+  ADMM 12 (replay: motion appears at viol < ~1 = ~16 rounds, so 12 needs a check first).
+- Next: repeat ADMM 16 on a second layout before more tuning; the Isaac-validated declutter-cost config (N 12) is the other
+  candidate (robot stack ~2x repos / time in Isaac).
+
 ### 2026-11-26 ~06:30 Euler Isaac N7 ADMM A/B (robot's stack, s0-21 x 3 passes): ADMM 16 WINS on done, TOL1 in between (src-f1)
 - Configs: src-58 f88154f PDGlsRCsideN7 / N7A16 / N7TOL1, i.e. PDGlsRCside minus --declutter-cost (N 7, the pinpush
   1842 / 1848 stack). Runs: `~/ci_mpc_runs/isaac_euler/n7ab_p{1,2,3}`. Euler jobs 22464160/62/63, 6x3090 each, 198 / 198 runs.
