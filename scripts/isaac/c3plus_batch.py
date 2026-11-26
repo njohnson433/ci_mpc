@@ -414,6 +414,24 @@ CONFIGS["PDGlsRCsideN7A16"], CONFIG_ENV["PDGlsRCsideN7A16"] = _RN7 + ["--admm", 
 # ~1900x stiffer than their 1 kg model, so plans never drive the pusher forward). Robot default N7A16 + one lever each.
 CONFIGS["PDGlsRCsideN7A16NOSC"], CONFIG_ENV["PDGlsRCsideN7A16NOSC"] = _RN7 + ["--admm", "16", "--set", "c3.scale_lcs=False"], PIN_ENV
 CONFIGS["PDGlsRCsideN7A16FIX"], CONFIG_ENV["PDGlsRCsideN7A16FIX"] = _RN7 + ["--admm", "16", "--set", "c3.scale_fixed=0.043"], PIN_ENV
+# PLAIN C3+ (lambda for the ground contacts kept, as DAIRLab): the robot default N7A16 with ONLY the four LS_SETS
+# overrides removed (dynamic model, ground friction cones in the complementarity, x from the QP) -> the formulation
+# whose propulsion artefact the DAIRLab analysis is about; + the LCS-scaling levers (src-pa 2026-11-26).
+def _drop_sets(args, sets):
+    drop = {sets[i + 1] for i in range(0, len(sets), 2)}
+    out, i = [], 0
+    while i < len(args):
+        if args[i] == "--set" and i + 1 < len(args) and args[i + 1] in drop:
+            i += 2
+            continue
+        out.append(args[i])
+        i += 1
+    return out
+_C3N7 = _drop_sets(_RN7, LS_SETS)
+assert len(_RN7) - len(_C3N7) == len(LS_SETS)
+CONFIGS["C3PN7A16"], CONFIG_ENV["C3PN7A16"] = _C3N7 + ["--admm", "16"], PIN_ENV
+CONFIGS["C3PN7A16FIX"], CONFIG_ENV["C3PN7A16FIX"] = _C3N7 + ["--admm", "16", "--set", "c3.scale_fixed=0.043"], PIN_ENV
+CONFIGS["C3PN7A16NOSC"], CONFIG_ENV["C3PN7A16NOSC"] = _C3N7 + ["--admm", "16", "--set", "c3.scale_lcs=False"], PIN_ENV
 CONFIGS["PDGlsRCsideN7TOL1"], CONFIG_ENV["PDGlsRCsideN7TOL1"] = _RN7 + [
     "--set", "c3.admm_tol=1.0", "--set", "c3.admm_iter=32"], PIN_ENV
 # landing-aware declutter goals (src-f1 2026-11-26, high-level planner from the Euler night_data pushes): the robot default
