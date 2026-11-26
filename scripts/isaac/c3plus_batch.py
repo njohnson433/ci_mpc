@@ -470,8 +470,9 @@ def main():
     ap.add_argument("--domain-base", type=int, default=60, help="ROS_DOMAIN_ID = base + slot (another batch next to "
                     "this one needs a different base)")
     ap.add_argument("--job-timeout", type=float, default=5400.0, help="wall seconds per run")
-    ap.add_argument("--shard", default="", help="I/N: only every N-th (config, seed) run starting at I (one GPU per "
-                    "Slurm array task on Euler, scripts/isaac/euler/run_batch.sh); default = all runs")
+    ap.add_argument("--shard", default="", help="I/N: every config of every N-th seed starting at I (one GPU per "
+                    "Slurm array task on Euler, scripts/isaac/euler/run_batch.sh): all configs of a seed share a node, so "
+                    "scene-paired A/B comparisons never mix hardware; default = all runs")
     a = ap.parse_args()
     out = os.path.abspath(os.path.expanduser(a.out))
     os.makedirs(out, exist_ok=True)
@@ -482,7 +483,11 @@ def main():
     jobs = [(c, s) for s in a.seeds for c in a.configs]
     if a.shard:
         si, sn = (int(v) for v in a.shard.split("/"))
-        jobs = jobs[si::sn]
+        # by SEED (2026-11-26): the old (config, seed)[si::sn] split bound each config to fixed shards, and Euler
+        # assigns any GPU type to an array task (3090 / 4090 / Quadro RTX 6000 seen in one pass) -> configs ran on
+        # different hardware within a pass
+        keep = set(a.seeds[si::sn])
+        jobs = [j for j in jobs if j[1] in keep]
     todo = [j for j in jobs if not os.path.exists(os.path.join(out, j[0], f"s{j[1]}", "summary.json"))]
     log = open(os.path.join(out, "batch.log"), "a")
 

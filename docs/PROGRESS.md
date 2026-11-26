@@ -5,6 +5,21 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-26 ~12:00 CORRECTION: Euler ignores the requested GPU type for array tasks; the N7 A/B configs ran on different hardware within passes 1-4 (src-f1)
+- sacct of the Isaac arrays: tasks requesting `nvidia_geforce_rtx_3090` got 3090, 4090 or Quadro RTX 6000 (Turing). E.g.
+  n7ab_p4 = 5 x 4090 + 1 x 3090, n7ab_p5 = 6 x Quadro, night_ab_p1 = 9 Quadro / 4 3090. The "6x3090" in the entries
+  below is wrong. The c3gpu benchmark "4090" job also landed on a Quadro (TresPerJob gres/gpu:1, type dropped).
+- c3plus_batch `--shard I/N` split (config, seed) runs as runs[I::N] with seed-major order. With 3 configs and 6
+  shards, each config was bound to 2 fixed shards: N7 = shards 0/3, A16 = 1/4, TOL1 = 2/5. So within a pass the configs
+  ran on different nodes, e.g. p1 N7 on a 3090 + unknown, A16 and TOL1 on Quadros.
+- Effect size: median planner wall per config is similar on Quadro and 3090 nodes (N7 96-100, A16 122-131 ms). Only the
+  4090 nodes (p4) are faster (N7 83, A16 97 ms). Sim-time latency p90 is 17-33 ms everywhere. The same-hardware passes
+  agree with the pool: p5 (all Quadro) N7 16 -> A16 18 (+5 / -3), and src-58's local pass 17 -> 19. Together with the
+  robot (approach 19 vs 4.9 mm/s), the ADMM 16 verdict stands, but the pooled p 0.009 is not a clean hardware-controlled
+  number.
+- Fix: `--shard` now splits by SEED (all configs of a seed in one task, so scene pairs share hardware). run_batch.sh
+  already logs nvidia-smi per task. Treat GPU_TYPE as a request, not a guarantee.
+
 ### 2026-11-26 ~11:30 push_env: --period 0.08 vs 0.07 on N 7 + admm 16 gains NOTHING (slight minus, n.s.) (src-f1, for src-58)
 - Cells `~/ci_mpc_runs/rl/sbi_contact/per_a16_p0{70,80}`: diag_cfg N 7 jobs x 3 seeds = 429 pairs, admm 16. Per-cycle
   latency drawn from the 759 robot admm 16 solves (pinpush 0921 + 0947: median 57, p90 73 ms; 15 % > 70, 3.7 % > 80 ms).
