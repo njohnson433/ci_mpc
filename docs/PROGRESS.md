@@ -5,6 +5,29 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-26 ~03:00 Euler overnight Isaac A/B (s0-21 x 3 passes) + 52-scene data set: N (clutter-aware) LOSES clearly, MU6 / Z5 not separable from base (src-f1)
+- Runs: `$SCRATCH/isaac_runs/night_{ab_p1..3,data_p1..2}` on Euler 3090s, copied to `~/ci_mpc_runs/isaac_euler/` (no
+  isaac.log). 368 / 368 runs have summaries; the 40 FAIL lines in batch.log are pre-fix attempts (ROS domains / thread
+  limit) that were rerun. Scored with `scripts/isaac/declutter_report.py` + a paired per-scene count (done passes 0-3).
+
+  | config | done (3 passes) | per pass | scenes better / worse vs base (sign p) | repos / push | viol | wall ms med | sim lat ms med / p90 |
+  |---|---|---|---|---|---|---|---|
+  | PDGlsRCside (base) | **47 / 66** | 17 / 15 / 15 | - | 4.2-4.5 | 4.5-5.2 | 153 | 17 / 33 |
+  | MU6 | 53 / 66 | 16 / 17 / 20 | 6 / 2 (0.29) | 3.8-4.4 | 7.4-8.6 | 144 | 17 / 50 |
+  | Z5 (z_push 5 mm) | 51 / 66 | 16 / 17 / 18 | 4 / 1 (0.38) | 3.7-4.5 | 5.2-5.8 | 142 | 17 / 50 |
+  | N (--clutter-aware --obs-r-min 0.004) | **25 / 66** | 8 / 9 / 8 | 1 / 14 (<0.01) | 16-23 | 29-33 | 377 | 50 / 100 |
+- N LOSES. Mechanism (from the logs): putting the neighbours into the LCS adds complementarity rows. The solve becomes 2.5x
+  slower in wall time and 3x in sim latency, and ADMM 8 stays unconverged (last-round viol ~30 vs 5). The plans
+  "approach but never push": 16-23 repos per push, only 52-67 of 138-155 pushes reach their goal, sim time 430-580 s.
+  The clutter-aware model is not usable at admm 8 on this stack. It would need convergence (cf. src-58's ADMM 16 / TOL
+  results) AND speed (batched C3+) before a retest.
+- MU6 and Z5 are both nominally ahead of base, but the pass-to-pass spread of a single config (base 15-17, MU6 16-20) is
+  as large as the differences, and the paired sign tests are not significant. Neither is adopted. The base is 71 % done on
+  Euler vs 20 / 22 locally: Euler planner wall time is 153 vs ~80 ms (EPYC cores, 3 Isaac per GPU). So the Euler numbers
+  compare only with each other, never with local batches.
+- Data set for the high-level planner: PDGlsRCside on the 52 unused scanned clusters (s100-151) x 2 passes: done 33 / 52
+  and 35 / 52, 595 pushes (reached 310 / 326 and 285 / 309), per-push summary + log.jsonl in night_data_p{1,2}.
+
 ### 2026-11-26 ~01:30 push_env vs robot: approach-speed gap still OPEN; my N7 "match" RETRACTED (src-f1, with src-58)
 - src-58 (sbi): the sim's repos deficit (0.8 vs robot 1.65 / push) = C3 TIME (robot 11.5 s vs sim 5.2 s / push; progress
   fires per C3-second similar). Robot C3 APPROACH (tip > 6 mm from the tracked outline) set-point speed 6.9 mm/s, sim
