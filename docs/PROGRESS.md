@@ -72,6 +72,25 @@ Read this before starting work (and before re-investigating something "new").
 - Incident: my first version of the Isaac outcome script overwrote Track C's push_outcome_model.py (8ab603a). Restored
   byte-identical from 803eb95 in f465491; mine is push_outcome_isaac.py.
 
+### 2026-11-26 ~22:45 Isaac A/B: PLAIN C3+ (lambda as decision variable, no limit surface) with LCS scaling fixed / off goes 9/166 -> 80/114 goals (src-pa)
+- Out ~/ci_mpc_runs/isaac_c3plus/scale_c3p_ab, 88 runs (4 arms x scenes s0-21, pin declutter, 3 parallel, 510 min,
+  0 failed). Plain C3+ = robot default with LS_SETS removed (no quasi_dynamic / limit_surface / x_from_rollout).
+  Scene-paired vs plain C3+ (pool_ab.py, exact sign test on "done" = all pins graspable):
+  | arm | done | goals reached / pushes | mean sim / scene | better/worse vs C3+ | sign p |
+  | C3+ (scale on, s = ||A||/||D||) | 6/22 | 9/166 (5 %) | 11.1 min | - | - |
+  | C3+ FIX (c3.scale_fixed=0.043, 1 kg weighting) | 14/22 | 80/114 (70 %) | 4.6 min | 9/1 | 0.021 |
+  | C3+ NOSC (c3.scale_lcs=False) | 17/22 | 70/115 (61 %) | 4.7 min | 11/0 | 0.001 |
+  | LS stack (PDGlsRCsideN7A16, robot default) | 18/22 | 90/109 (83 %) | 3.6 min | 12/0 | <0.001 |
+- Plain C3+'s 6 "done" scenes reached 0-1 goals each: pins became graspable by incidental contact, not by planned
+  pushes. With per-pin-mass scaling C3+ cannot push a 22.6 g pin to a goal at all (the slip penalty acts as 1/s^2 ~
+  1/m^2, the plan keeps the pusher back; see 13:45 entry). Fixing s to its 1 kg value or switching scaling off
+  restores it. FIX reaches more goals per push (70 vs 61 %); NOSC completes more scenes (17 vs 14) and needs more
+  repositions per push (17.4 vs 12.9). Both differences between FIX and NOSC are n.s. here.
+- Remaining gap to the LS stack: 70 vs 83 % goals/push, 4.6 vs 3.6 min/scene. The "viol" column of
+  declutter_report is in scaled units, so it is not comparable across the arms.
+- Next: plain C3+ FIX vs NOSC head-to-head on more scenes (Euler) before choosing the C3+ default; then try FIX
+  values around 0.043 (non-monotone, ±1 step). Not run on the robot.
+
 ### 2026-11-26 ~14:30 LCS scaling off / fixed in OUR planner: offline the pusher drives forward; Isaac A/B running (src-pa)
 - New C3Options.scale_fixed (> 0 replaces s = ||A||/||D||; default 0 = unchanged). Offline (propulsion_budget.py,
   213 plans of pinpush_1216 p5 / 1257 p4 / 1549 p1 p3, run configs), first knot:
