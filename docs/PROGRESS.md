@@ -363,6 +363,10 @@ Robot settings unchanged: honest stack, ADMM 8, impedance + --push-integral on.
     INTERIM 07:11 (12-13 scenes): N7 done 12/13, reached 61/69 (88 %), repos 7.6, sim 156 s | N7A16 11/13, 53/73 (73 %),
     10.6, 234 s | N7TOL1 8/12, 51/66 (77 %), 8.6, 223 s -> converged ADMM worse in Isaac on the robot's stack too (push_env
     said neutral: the two simulators disagree here); robot stack still ~2x the repos / time of the validated N 12 config.
+    EULER (push_env session, 3 passes x 22 scenes, 36610c9): N7 done 48/66, N7A16 60/66 (8 better / 1 worse, sign p 0.039),
+    N7TOL1 54/66 (4 / 0, p 0.125); reach ~85 % in all, ~10 % fewer pushes with A16. Local partial disagrees on reach (73 vs
+    88 %); local sim-time latency equal in all arms (17 ms) -> not a timing artefact, likely Isaac spread. Verdict = pooled
+    4 passes (paired by scene) when the local batch finishes.
 - Phase 3a first pass (jerk sources, offline): traj.npz set-point acceleration (~18 Hz, so kinks at plan-switch scale),
   1546 / 1834_2 / 1842 / 1848, 4210 samples: median 0.08 m/s^2, p95 1.02, max 3.3. Top-5 % spikes (211) attributed to the
   nearest event within 0.12 s: within C3 plans 54 % (median 1.4 m/s^2), pin-estimate jump > 3 mm 25 % (1.4), within
