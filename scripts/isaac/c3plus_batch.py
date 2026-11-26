@@ -410,6 +410,10 @@ CONFIGS["PDGlsRCsideTOL1"], CONFIG_ENV["PDGlsRCsideTOL1"] = CONFIGS["PDGlsRCside
 _RN7 = [x for x in CONFIGS["PDGlsRCside"] if x != "--declutter-cost"]
 CONFIGS["PDGlsRCsideN7"], CONFIG_ENV["PDGlsRCsideN7"] = _RN7, PIN_ENV
 CONFIGS["PDGlsRCsideN7A16"], CONFIG_ENV["PDGlsRCsideN7A16"] = _RN7 + ["--admm", "16"], PIN_ENV
+# LCS scaling single levers (src-pa 2026-11-26, DAIRLab analysis: scale s ∝ mass -> ADMM weights ∝ 1/m^2; the pin is
+# ~1900x stiffer than their 1 kg model, so plans never drive the pusher forward). Robot default N7A16 + one lever each.
+CONFIGS["PDGlsRCsideN7A16NOSC"], CONFIG_ENV["PDGlsRCsideN7A16NOSC"] = _RN7 + ["--admm", "16", "--set", "c3.scale_lcs=False"], PIN_ENV
+CONFIGS["PDGlsRCsideN7A16FIX"], CONFIG_ENV["PDGlsRCsideN7A16FIX"] = _RN7 + ["--admm", "16", "--set", "c3.scale_fixed=0.043"], PIN_ENV
 CONFIGS["PDGlsRCsideN7TOL1"], CONFIG_ENV["PDGlsRCsideN7TOL1"] = _RN7 + [
     "--set", "c3.admm_tol=1.0", "--set", "c3.admm_iter=32"], PIN_ENV
 # landing-aware declutter goals (src-f1 2026-11-26, high-level planner from the Euler night_data pushes): the robot default

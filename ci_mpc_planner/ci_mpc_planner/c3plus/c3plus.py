@@ -46,6 +46,10 @@ class C3Options:
     admm_tol_dual: float = 0.0
     admm_min_iter: int = 2
     scale_lcs: bool = True
+    # fixed scalar LCS scale (src-pa 2026-11-26): > 0 replaces s = ||A||/||D|| (only with scale_lcs). DAIRLab analysis:
+    # s ∝ object mass, so the ADMM weights act as 1/s^2 ∝ 1/m^2 physically (pin ~1900x stiffer than 1 kg). 0.043 = the
+    # pin LCS's s at a 1 kg model (PROGRESS 11-24) = 1 kg penalty weighting with the true pin mass. 0 = off (default).
+    scale_fixed: float = 0.0
     # per-contact LCS scaling (src-f1, 2026-11-21, light-pin conditioning experiment): a positive (n_lam,) vector S used
     # INSTEAD of the single scalar s = ||A||/||D||: lam = S lam~, eta~ = S^-1 eta -> D S, S^-1 E, S^-1 F S, S^-1 H,
     # S^-1 c (complementarity is invariant under a positive diagonal scaling). None = the scalar rule (C3 default).

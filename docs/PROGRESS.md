@@ -35,6 +35,20 @@ Read this before starting work (and before re-investigating something "new").
 - Incident: my first version of the Isaac outcome script overwrote Track C's push_outcome_model.py (8ab603a). Restored
   byte-identical from 803eb95 in f465491; mine is push_outcome_isaac.py.
 
+### 2026-11-26 ~14:30 LCS scaling off / fixed in OUR planner: offline the pusher drives forward; Isaac A/B running (src-pa)
+- New C3Options.scale_fixed (> 0 replaces s = ||A||/||D||; default 0 = unchanged). Offline (propulsion_budget.py,
+  213 plans of pinpush_1216 p5 / 1257 p4 / 1549 p1 p3, run configs), first knot:
+  | | scale on (current) | scale_fixed 0.043 (1 kg weighting, true pin mass) | scale_lcs off |
+  | planned pusher v | -7.6 mm/s | +44 mm/s | +21.5 mm/s |
+  | pusher force | +0.000 N | +0.013 N | +0.33 N |
+  | table share of forward force | 100 % | 85 % (DAIRLab Push-T ~87 %) | -203 % |
+  | table normal / m g | 1.00 | 1.04 | 1.83 (unphysical) |
+  | planned pin travel / horizon | 5.4 mm | 28.5 mm | 28.8 mm |
+  | exact LCP pin v, same first input | 0 | 0 (p90 +33 mm/s) | +192 (p10 -678, p90 +806) mm/s |
+  Fixed scale = their regime (artefact kept, pusher forward); scale off = loose, wild plans.
+- Isaac A/B (local, 3 parallel, s0-21): N7A16 (robot default) vs N7A16NOSC (c3.scale_lcs=False) vs N7A16FIX
+  (c3.scale_fixed=0.043), out ~/ci_mpc_runs/isaac_c3plus/scale_ab. Not on the robot.
+
 ### 2026-11-26 ~13:45 the mass effect is C3+'s LCS scaling (slip penalty ~ 1/m^2); visual derivation published (src-pa)
 - Grid on their solver (pa_replay, 7 masses x 6 goal distances x 50 logged solves; pa_grid_summary.py): pusher-forward
   share ~0 for m <= 0.05 kg at any distance, rises with d for m >= 0.1, mass-independent above ~0.25 kg.
