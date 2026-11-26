@@ -5,6 +5,21 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-26 ~10:00 FINAL pooled N7 ADMM A/B (5 Euler passes + 1 local, 131 scene pairs): ADMM 16 wins, TOL1 neutral (src-f1 + src-58)
+- `scripts/isaac/pool_ab.py` (src-58) over `~/ci_mpc_runs/isaac_euler/n7ab_p{1..5}` + `~/ci_mpc_runs/isaac_c3plus/n7_admm_ab`.
+  p5 lacks N7/s7: killed (rc -9) at ~118 min, inside the Euler time cap, so that pair is dropped.
+
+  | arm vs N7 (admm 8) | done base -> arm | scenes better / worse | sign p | reach-rate diff | passes where arm is better / worse |
+  |---|---|---|---|---|---|
+  | N7A16 | 96 -> **112** | 25 / 9 | **0.009** | -0.059 +- 0.019 | 5 better, 1 tied (p4 15 / 15) |
+  | N7TOL1 | 96 -> 99 | 13 / 10 | 0.68 | -0.045 +- 0.020 | mixed (local 17 -> 13, p5 16 -> 13) |
+- A16 is the robot candidate: N 7 honest stack + `--admm 16`. It finishes ~17 % more scenes, with a ~6-point lower per-push
+  reach rate and more repos per push. The converged plans need fewer pushes to make the scene graspable, but each push
+  converges more often to "stop / reposition". TOL1 (adaptive stop, cap 32) does not reproduce the gain. So the gain needs
+  the full 16 rounds, not just a converged last round: TOL1 stops at the tolerance (viol 0.7 vs A16 0.1).
+- Robot check to do: wall solve on the workstation is 51 -> 69 ms (local N7 vs N7A16), fine for the 70 ms period with
+  plan_lat charged. The replay result (approach plans ~0.6 -> ~50 mm/s once converged) is what to look for on the FR3.
+
 ### 2026-11-26 ~09:20 ROBOT pinpush_0921: ADMM 16 confirms the mechanism (approach 2-4x faster, standoff gone)
 - Command = 1848 (impedance + --push-integral on, N 7 honest stack, no declutter cost) with --admm 16 only; link fix:
   irqbalance stopped + NIC IRQ 130 back on 14-15 (had drifted to CPU 10). No reflex.
