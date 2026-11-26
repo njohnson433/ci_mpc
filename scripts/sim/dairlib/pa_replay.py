@@ -1,5 +1,5 @@
 """Replay logged DAIRLab Push-T solves through their own C3Plus (pyc3) and split the plan's forces (ci_mpc, 2026-11-26).
-# copy of ~/ext/c3/compare/pa_replay.py (run there: cd ~/ext/c3 && bazel run --define=WITH_GUROBI=OFF //compare:pa_replay -- <cases.npz>)
+# copy of ~/ext/c3/compare/pa_replay.py (run there: cd ~/ext/c3 && bazel run --define=WITH_GUROBI=OFF //compare:pa_replay -- <cases.npz>; env PA_MASS, PA_GOAL_K, PA_MAXC, PA_TAG)
 
 Input: cases.npz from ci_mpc scripts/sim/dairlib/pa_extract_cases.py (exact run: their docker image, dairlib 9d988c8,
 c3 5c08cb2). Per case the solve is rebuilt as in SamplingC3Controller (sampling_based_c3_controller.cc):
@@ -111,9 +111,19 @@ def solver_options():
     return so
 
 
+MASS = float(os.environ.get("PA_MASS", "0"))          # > 0: model mass of the T [kg] (inertia scales with it)
+GOAL_K = float(os.environ.get("PA_GOAL_K", "1"))      # scale the object's goal offset from x0 (1 = logged sub-goal)
+MAXC = int(os.environ.get("PA_MAXC", "100000"))
+
+
 def main():
     cases = np.load(sys.argv[1])
     plant, pctx, pad, pctx_ad = build()
+    if MASS > 0:
+        from pydrake.autodiffutils import AutoDiffXd
+        for name in ("vertical_link", "horizontal_link"):
+            plant.GetBodyByName(name).SetMass(pctx, MASS / 2)
+            pad.GetBodyByName(name).SetMass(pctx_ad, AutoDiffXd(MASS / 2))
     gb = lambda body, i=0: plant.GetCollisionGeometriesForBody(plant.GetBodyByName(body))[i]  # noqa: E731
     EE, GR = gb("end_effector_simple"), gb("ground")
     groups = [[(EE, GR)], [(EE, gb("horizontal_link")), (EE, gb("vertical_link"))],
@@ -124,9 +134,11 @@ def main():
     mu_g = OPT["mu_per_pair_type"][2]
     so = solver_options()
     rows = []
-    for c in range(len(cases["t"])):
-        Xl, xdes, pose = cases["X"][c], cases["xdes"][c], bool(cases["pose"][c])
+    for c in range(min(MAXC, len(cases["t"]))):
+        Xl, xdes, pose = cases["X"][c], cases["xdes"][c].astype(float).copy(), bool(cases["pose"][c])
         x0 = Xl[:, 0].astype(float)
+        if GOAL_K != 1:
+            xdes[7:9] = x0[7:9] + GOAL_K * (xdes[7:9] - x0[7:9])
         plant.SetPositionsAndVelocities(pctx, x0)
         plant.get_actuation_input_port().FixValue(pctx, 1000 * np.ones(nu))
         pairs = []
@@ -195,7 +207,8 @@ def main():
         print(f"{c:3d} t {r['t']:7.2f} {'pose' if pose else 'pos '} match {r['match_mm']:6.2f} mm | plan {r['plan_mm']:6.1f} "
               f"act {r['act_mm']:6.1f} mm | F/mu m g pusher {r['fe']:+.3f} table {r['fg']:+.3f} free {r['free']:+.3f} | "
               f"fric {r['fric']:+.3f} | v_ee {1e3 * r['v_ee']:+6.1f} mm/s | res {res:.1e}", flush=True)
-    np.save(sys.argv[1].replace("cases.npz", "replay_rows.npy"), rows, allow_pickle=True)
+    tag = os.environ.get("PA_TAG", "")
+    np.save(sys.argv[1].replace("cases.npz", f"replay_rows{tag}.npy"), rows, allow_pickle=True)
     ok = [r for r in rows if r["match_mm"] < 1.0]
     print(f"\n{len(ok)}/{len(rows)} cases reproduce the logged plan within 1 mm (object xy over the horizon)")
     for name, sel in (("all", rows), ("reproduced", ok)):
@@ -206,7 +219,9 @@ def main():
         print(f"{name:10s} n {len(sel)}: plan {np.median(g('plan_mm')):.1f} mm, actual {np.median(g('act_mm')):.1f} mm, "
               f"phantom {100 * ph:.0f} % | first knot F / mu m g: pusher {np.median(g('fe')):+.3f} table "
               f"{np.median(g('fg')):+.3f} | table friction vs sliding {np.nanmedian(g('fric')):.3f} (physics 1.0) | "
-              f"pusher v1 {1e3 * np.median(g('v_ee')):.0f} mm/s, pusher travel {np.median(g('ee_trav_mm')):.0f} mm")
+              f"pusher v1 {1e3 * np.median(g('v_ee')):.0f} mm/s, pusher travel {np.median(g('ee_trav_mm')):.0f} mm, "
+              f"share with pusher travel > 5 mm {100 * np.mean(g('ee_trav_mm') > 5):.0f} %, "
+              f"goal dist {np.median([np.linalg.norm(cases['xdes'][i][7:9] - cases['X'][i][7:9, 0]) for i in range(len(sel))]) * GOAL_K * 1e3:.0f} mm")
 
 
 if __name__ == "__main__":

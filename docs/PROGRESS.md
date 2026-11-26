@@ -5,6 +5,23 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-26 ~13:15 why THEIR plan drives the pusher forward and ours does not: model mass AND goal distance (their solver, single levers) (src-pa)
+- pa_replay.py with PA_MASS / PA_GOAL_K on 100 logged exact Push-T solves (one lever each; their solver otherwise exact):
+  | variant | pusher v1 | pusher travel / horizon | plans with pusher > 5 mm forward | table force (mu m g) |
+  | theirs: 1 kg, logged sub-goal (median 41 mm) | +12 mm/s | +10 mm | 62 % | +0.285 |
+  | model 0.1 kg | +5 | +2 | 45 % | +0.233 |
+  | model 22.6 g (pin) | -14 | -1 | 19 % | +0.033 |
+  | sub-goal 5x closer (~8 mm) | -47 | -3 | 24 % | +0.105 |
+  | pin mass + close goal | -21 | -1 | 18 % | +0.042 |
+- => Their solver under OUR conditions backs the pusher off like our robot plans (-8..-22 mm/s, 11-23). The forward
+  pusher path appears only when the requested object motion needs a large force (m x dv: heavy nominal model + far
+  sub-goal; their lookahead_step_size 0.15 m): then the G/U-penalised phantom table force gets expensive and the pusher
+  must advance. Light model or near goal -> the table cheats ~free. Fits the 11-24 negative (1 kg planner alone, short
+  goals kept). Progress check: ours is the same dairlib rule (config-cost drop 0.5) but the window is ~3.4 s
+  (progress_loops 48 at 70 ms; earlier robot runs 64 / drop 0.1 = 12-15 s) vs theirs ~1 s (35 loops at ~33 Hz).
+- Next (Isaac, single levers, not robot first): (1) progress window ~1 s; (2) 1 kg nominal model + 15 cm look-ahead
+  sub-goal along the push line (together, mass alone failed 11-24); (3) both.
+
 ### 2026-11-26 ~12:30 DAIRLab's EXACT Push Anything sim (their docker image) runs; their plans carry the propulsion artefact too; progress = pusher path + reposition loop (src-pa)
 - Setup (scripts/sim/dairlib/, README in run_pa_sim.py docstring): image xuanhien070594/push-anything-env (sha256 2dc5538),
   container `pa-exact`, clean clone ~/ext/dairlib_docker @9d988c8 built inside with their `bazel build ...` (13.8 min),
