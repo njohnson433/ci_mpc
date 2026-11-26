@@ -225,6 +225,15 @@ Read this before starting work (and before re-investigating something "new").
     0.73 / sim 1.08 mm (C3), 0.42 / 0.64 at matched 5-15 mm/s. Next: jump decomposition at each switch (along-direction
     vs plan-direction change vs activation-timing spread), push_env session adding plan history to rec. Principled
     robot-side fix if direction changes dominate: plan continuity (Phase 3b) - also the jerk lever found in 3a (54 %).
+    SWITCH STATISTICS (push_env out["acts"], c3_replay.switch_stats; 12 pushes / group from diag_cfg, robot = replayed
+    plans at robot states + robot activation times, sim = same jobs closed loop, 3 seeds; switches with both plans C3,
+    tip > 6 mm): N 7 honest: |jump| robot 0.03 / sim 0.05 mm, turn median 2 / 14 deg (p75 177 / 111, > 45 deg 36 / 34 %),
+    interval 79 / 71 ms, PLAN SPEED 2.0 / 32.8 mm/s. N 12 default: |jump| 0.70 / 1.67, along p10 -2.52 / -3.99, turn 50 /
+    58 deg, interval 133 / 166 ms (sim p90 304), plan speed 14.2 / 14.2. => neither re-anchoring nor direction change
+    (my bet, NOT supported) explains N 7: C3 plans ~no approach motion FROM THE ROBOT'S STATES (and dithers, turn p75
+    177 deg); N 12 gap likely timing (per-cycle latency vs one plan_lat per push). Next: one-input sensitivity at robot
+    slow approach states (EE z vs z_push, EE velocity, pin yaw / head flip, tip-pin distance; log viol / planned force:
+    cold-ADMM no-contact minimum, 5147405) - push_env session running it.
 - Phase 3a first pass (jerk sources, offline): traj.npz set-point acceleration (~18 Hz, so kinks at plan-switch scale),
   1546 / 1834_2 / 1842 / 1848, 4210 samples: median 0.08 m/s^2, p95 1.02, max 3.3. Top-5 % spikes (211) attributed to the
   nearest event within 0.12 s: within C3 plans 54 % (median 1.4 m/s^2), pin-estimate jump > 3 mm 25 % (1.4), within
