@@ -343,6 +343,9 @@ Robot settings unchanged: honest stack, ADMM 8, impedance + --push-integral on.
     declutter cost: repos 4.2-4.5 / push, sim 63-64 s in batches 1-2) -> the 11-25 robot runs did not run the config
     Isaac validated (runbook command lacks --declutter-cost). If it holds on 22 scenes: next robot test = PDGlsRCside AS
     VALIDATED (add --declutter-cost). Pending: full batch (~09:45) + 3 Euler passes.
+    INTERIM 07:11 (12-13 scenes): N7 done 12/13, reached 61/69 (88 %), repos 7.6, sim 156 s | N7A16 11/13, 53/73 (73 %),
+    10.6, 234 s | N7TOL1 8/12, 51/66 (77 %), 8.6, 223 s -> converged ADMM worse in Isaac on the robot's stack too (push_env
+    said neutral: the two simulators disagree here); robot stack still ~2x the repos / time of the validated N 12 config.
 - Phase 3a first pass (jerk sources, offline): traj.npz set-point acceleration (~18 Hz, so kinks at plan-switch scale),
   1546 / 1834_2 / 1842 / 1848, 4210 samples: median 0.08 m/s^2, p95 1.02, max 3.3. Top-5 % spikes (211) attributed to the
   nearest event within 0.12 s: within C3 plans 54 % (median 1.4 m/s^2), pin-estimate jump > 3 mm 25 % (1.4), within
