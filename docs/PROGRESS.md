@@ -251,6 +251,8 @@ Read this before starting work (and before re-investigating something "new").
     approach states in replay -> Isaac then robot candidate (robot solve ~40 -> ~50 ms, inside 70 ms). Default stack: the
     converged solution does not move (its known propulsion / friction-variable issue). Iteration count interacts with
     the model -> convergence-based termination (admm_tol, opt-in, push_env session) is the right form.
+    ISAAC A/B started (rule: Isaac before robot): c3plus_batch PDGlsRCside vs PDGlsRCsideA16 (= + --admm 16), seeds 0-21,
+    parallel 3, ~/ci_mpc_runs/isaac_c3plus/admm16_ab (44 runs).
 - Phase 3a first pass (jerk sources, offline): traj.npz set-point acceleration (~18 Hz, so kinks at plan-switch scale),
   1546 / 1834_2 / 1842 / 1848, 4210 samples: median 0.08 m/s^2, p95 1.02, max 3.3. Top-5 % spikes (211) attributed to the
   nearest event within 0.12 s: within C3 plans 54 % (median 1.4 m/s^2), pin-estimate jump > 3 mm 25 % (1.4), within
