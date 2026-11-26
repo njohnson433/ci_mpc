@@ -44,7 +44,7 @@ Read this before starting work (and before re-investigating something "new").
 | 0 calibrated sim | 3 posteriors, all at prior edges = sim STRUCTURALLY wrong, not mis-parameterised. Structural bugs found + fixed with the push_env session: off-centre pin footprint (landing 19 -> 10 %), tracker timing 10 -> 18.4 Hz, k_c inert -> qd_k_plant, per-run planner config (24 / 60 runs N 7 no declutter cost), runner set-point shaping, tracked pose in rec (METHOD FLAW: sim stats used the true pin pose), per-cycle solve latency | blocked: closed-loop state distribution still differs (see below) |
 | ROOT CAUSE of the robot's slow / dithering approach | c3_replay (robot's exact inputs through push_env's controller): controller identical (100 % mode agreement); at the robot's approach states C3's ADMM 8 is UNCONVERGED (viol ~3.7, spurious contact 0.36, plan 0.6 mm/s); ADMM 16 / admm_tol 1 (~17 rounds) -> fast free approach (~50 mm/s) | understood |
 | ROBOT CONFIG MISMATCH (interim) | robot's 11-25 runs used N 7 / no declutter cost; Isaac validated PDGlsRCside WITH --declutter-cost (N 12). Interim Isaac (8 scenes): robot's stack 10.1 repos / push, 242 s sim vs validated 4.2-4.5, 63-64 s | if confirmed (full batch ~09:45): next robot test = add --declutter-cost |
-| ADMM 16 on the ROBOT's stack (Isaac, pooled) | 81 scene pairs: cleared 61 -> 73, better 15 / worse 3, sign p 0.008; per-push reach -4.7 +- 2.4 pts; TOL1 n.s. | ROBOT CANDIDATE (--admm 16 on the N 7 honest stack); final pool pending (Euler p4/p5 + local) |
+| ADMM 16 on the ROBOT's stack (Isaac, pooled) | 88 scene pairs (4 passes): cleared 65 -> 79, better 17 / worse 3, sign p 0.003; per-push reach -4.4 +- 2.3 pts; TOL1 n.s. (p 0.77) | ROBOT CANDIDATE: --admm 16 on the N 7 honest stack (command: 1848 + --admm 16) |
 | ADMM fix A/B (N 12) | push_env: N 7 honest (= robot stack) neutral at any latency; N 12 converged plans worse (-7..-12 pts, not latency). ISAAC batches (A16, TOL1) both worse, BUT Isaac PDGlsRCside = N 12 + declutter cost, not the robot's N 7 stack | Isaac batch on the robot's actual stack (PDGlsRCsideN7 vs +A16 / +TOL1) running, done ~06:50 |
 | 2 tracker | physics-consistent filter removes the two-camera flip-flop but is NOT more accurate (46 scan-validated pushes: 1.38 vs 1.39-1.49 mm); end-pose error = per-push offset (sd ~1.6 mm) + 0.9 mm along-axis shift, not noise | redirect: fix the measurement (occlusion in the pose fit) |
 | 3a jerk | set-point spikes: within-C3 plan changes 54 %, pin-estimate jumps 25 %, repos 13 %, mode switches 9 % | 3b plan continuity is the lever |
@@ -373,6 +373,9 @@ Robot settings unchanged: honest stack, ADMM 8, impedance + --push-integral on.
     7 / 4, p 0.55, reach -0.025 +- 0.023. => ADMM 16 on the robot's ACTUAL stack clears more scenes (fewer pushes,
     slightly lower per-push reach); TOL1 indistinguishable. ROBOT CANDIDATE: N7 honest stack + --admm 16 (mechanism:
     unconverged approach states). Final pool after Euler p4 / p5 + the rest of the local batch.
+    FINAL (local batch complete, 66 / 66 runs, 0 fails; Euler p4 / p5 not landed): 88 scene pairs (Euler p1-p3 + local p1):
+    N7A16 done 65 -> 79, better 17 / worse 3, sign p 0.003, reach-rate diff -0.044 +- 0.023, A16 ahead in all 4 passes (local
+    +3 / -1); N7TOL1 65 -> 67, 7 / 5, p 0.77. VERDICT: --admm 16 on the robot's N 7 honest stack is the robot candidate.
 - Phase 3a first pass (jerk sources, offline): traj.npz set-point acceleration (~18 Hz, so kinks at plan-switch scale),
   1546 / 1834_2 / 1842 / 1848, 4210 samples: median 0.08 m/s^2, p95 1.02, max 3.3. Top-5 % spikes (211) attributed to the
   nearest event within 0.12 s: within C3 plans 54 % (median 1.4 m/s^2), pin-estimate jump > 3 mm 25 % (1.4), within
