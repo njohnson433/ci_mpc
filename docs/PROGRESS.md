@@ -5,6 +5,18 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-27 ~12:00 robot "tip parks a few mm behind the pin" stall read with the follow mechanism (src-pa)
+- scripts/real/stall_behind.py on the honest-stack runs 1757 / 1809 / 1840 (C3 mode, tip behind, cos > 0.7):
+  tracked gap 1-5 mm: 1604 samples in 12 pushes, 1503 of them 1840 push 2 (~80 s): gap 2.19 mm, set-point 2.29 mm
+  AHEAD of the tip (= at the perceived pin face), set-point z 8.0 vs tip 8.4 mm (not on the table), planned force 0,
+  feed-forward 0, pin 1.2 mm/s. Tracked gap -1..1 mm: 63 samples, pin 23 mm/s (pushes go when touching).
+- Reading: the plan does what DAIRLab's does, the tip closes the gap to the face and follows the planned pin, but the
+  honest (LS) plan moves the pin ~0 mm, so the set-point sits ON the face with zero press. The real tip lags the
+  set-point by ~2.3 mm (static impedance error: matteo LLC has no friction compensation and the integral is off in
+  contact), so it never presses: same state, same plan, fixed point. f_ext cannot confirm contact (-0.79 N along
+  push in free space = bias). Later robot fixes hit exactly this: --push-integral (11-25, halves standoff), ADMM 16
+  (0921 / 0947: standoff gone). C3+ FIX plans pin motion again (set-point inside the pin): robot test pending.
+
 ### 2026-11-27 ~11:30 CORRECTION: the tip DOES close the gap and follow in DAIRLab's plans, also at pin mass (src-pa)
 - Per knot / friction edge (pa_replay.py, same 66 gap-open plans, true signed distance > 1 mm, median 14.4 mm): one
   tip edge is marked carrying force (delta lam > 0, delta eta = 0) at nearly every knot, and the QP's tip slack on it
