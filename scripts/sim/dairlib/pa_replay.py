@@ -212,6 +212,7 @@ def main():
         eta_ph = [E_ @ Xq[i] + F_ @ LAM[i] + H_ @ U[i] + c_ for i in range(N)]
         blk = dict(tipL=0.0, tabL=0.0, tipE=0.0, tabE=0.0, tipL1000=0.0, tipE1000=0.0)
         rel = 0
+        KN = []
         for i in range(N):
             dl, de = DEL[i][nx:nx + nl], DEL[i][nx + nl + nu:nx + 2 * nl + nu]
             zl, ze = LAM[i] / s_, eta_ph[i] / s_
@@ -225,6 +226,8 @@ def main():
                 else:
                     ge[j] *= co.final_augmented_cost_contact_scaling
             el, ee = gl * (zl - dl) ** 2, ge * (ze - de) ** 2
+            KN.append(dict(dl=dl[0:4].copy(), de=de[0:4].copy(), zl=zl[0:4].copy(), ze=ze[0:4].copy(),
+                           eta_ph=eta_ph[i][0:4].copy(), lam_ph=LAM[i][0:4].copy()))
             blk["tipL"] += el[0:4].sum(); blk["tabL"] += el[4:].sum()
             blk["tipE"] += ee[0:4].sum(); blk["tabE"] += ee[4:].sum()
         eta0 = (E_ @ x0 + c_)[0:4]                              # free tip slack at knot 0 (lam = 0, u = 0)
@@ -240,7 +243,7 @@ def main():
         ee_des_mm = 1e3 * float(np.linalg.norm(xdes[0:2] - x0[0:2]))
         ee_des_obj_mm = 1e3 * float(np.linalg.norm(xdes[0:2] - x0[7:9]))
         gap = dict(s=s_, dist0_mm=1e3 * float(dist0), gap0_mm=1e3 * DT * float(eta0.min()), tipF=float(LAM[:, 0:4].sum()),
-                   tip_rel_knots=int(rel), task_obj=float(task_obj), task_ee=float(task_ee), ucost=float(ucost), uz=float(uz), ee_des_mm=ee_des_mm, ee_des_obj_mm=ee_des_obj_mm,
+                   tip_rel_knots=int(rel), KN=KN, Xq=np.array(Xq), dist0=float(dist0), task_obj=float(task_obj), task_ee=float(task_ee), ucost=float(ucost), uz=float(uz), ee_des_mm=ee_des_mm, ee_des_obj_mm=ee_des_obj_mm,
                    **{k: float(v) for k, v in blk.items()})
         rows.append(dict(t=float(cases["t"][c]), pose=pose, match_mm=1e3 * match, res=res, **gap,
                          plan_mm=1e3 * np.linalg.norm(disp), act_mm=1e3 * float(np.linalg.norm(cases["act"][c])),

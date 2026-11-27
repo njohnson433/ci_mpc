@@ -5,6 +5,20 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-27 ~11:30 CORRECTION: the tip DOES close the gap and follow in DAIRLab's plans, also at pin mass (src-pa)
+- Per knot / friction edge (pa_replay.py, same 66 gap-open plans, true signed distance > 1 mm, median 14.4 mm): one
+  tip edge is marked carrying force (delta lam > 0, delta eta = 0) at nearly every knot, and the QP's tip slack on it
+  is ~0. The normal gap rate (mean of the 4 Anitescu edges' eta x dt; the +-d_j friction terms cancel) is below 1 mm
+  from knot 1 on in 100 % of the 22.6 g plans (median 0.01-0.12 mm) and at some knot in 88 % at 1 kg. Edges zeroed by
+  tangential sliding with the gap open: 3 % (pin) / 13 % (1 kg) of knots.
+- So the final-QP lock (final_augmented_cost_contact_scaling 1000 on the tip, delta eta = 0) makes the planned tip
+  follow the planned pin, as the code says. The ~10:30 entry's "closes vs stays" split measured tip travel along the
+  object's motion direction and mixed "follows" with "advances"; that split and its table-eta reading are void.
+  The hypothesis "the pin model's projection releases the tip" is falsified.
+- What differs at pin mass is only what is followed: planned T motion 6 mm (vs 34 mm at 1 kg), tip QP force ~0.004
+  per knot. The tip follows an almost still planned pin, so it barely advances (slip penalty ~1/s^2 ~ 1/m^2 limits y*).
+  Caveat: "closed" is in the plan's LCS (gap linearised at x0, phi0 + J dq); the real geometry can differ.
+
 ### 2026-11-27 ~10:30 why the tip does not close the gap in DAIRLab's plans: no travel cost, the table's mode switch (src-pa)
 - Their code has travel_cost_per_meter (sampling layer) but every shipped config sets it to 0. Inside C3+ there is no
   travel term. Replay breakdown (pa_replay.py, 200 exact Push-T solves, all reproduce within 1 mm at 1 kg; 66 start
