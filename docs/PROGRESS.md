@@ -5,6 +5,18 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-27 ~15:00 scale_fixed sweep (0.02 / 0.043 / 0.09, Isaac s0-21 x 3 passes, Euler): keep 0.043 (src-pa, runs src-f1)
+- Runs ~/ci_mpc_runs/isaac_euler/fixsw_p{1,2,3}, 198/198 summaries (fixsw_p2 batch.log has one FAIL rc=-9 for
+  FIX02/s4, the summary exists). Pooled with pool_ab.py --base PDGc3pN7A16FIX, 66 scene pairs per arm:
+  | scale_fixed | scenes done | goals reached | reach-rate diff vs 0.043 (se) | done better/worse (sign p) | sim s/scene |
+  | 0.02 (FIX02) | 48/66 | 151/389 (39 %) | -0.283 (0.037) | 8/14 (0.29) | ~409 |
+  | 0.043 (FIX)  | 54/66 | 253/365 (69 %) | - | - | ~268 |
+  | 0.09 (FIX09) | 51/66 | 236/359 (66 %) | -0.040 (0.032) | 8/11 (0.65) | ~223 |
+- 0.02 is clearly worse: halving s makes the slip penalty 4.6x stiffer (1/s^2), moving toward the per-mass regime
+  that stalled the pusher (s 9.7e-4: 9/166). 0.09 is within noise of 0.043 on goals (n.s.), ~17 % faster per scene.
+  Optimum is flat between 0.043 and 0.09, drops below; 0.043 stays the default (no significant gain from 0.09).
+- Possible follow-up if scene time matters: 0.06 or a longer FIX09 run; not started.
+
 ### 2026-11-27 ~14:30 C3+ projection weights made congruent with DAIRLab: u_lam_oo default 0 -> 0.5 (src-pa)
 - Projection rule and weights already matched (c3plus.py project(): eta kept iff eta sqrt(u_eta) > lam sqrt(u_lam);
   u_lam 500 / u_eta 0.5 = DAIRLab w_U 0.5 x u_lambda 1000 / u_eta 1, release threshold sqrt(1000) = 31.6). One
