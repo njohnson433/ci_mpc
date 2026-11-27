@@ -56,6 +56,21 @@ Read this before starting work (and before re-investigating something "new").
   keeping C3+'s λ freedom. New Isaac A/Bs should use it as the base. Robot command: docs/robot_honest_test.md.
 - Open: scale_fixed sweep (±1 step around 0.043); the remaining gap to LS (70 vs 83 % goals/push); first robot run.
 
+### 2026-11-27 ~10:30 high-level planner moves to the C3+ FIX baseline: FIX landing residuals, FIXLAND A/B + scale_fixed sweep on Euler (src-f1)
+- Baseline switch (user, 2026-11-27): Isaac simulation now uses PDGc3pN7A16FIX (decision entry 4ae4ce8).
+- FIX on the training clusters s100-151 x 2 passes (Euler fix_data_p1/p2, 104/104 runs, 0 failed): done 34/52 and
+  31/52 (PDGlsRCside on the same scenes: 33/52), goals reached 198/315 and 217/316 (66 %).
+- FIX landing residuals (631 pushes): along p50 -3.4 mm, |across| 1.2 mm, |yaw| 10.2 deg; |e| p75 4.9 mm but a heavy
+  tail: 16 % of pushes miss by > 10 mm (N7A16: 5 %), stopping ~40 mm short, on long pushes (median length 50 vs 30 mm).
+  -> `data/landing_residuals_isaac_fix.json` (all pushes incl. misses).
+- plan_push landing fix: an along residual from a longer push could put the pin behind its start on a shorter
+  candidate; clipped at -push length (physical limit; landing path only, default unchanged). Config
+  PDGc3pN7A16FIXLAND (b762ff1). Offline smoke: same pin/target as plain on a training scene, 1.7 -> 7.4 s.
+- Euler, running: fixland_p{1,2,3} = FIX vs FIXLAND, s0-21 (22668216/44/47); fixsw_p{1,2,3} = FIX vs FIX02 vs FIX09
+  (scale_fixed 0.02 / 0.09, src-pa's sweep, f2ef10e; 22652845/48/49), dirs handed to src-pa for pool_ab.py.
+- Open: the miss tail is length-dependent but the residual model is not; if FIXLAND wins less than LAND did,
+  condition residuals on push length next.
+
 ### 2026-11-26 ~14:00 high-level planner from the overnight Isaac pushes: planned targets are graspable "by a hair", pushes land ~4.5 mm off -> landing-aware plan_push (Phase 4 piece; src-f1)
 - Data (`scripts/rl/push_outcome_data.py`): one row per declutter push from the Euler runs (pre-push poses, pin,
   target, outcome from the next state). TRAIN = night_data s100-151 (635 pushes, PDGlsRCside). HELD-OUT = the s0-21
