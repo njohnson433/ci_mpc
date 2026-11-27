@@ -72,8 +72,10 @@ class C3Options:
     # raised the last-round violation 1.2 -> 388. lam_nonneg: lam >= 0 in the QP; lam_off_gap > 0: pairs whose gap
     # phi exceeds it get lam = 0 in the QP (cannot become active within the plan)
     lam_nonneg: bool = False
-    u_lam_oo: float = 0.0            # projection weight u_lam of object-object pairs (0 = u_lam); DAIRLab Push Anything
-                                     # multi-object: u_lambda 1 (x w_U 0.5) on object-object vs 1000 on pusher / ground
+    u_lam_oo: float = 0.5            # projection weight u_lam of object-object ("oo") and object-obstacle ("obs", their
+                                     # object-wall group) pairs; 0 = u_lam. DAIRLab Push Anything (sampling_c3plus_options
+                                     # u_lambda_list): 1 (x w_U 0.5) there vs 1000 on pusher-object / object-ground.
+                                     # Default 0.5 since 2026-11-27 (was 0 = 1000:1 everywhere); inert without such pairs
     lam_off_gap: float = 0.0
     # per-index projection weight from the LCS (2026-11-23, planar_multi_pin_c3plus follow-up): "const" = u_lam for every
     # index (DAIRLab); "F" = u_lam_i = u_lam_kappa * u_eta * F_ii^2, so the projection's switching line
@@ -247,10 +249,10 @@ class C3Plus:
                 return None
             return res.x
 
-        ul = np.full(nl, o.u_lam)                  # per-index projection weight (u_lam_oo on object-object pairs)
+        ul = np.full(nl, o.u_lam)                  # per-index projection weight (u_lam_oo on object-object / -obstacle)
         if o.u_lam_oo > 0 and getattr(lcs, "kinds", None):
             per = nl // len(lcs.kinds)
-            ul[np.repeat(np.array([k_ == "oo" for k_ in lcs.kinds]), per)[:nl]] = o.u_lam_oo
+            ul[np.repeat(np.array([k_ in ("oo", "obs") for k_ in lcs.kinds]), per)[:nl]] = o.u_lam_oo
         if o.u_lam_mode == "F":
             ul = o.u_lam_kappa * o.u_eta * np.maximum(np.abs(np.diag(F)), 1e-9) ** 2
         nc = len(cons)

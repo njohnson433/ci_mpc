@@ -5,6 +5,20 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-27 ~14:30 C3+ projection weights made congruent with DAIRLab: u_lam_oo default 0 -> 0.5 (src-pa)
+- Projection rule and weights already matched (c3plus.py project(): eta kept iff eta sqrt(u_eta) > lam sqrt(u_lam);
+  u_lam 500 / u_eta 0.5 = DAIRLab w_U 0.5 x u_lambda 1000 / u_eta 1, release threshold sqrt(1000) = 31.6). One
+  difference: DAIRLab's u_lambda_list gives object-object and object-wall pairs 1 (only pusher-object + object-ground
+  get 1000); ours gave every pair 1000 (u_lam_oo = 0 = "use u_lam").
+- Change: C3Options.u_lam_oo default 0.5, applied to "oo" and now also "obs" (object-obstacle = their wall group).
+  batched_c3 asserts only if such pairs are present.
+- Check (scratch uoo_check.py, N 7, ADMM 16, scale_fixed 0.043): single pin (kinds ee + ground) plan bit-identical to
+  before; two pins: the 4 oo edges get 0.5, ee / ground stay 500, plan changes slightly (pin travel 1.09 -> 1.01 mm).
+- Inert in the current FIX baseline: Isaac PDGc3pN7A16FIX and the robot command have no --multi / --clutter-aware and
+  the robot forces pp.n_obstacle=0, so the LCS has no oo / obs pairs; the 80/114 result stands. Remaining
+  multi-object differences (only matter with --multi): their object-object mu 0.3 vs ours 0.46 (pp.mu_oo=0 ->
+  mu_ground) and their planar object-object contacts (resolve_as_planar_contacts_list).
+
 ### 2026-11-27 ~13:00 why C3+ FIX fails goals in Isaac (scale_c3p_ab, 34 of 114): mostly yaw finishing, not push stalls (src-pa)
 - 24 / 34: position reached (pos err 1.4 mm median while there) but yaw > ang_tol 0.2 rad at the 90 s timeout
   (0.21-0.91 rad). Median 67 s spent at position, C3 only 41 % of it, 28 mode switches / min (reasons 'at target'

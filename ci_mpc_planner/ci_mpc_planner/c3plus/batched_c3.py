@@ -35,7 +35,9 @@ def _check_opts(items):
     o = items[0]["opts"]
     for it in items[1:]:
         assert _same_opts(it["opts"], o), "batched C3+: identical C3Options across the batch"
-    assert o.scale_vec is None and o.u_lam_mode == "const" and o.u_lam_oo == 0 and not o.lam_nonneg
+    assert o.scale_vec is None and o.u_lam_mode == "const" and not o.lam_nonneg
+    assert o.u_lam_oo == 0 or not any(k_ in ("oo", "obs") for it in items for k_ in (getattr(it["lcs"], "kinds", None) or [])), \
+        "batched C3+: no per-type projection weight (u_lam_oo) with object-object / -obstacle pairs"
     assert o.lam_off_gap <= 0 and not o.face_slab and not getattr(o, "scale_fixed", 0.0)
     return o
 
