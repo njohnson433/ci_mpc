@@ -5,6 +5,18 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-27 ~13:00 why C3+ FIX fails goals in Isaac (scale_c3p_ab, 34 of 114): mostly yaw finishing, not push stalls (src-pa)
+- 24 / 34: position reached (pos err 1.4 mm median while there) but yaw > ang_tol 0.2 rad at the 90 s timeout
+  (0.21-0.91 rad). Median 67 s spent at position, C3 only 41 % of it, 28 mode switches / min (reasons 'at target'
+  356 = repos arrived -> C3, 'cheaper sample' 317 = C3 -> repos, 'progress' 51). C3 plans rotation (0.23 rad per
+  horizon) but the sampling layer leaves each contact for a "cheaper" one after ~2 s: actual yaw 0.53 -> 0.41 rad,
+  0.61 rad total yaw motion. The LS stack has the same failure (17 of its 19 fails; plans 0.000 rad yaw per horizon).
+- 8 / 34: one scene (s8): the pushed pin has 3 neighbours 2-5 cm away, one on the push side; reposition never finds
+  a valid contact and the tip wanders 0.45 m away for 5 min. Every arm fails s8 (LS 0/1).
+- 2 / 34 (s20 g2, s21 g5): pin moved 19 / 40 mm, then at-target / cheaper-sample thrash (34 / 34 switches).
+- No FIX failure is the robot-style "tip parked behind the pin" stall in Isaac. Next: yaw-phase fix in the sampling
+  layer (hold the contact while the rotation progresses, or a larger c3_to_repos_frac in the yaw phase), A/B in Isaac.
+
 ### 2026-11-27 ~12:00 robot "tip parks a few mm behind the pin" stall read with the follow mechanism (src-pa)
 - scripts/real/stall_behind.py on the honest-stack runs 1757 / 1809 / 1840 (C3 mode, tip behind, cos > 0.7):
   tracked gap 1-5 mm: 1604 samples in 12 pushes, 1503 of them 1840 push 2 (~80 s): gap 2.19 mm, set-point 2.29 mm
