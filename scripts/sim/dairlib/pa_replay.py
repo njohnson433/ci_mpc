@@ -1,5 +1,4 @@
 """Replay logged DAIRLab Push-T solves through their own C3Plus (pyc3) and split the plan's forces (ci_mpc, 2026-11-26).
-# copy of ~/ext/c3/compare/pa_replay.py (run there: cd ~/ext/c3 && bazel run --define=WITH_GUROBI=OFF //compare:pa_replay -- <cases.npz>; env PA_MASS, PA_GOAL_K, PA_SCALE_LCS, PA_MAXC, PA_TAG)
 
 Input: cases.npz from ci_mpc scripts/sim/dairlib/pa_extract_cases.py (exact run: their docker image, dairlib 9d988c8,
 c3 5c08cb2). Per case the solve is rebuilt as in SamplingC3Controller (sampling_based_c3_controller.cc):
@@ -199,7 +198,51 @@ def main():
         vm = 0.5 * (Xs[0][IV] + Xs[1][IV])
         mumg = mu_g * m_obj * 9.81
         fric = float(-(m_obj * dvg / DT) @ (vm / np.linalg.norm(vm))) / mumg if np.linalg.norm(vm) > 1e-3 else np.nan
-        rows.append(dict(t=float(cases["t"][c]), pose=pose, match_mm=1e3 * match, res=res,
+        # --- tip gap / mode breakdown (2026-11-27): which costs keep the tip from closing the gap ---
+        E_, F_, H_, c_ = (np.array(getattr(lcs, k)()[0]) for k in ("E", "F", "H", "c"))
+        s_ = (np.linalg.norm(A) / np.linalg.norm(D)) if co.scale_lcs else 1.0
+        DEL = np.array(solver.GetDualDeltaSolution())          # (N, nz) solver (scaled) units
+        G0 = np.diag(costs(pose, x0, xdes, nx, nl, nu).G[0])
+        Gf = G0 * co.rho_scale ** co.admm_iter                 # G after the ADMM iterations (final QP)
+        Qm = costs(pose, x0, xdes, nx, nl, nu).Q[0]
+        Rm = costs(pose, x0, xdes, nx, nl, nu).R[0]
+        Xq = [x0]
+        for i in range(N - 1):                                   # QP state rollout (QP lam)
+            Xq.append(A @ Xq[-1] + B @ U[i] + D @ LAM[i] + d)
+        eta_ph = [E_ @ Xq[i] + F_ @ LAM[i] + H_ @ U[i] + c_ for i in range(N)]
+        blk = dict(tipL=0.0, tabL=0.0, tipE=0.0, tabE=0.0, tipL1000=0.0, tipE1000=0.0)
+        rel = 0
+        for i in range(N):
+            dl, de = DEL[i][nx:nx + nl], DEL[i][nx + nl + nu:nx + 2 * nl + nu]
+            zl, ze = LAM[i] / s_, eta_ph[i] / s_
+            gl, ge = Gf[nx:nx + nl], Gf[nx + nl + nu:nx + 2 * nl + nu]
+            released = np.all(dl[0:4] == 0)
+            rel += released
+            gl, ge = gl.copy(), ge.copy()
+            for j in co.final_augmented_cost_contact_indices:   # final-QP lock: lam x1000 if released, else eta x1000
+                if dl[j] == 0:
+                    gl[j] *= co.final_augmented_cost_contact_scaling
+                else:
+                    ge[j] *= co.final_augmented_cost_contact_scaling
+            el, ee = gl * (zl - dl) ** 2, ge * (ze - de) ** 2
+            blk["tipL"] += el[0:4].sum(); blk["tabL"] += el[4:].sum()
+            blk["tipE"] += ee[0:4].sum(); blk["tabE"] += ee[4:].sum()
+        eta0 = (E_ @ x0 + c_)[0:4]                              # free tip slack at knot 0 (lam = 0, u = 0)
+        qo = plant.get_geometry_query_input_port().Eval(pctx)   # true tip-T signed distance at x0
+        dist0 = min(qo.ComputeSignedDistancePairClosestPoints(EE, gb(b)).distance
+                    for b in ("horizontal_link", "vertical_link"))
+        iee = np.r_[0:3, 10:13]                                  # EE position + velocity
+        iob = np.setdiff1d(np.arange(nx), iee)
+        qc = lambda idx: sum((Xq[i] - xdes)[idx] @ Qm[np.ix_(idx, idx)] @ (Xq[i] - xdes)[idx] for i in range(N))  # noqa: E731
+        task_obj, task_ee = qc(iob), qc(iee)
+        ucost = sum(U[i][:2] @ Rm[:2, :2] @ U[i][:2] for i in range(N))
+        uz = sum(U[i][2] * Rm[2, 2] * U[i][2] for i in range(N))
+        ee_des_mm = 1e3 * float(np.linalg.norm(xdes[0:2] - x0[0:2]))
+        ee_des_obj_mm = 1e3 * float(np.linalg.norm(xdes[0:2] - x0[7:9]))
+        gap = dict(s=s_, dist0_mm=1e3 * float(dist0), gap0_mm=1e3 * DT * float(eta0.min()), tipF=float(LAM[:, 0:4].sum()),
+                   tip_rel_knots=int(rel), task_obj=float(task_obj), task_ee=float(task_ee), ucost=float(ucost), uz=float(uz), ee_des_mm=ee_des_mm, ee_des_obj_mm=ee_des_obj_mm,
+                   **{k: float(v) for k, v in blk.items()})
+        rows.append(dict(t=float(cases["t"][c]), pose=pose, match_mm=1e3 * match, res=res, **gap,
                          plan_mm=1e3 * np.linalg.norm(disp), act_mm=1e3 * float(np.linalg.norm(cases["act"][c])),
                          fe=float(m_obj * dve / DT @ pdir) / mumg, fg=float(m_obj * dvg / DT @ pdir) / mumg,
                          free=float(m_obj * free / DT @ pdir) / mumg, fric=fric,

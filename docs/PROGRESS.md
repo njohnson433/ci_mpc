@@ -5,6 +5,25 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-27 ~10:30 why the tip does not close the gap in DAIRLab's plans: no travel cost, the table's mode switch (src-pa)
+- Their code has travel_cost_per_meter (sampling layer) but every shipped config sets it to 0. Inside C3+ there is no
+  travel term. Replay breakdown (pa_replay.py, 200 exact Push-T solves, all reproduce within 1 mm at 1 kg; 66 start
+  with the tip 1+ mm from the T, true signed distance) of the final QP's own terms:
+  | model | plans | n | tip travel | R xy (tip effort) | Q ee | G tip eta | G table eta |
+  | 1 kg | closes gap | 27 | +22 mm | 0.025 | 52 | 10 | 29 |
+  | 1 kg | does not | 39 | +3 mm | 0.084 | 86 | 83 | 96 |
+  | 22.6 g | closes gap | 13 | +20 mm | 0.001 | 47 | 26 | 5240 |
+  | 22.6 g | does not | 53 | -7 mm | 0.002 | 52 | 114 | 529 |
+  Object Q terms are 10^2-10^4 in all rows.
+- (1) Tip effort R xy is 10^-3..10^-1, 3-6 orders below the other terms: moving the tip is free, there is no travel
+  trade-off. (2) The EE target in x_des is the object centre (0 mm in all 200), so Q ee pulls the tip IN. (3) The
+  projection keeps the tip contact active at most knots (released median 0-3 of 10) and final_augmented_cost_contact_
+  scaling 1000 on the tip indices then pins tip eta to 0, so the tip contact is not what holds it back either.
+  (4) At 22.6 g, plans that close the gap pay 10x more table-eta consensus (5240 vs 529): pushing makes the pin slide,
+  i.e. switches the table contacts from stick to slip against the projection, and that penalty is G/s^2 (s 0.0064 vs
+  0.278 at 1 kg). Correlational (no forced-closing counterfactual yet). Corrects the earlier guess that the tip's own
+  mode switch is the entry cost.
+
 ### 2026-11-27 DECISION (user): plain C3+ FIX is the planner path from now on (src-pa)
 - New baseline = Isaac `PDGc3pN7A16FIX`: plain C3+ (λ as decision variable, no limit-surface / quasi-dynamic /
   x_from_rollout) + ADMM 16 + `c3.scale_fixed=0.043`. Reason: close to the LS stack (80/114 vs 90/109 goals, s0-21) while
