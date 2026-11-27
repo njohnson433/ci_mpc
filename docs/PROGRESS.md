@@ -106,8 +106,23 @@ Read this before starting work (and before re-investigating something "new").
   PDGc3pN7A16FIXLAND (b762ff1). Offline smoke: same pin/target as plain on a training scene, 1.7 -> 7.4 s.
 - Euler, running: fixland_p{1,2,3} = FIX vs FIXLAND, s0-21 (22668216/44/47); fixsw_p{1,2,3} = FIX vs FIX02 vs FIX09
   (scale_fixed 0.02 / 0.09, src-pa's sweep, f2ef10e; 22652845/48/49), dirs handed to src-pa for pool_ab.py.
-- Open: the miss tail is length-dependent but the residual model is not; if FIXLAND wins less than LAND did,
-  condition residuals on push length next.
+- **RESULT fixland_p{1,2,3} (FIX vs FIXLAND, s0-21 x 3): FIXLAND LOSES.** 7 runs of p1 killed at the 4 h limit
+  (rc -9), so 63 / 62 runs; landing model loaded in all FIXLAND runs.
+  | | done | pushes | goals reached | gain / push | gain <= 0 | pins left | ok-push time p50 |
+  |---|---|---|---|---|---|---|---|
+  | FIX | 51/63 | 331 | 243 (73 %) | 1.09 | 22 % | 0.51 | 23.6 s |
+  | FIXLAND | 45/62 | 302 | 157 (52 %) | 1.12 | 21 % | 0.85 | 31.8 s |
+  Scenes better 2 / worse 6 (sign p 0.29); dgain/push CI -0.14..+0.20. Reach drops in every push-length bin and
+  for along-axis and sideways pushes; failures shift from "position reached, angle not" (70 -> 46 %) to "position not
+  reached" (30 -> 54 %).
+- Mechanism (offline, 36 decision states): FIXLAND picks 30-deg-rotated targets 61 % of the time in sim (plain 18 %);
+  offline 0.67 vs plain 0.14, 0.25 with FIX's > 10 mm misses removed. The landing model put the yaw residual on the
+  TARGET yaw, so a missed draw (pin ~where it started) was scored as the pin rotated in place to the target yaw, which
+  frees it -> rotated targets look robust. LS LAND had the same bias, weaker (rotated 43 vs 16 %, reach 0.80 -> 0.73).
+- Fix (opt-in, 7b8e4b2): `plan_push(landing_yaw="progress")`, yaw = start + travelled fraction x planned change +
+  residual; residual file key "yaw_mode": "progress" (`data/landing_residuals_isaac_fix_prog.json`, |dyaw| p50 9.6
+  deg). Offline rotated share 0.67 -> 0.31. Config PDGc3pN7A16FIXLANDP. Euler: fixlandp_p{1,2,3} = FIX vs FIXLAND vs
+  FIXLANDP, s0-21, 11 shards, 5 h (22724653/68/71).
 
 ### 2026-11-26 ~14:00 high-level planner from the overnight Isaac pushes: planned targets are graspable "by a hair", pushes land ~4.5 mm off -> landing-aware plan_push (Phase 4 piece; src-f1)
 - Data (`scripts/rl/push_outcome_data.py`): one row per declutter push from the Euler runs (pre-push poses, pin,
