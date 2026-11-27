@@ -110,6 +110,22 @@ first push is the free-space check). Tool: tool_0856 (11-25 08:56, ZED 266.1 mm 
       --set "cp.policy_c=(-1.0,2.0,2.0,2.0,0.0,0.0,0.0,0.0,0.0,0.0)" --set "cp.policy_r=(-1.0,2.0,0.0,0.0,0.0,0.0)" \
       --set "cp.policy_s=(1.26,0.0,0.0)"
 
+- **Planner default from 2026-11-27 (user decision): plain C3+ with a fixed LCS scale (Isaac `PDGc3pN7A16FIX`).**
+  Same command as above, but drop the four limit-surface lines (`pp.quasi_dynamic`, `pp.ground_model`, `pp.ls_v_nom`,
+  `c3.x_from_rollout`) and use `--admm 16 --set c3.scale_fixed=0.043`. λ stays a decision variable. The fixed scale
+  stops the per-mass scaling from making slip ~1/m² stiffer, which kept the pusher back. Isaac s0-21: 80/114 goals vs
+  9/166 with scaling on, and 90/109 for the limit-surface stack (PROGRESS 2026-11-26 ~22:45). Not yet run on the robot.
+
+    ~/franka_ros2_ws/src/ci_mpc/scripts/real/mpc_free_space_session.sh pinpush --tool <tool_tip.yaml> --pin-hint auto --admm 16 \
+      --table-tilt-max 1.5 --table-z 0.0025 \
+      --set cp.buffer_distance=0.010 --set cp.sample_clearance=0.008 --set cp.eval_workers=4 \
+      --set cp.progress_drop=0.1 --set cp.progress_loops=64 \
+      --set cp.c3_vertical_first=0.002 --set cp.repos_vertical_descent=True --ff-adapt off \
+      --set c3.scale_fixed=0.043 \
+      --set cp.repos_eval_contact=0.001 \
+      --set "cp.policy_c=(-1.0,2.0,2.0,2.0,0.0,0.0,0.0,0.0,0.0,0.0)" --set "cp.policy_r=(-1.0,2.0,0.0,0.0,0.0,0.0)" \
+      --set "cp.policy_s=(1.26,0.0,0.0)"
+
   z_push stays at the default 8 mm: with the correct table that is really 8 mm above the table (11-25 0908 was ~11.5 mm).
 - camera_2 stalled silently again (15:22, no driver error); replugging fixed it. Both Geminis are on USB bus 2 (one
   controller): if it recurs, move one to another controller.

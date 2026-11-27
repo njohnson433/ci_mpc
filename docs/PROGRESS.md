@@ -5,6 +5,12 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-27 DECISION (user): plain C3+ FIX is the planner path from now on (src-pa)
+- New baseline = Isaac `PDGc3pN7A16FIX`: plain C3+ (λ as decision variable, no limit-surface / quasi-dynamic /
+  x_from_rollout) + ADMM 16 + `c3.scale_fixed=0.043`. Reason: close to the LS stack (80/114 vs 90/109 goals, s0-21) while
+  keeping C3+'s λ freedom. New Isaac A/Bs should use it as the base. Robot command: docs/robot_honest_test.md.
+- Open: scale_fixed sweep (±1 step around 0.043); the remaining gap to LS (70 vs 83 % goals/push); first robot run.
+
 ### 2026-11-26 ~14:00 high-level planner from the overnight Isaac pushes: planned targets are graspable "by a hair", pushes land ~4.5 mm off -> landing-aware plan_push (Phase 4 piece; src-f1)
 - Data (`scripts/rl/push_outcome_data.py`): one row per declutter push from the Euler runs (pre-push poses, pin,
   target, outcome from the next state). TRAIN = night_data s100-151 (635 pushes, PDGlsRCside). HELD-OUT = the s0-21
