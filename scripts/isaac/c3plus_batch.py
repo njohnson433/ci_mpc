@@ -439,6 +439,10 @@ CONFIGS["PDGc3pN7A16FIX09"], CONFIG_ENV["PDGc3pN7A16FIX09"] = _C3N7 + ["--admm",
 # FIX's own landing residuals (training clusters s100-151, fix_data_p1/p2)
 CONFIGS["PDGc3pN7A16FIXLAND"], CONFIG_ENV["PDGc3pN7A16FIXLAND"] = CONFIGS["PDGc3pN7A16FIX"] + [
     "--declutter-landing", "data/landing_residuals_isaac_fix.json"], PIN_ENV
+# same, yaw residual relative to the rotation done so far (a missed push does not rotate the pin in place; FIXLAND
+# chose 30-deg-rotated targets 61 % vs 18 % because its misses "rotated" the unmoved pin to the target yaw)
+CONFIGS["PDGc3pN7A16FIXLANDP"], CONFIG_ENV["PDGc3pN7A16FIXLANDP"] = CONFIGS["PDGc3pN7A16FIX"] + [
+    "--declutter-landing", "data/landing_residuals_isaac_fix_prog.json"], PIN_ENV
 CONFIGS["PDGlsRCsideN7TOL1"], CONFIG_ENV["PDGlsRCsideN7TOL1"] = _RN7 + [
     "--set", "c3.admm_tol=1.0", "--set", "c3.admm_iter=32"], PIN_ENV
 # landing-aware declutter goals (src-f1 2026-11-26, high-level planner from the Euler night_data pushes): the robot default

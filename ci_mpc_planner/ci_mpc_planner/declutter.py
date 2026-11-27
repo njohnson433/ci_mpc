@@ -442,7 +442,7 @@ def inner_cost(poses, i, w_in=W_IN, target=None):
 def plan_push(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35)), radii=(0.03, 0.05, 0.07, 0.10),
               n_dir=24, yaw_opts=(0.0, math.radians(30), -math.radians(30)), w_yaw=10.0, why=None, avoid=(),
               movable=None, tool_r=0.004, select="score", keep_free=False, w_out=0.5, w_dir=20.0, w_sep=0.0,
-              r_cap=0.03, w_in=W_IN, landing=None, n_land=16):
+              r_cap=0.03, w_in=W_IN, landing=None, n_land=16, landing_yaw="target"):
     """Best single push (greedy). Returns None when every pin is already graspable (done) or no valid push exists.
     why: a dict -> filled with rejection counts per reason (diagnose dead ends).
     avoid: [(pin, target_xy)] pushes that already failed (timed out without progress): targets within 15 mm of one
@@ -458,6 +458,8 @@ def plan_push(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35))
     = peel from the outside; w_dir * (1 - cos(push direction, outward radial)) = push away from the pile, not into it.
     w_sep (user's separation term, any select): subtract w_sep * sum_j min(gap(target, pin j), r_cap) [per mm] - reward
     for moving the pushed pin away from ALL others, capped at r_cap (spread until graspable, not infinitely).
+    landing_yaw: "target" (default) = yaw residual relative to the target yaw; "progress" (src-f1 2026-11-27) = relative
+    to start yaw + travelled fraction x planned yaw change (residual files with "yaw_mode": "progress").
     landing (opt-in, src-f1 2026-11-26): measured landing residuals [(along, across, dyaw)] of the pushed pin vs its
     target, in the push frame (Isaac declutter pushes: they stop ~2.7 mm short inside pos_tol, +-2 mm across, ~22 deg
     yaw). "Pins left" in the score becomes its EXPECTATION over n_land residuals (same draws for every candidate), so
@@ -473,7 +475,7 @@ def plan_push(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35))
                        key=lambda i: -np.linalg.norm(P[i][:2] - cen))
         for i in order:
             pu = plan_push(P, g, reach, radii, n_dir, yaw_opts, w_yaw, why, avoid, [i], tool_r, "score", keep_free,
-                           w_out, w_dir, w_sep, r_cap, landing=landing, n_land=n_land)
+                           w_out, w_dir, w_sep, r_cap, landing=landing, n_land=n_land, landing_yaw=landing_yaw)
             if pu is not None:
                 return pu
         return None
@@ -543,7 +545,14 @@ def plan_push(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35))
                             # a residual measured on a longer push can stop short by more than this push's length;
                             # the pin cannot end up behind its start (C3+ FIX misses: ~40 mm short, 16 % of pushes)
                             al = max(al, -dist)
-                            tl = np.array([t[0] + al * u[0] + ac * w[0], t[1] + al * u[1] + ac * w[1], t[2] + dyl])
+                            if landing_yaw == "progress":
+                                # yaw residual relative to the rotation DONE so far: a pin that stopped short has turned
+                                # only that fraction of the planned yaw change (a miss does not rotate the pin in place)
+                                sp = min(max((dist + al) / dist, 0.0), 1.0) if dist > 1e-9 else 1.0
+                                yl = p[2] + sp * ((t[2] - p[2] + math.pi) % (2 * math.pi) - math.pi) + dyl
+                            else:
+                                yl = t[2] + dyl
+                            tl = np.array([t[0] + al * u[0] + ac * w[0], t[1] + al * u[1] + ac * w[1], yl])
                             new_l = poses[:i] + [tl] + poses[i + 1:]
                             ok_l = graspable(new_l, g, only=near(new_l, [p[:2], tl[:2]]), prev=ok)
                             acc += ok_l.count(False)

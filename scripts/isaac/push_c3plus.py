@@ -1024,15 +1024,16 @@ def main():
         from ci_mpc_planner import declutter as DC
         dreg = [float(v_) for v_ in a.declutter_region.split(",")]
         dgrip = DC.Gripper(margin=a.grasp_margin)
-    LANDING = None
+    LANDING, LANDING_YAW = None, "target"
     if a.declutter and a.declutter_landing:
         import json as _json
         _f = a.declutter_landing
         if not os.path.isabs(_f) and not os.path.exists(_f):    # relative to the planner package (data/...)
             import ci_mpc_planner as _cmp
             _f = os.path.join(os.path.dirname(_cmp.__file__), _f)
-        LANDING = _json.load(open(os.path.expanduser(_f)))["residuals"]
-        print(f"push_c3plus: declutter landing model {_f} ({len(LANDING)} residuals)", flush=True)
+        _lj = _json.load(open(os.path.expanduser(_f)))
+        LANDING, LANDING_YAW = _lj["residuals"], _lj.get("yaw_mode", "target")
+        print(f"push_c3plus: declutter landing model {_f} ({len(LANDING)} residuals, yaw {LANDING_YAW})", flush=True)
 
     def send_progress():
         """per push: the graspable-shortfall spec for the switch-decision log (after w_reset_goal)."""
@@ -1055,7 +1056,7 @@ def main():
         plan = DC.plan_push(list(P), dgrip, reach=((dreg[0], dreg[1]), (dreg[2], dreg[3])), why=why, movable=movable,
                             tool_r=a.ee_radius, select=a.declutter_select, keep_free=a.keep_free,
                             avoid=[(e["pin"], e["target"][:2]) for e in dc["log"] if not e.get("success")],
-                            w_sep=a.w_sep, r_cap=a.sep_cap, landing=LANDING)
+                            w_sep=a.w_sep, r_cap=a.sep_cap, landing=LANDING, landing_yaw=LANDING_YAW)
         if plan is not None:
             dc["gap0"] = DC.min_pin_dist(plan.pin, list(P))
             dc["need_idx"] = [j_ for j_ in range(len(P)) if j_ != plan.pin and j_ in
