@@ -432,6 +432,9 @@ assert len(_RN7) - len(_C3N7) == len(LS_SETS)
 CONFIGS["PDGc3pN7A16"], CONFIG_ENV["PDGc3pN7A16"] = _C3N7 + ["--admm", "16"], PIN_ENV
 CONFIGS["PDGc3pN7A16FIX"], CONFIG_ENV["PDGc3pN7A16FIX"] = _C3N7 + ["--admm", "16", "--set", "c3.scale_fixed=0.043"], PIN_ENV
 CONFIGS["PDGc3pN7A16NOSC"], CONFIG_ENV["PDGc3pN7A16NOSC"] = _C3N7 + ["--admm", "16", "--set", "c3.scale_lcs=False"], PIN_ENV
+# scale_fixed sweep around the FIX baseline (src-pa 2026-11-27): one step down / up (x0.5 / x2)
+CONFIGS["PDGc3pN7A16FIX02"], CONFIG_ENV["PDGc3pN7A16FIX02"] = _C3N7 + ["--admm", "16", "--set", "c3.scale_fixed=0.02"], PIN_ENV
+CONFIGS["PDGc3pN7A16FIX09"], CONFIG_ENV["PDGc3pN7A16FIX09"] = _C3N7 + ["--admm", "16", "--set", "c3.scale_fixed=0.09"], PIN_ENV
 CONFIGS["PDGlsRCsideN7TOL1"], CONFIG_ENV["PDGlsRCsideN7TOL1"] = _RN7 + [
     "--set", "c3.admm_tol=1.0", "--set", "c3.admm_iter=32"], PIN_ENV
 # landing-aware declutter goals (src-f1 2026-11-26, high-level planner from the Euler night_data pushes): the robot default
