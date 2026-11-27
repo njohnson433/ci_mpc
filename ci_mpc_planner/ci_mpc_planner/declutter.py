@@ -538,7 +538,11 @@ def plan_push(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35))
                         u = np.array([math.cos(th), math.sin(th)])
                         w = np.array([-u[1], u[0]])
                         acc = 0
+                        dist = math.hypot(t[0] - p[0], t[1] - p[1])
                         for al, ac, dyl in land:
+                            # a residual measured on a longer push can stop short by more than this push's length;
+                            # the pin cannot end up behind its start (C3+ FIX misses: ~40 mm short, 16 % of pushes)
+                            al = max(al, -dist)
                             tl = np.array([t[0] + al * u[0] + ac * w[0], t[1] + al * u[1] + ac * w[1], t[2] + dyl])
                             new_l = poses[:i] + [tl] + poses[i + 1:]
                             ok_l = graspable(new_l, g, only=near(new_l, [p[:2], tl[:2]]), prev=ok)
