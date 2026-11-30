@@ -251,6 +251,20 @@ Read this before starting work (and before re-investigating something "new").
   residual; residual file key "yaw_mode": "progress" (`data/landing_residuals_isaac_fix_prog.json`, |dyaw| p50 9.6
   deg). Offline rotated share 0.67 -> 0.31. Config PDGc3pN7A16FIXLANDP. Euler: fixlandp_p{1,2,3} = FIX vs FIXLAND vs
   FIXLANDP, s0-21, 11 shards, 5 h (22724653/68/71).
+- **RESULT fixlandp_p{1,2,3} (FIX vs FIXLAND vs FIXLANDP, 66 paired pass/seeds; p1 NODE_FAIL rerun 23086579):
+  progress-yaw halves the rotation bias, but reach does not recover, so FIXLANDP also loses.**
+  | | done | pushes | reached | rotated targets | gain / push | gain <= 0 | pins left |
+  |---|---|---|---|---|---|---|---|
+  | FIX | 51/66 | 343 | 0.69 | 0.14 | 1.12 | 24 % | 0.52 |
+  | FIXLAND | 48/66 | 298 | 0.60 | 0.62 | 1.26 | 14 % | 0.64 |
+  | FIXLANDP | 49/66 | 317 | 0.61 | 0.31 | 1.18 | 17 % | 0.64 |
+  Scene sign tests p 1.00 throughout; dreach vs FIX -0.19..+0.02 (both landing arms), dgain/push -0.02..+0.34
+  (FIXLAND) / -0.10..+0.26 (FIXLANDP). FIXLAND reproduces fixland's direction (fewer, more productive pushes, lower
+  reach, more pins left).
+- **Correction:** the rotated-target bias is NOT the cause of the reach loss (rotation 0.62 -> 0.31, reach 0.60 ->
+  0.61). Planning time is ruled out too (Isaac is lockstep). Reach loss is unexplained; next diagnostic: clearance of
+  the landing-aware targets to neighbours at the target and along the path vs FIX's. Landing-aware planning stays
+  opt-in, not adopted on the FIX baseline.
 
 ### 2026-11-26 ~14:00 high-level planner from the overnight Isaac pushes: planned targets are graspable "by a hair", pushes land ~4.5 mm off -> landing-aware plan_push (Phase 4 piece; src-f1)
 - Data (`scripts/rl/push_outcome_data.py`): one row per declutter push from the Euler runs (pre-push poses, pin,
