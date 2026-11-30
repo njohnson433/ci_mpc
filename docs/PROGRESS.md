@@ -5,6 +5,16 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-30 ~17:50 ROBOT run B (Push Anything settings + c3.scale_fixed=0.043, ADMM 3 rho 3): pinpush_1739 vs A (src-pa)
+- Same 7-pin layout re-laid by hand (initial scan: A 3/7 graspable, 2 planned steps; B 2/7, 2 planned steps). Both end
+  7/7 graspable on the tracked list; both confirming scans aborted on the camera_2 stall.
+  | run | pushes | graspable / neighbour stop / 120 s timeout | total push time | near-pin static share | repos / push | peak f_xy med | landings behind / beside / front |
+  | A pinpush_1730 (our stack) | 3 | 3 / 0 / 0 | 15 s | 5 % | 2.0 | 3.8 N | 66 / 18 / 15 % |
+  | B pinpush_1739 (PA settings) | 7 | 3 / 2 / 2 | 262 s | 39 % | 5.9 | 4.4 N | 11 / 73 / 16 % |
+- B push 4: 120 s, 94 s static, tip beside the pin (the old parked stall); push 6: 120 s, 17 repositions, mostly in front.
+  n = 1 layout each: indicative only. Direction agrees with the Isaac expectation (our additions: learned switching,
+  contact-scored candidates, behind-bias, ADMM 16). Isaac PDGc3pPAFIX vs FIX pending (src-f1).
+
 ### 2026-11-30 ~17:35 ROBOT run A (our stack + c3.scale_fixed=0.043, ADMM 16): pinpush_1730, 3/3 pushes graspable (src-pa)
 - tool_1718, new ZED pose (table check z 3.2 mm, tilt 0.71 deg, rms 0.66 mm). 7 pins, 3 pushes, all graspable; then 7/7
   graspable on the tracked list; the confirming scan 2 aborted (camera_2 no camera_info for 10 s).
