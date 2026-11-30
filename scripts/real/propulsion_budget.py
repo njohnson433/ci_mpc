@@ -33,6 +33,7 @@ import push_c3plus as PC  # noqa: E402
 from ci_mpc_planner.c3plus.c3plus import solve_lcp  # noqa: E402
 
 IV = slice(16, 18)           # pin planar velocity in x
+MU_EE = 0.0                  # > 0: override the run's pusher-pin friction (--mu-ee)
 
 
 def setup(summary, mass=0.0, sets=()):
@@ -40,6 +41,8 @@ def setup(summary, mass=0.0, sets=()):
     A = dict(S["args"])
     if mass > 0:
         A["mass"] = mass
+    if MU_EE > 0:
+        A["mu_ee"] = MU_EE
     sets = list(sets)
     for kv in list(sets):                       # admm=, N= go to the runner args, the rest are group.field=
         k, v = kv.split("=", 1)
@@ -63,6 +66,17 @@ def setup(summary, mass=0.0, sets=()):
     return PC._C["ctrl"], A
 
 
+def _slip(xa, xb, n, pt):
+    """planned tip velocity relative to the pin's contact point (knot mean): (normal into the pin, |tangential|) [m/s]"""
+    xm = 0.5 * (xa + xb)
+    vp = xm[16:19] + np.cross(xm[13:16], pt - xm[7:10])
+    vr = xm[10:13] - vp
+    vn = float(vr @ n)
+    vt = vr - vn * n
+    vt[2] = 0.0
+    return vn, float(np.linalg.norm(vt))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("push", nargs="+")
@@ -71,7 +85,10 @@ def main():
     ap.add_argument("--set", nargs="*", default=[], help="planner overrides: cp.w_Q=80 c3.rho_scale=3 admm=3 N=7")
     ap.add_argument("--dump", default="", help="save per-knot force / velocity arrays of every plan (npz)")
     ap.add_argument("--mass", type=float, default=0.0, help="override the object mass [kg] (mass test); 0 = the run's")
+    ap.add_argument("--mu-ee", type=float, default=0.0, help="override the pusher-pin friction mu_ee; 0 = the run's")
     a = ap.parse_args()
+    global MU_EE
+    MU_EE = a.mu_ee
     rows = []
     for pdir in a.push:
         c, A = setup(os.path.join(pdir, "summary.json"), a.mass, a.set)
@@ -136,6 +153,9 @@ def main():
             # final-QP tip state per knot (2026-11-30): projection delta of the tip edges (Lam_full = delta_lam * s);
             # released = every tip edge has delta_lam == 0 -> the final QP weights lam_tip x1000 (c3_plus.cc lock)
             LF = np.asarray(plan.get("Lam_full", Lam))
+            # tip contact frame at the solve state (first pusher pair): planned tip-vs-pin relative velocity per knot
+            cte = [ct for ct in c.fac.contacts(x) if ct[4] == "ee"][0]
+            n_t, p_t = np.asarray(cte[2], float), np.asarray(cte[1], float)
             for j in range(len(U)):
                 vm = 0.5 * (X[j][IV] + X[j + 1][IV])
                 vh = vm / np.linalg.norm(vm) if np.linalg.norm(vm) > 1e-4 else u_g
@@ -148,7 +168,8 @@ def main():
                             float(np.linalg.norm(X[j + 1, 7:9] - X[j, 7:9])),
                             # the projection's forces (delta, physical) on the pin along the same direction (11-30)
                             float(m * (L.D[IV][:, ie] @ LF[j][ie]) / dt @ vh),
-                            float(m * (L.D[IV][:, ig] @ LF[j][ig]) / dt @ vh)])
+                            float(m * (L.D[IV][:, ig] @ LF[j][ig]) / dt @ vh),
+                            *_slip(X[j], X[j + 1], n_t, p_t)])
             # the same model's physics for the plan's first input: exact LCP
             lam_t = solve_lcp(L.F, L.E @ x + L.H @ U[0] + L.c)
             fg_true = fe_true = np.nan

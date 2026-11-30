@@ -5,6 +5,21 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-30 ~16:30 why our tip has 1 carrying edge: the plan slides the tip along the pin face; mu_ee 0.42 does not change k but raises the pusher share (src-pa)
+- propulsion_budget.py: --mu-ee override, ser cols 11-12 = planned tip velocity relative to the pin's contact point
+  (normal into the pin, |tangential|), contact frame of the first pusher pair at the solve state. Same 213 robot plans,
+  c3.scale_fixed=0.043, run ADMM 8.
+  | mu_ee | moving knots k 0/1/2/3/4 | k 1: tip normal / tangential rel. velocity | k 1 pusher fwd (mu m g) | k 1 table share delta -> final | first-knot table share |
+  | 0.2 (run) | 244 / 2013 / 68 / 54 / 3 | -0.3 / 6.5 mm/s | +0.116 | 83 -> 86 % | 85 % |
+  | 0.42 (DAIRLab) | 72 / 2326 / 18 / 57 / 0 | -0.6 / 6.8 mm/s | +0.450 | 70 -> 76 % | 70 % |
+- k 1 is the sliding-contact mode of the polyhedral cone: the tip keeps the gap (normal rel. velocity ~0) and slides
+  ~6.5 mm/s along the face, so only the edge opposing the slide has eta = 0; the others open and get released. Not a
+  friction-coefficient effect: k stays 1 at mu 0.42. A larger mu makes that one edge a better lever (pusher force x3.9,
+  table share -15 points), and fewer knots are fully released (72 vs 244).
+- Caveat: Isaac and the robot tip friction is 0.2 (PUSH_MU 0.46,0.2), so planning with 0.42 is a model mismatch, not a fix.
+  Open: why the plan slides the tip tangentially (sampled contact off the push line? yaw tracking?), and whether
+  DAIRLab's 3-4 carrying edges at 1 kg mean their tip does not slide (needs the same slip columns in pa_replay).
+
 ### 2026-11-30 ~15:30 final-QP force = projection delta (inherited) + final-QP reallocation: the split is set by the projection, not the final QP (src-pa)
 - Per knot, forward force on the object (/ mu m g, along the knot's motion) from delta_lam (projection, physical) vs
   final-QP lam; k = carrying tip edges. pa_replay.py (KN fe_d / fg_d), propulsion_budget.py (ser cols 9-10),
