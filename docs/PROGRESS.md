@@ -5,6 +5,19 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-30 ~20:00 planned pin travel split into pusher / table contributions vs exact physics (src-pa)
+- propulsion_budget.py ser cols 21-23: per-knot force on the pin along the GOAL direction (pusher, table, rest of the
+  dynamics). Displacement contribution of a velocity change at knot i = dt (N - i) dv_i (states start at v = 0);
+  decomposition residual 0.00 mm. Same 213 robot plans (N 12, dt 0.075, ADMM 8); exact = LCP rollout of the plan's inputs.
+  | LCS scale | planned travel (med) | pusher / table contribution (med per plan) | summed over plans: pusher / table | exact physics, same inputs |
+  | per mass (as run) | 5.4 mm | +1.2 / +3.4 mm (table 77 % per plan) | +1029 / +382 mm (73 / 27 %) | 0.00 mm (0 % of planned) |
+  | fixed 0.043 | 28.5 mm | +239 / -214 mm | +13 604 / -6 082 mm | 0.02 mm (1 % of planned) |
+- Per mass: in the median plan 3/4 of the planned travel comes from table propulsion; summed, a few plans with large
+  pusher force dominate (73 % pusher). Fixed scale: the table brakes the pin (friction in the physical direction) and the
+  planned pusher force drives it, but the plan's own inputs move the pin by only 1 % of the planned travel in exact
+  physics. So the pusher force in these plans is itself not produced by the inputs (likely tip force without the
+  tip closing the gap = tip complementarity violated; not yet checked).
+
 ### 2026-11-30 ~19:30 two Isaac A/B arms on top of FIX for the propulsion levers (src-pa; runs: src-f1 on Euler)
 - New ControllerParams.sample_push_line (off by default): each sampling round adds the point behind the object on the line
   through its centre along the goal direction (pusher surface buffer_distance from the object, z_push, _acceptable

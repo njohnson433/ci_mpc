@@ -183,7 +183,7 @@ def main():
                     Nn = float(np.sum(Lam[j][ig]))               # polyhedral cone: normal = sum of edge forces
                     Nrat.append(Nn / (m * 9.81))
                     fric.append(float(-(m * dvg / dt) @ (vmid / np.linalg.norm(vmid))) / (c.pp.mu_ground * m * 9.81))
-            Fe, Fg = np.array(Fe), np.array(Fg)
+            Fe, Fg, Ff = np.array(Fe), np.array(Fg), np.array(Ff)
             # per-knot along the planned pin motion direction (unit vector of the knot velocity, else the goal dir)
             ser = []
             xr = x.copy()
@@ -208,7 +208,9 @@ def main():
                             float(m * (L.D[IV][:, ig] @ LF[j][ig]) / dt @ vh),
                             *_slip(X[j], X[j + 1], n_t, p_t),
                             # last-round pre-projection (w + z) of the 4 tip edges, scaled units: lam x4, eta x4 (11-30)
-                            *(list(PRE[j, 0, ie[:4]]) + list(PRE[j, 1, ie[:4]]) if PRE is not None else [np.nan] * 8)])
+                            *(list(PRE[j, 0, ie[:4]]) + list(PRE[j, 1, ie[:4]]) if PRE is not None else [np.nan] * 8),
+                            # forces along the GOAL direction [N] (cols 21-23): pusher, table, rest of the dynamics
+                            float(Fe[j] @ u_g), float(Fg[j] @ u_g), float(Ff[j] @ u_g)])
             # the same model's physics for the plan's first input: exact LCP
             lam_t = solve_lcp(L.F, L.E @ x + L.H @ U[0] + L.c)
             fg_true = fe_true = np.nan
