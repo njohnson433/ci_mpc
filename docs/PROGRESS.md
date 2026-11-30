@@ -10622,3 +10622,18 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   - Commit (above) is the planner change that helps.
 - Harness note: the outcome RNG was seeded with Python's hash(scene), which is salted per process. Paired runs drew different outcomes (more noise, no bias), which explains base 59 % vs 70 % between the two A/Bs. Fixed (crc32).
 - Process note: my robot guard resumed the frozen realistic sim at 12:23 while Isaac app1 (src-f1) was running, about 15 min at 8 workers. Told src-f1.
+
+### 2026-11-30 — robot pinpush_1807 push 2 abort = tip landed on the pushed pin (perception)
+- Abort 9.7 N was vertical (peak |f| 10.4 N, f = [-4.2, -0.6, -9.5] N). At the repos->C3 switch the set-point descended
+  14.6 -> 10.5 mm while the tip stayed blocked at 14.6 mm (tip bottom 11.5 mm = pin top 12.5 mm incl. 2.5 mm table).
+- Tip xy (390.3, -60.2) mm vs tracked pin centre (401.6, -60.3), i.e. along the pin's ~20 mm body; nearest other pin
+  ~50 mm away. Planner believed ee_gap 6-7 mm -> pin pose off by >= 6 mm. With pinpush_1755 (track 17 mm off) this is
+  the 2nd perception abort today; wrist cam-vs-cam 1.5-2.1 mm (vs 0.4-0.6 after last refit). Next: ChArUco wrist refit.
+
+### 2026-11-30 — Isaac proplev A/B (FIX vs FIXLINE vs FIXNN, code 3be2691, 3 passes, 64 scene pairs)
+- FIXLINE (extra push-line contact sample): done 59 vs 51 scenes (better 11 / worse 3, sign p 0.057), reach-rate diff
+  -0.035 (se 0.032, n.s.). More scenes finished, reach rate unchanged; QP health equal, wall +3 % p50.
+- FIXNN (lam >= 0 in the ADMM QP): done 22 vs 51 (better 3 / worse 32, p < 0.001), reach -0.455 (se 0.037); ~19 repos
+  per push, 585 s sim per scene. Forbidding the negative (pulling) tip lambdas that make k=1 does not let the pusher take
+  over; the plans stop pushing. Dropped.
+- 3 runs missing (Isaac start-up failures) being rerun (jobs 23149207, 23149209); re-pool when they land.
