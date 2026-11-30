@@ -18,6 +18,17 @@ Read this before starting work (and before re-investigating something "new").
   | DAIRLab, pin mass | 1 % / 12 % / 99.9 % (n 19) | 98 % / 86 % / 74 % (n 77) | 1 % / 3 % / - (n 0) |
   | ours, scale on (robot runs) | 45 % / 51 % / 100 % (n 9) | 20 % / 19 % / 96 % (n 16) | 36 % / 30 % / n.a. (n 37, net force ~0) |
   | ours, FIX 0.043 | 13 % / 34 % / 99.5 % (n 106) | 87 % / 66 % / 93 % (n 193) | 0.1 % / 0.2 % / - (n 3) |
+  | ours, FIX 0.043, ADMM 3 rho 3 (their setting) | 3 % / 25 % / 99.5 % (n 73) | 97 % / 74 % / 94 % (n 181) | 0.5 % / 0.4 % / - (n 3) |
+- Note: "ours" replays use the runs' ADMM 8 (not the FIX default 16). ADMM 3 / rho 3 changes nothing (94 vs 93 %
+  table at partly released knots; first knot 87 vs 85 %), so the number of ADMM rounds (final-QP anchoring) does NOT
+  explain the table share (hypothesis rejected). First-knot table share ours FIX 85 % vs DAIRLab 1 kg 87 %: the same.
+- Algebra for carrying edges (final QP reallocates extra forward force at minimum weighted norm; share of a contact
+  group ~ sum a_j^2 / G_j with lever a = forward component of the edge direction): tip edge ~1 (pushing along n, d
+  orthogonal), table tangent edge mu_g = 0.46 (2 of 4 per contact) -> table share 1.27 / (1.27 + k) for k carrying
+  tip edges, 3 table contacts: 24 % (k 4) .. 56 % (k 1). This is why the pusher gets any share. Measured shares are higher
+  (55 % at k 4 at 1 kg, 74-94 % partly released), i.e. the final QP mostly inherits the projection's split (it tracks
+  delta): table lambda (weight-carrying, large) always survives the projection with any forward imbalance it has,
+  tip lambda (small) is dropped whenever the tip edge has slack. Not decomposed numerically yet.
 - Released knots: confirmed, the table carries ~100 % (pusher force median 0.000 mu m g) in all four.
 - But released knots carry only 12-51 % of the planned motion. Most planned motion sits at PARTLY released knots (some tip
   edges released, others locked on eta): DAIRLab 1 kg 45 %, pin 86 %, FIX 66 %; table share there is 74-93 %. Fully
