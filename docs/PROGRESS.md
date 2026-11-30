@@ -10637,3 +10637,6 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   per push, 585 s sim per scene. Forbidding the negative (pulling) tip lambdas that make k=1 does not let the pusher take
   over; the plans stop pushing. Dropped.
 - 3 runs missing (Isaac start-up failures) being rerun (jobs 23149207, 23149209); re-pool when they land.
+- Re-pooled with all 66 scene pairs (reruns in; 5 runs hit the 90-min limit, not 6): FIXLINE done 61 vs 52 (better 12 /
+  worse 3, sign p 0.035), reach diff -0.028 (se 0.032, n.s.). FIXNN done 24 vs 52 (4 / 32), reach -0.447 (se 0.038).
+  FIXLINE = small but significant gain in finished scenes, no change in per-push reach -> candidate default add-on.
