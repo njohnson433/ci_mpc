@@ -226,8 +226,16 @@ def main():
                 else:
                     ge[j] *= co.final_augmented_cost_contact_scaling
             el, ee = gl * (zl - dl) ** 2, ge * (ze - de) ** 2
+            # per-knot force split on the object (2026-11-30): pusher vs table along the knot's planned motion
+            Xn = A @ Xq[i] + B @ U[i] + D @ LAM[i] + d
+            vmk = 0.5 * (Xq[i][IV] + Xn[IV])
+            vhk = vmk / np.linalg.norm(vmk) if np.linalg.norm(vmk) > 1e-4 else pdir
+            fek = float(m_obj * (D[IV][:, ie] @ LAM[i][ie]) / DT @ vhk)
+            fgk = float(m_obj * (D[IV][:, ig] @ LAM[i][ig]) / DT @ vhk)
             KN.append(dict(dl=dl[0:4].copy(), de=de[0:4].copy(), zl=zl[0:4].copy(), ze=ze[0:4].copy(),
-                           eta_ph=eta_ph[i][0:4].copy(), lam_ph=LAM[i][0:4].copy()))
+                           eta_ph=eta_ph[i][0:4].copy(), lam_ph=LAM[i][0:4].copy(),
+                           fe=fek, fg=fgk, v=float(np.linalg.norm(vmk)), dx=float(np.linalg.norm(Xn[7:9] - Xq[i][7:9])),
+                           mumg=mumg))
             blk["tipL"] += el[0:4].sum(); blk["tabL"] += el[4:].sum()
             blk["tipE"] += ee[0:4].sum(); blk["tabE"] += ee[4:].sum()
         eta0 = (E_ @ x0 + c_)[0:4]                              # free tip slack at knot 0 (lam = 0, u = 0)

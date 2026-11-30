@@ -5,6 +5,27 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-30 ~14:00 per-knot table share by final-QP tip state: released tip = 100 % table (confirmed), but most motion is planned at PARTLY released knots (src-pa)
+- Question (user): the final-QP lock (released tip edge -> lam_tip x1000) predicts P -> 0, i.e. 100 % table at knots with
+  a released tip; is that what the plans show, ours and DAIRLab's? Per knot, force on the object along the knot's planned
+  motion, split pusher / table from the final-QP lam (D lam / dt), classed by how many of the 4 tip edges have
+  delta_lam == 0. DAIRLab: pa_replay.py (KN fe / fg / dx added), their exact solver, 200 logged Push-T solves (1 kg, and
+  the same states at PA_MASS 0.0226). Ours: propulsion_budget.py (ser cols 6-8 added), 213 robot C3 plans (pinpush_1216 p5,
+  1257 p4, 1549 p1 p3) with the run config (per-mass scale on) and with c3.scale_fixed=0.043 (FIX). Script
+  scripts/sim/dairlib/kn_share.py. "Table share" = median fg / (fe + fg) over knots with net forward force > 0.05 mu m g.
+  | | released 4/4: knots / of planned motion / table share | partly released: knots / motion / table share | carrying 0/4: knots / motion / table share |
+  | DAIRLab 1 kg | 28 % / 42 % / 100 % (n 139) | 64 % / 45 % / 88 % (n 186) | 7 % / 13 % / 55 % (n 65) |
+  | DAIRLab, pin mass | 1 % / 12 % / 99.9 % (n 19) | 98 % / 86 % / 74 % (n 77) | 1 % / 3 % / - (n 0) |
+  | ours, scale on (robot runs) | 45 % / 51 % / 100 % (n 9) | 20 % / 19 % / 96 % (n 16) | 36 % / 30 % / n.a. (n 37, net force ~0) |
+  | ours, FIX 0.043 | 13 % / 34 % / 99.5 % (n 106) | 87 % / 66 % / 93 % (n 193) | 0.1 % / 0.2 % / - (n 3) |
+- Released knots: confirmed, the table carries ~100 % (pusher force median 0.000 mu m g) in all four.
+- But released knots carry only 12-51 % of the planned motion. Most planned motion sits at PARTLY released knots (some tip
+  edges released, others locked on eta): DAIRLab 1 kg 45 %, pin 86 %, FIX 66 %; table share there is 74-93 %. Fully
+  carrying knots (where the one-force toy predicts ~30 % table) are rare: 7 % of knots at 1 kg, ~0-1 % otherwise.
+- Scale on is a different failure: forces are ~0 on all classes (horizon mean pusher +0.000, table -0.000 mu m g); the
+  pin coasts on its initial velocity with table friction at 0.5 % of mu m g (physics 1.0). That is no propulsion and no friction,
+  not a table push. FIX: friction 0.30 mu m g, table propulsive at 41-43 % of moving knots.
+
 ### 2026-11-27 ~15:00 scale_fixed sweep (0.02 / 0.043 / 0.09, Isaac s0-21 x 3 passes, Euler): keep 0.043 (src-pa, runs src-f1)
 - Runs ~/ci_mpc_runs/isaac_euler/fixsw_p{1,2,3}, 198/198 summaries (fixsw_p2 batch.log has one FAIL rc=-9 for
   FIX02/s4, the summary exists). Pooled with pool_ab.py --base PDGc3pN7A16FIX, 66 scene pairs per arm:

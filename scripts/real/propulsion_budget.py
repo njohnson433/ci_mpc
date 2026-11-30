@@ -133,6 +133,9 @@ def main():
             # per-knot along the planned pin motion direction (unit vector of the knot velocity, else the goal dir)
             ser = []
             xr = x.copy()
+            # final-QP tip state per knot (2026-11-30): projection delta of the tip edges (Lam_full = delta_lam * s);
+            # released = every tip edge has delta_lam == 0 -> the final QP weights lam_tip x1000 (c3_plus.cc lock)
+            LF = np.asarray(plan.get("Lam_full", Lam))
             for j in range(len(U)):
                 vm = 0.5 * (X[j][IV] + X[j + 1][IV])
                 vh = vm / np.linalg.norm(vm) if np.linalg.norm(vm) > 1e-4 else u_g
@@ -140,7 +143,9 @@ def main():
                 xr = L.A @ xr + L.B @ U[j] + (L.D @ lt if lt is not None else 0) + L.d
                 ser.append([float(Fe[j] @ vh), float(Fg[j] @ vh), float(np.linalg.norm(vm)),
                             float(c.pp.mu_ground * m * 9.81) if np.linalg.norm(vm) > 1e-3 else 0.0,
-                            float(X[j + 1][IV] @ u_g), float(xr[IV] @ u_g)])
+                            float(X[j + 1][IV] @ u_g), float(xr[IV] @ u_g),
+                            float(np.mean(LF[j][ie] == 0)), float(np.sum(Lam[j][ie])),
+                            float(np.linalg.norm(X[j + 1, 7:9] - X[j, 7:9]))])
             # the same model's physics for the plan's first input: exact LCP
             lam_t = solve_lcp(L.F, L.E @ x + L.H @ U[0] + L.c)
             fg_true = fe_true = np.nan
