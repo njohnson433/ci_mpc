@@ -110,6 +110,10 @@ def solver_options():
     return so
 
 
+_LCP = {}
+exec(open(os.path.join(os.path.dirname(os.path.realpath(__file__)), "lcp_np_src.txt")).read()
+     if os.path.exists(os.path.join(os.path.dirname(os.path.realpath(__file__)), "lcp_np_src.txt"))
+     else open(os.path.expanduser("~/ext/c3/compare/lcp_np_src.txt")).read(), _LCP)   # ci_mpc solve_lcp (Lemke, regularised)
 MASS = float(os.environ.get("PA_MASS", "0"))          # > 0: model mass of the T [kg] (inertia scales with it)
 GOAL_K = float(os.environ.get("PA_GOAL_K", "1"))      # scale the object's goal offset from x0 (1 = logged sub-goal)
 MAXC = int(os.environ.get("PA_MAXC", "100000"))
@@ -268,7 +272,21 @@ def main():
         gap = dict(s=s_, dist0_mm=1e3 * float(dist0), gap0_mm=1e3 * DT * float(eta0.min()), tipF=float(LAM[:, 0:4].sum()),
                    tip_rel_knots=int(rel), KN=KN, Xq=np.array(Xq), dist0=float(dist0), task_obj=float(task_obj), task_ee=float(task_ee), ucost=float(ucost), uz=float(uz), ee_des_mm=ee_des_mm, ee_des_obj_mm=ee_des_obj_mm,
                    **{k: float(v) for k, v in blk.items()})
-        rows.append(dict(t=float(cases["t"][c]), pose=pose, match_mm=1e3 * match, res=res, **gap,
+        # --- goal-direction comparison metrics (2026-11-30, same definitions as propulsion_budget.py) ---
+        ug = xdes[7:9] - x0[7:9]
+        ug = ug / max(np.linalg.norm(ug), 1e-9)
+        nk = Xs.shape[0] - 1                                     # plan steps covered by the state solution
+        fgl = lambda i, idx: float(m_obj * (D[IV][:, idx] @ LAM[i][idx]) / DT @ ug) / mumg  # noqa: E731
+        xr = x0.copy()
+        for i in range(nk):                                      # exact LCP rollout of the plan's inputs (frozen LCS)
+            lt = _LCP["solve_lcp"](F_, E_ @ xr + H_ @ U[i] + c_)
+            xr = A @ xr + B @ U[i] + D @ lt + d
+        act_v = np.asarray(cases["act"][c], float)
+        cmp_g = dict(g_T=nk * DT, g_vee0=1e3 * float((Xs[1, 0:2] - Xs[0, 0:2]) @ ug) / DT, g_fe0=fgl(0, ie), g_fg0=fgl(0, ig),
+                     g_feh=float(np.mean([fgl(i, ie) for i in range(nk)])), g_fgh=float(np.mean([fgl(i, ig) for i in range(nk)])),
+                     g_plan=1e3 * float((Xs[-1, 7:9] - Xs[0, 7:9]) @ ug), g_tip=1e3 * float((Xs[-1, 0:2] - Xs[0, 0:2]) @ ug),
+                     g_exact=1e3 * float((xr[7:9] - x0[7:9]) @ ug), g_act=1e3 * float(act_v[:2] @ ug) if act_v.size >= 2 else np.nan)
+        rows.append(dict(t=float(cases["t"][c]), pose=pose, match_mm=1e3 * match, res=res, **gap, **cmp_g,
                          plan_mm=1e3 * np.linalg.norm(disp), act_mm=1e3 * float(np.linalg.norm(cases["act"][c])),
                          fe=float(m_obj * dve / DT @ pdir) / mumg, fg=float(m_obj * dvg / DT @ pdir) / mumg,
                          free=float(m_obj * free / DT @ pdir) / mumg, fric=fric,

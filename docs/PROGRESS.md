@@ -5,6 +5,29 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-30 ~21:00 side by side: our plans (per-mass / fixed scale) vs Push Anything (1 kg / pin mass) (src-pa)
+- Same metrics, along the goal direction, medians over plans. Ours: propulsion_budget.py (ser col 24 tip velocity,
+  act_g from logged states), 213 robot plans; theirs: pa_replay.py (g_* fields, exact LCP rollout with ci_mpc's
+  solve_lcp via lcp_np_src.txt), 200 logged Push-T solves. Table: scripts/sim/dairlib/cmp_ours_pa.py.
+  | metric | ours per-mass | ours fixed 0.043 | PA 1 kg | PA pin mass |
+  | horizon | 0.90 s | 0.90 s | 0.67 s | 0.67 s |
+  | planned tip velocity, first knot | -7.6 mm/s | +43.8 | +49.7 | -11.5 |
+  | pusher / table force, first knot (mu m g) | +0.000 / +0.033 | +0.128 / +0.671 | +0.041 / +0.186 | +0.000 / -0.010 |
+  | table share of forward force, first knot | 100 % | 85 % | 81 % | 55 % |
+  | table force, horizon mean (mu m g) | -0.000 | -0.126 | -0.004 | -0.007 |
+  | plans where the table propels over the horizon | 48 % | 36 % | 44 % | 43 % |
+  | planned tip travel | +5.1 mm/s | +15.8 | +22.9 | -1.6 |
+  | planned object travel | +6.0 mm/s | +31.7 | +50.2 | +1.3 |
+  | exact physics of the plan's own inputs | 0.00 mm/s | 0.02 | 0.00 | 0.00 |
+  | actual object motion after the solve | 0.0 (robot) | n/a (no robot run) | 0.4 (their sim) | - |
+- Fixed scale puts our plans in Push Anything's 1 kg regime: tip drives forward (+44 vs +50 mm/s), table share 85 vs 81 %,
+  planned object travel 32 vs 50 mm/s. Per-mass scale looks like Push Anything at pin mass: tip backs off (-7.6 / -11.5),
+  pusher force 0, object barely planned to move.
+- Their plans are not physical either: the plan's own inputs move the T 0.00 mm/s in exact physics (ours 0.00-0.02).
+  Both stacks work through the tip set-point, not through the plan's predicted object motion.
+- "Actual" is not comparable across columns: theirs = sim truth over the next horizon (median along the sub-goal
+  direction), ours = robot logs of the per-mass runs; fixed scale has no robot run (Isaac: 80/114 vs 9/166 goals).
+
 ### 2026-11-30 ~20:00 planned pin travel split into pusher / table contributions vs exact physics (src-pa)
 - propulsion_budget.py ser cols 21-23: per-knot force on the pin along the GOAL direction (pusher, table, rest of the
   dynamics). Displacement contribution of a velocity change at knot i = dt (N - i) dv_i (states start at v = 0);

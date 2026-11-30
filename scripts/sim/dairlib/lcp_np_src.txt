@@ -1,0 +1,70 @@
+import numpy as np
+
+
+def _lcp_ok(M, q, z, tol=1e-6):
+    w = M @ z + q
+    sc = 1.0 + np.abs(q).max()
+    return bool(np.isfinite(z).all() and w.min() > -tol * sc and np.abs(z * w).max() < tol * sc * (1.0 + np.abs(z).max()))
+
+
+def solve_lcp(M, q, max_iter=200, tol=1e-12):
+    """0 <= z _|_ M z + q >= 0. Lemke with 1e-9 I; if that result fails the residual check (F can be singular,
+    cond ~1e18, and Lemke then returns a non-solution), retry with M + 10^k I, k = -8 .. 1, like Drake's
+    SolveLcpLemkeRegularized (which dairlib's traj_eval.cc uses). Last resort: projected Gauss-Seidel."""
+    n = len(q)
+    if n == 0 or (q >= -tol).all():
+        return np.zeros(n)
+    for reg in [1e-9] + [10.0 ** k for k in range(-8, 2)]:
+        z = _lemke(M + reg * np.eye(n), q, max_iter, tol)
+        if z is not None and _lcp_ok(M + reg * np.eye(n), q, z):
+            return z
+    return _pgs(M + 1e-6 * np.eye(n), q)
+
+
+def _lemke(M, q, max_iter, tol):
+    n = len(q)
+    T = np.hstack([np.eye(n), -M, -np.ones((n, 1)), q.reshape(-1, 1)]).astype(float)
+    basis = np.arange(n)
+    z0 = 2 * n
+
+    def pivot(r, e):
+        T[r] /= T[r, e]
+        col = T[:, e].copy()
+        col[r] = 0.0
+        T[:] -= np.outer(col, T[r])
+
+    r = int(np.argmin(q))
+    pivot(r, z0)
+    leaving = basis[r]
+    basis[r] = z0
+    for _ in range(max_iter):
+        entering = leaving + n if leaving < n else leaving - n
+        colv = T[:, entering]
+        rows = np.where(colv > 1e-12)[0]
+        if len(rows) == 0:
+            break
+        ratios = T[rows, -1] / colv[rows]
+        cand = rows[ratios <= ratios.min() + 1e-12]
+        zr = cand[basis[cand] == z0]
+        r = int(zr[0]) if len(zr) else int(cand[0])
+        pivot(r, entering)
+        leaving = basis[r]
+        basis[r] = entering
+        if leaving == z0:
+            z = np.zeros(n)
+            m = (basis >= n) & (basis < 2 * n)
+            z[basis[m] - n] = T[m, -1]
+            return np.maximum(z, 0.0)
+    return None
+
+
+def _pgs(M, q):
+    n = len(q)
+    z = np.zeros(n)
+    dg = np.diag(M)
+    for _ in range(500):
+        for i in range(n):
+            z[i] = max(0.0, z[i] - (M[i] @ z + q[i]) / dg[i])
+    return z
+
+

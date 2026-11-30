@@ -210,7 +210,8 @@ def main():
                             # last-round pre-projection (w + z) of the 4 tip edges, scaled units: lam x4, eta x4 (11-30)
                             *(list(PRE[j, 0, ie[:4]]) + list(PRE[j, 1, ie[:4]]) if PRE is not None else [np.nan] * 8),
                             # forces along the GOAL direction [N] (cols 21-23): pusher, table, rest of the dynamics
-                            float(Fe[j] @ u_g), float(Fg[j] @ u_g), float(Ff[j] @ u_g)])
+                            float(Fe[j] @ u_g), float(Fg[j] @ u_g), float(Ff[j] @ u_g),
+                            float((X[j + 1, 0:2] - X[j, 0:2]) @ u_g / dt)])          # col 24: planned tip velocity
             # the same model's physics for the plan's first input: exact LCP
             lam_t = solve_lcp(L.F, L.E @ x + L.H @ U[0] + L.c)
             fg_true = fe_true = np.nan
@@ -221,7 +222,10 @@ def main():
                 v_true = (L.A @ x + L.B @ U[0] + L.D @ lam_t + L.d)[IV]
             # reproduction check against the logged plan (pin travel over the horizon)
             obj = np.asarray(pl["data"]["obj"], float)
-            rows.append(dict(ser=np.array(ser), push=os.path.basename(os.path.dirname(pdir)) + "/" + os.path.basename(pdir),
+            # actual pin motion over the plan horizon after the solve (logged states), along the goal direction
+            k2 = int(np.searchsorted(st_ts, pl["ts"] + len(U) * dt) - 1)
+            act_g = float((np.array(states[k2]["data"]["box"][:2]) - np.array(bx[:2])) @ u_g) if k2 > k else np.nan
+            rows.append(dict(act_g=act_g, ser=np.array(ser), push=os.path.basename(os.path.dirname(pdir)) + "/" + os.path.basename(pdir),
                              yaw_w=yaw_w, fe0=float(Fe[0] @ u_g), fg0=float(Fg[0] @ u_g), fe=float(np.mean(Fe @ u_g)),
                              fg=float(np.mean(Fg @ u_g)), pg_pos=float(np.mean(np.array(Pg) > 1e-9)),
                              v0=float(X[1][IV] @ u_g), ve0=float((X[1, 0:2] - X[0, 0:2]) @ u_g / dt), v_true=float(v_true @ u_g), fg_true=fg_true, fe_true=fe_true,
@@ -235,7 +239,8 @@ def main():
         return
     if a.dump:
         np.savez(a.dump, ser=np.array([r["ser"] for r in rows], dtype=object), push=[r["push"] for r in rows],
-                 fric=[r["fric"] for r in rows], fe0=[r["fe0"] for r in rows], mumg=rows[0]["mumg"], mass=a.mass)
+                 fric=[r["fric"] for r in rows], fe0=[r["fe0"] for r in rows], mumg=rows[0]["mumg"], mass=a.mass, act_g=[r["act_g"] for r in rows],
+                 dt=float(c.pp.dt))
     g = lambda k: np.array([r[k] for r in rows])  # noqa: E731
     q = lambda v: f"med {np.nanmedian(v):+.3f}  (p10 {np.nanpercentile(v, 10):+.3f}, p90 {np.nanpercentile(v, 90):+.3f})"  # noqa: E731
     print(f"\n{len(rows)} replayed C3 plans; forces on the pin along the goal direction [N] "
