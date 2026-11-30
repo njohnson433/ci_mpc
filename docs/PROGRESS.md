@@ -5,6 +5,16 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-30 ~17:35 ROBOT run A (our stack + c3.scale_fixed=0.043, ADMM 16): pinpush_1730, 3/3 pushes graspable (src-pa)
+- tool_1718, new ZED pose (table check z 3.2 mm, tilt 0.71 deg, rms 0.66 mm). 7 pins, 3 pushes, all graspable; then 7/7
+  graspable on the tracked list; the confirming scan 2 aborted (camera_2 no camera_info for 10 s).
+  honest_run_stats: duration med 5.3 s (7.7 / 5.3 / 1.9), static share near the pin 5 % (honest LS runs 30-32 %),
+  repos 2.0 / push, peak f_xy med 3.8 N, landings behind 66 % / beside 18 % / front 15 %. push_3 moved the pin 57 mm
+  in 1.9 s (check the replay for a launch).
+- camera_2 (CV2R46P000M6) stalls silently in pinpush mode (848x530 colour + registered depth @ 30 on both Geminis + ZED,
+  one USB controller 00:14.0): pinpush_1726 / 1727 at scan 1, 1730 at scan 2; never in zedcal (MJPG 15 fps, no depth).
+  Workaround: GEMINI_CAMS=camera_1.
+
 ### 2026-11-30 ~17:15 ZED moved again -> recalibrated (zedcal_1659 / 1703 / 1708, checker), installed; camera_1 USB fix (src-pa)
 - Wrist camera_1 (CV2R46P0003Y) dropped off the bus after a replug; its active extension cable (PC bus 1 port 9) only
   enumerates the USB 2 hubs, the USB 3 side is dead. Now on another cable at bus 2 port 3, 5000 Mb/s; camera_2 bus 2 port 4,
