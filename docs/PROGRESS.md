@@ -11,6 +11,10 @@ Read this before starting work (and before re-investigating something "new").
   | run | pushes | graspable / neighbour stop / 120 s timeout | total push time | near-pin static share | repos / push | peak f_xy med | landings behind / beside / front |
   | A pinpush_1730 (our stack) | 3 | 3 / 0 / 0 | 15 s | 5 % | 2.0 | 3.8 N | 66 / 18 / 15 % |
   | B pinpush_1739 (PA settings) | 7 | 3 / 2 / 2 | 262 s | 39 % | 5.9 | 4.4 N | 11 / 73 / 16 % |
+- Layout 2, A again (pinpush_1755, our stack + fixed scale): push 1 neighbour stop (7.7 s, 5 repos), push 2 / 3 graspable
+  (2.3 / 3.6 s, 1 repos each); static share 8 %, repos 2.3 / push, peak f_xy 4.0 N, landings 38 / 38 / 24 %. Push 4 aborted
+  BEFORE contact by the safety check "wrist track 17 mm from the chosen pin (> 15 mm): locked on a different pin?"
+  (perception, not the planner; wrist cam-vs-cam was 1.5-2.1 mm today).
 - B push 4: 120 s, 94 s static, tip beside the pin (the old parked stall); push 6: 120 s, 17 repositions, mostly in front.
   n = 1 layout each: indicative only. Direction agrees with the Isaac expectation (our additions: learned switching,
   contact-scored candidates, behind-bias, ADMM 16). Isaac PDGc3pPAFIX vs FIX pending (src-f1).
