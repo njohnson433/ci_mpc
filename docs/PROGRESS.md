@@ -5,6 +5,25 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-30 ~18:00 slide test: no orientation cost removes the slide but k stays 1; contact on the push line gets the projection to 24 % table, the final QP brings it back to 79 % (src-pa)
+- propulsion_budget.py --line-contact (tip moved onto the line through the pin centre along the goal direction, same
+  gap; bisection on the offset), --no-yaw (zero quaternion rows/cols of Q), --keep-spin (keep the angular-velocity
+  cost). Same 213 robot plans, scale_fixed 0.043, ADMM 8; 85 % of them have a nonzero orientation cost.
+  | variant | moving knots k 0/1/2/3/4 (mean k) | tip v_t / v_n (k >= 1) | table share delta / final (aggregate) | first knot table share along the goal | pusher fwd, horizon mean |
+  | base | 244/2013/68/54/3 (0.98) | 6.9 / -0.2 mm/s | 78 / 88 % | 85 % | +0.046 mu m g |
+  | line contact | 361/1803/50/33/8 (0.90) | 10.8 / +4.4 | 25 / 79 % | -6 % | +0.217 |
+  | no orientation cost (spin cost kept) | 211/2070/63/58/1 (0.99) | 0.8 / -0.1 | 78 / 87 % | 85 % | +0.050 |
+  | both | 383/1857/48/32/9 (0.90) | 0.8 / +0.6 | 24 / 79 % | -6 % | +0.210 |
+  (zeroing the spin cost as well lets the plan spin the pin: v_t 99 mm/s, table 94 % at the first knot; not a valid test.)
+- Prediction "slide gone -> k rises towards 4" REJECTED: without the orientation cost the slide disappears (v_t 6.9 ->
+  0.8 mm/s) but k stays at 1 (mean 0.99). So 1 carrying edge is not caused by tangential sliding; the earlier
+  explanation (~16:30, "sliding-contact mode") is withdrawn. Candidate (untested): the ADMM QP routes the tip force
+  through one edge, the other three keep lam ~ 0 with a small positive eta and the projection releases them.
+- Contact on the push line is the strong lever: the projection's table share drops 78 -> 25 % (inside the 24-40 % the
+  lever algebra predicts), first-knot table share along the goal 85 -> -6 % (the table resists, as physics does), pusher
+  force x4.7. But the final QP brings the horizon aggregate back to 79 % table: with the contact on the line, the
+  final QP (not the projection) adds the table force. Open: which final-QP term does that (released edges x1000).
+
 ### 2026-11-30 ~17:00 DAIRLab's tip slides too: 1 carrying edge is generic C3+ at pin mass, not ours (src-pa)
 - pa_replay.py KN vn / vt (planned tip velocity rel. to the T at the tip, normal from Drake's signed-distance pair at
   x0), 200 logged Push-T solves. Moving knots by k (carrying tip edges 0/1/2/3/4), and at k 1 tip normal / tangential:

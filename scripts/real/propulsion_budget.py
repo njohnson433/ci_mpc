@@ -66,6 +66,27 @@ def setup(summary, mass=0.0, sets=()):
     return PC._C["ctrl"], A
 
 
+def _tip_phi(c, x):
+    return min(ct[0] for ct in c.fac.contacts(x) if ct[4] == "ee")
+
+
+def _onto_push_line(c, x, u_g):
+    """tip behind the pin on the line through its centre along u_g, at the logged tip gap (bisection on the offset)"""
+    phi0 = max(_tip_phi(c, x), 0.0)
+    lo, hi = 0.0, 0.1
+    for _ in range(40):
+        r = 0.5 * (lo + hi)
+        y = x.copy()
+        y[0:2] = x[7:9] - r * u_g
+        if _tip_phi(c, y) < phi0:
+            lo = r
+        else:
+            hi = r
+    y = x.copy()
+    y[0:2] = x[7:9] - hi * u_g
+    return y
+
+
 def _slip(xa, xb, n, pt):
     """planned tip velocity relative to the pin's contact point (knot mean): (normal into the pin, |tangential|) [m/s]"""
     xm = 0.5 * (xa + xb)
@@ -85,6 +106,10 @@ def main():
     ap.add_argument("--set", nargs="*", default=[], help="planner overrides: cp.w_Q=80 c3.rho_scale=3 admm=3 N=7")
     ap.add_argument("--dump", default="", help="save per-knot force / velocity arrays of every plan (npz)")
     ap.add_argument("--mass", type=float, default=0.0, help="override the object mass [kg] (mass test); 0 = the run's")
+    ap.add_argument("--line-contact", action="store_true",
+                    help="move the tip onto the line through the pin centre along the goal direction, same gap")
+    ap.add_argument("--no-yaw", action="store_true", help="zero the orientation / angular-velocity state cost")
+    ap.add_argument("--keep-spin", action="store_true", help="with --no-yaw: keep the angular-velocity cost")
     ap.add_argument("--mu-ee", type=float, default=0.0, help="override the pusher-pin friction mu_ee; 0 = the run's")
     a = ap.parse_args()
     global MU_EE
@@ -117,8 +142,18 @@ def main():
             if np.linalg.norm(u_g) < 1e-3:
                 continue
             u_g /= np.linalg.norm(u_g)
+            if a.line_contact:
+                x = _onto_push_line(c, x, u_g)
             xg = c._goal_state(x)
             Q, R = c._costs(x, xg)
+            yaw_w = float(np.abs(Q[3:7, 3:7]).max())
+            if a.no_yaw:                                 # no orientation / spin cost (11-30 slide test)
+                Q = Q.copy()
+                Q[3:7, :] = 0.0
+                Q[:, 3:7] = 0.0
+                if not a.keep_spin:
+                    Q[13:16, :] = 0.0
+                    Q[:, 13:16] = 0.0
             _, plan = c._evaluate(x, Q, R, xg)
             if not plan.get("ok") or plan.get("Lam") is None:
                 continue
@@ -181,7 +216,7 @@ def main():
             # reproduction check against the logged plan (pin travel over the horizon)
             obj = np.asarray(pl["data"]["obj"], float)
             rows.append(dict(ser=np.array(ser), push=os.path.basename(os.path.dirname(pdir)) + "/" + os.path.basename(pdir),
-                             fe0=float(Fe[0] @ u_g), fg0=float(Fg[0] @ u_g), fe=float(np.mean(Fe @ u_g)),
+                             yaw_w=yaw_w, fe0=float(Fe[0] @ u_g), fg0=float(Fg[0] @ u_g), fe=float(np.mean(Fe @ u_g)),
                              fg=float(np.mean(Fg @ u_g)), pg_pos=float(np.mean(np.array(Pg) > 1e-9)),
                              v0=float(X[1][IV] @ u_g), ve0=float((X[1, 0:2] - X[0, 0:2]) @ u_g / dt), v_true=float(v_true @ u_g), fg_true=fg_true, fe_true=fe_true,
                              res=float(max(res)), fric=float(np.median(fric)) if fric else np.nan,
@@ -214,6 +249,7 @@ def main():
     print(f"  table normal force / m g on those knots: {q(g('nrat'))}  (physics: 1.0)")
     share = g('fg0') / np.maximum(g('fe0') + g('fg0'), 1e-9)
     ok = (g('fe0') + g('fg0')) > 1e-4
+    print(f"  plans with a nonzero orientation cost (pose phase): {np.mean(g('yaw_w') > 0):.0%}")
     print(f"  share of the plan's forward force supplied by the table (first knot, plans with net forward force): "
           f"median {np.median(share[ok]):.0%}")
 
