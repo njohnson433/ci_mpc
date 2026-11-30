@@ -5,6 +5,25 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-30 ~15:30 final-QP force = projection delta (inherited) + final-QP reallocation: the split is set by the projection, not the final QP (src-pa)
+- Per knot, forward force on the object (/ mu m g, along the knot's motion) from delta_lam (projection, physical) vs
+  final-QP lam; k = carrying tip edges. pa_replay.py (KN fe_d / fg_d), propulsion_budget.py (ser cols 9-10),
+  scripts/sim/dairlib/kd_split.py. Knots with net forward final force > 0.05 mu m g; aggregate shares.
+  | | knots by k (0/1/2/3/4) | table share delta -> final (k 1..4) | final table force already in delta (k 1..4) | reallocated table share (k 1..3) vs predicted 56/39/30 % |
+  | DAIRLab 1 kg | 139/75/51/60/65 | 100->91, 75->67, 106->96, 58->62 % | 85, 65, 88, 98 % | 62, 56, 56 % |
+  | DAIRLab pin mass | 19/30/33/14/0 | 85->83, 57->56, 54->56 % | ~100 % | ~0 force reallocated (+0.004 pusher) |
+  | ours FIX (ADMM 8) | 106/179/10/4/3 | 83->86 (k 1), 74->84 (k 2) % | 87 % (k 1) | 116 % (k 1), n.s. k 2-3 |
+  | ours scale on | 9/12/3/1/37 | 103->101 (k 1) | 30 % (k 1) | forces ~0.04 mu m g |
+- With a carrying tip the final QP mostly keeps the projection's split (65-100 % of the final table force is already
+  in delta). Its own reallocation does give the pusher a share at 1 kg, roughly as the lever algebra predicts at k 1
+  (62 vs 56 %), more table than predicted at k 2-3 (56 vs 39 / 30 %); at pin mass it reallocates ~nothing.
+- Released tip (k 0): ours FIX creates most of the table force in the final QP (+0.70 mu m g added, only 18 % from
+  delta) = the lambda_tip x1000 lock mechanism; DAIRLab 1 kg inherits 81 % of it from delta.
+- Main difference ours vs theirs is the distribution of k: DAIRLab 1 kg has 125 knots with 3-4 carrying tip edges
+  (delta table share 58-106 %), ours FIX has 7; ours sits at k 1 (179) or released (106). Fewer carrying tip edges ->
+  less pusher force in delta. Why our tip has 1 carrying edge (tip sliding along the face? mu_ee 0.2 vs their 0.42?)
+  is open.
+
 ### 2026-11-30 ~14:00 per-knot table share by final-QP tip state: released tip = 100 % table (confirmed), but most motion is planned at PARTLY released knots (src-pa)
 - Question (user): the final-QP lock (released tip edge -> lam_tip x1000) predicts P -> 0, i.e. 100 % table at knots with
   a released tip; is that what the plans show, ours and DAIRLab's? Per knot, force on the object along the knot's planned

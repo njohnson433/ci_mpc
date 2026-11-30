@@ -235,7 +235,10 @@ def main():
             KN.append(dict(dl=dl[0:4].copy(), de=de[0:4].copy(), zl=zl[0:4].copy(), ze=ze[0:4].copy(),
                            eta_ph=eta_ph[i][0:4].copy(), lam_ph=LAM[i][0:4].copy(),
                            fe=fek, fg=fgk, v=float(np.linalg.norm(vmk)), dx=float(np.linalg.norm(Xn[7:9] - Xq[i][7:9])),
-                           mumg=mumg))
+                           mumg=mumg,
+                           # the projection's forces (delta lam, physical = scaled * s) along the same direction (11-30)
+                           fe_d=float(m_obj * (D[IV][:, ie] @ (dl[ie] * s_)) / DT @ vhk),
+                           fg_d=float(m_obj * (D[IV][:, ig] @ (dl[ig] * s_)) / DT @ vhk)))
             blk["tipL"] += el[0:4].sum(); blk["tabL"] += el[4:].sum()
             blk["tipE"] += ee[0:4].sum(); blk["tabE"] += ee[4:].sum()
         eta0 = (E_ @ x0 + c_)[0:4]                              # free tip slack at knot 0 (lam = 0, u = 0)

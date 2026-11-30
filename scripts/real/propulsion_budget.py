@@ -145,7 +145,10 @@ def main():
                             float(c.pp.mu_ground * m * 9.81) if np.linalg.norm(vm) > 1e-3 else 0.0,
                             float(X[j + 1][IV] @ u_g), float(xr[IV] @ u_g),
                             float(np.mean(LF[j][ie] == 0)), float(np.sum(Lam[j][ie])),
-                            float(np.linalg.norm(X[j + 1, 7:9] - X[j, 7:9]))])
+                            float(np.linalg.norm(X[j + 1, 7:9] - X[j, 7:9])),
+                            # the projection's forces (delta, physical) on the pin along the same direction (11-30)
+                            float(m * (L.D[IV][:, ie] @ LF[j][ie]) / dt @ vh),
+                            float(m * (L.D[IV][:, ig] @ LF[j][ig]) / dt @ vh)])
             # the same model's physics for the plan's first input: exact LCP
             lam_t = solve_lcp(L.F, L.E @ x + L.H @ U[0] + L.c)
             fg_true = fe_true = np.nan
