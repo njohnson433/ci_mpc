@@ -5,6 +5,18 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-30 ~17:00 DAIRLab's tip slides too: 1 carrying edge is generic C3+ at pin mass, not ours (src-pa)
+- pa_replay.py KN vn / vt (planned tip velocity rel. to the T at the tip, normal from Drake's signed-distance pair at
+  x0), 200 logged Push-T solves. Moving knots by k (carrying tip edges 0/1/2/3/4), and at k 1 tip normal / tangential:
+  | | k 0/1/2/3/4 | k 1: normal / tangential | k 2: normal / tangential |
+  | DAIRLab 1 kg | 566 / 696 / 458 / 125 / 149 | +9.4 / 8.0 mm/s | +4.3 / 28.8 mm/s |
+  | DAIRLab pin mass | 27 / 1438 / 97 / 22 / 14 | +0.1 / 5.3 mm/s | +20.8 / 23.8 mm/s |
+  | ours FIX (robot plans, mu_ee 0.2) | 244 / 2013 / 68 / 54 / 3 | -0.3 / 6.5 mm/s | +17.6 / 28.2 mm/s |
+- At pin mass DAIRLab's plans have the same pattern as ours: ~90 % of moving knots at k 1, tip keeping the gap and
+  sliding ~5-7 mm/s along the face. CORRECTION of ~15:30 ("main difference ours vs theirs is the distribution of k"):
+  that is a mass effect (1 kg vs 22.6 g), not a difference of our implementation. At 1 kg their tip also slides
+  (k 1-2 = 58 % of moving knots, tangential 8-29 mm/s) but the heavier object keeps more knots at k 2-4.
+
 ### 2026-11-30 ~16:30 why our tip has 1 carrying edge: the plan slides the tip along the pin face; mu_ee 0.42 does not change k but raises the pusher share (src-pa)
 - propulsion_budget.py: --mu-ee override, ser cols 11-12 = planned tip velocity relative to the pin's contact point
   (normal into the pin, |tangential|), contact frame of the first pusher pair at the solve state. Same 213 robot plans,

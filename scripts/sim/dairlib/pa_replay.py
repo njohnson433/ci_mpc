@@ -243,8 +243,20 @@ def main():
             blk["tipE"] += ee[0:4].sum(); blk["tabE"] += ee[4:].sum()
         eta0 = (E_ @ x0 + c_)[0:4]                              # free tip slack at knot 0 (lam = 0, u = 0)
         qo = plant.get_geometry_query_input_port().Eval(pctx)   # true tip-T signed distance at x0
-        dist0 = min(qo.ComputeSignedDistancePairClosestPoints(EE, gb(b)).distance
-                    for b in ("horizontal_link", "vertical_link"))
+        sdp = min((qo.ComputeSignedDistancePairClosestPoints(EE, gb(b)) for b in ("horizontal_link", "vertical_link")),
+                  key=lambda r_: r_.distance)
+        dist0 = sdp.distance
+        n_in = -np.asarray(sdp.nhat_BA_W)                        # tip -> T (into the object)
+        for i, kd in enumerate(KN):                              # planned tip velocity rel. to the T at the tip (11-30)
+            xa = Xq[i]
+            xb = A @ Xq[i] + B @ U[i] + D @ LAM[i] + d
+            xm = 0.5 * (xa + xb)
+            vp = xm[16:19] + np.cross(xm[13:16], xm[0:3] - xm[7:10])
+            vr = xm[10:13] - vp
+            vn = float(vr @ n_in)
+            vt = vr - vn * n_in
+            vt[2] = 0.0
+            kd["vn"], kd["vt"] = vn, float(np.linalg.norm(vt))
         iee = np.r_[0:3, 10:13]                                  # EE position + velocity
         iob = np.setdiff1d(np.arange(nx), iee)
         qc = lambda idx: sum((Xq[i] - xdes)[idx] @ Qm[np.ix_(idx, idx)] @ (Xq[i] - xdes)[idx] for i in range(N))  # noqa: E731
