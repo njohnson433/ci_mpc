@@ -129,3 +129,15 @@ first push is the free-space check). Tool: tool_0856 (11-25 08:56, ZED 266.1 mm 
   z_push stays at the default 8 mm: with the correct table that is really 8 mm above the table (11-25 0908 was ~11.5 mm).
 - camera_2 stalled silently again (15:22, no driver error); replugging fixed it. Both Geminis are on USB bus 2 (one
   controller): if it recurs, move one to another controller.
+
+## Candidate (NOT yet validated in Isaac, 2026-11-30): Push Anything settings + corrected LCS scale (Isaac PDGc3pPAFIX)
+
+Same as the 2026-11-27 FIX command, but with DAIRLab's solver / switching settings: `--admm 3`, rho 3, progress
+0.5 over 16 loops, hand switching rules, no `repos_eval_contact`. Run only if the Isaac A/B against FIX holds up.
+
+    ~/franka_ros2_ws/src/ci_mpc/scripts/real/mpc_free_space_session.sh pinpush --tool <tool_tip.yaml> --pin-hint auto --admm 3 \
+      --table-tilt-max 1.5 --table-z 0.0025 \
+      --set cp.buffer_distance=0.010 --set cp.sample_clearance=0.008 --set cp.eval_workers=4 \
+      --set c3.rho_scale=3.0 --set cp.progress_drop=0.5 --set cp.progress_loops=16 \
+      --set cp.c3_vertical_first=0.002 --set cp.repos_vertical_descent=True --ff-adapt off \
+      --set c3.scale_fixed=0.043

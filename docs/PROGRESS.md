@@ -5,6 +5,16 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-30 ~22:00 "Push Anything + our corrected s" defined: Isaac arms PDGc3pPAFIX / PDGc3pPA (src-pa)
+- User asked for a robot version exactly like Push Anything but with the fixed scale. The robot FIX command
+  (robot_honest_test.md) is our tuned stack + scale_fixed, not PA: it differs in ADMM 16 vs 3, rho_scale 1.73 vs 3,
+  progress drop 0.1 / 64 loops vs 0.5 / 16, learned switching / candidate scores (policy_c / policy_r / policy_s),
+  repos_eval_contact 0.001 vs off.
+- c3plus_batch.py: PDGc3pPAFIX = _C3N7 + DAIRLab anything params (ADMM 3, rho 3, N 7, progress 0.5 / 16, hand rules, no
+  repos_eval_contact) + c3.scale_fixed=0.043; PDGc3pPA = same with per-mass scale (control). Kept from ours (task /
+  safety): pin geometry + 22.6 g, mu_ee 0.2, buffer_distance / sample_clearance 0.015 / 0.012 (theirs 0.035 / 0.027 m do
+  not fit pin clutter), declutter goals / cost, speed limits. Not yet run; robot only after Isaac.
+
 ### 2026-11-30 ~21:30 planner mass 1 kg vs fixed scale on the same robot plans (offline) (src-pa)
 - propulsion_budget.py --mass 1.0 (planner mass 1 kg, per-mass scale -> s 0.045 ~ FIX) vs FIX (22.6 g, s 0.043), 213 plans:
   | | tip v first knot | planned tip travel | planned pin travel | first knot pusher / table | exact |

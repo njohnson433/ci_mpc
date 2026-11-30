@@ -440,6 +440,15 @@ CONFIGS["PDGc3pN7A16FIX09"], CONFIG_ENV["PDGc3pN7A16FIX09"] = _C3N7 + ["--admm",
 _FIX = _C3N7 + ["--admm", "16", "--set", "c3.scale_fixed=0.043"]
 CONFIGS["PDGc3pN7A16FIXLINE"], CONFIG_ENV["PDGc3pN7A16FIXLINE"] = _FIX + ["--set", "cp.sample_push_line=True"], PIN_ENV
 CONFIGS["PDGc3pN7A16FIXNN"], CONFIG_ENV["PDGc3pN7A16FIXNN"] = _FIX + ["--set", "c3.lam_nonneg=True"], PIN_ENV
+# Push Anything's own solver / switching settings + only our corrected LCS scale (src-pa 2026-11-30, user: "exactly like
+# Push Anything but with our s"). DAIRLab anything params (docs/research/dairlib_anything_params): ADMM 3, rho_scale 3,
+# N 7, progress drop 0.5 over 16 loops, hand switching rules (no learned policy_c / policy_r / policy_s), no
+# repos_eval_contact. KEPT from ours (task / safety, not planner algorithm): pin geometry + mass 22.6 g, mu_ee 0.2,
+# buffer_distance / sample_clearance (theirs 0.035 / 0.027 m cannot fit pin clutter), declutter goals / cost, limits.
+_PA = ["--admm", "3", "--set", "c3.rho_scale=3.0", "--set", "cp.progress_drop=0.5", "--set", "cp.progress_loops=16",
+       "--set", "cp.repos_eval_contact=-1.0", "--set", "cp.policy_c=()", "--set", "cp.policy_r=()", "--set", "cp.policy_s=()"]
+CONFIGS["PDGc3pPAFIX"], CONFIG_ENV["PDGc3pPAFIX"] = _C3N7 + _PA + ["--set", "c3.scale_fixed=0.043"], PIN_ENV
+CONFIGS["PDGc3pPA"], CONFIG_ENV["PDGc3pPA"] = _C3N7 + _PA, PIN_ENV                  # same, per-mass scale (control)
 # landing-aware declutter goals on the C3+ FIX baseline (src-f1 2026-11-27): FIX + plan_push expected pins left over
 # FIX's own landing residuals (training clusters s100-151, fix_data_p1/p2)
 CONFIGS["PDGc3pN7A16FIXLAND"], CONFIG_ENV["PDGc3pN7A16FIXLAND"] = CONFIGS["PDGc3pN7A16FIX"] + [
