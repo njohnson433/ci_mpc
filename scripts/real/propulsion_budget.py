@@ -103,7 +103,7 @@ def main():
     ap.add_argument("push", nargs="+")
     ap.add_argument("--every", type=int, default=4)
     ap.add_argument("--max", type=int, default=60)
-    ap.add_argument("--set", nargs="*", default=[], help="planner overrides: cp.w_Q=80 c3.rho_scale=3 admm=3 N=7")
+    ap.add_argument("--set", nargs="*", action="extend", default=[], help="planner overrides: cp.w_Q=80 c3.rho_scale=3 admm=3 N=7")
     ap.add_argument("--dump", default="", help="save per-knot force / velocity arrays of every plan (npz)")
     ap.add_argument("--mass", type=float, default=0.0, help="override the object mass [kg] (mass test); 0 = the run's")
     ap.add_argument("--line-contact", action="store_true",
@@ -154,7 +154,9 @@ def main():
                 if not a.keep_spin:
                     Q[13:16, :] = 0.0
                     Q[:, 13:16] = 0.0
+            c.c3.debug = True
             _, plan = c._evaluate(x, Q, R, xg)
+            PRE = np.asarray(c.c3.dbg_pre[-1]) if getattr(c.c3, "dbg_pre", None) else None   # last ADMM round (N, 2, nl)
             if not plan.get("ok") or plan.get("Lam") is None:
                 continue
             L = c.fac.build(x)
@@ -204,7 +206,9 @@ def main():
                             # the projection's forces (delta, physical) on the pin along the same direction (11-30)
                             float(m * (L.D[IV][:, ie] @ LF[j][ie]) / dt @ vh),
                             float(m * (L.D[IV][:, ig] @ LF[j][ig]) / dt @ vh),
-                            *_slip(X[j], X[j + 1], n_t, p_t)])
+                            *_slip(X[j], X[j + 1], n_t, p_t),
+                            # last-round pre-projection (w + z) of the 4 tip edges, scaled units: lam x4, eta x4 (11-30)
+                            *(list(PRE[j, 0, ie[:4]]) + list(PRE[j, 1, ie[:4]]) if PRE is not None else [np.nan] * 8)])
             # the same model's physics for the plan's first input: exact LCP
             lam_t = solve_lcp(L.F, L.E @ x + L.H @ U[0] + L.c)
             fg_true = fe_true = np.nan

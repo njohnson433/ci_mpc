@@ -5,6 +5,26 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-30 ~19:00 why 1 carrying tip edge, and who adds the table force under line contact (src-pa)
+- C3Plus.debug stores the pre-projection (w + z) of every ADMM round (dbg_pre); propulsion_budget.py ser cols 13-20 =
+  last-round lam / eta of the 4 tip edges (scaled). Same 213 robot plans, scale_fixed 0.043, ADMM 8.
+- k = 1 knots (base 2013, line contact 1803): the ADMM QP puts the tip force on ONE edge (lam med +1.06 / +0.82) and gives
+  the other three NEGATIVE lam (med -0.04 .. -0.09; < 0 in 94-100 %), eta ~2.1 / 4.4. The QP has no lam >= 0
+  (2026-11-19 note), so it shapes the tip force direction with pulling edges; the projection zeroes them (released). So
+  k = 1 comes from negative edge forces in the unconstrained QP, not from slip or slack (slide test ~18:00).
+- Final-QP lock counterfactual (c3.final_scaling=1.0, everything else equal; projection delta lam identical):
+  | | first-knot table share along the goal | pin travel / horizon (med) | final - delta, summed over moving knots (mu m g x knots): pusher / table |
+  | base, lock x1000 | 85 % | 48.4 mm | -72.4 / -6.8 |
+  | base, no lock | 77 % | 32.0 mm | +12.0 / +5.0 |
+  | line contact, lock | -6 % | 53.6 mm | -73.2 / +45.5 |
+  | line contact, no lock | 26 % | 32.7 mm | +4.5 / -0.1 |
+  On net-forward knots (aggregate): line + lock 25 % (delta) -> 79 % (final); line, no lock 47 -> 49 %. The lock is what
+  takes pusher force out of the projection's split (-72 in both) and, with line contact, adds table force (+46).
+  Without the lock the final QP keeps the projection's split. Mixed for the first knot (line: -6 -> 26 %).
+- Bug fixed: propulsion_budget --set given twice kept only the last list (argparse nargs="*"), so an earlier
+  "--set c3.scale_fixed=0.043 --set c3.final_scaling=1.0" run silently had the scale on; now action="extend". Earlier
+  results all used a single --set (checked) and stand.
+
 ### 2026-11-30 ~18:00 slide test: no orientation cost removes the slide but k stays 1; contact on the push line gets the projection to 24 % table, the final QP brings it back to 79 % (src-pa)
 - propulsion_budget.py --line-contact (tip moved onto the line through the pin centre along the goal direction, same
   gap; bisection on the offset), --no-yaw (zero quaternion rows/cols of Q), --keep-spin (keep the angular-velocity

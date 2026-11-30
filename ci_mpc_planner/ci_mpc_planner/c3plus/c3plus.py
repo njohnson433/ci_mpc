@@ -277,6 +277,9 @@ class C3Plus:
             a = (w + zc).reshape(N, 2, nl)
             lam_p, eta_p = project(a[:, 0], a[:, 1], ul, o.u_eta)
             delta = np.stack([lam_p, eta_p], axis=1).reshape(-1)
+            if getattr(self, "debug", False):            # diagnostics: pre-projection (w + z) per round, scaled units
+                self.dbg_pre = self.dbg_pre + [a.copy()] if it else [a.copy()]
+                self.dbg_ul = ul
             on = (lam_p[:, pidx] > 0).any(axis=1)
             dec_contact.append(float(on.mean()))
             dec_k0.append(bool(on[0]))
