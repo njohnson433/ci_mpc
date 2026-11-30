@@ -5,6 +5,17 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-30 ~21:30 planner mass 1 kg vs fixed scale on the same robot plans (offline) (src-pa)
+- propulsion_budget.py --mass 1.0 (planner mass 1 kg, per-mass scale -> s 0.045 ~ FIX) vs FIX (22.6 g, s 0.043), 213 plans:
+  | | tip v first knot | planned tip travel | planned pin travel | first knot pusher / table | exact |
+  | per-mass, 22.6 g | -7.6 mm/s | +5.1 mm/s | +6.0 mm/s | 0.000 / 0.003 N | 0.00 |
+  | planner 1 kg | +103.8 | +15.9 | +32.0 | 0.285 / 2.70 N (mu m g 4.5 N) | 0.00 |
+  | FIX 0.043 | +43.8 | +15.8 | +31.7 | 0.013 / 0.069 N | 0.02 |
+- Same slip weighting, so the horizon plans look alike; the 1 kg model asks for a 2.4x faster first tip move and 22x the
+  forces. The earlier 1 kg closed-loop tests (11-23) were on the older stack (ADMM 8, before policy_c / repos_eval_contact):
+  push_env 45 vs 43 % (n 60), Isaac PDGM1 0/8 on scene 0 only, stopped early. Not a clean test of the scale; an Isaac A/B
+  planner-mass 1 kg vs FIX on the current stack would settle it.
+
 ### 2026-11-30 ~21:00 side by side: our plans (per-mass / fixed scale) vs Push Anything (1 kg / pin mass) (src-pa)
 - Same metrics, along the goal direction, medians over plans. Ours: propulsion_budget.py (ser col 24 tip velocity,
   act_g from logged states), 213 robot plans; theirs: pa_replay.py (g_* fields, exact LCP rollout with ci_mpc's
