@@ -13,6 +13,8 @@ Read this before starting work (and before re-investigating something "new").
   (lam >= 0 in the ADMM QP: no pulling tip edges). Smoke test (3 controller steps each on pinpush_1257 p4 states, no Isaac):
   OSQP status 1 everywhere, 340-480 ms per step; FIXLINE adds the candidate (line point 19-33 mm from the pin centre).
 - Plan: s0-21 x 3 passes on Euler (as the scale_fixed sweep), pool_ab.py --base PDGc3pN7A16FIX. Not run on the robot.
+- Submitted by src-f1 (code 3be2691): Euler jobs 23094085 / 23094113 / 23094125, 11 seed-shards per pass, out
+  ~/ci_mpc_runs/isaac_euler/proplev_p{1,2,3}; QP health = share of inf costs + wall_ms p50/p90 per arm.
 
 ### 2026-11-30 ~19:00 why 1 carrying tip edge, and who adds the table force under line contact (src-pa)
 - C3Plus.debug stores the pre-projection (w + z) of every ADMM round (dbg_pre); propulsion_budget.py ser cols 13-20 =
