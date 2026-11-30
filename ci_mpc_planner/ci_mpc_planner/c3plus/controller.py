@@ -115,6 +115,11 @@ class ControllerParams:
     # within approach_cone), standoff_dist from the face, clearance-checked (_acceptable) -> repos there (lift, over,
     # vertical descent) -> approach into the face at approach_speed until the gap <= approach_gap (or the travel limit)
     # -> C3. C3+ still decides WHEN to reposition; WHERE and HOW come from here. Off = C3+'s own targets.
+    # PUSH-LINE CANDIDATE (src-pa 2026-11-30, propulsion_budget --line-contact): offline, a tip on the line through the
+    # pin centre along the goal direction cut the projection's table share 78 -> 25 % and raised the pusher force x4.7.
+    # True: every sampling round adds that point (outside the object at buffer_distance, push height) as one more
+    # candidate ("new"); C3+ still scores and chooses. Off = unchanged.
+    sample_push_line: bool = False
     approach_designed: bool = False
     standoff_dist: float = 0.015
     approach_speed: float = 0.010
@@ -562,6 +567,29 @@ class SamplingC3:
                 return pw
         return None
 
+    def _push_line_point(self, x):
+        """tip point behind the object on the line through its centre along the goal direction, with the pusher
+        surface buffer_distance from the object (bisection on the offset), at z_push; None if not acceptable"""
+        cp = self.cp
+        if self.goal_xy is None:
+            return None
+        u = self.goal_xy - x[IPO][:2]
+        if np.linalg.norm(u) < 1e-4:
+            return None
+        u = u / np.linalg.norm(u)
+        R = quat_to_mat(x[IQ] / np.linalg.norm(x[IQ]))
+        target = self.pp.ee_radius + cp.buffer_distance
+        lo, hi = 0.0, 0.15
+        for _ in range(40):
+            r = 0.5 * (lo + hi)
+            pw = np.r_[x[IPO][:2] - r * u, cp.z_push]
+            if self.geom.nearest_to_sphere(pw, R, x[IPO])[0] < target:
+                lo = r
+            else:
+                hi = r
+        pw = np.r_[x[IPO][:2] - hi * u, cp.z_push]
+        return pw if self._acceptable(pw, x) else None
+
     def _sample_perimeter(self, x):
         """generate_samples.cc PerimeterSampling (strategy 4): uniform body-frame (x, y) in the grid until the
         pusher sphere there overlaps the object; move it to the nearest surface point + (r + clearance) along
@@ -772,6 +800,11 @@ class SamplingC3:
             n_new = max(n_new, cp.n_samples_first)
         for _ in range(n_new):
             s = self._sample_point(x)
+            if s is not None:
+                cands.append(s)
+                tags.append("new")
+        if cp.sample_push_line:
+            s = self._push_line_point(x)
             if s is not None:
                 cands.append(s)
                 tags.append("new")

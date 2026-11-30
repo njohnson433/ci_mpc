@@ -5,6 +5,15 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-30 ~19:30 two Isaac A/B arms on top of FIX for the propulsion levers (src-pa; runs: src-f1 on Euler)
+- New ControllerParams.sample_push_line (off by default): each sampling round adds the point behind the object on the line
+  through its centre along the goal direction (pusher surface buffer_distance from the object, z_push, _acceptable
+  check) as one more "new" candidate; C3+ still scores and chooses.
+- c3plus_batch.py: PDGc3pN7A16FIXLINE = FIX + cp.sample_push_line=True; PDGc3pN7A16FIXNN = FIX + c3.lam_nonneg=True
+  (lam >= 0 in the ADMM QP: no pulling tip edges). Smoke test (3 controller steps each on pinpush_1257 p4 states, no Isaac):
+  OSQP status 1 everywhere, 340-480 ms per step; FIXLINE adds the candidate (line point 19-33 mm from the pin centre).
+- Plan: s0-21 x 3 passes on Euler (as the scale_fixed sweep), pool_ab.py --base PDGc3pN7A16FIX. Not run on the robot.
+
 ### 2026-11-30 ~19:00 why 1 carrying tip edge, and who adds the table force under line contact (src-pa)
 - C3Plus.debug stores the pre-projection (w + z) of every ADMM round (dbg_pre); propulsion_budget.py ser cols 13-20 =
   last-round lam / eta of the 4 tip edges (scaled). Same 213 robot plans, scale_fixed 0.043, ADMM 8.

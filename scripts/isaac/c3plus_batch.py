@@ -435,6 +435,11 @@ CONFIGS["PDGc3pN7A16NOSC"], CONFIG_ENV["PDGc3pN7A16NOSC"] = _C3N7 + ["--admm", "
 # scale_fixed sweep around the FIX baseline (src-pa 2026-11-27): one step down / up (x0.5 / x2)
 CONFIGS["PDGc3pN7A16FIX02"], CONFIG_ENV["PDGc3pN7A16FIX02"] = _C3N7 + ["--admm", "16", "--set", "c3.scale_fixed=0.02"], PIN_ENV
 CONFIGS["PDGc3pN7A16FIX09"], CONFIG_ENV["PDGc3pN7A16FIX09"] = _C3N7 + ["--admm", "16", "--set", "c3.scale_fixed=0.09"], PIN_ENV
+# propulsion levers on top of FIX (src-pa 2026-11-30, PROGRESS ~19:00): push-line contact candidate in the sampler;
+# lam >= 0 in the ADMM QP (no pulling tip edges -> more than one carrying edge for the final-QP lock)
+_FIX = _C3N7 + ["--admm", "16", "--set", "c3.scale_fixed=0.043"]
+CONFIGS["PDGc3pN7A16FIXLINE"], CONFIG_ENV["PDGc3pN7A16FIXLINE"] = _FIX + ["--set", "cp.sample_push_line=True"], PIN_ENV
+CONFIGS["PDGc3pN7A16FIXNN"], CONFIG_ENV["PDGc3pN7A16FIXNN"] = _FIX + ["--set", "c3.lam_nonneg=True"], PIN_ENV
 # landing-aware declutter goals on the C3+ FIX baseline (src-f1 2026-11-27): FIX + plan_push expected pins left over
 # FIX's own landing residuals (training clusters s100-151, fix_data_p1/p2)
 CONFIGS["PDGc3pN7A16FIXLAND"], CONFIG_ENV["PDGc3pN7A16FIXLAND"] = CONFIGS["PDGc3pN7A16FIX"] + [
