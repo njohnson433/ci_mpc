@@ -5,6 +5,19 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-11-30 ~17:15 ZED moved again -> recalibrated (zedcal_1659 / 1703 / 1708, checker), installed; camera_1 USB fix (src-pa)
+- Wrist camera_1 (CV2R46P0003Y) dropped off the bus after a replug; its active extension cable (PC bus 1 port 9) only
+  enumerates the USB 2 hubs, the USB 3 side is dead. Now on another cable at bus 2 port 3, 5000 Mb/s; camera_2 bus 2 port 4,
+  ZED bus 2 port 8. Do not reuse the bus-1-port-9 extension.
+- zedcal_1654 (first run) aimed the wrist views with the stale ZED pose: board predicted at (0.397, 0.130), really at
+  (0.431, 0.009) -> 3/18 board images per camera; rerun (zedcal_1659) with its ZED pose: 8/18. Lesson: after a ZED move
+  the first zedcal run only serves to re-aim; repeat it at the same board placement.
+- 3 checker placements, saved hand-eye (no refit): reprojection 0.273 px, hold-out in-plane ZED-vs-wrist bias 0.57 / 0.28 /
+  0.42 mm (rms 0.71-0.79). ZED moved 7.6 deg, (+10, -31, +2) mm vs the 11-25 pose (a table point at (0.45, 0) ~126 mm
+  off with the old pose). Installed in push_cams_real.yaml (backup push_cams_real.pre_zedcal_20261130.yaml).
+- Wrist cam-vs-cam 1.56 / 1.45 / 2.07 mm (11-25 after refit 0.4-0.6): mild wrist drift; the ZED fit is consistent, but a
+  ChArUco ZEDCAL_REFIT=1 run is due if wrist-based steps (pinscan, tipcal) look off.
+
 ### 2026-11-30 ~22:00 "Push Anything + our corrected s" defined: Isaac arms PDGc3pPAFIX / PDGc3pPA (src-pa)
 - User asked for a robot version exactly like Push Anything but with the fixed scale. The robot FIX command
   (robot_honest_test.md) is our tuned stack + scale_fixed, not PA: it differs in ADMM 16 vs 3, rho_scale 1.73 vs 3,
