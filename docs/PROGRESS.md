@@ -10669,3 +10669,9 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   states) - the frozen-LCS phantom force, but exact physics moves it only 1.5 mm.
 - Isaac arms (one lever each vs FIX): PDGc3pN7A16FIXM1 (--multi 1, Push Anything defaults), PDGc3pN7A16FIXM1S (+
   cp.extra_stay=1). Reference: old stack PDGffaMulti 8/69 pushes vs PDGffa 56/67 (11-24).
+
+### 2026-12-01 09:13 tool re-gripped + recalibrated: tool_0913_2
+- Tip length 261.6 mm from the flange (ZED side view, median of 6 pairs; 4 agree within 0.25 mm, pairs 2 / 3 outliers
+  -12.2 / -10.3 mm -> spread 4.6 mm, median unaffected). tool_1718 was 270.8 mm: the new grip holds it 9.2 mm shorter.
+  Lateral (-2.1, 1.2) mm (was (0.4, 3.0)), radius 3.06 mm. ZED vs wrist SAM two-ray tip 2.4 mm (tool_1718: 1.8 mm).
+  Wrist cameras still disagree > 3 mm (same warning as 1718) -> ChArUco wrist refit still open.
