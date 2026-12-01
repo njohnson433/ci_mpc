@@ -11174,3 +11174,10 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   pp.ee_contacts is an older option (6a4f026, 11-19) and stays in the code, no longer used. Kept: policy_s (old option,
   Isaac NOS: load-bearing). Regression: lock_reach on 1459 push 5 multi reproduces the pre-split numbers (jump 4.4 mm, 0 %).
   The finding (mass in the force penalty, 1 kg / split replays 0 -> 100 %) stays in this log.
+
+### 2026-12-01 ~16:05 robot pinpush_1604 (multi PA + s + policy_s, after removing scale_split): 0 / 3 graspable (src-pa)
+- push 1: 120 s timeout, pin moved 28.4 mm, end error 14 mm (goal 29 mm); push 2: neighbour stop after 1.6 s (pin 4 mm;
+  tip landed 27 mm away, planned +30.9 mm); push 3: 120 s timeout, pin 28.7 mm, end error 20 mm. C3 plans: tip behind
+  37-44 %, gap p50 3-9 mm, planned tip +0.2..+0.3 mm per plan, knot-1 forecast jump 2.8-4.5 mm, plans reaching the real pin
+  21-30 % (forecast 58-68 %); 16-17 C3 -> repos switches per long push. Same picture as 1459 (forecast stall), pins
+  pushed partly sideways. Robot changes on hold until the robot-matched Isaac batch.
