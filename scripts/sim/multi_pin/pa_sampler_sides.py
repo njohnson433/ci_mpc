@@ -15,7 +15,7 @@ plan=json.load(open(os.path.join(os.path.dirname(p),'scan_1','plan.json'))); P=n
 others=[q for q in P if np.linalg.norm(q[:2]-o[:2])>0.004]
 obst=[dd for q in others for dd in obstacle_discs(make_object("pin"), q[0], q[1], q[2], r_min=0.004)]
 u=(g-o[:2]); u/=np.linalg.norm(u)
-for buf,clr,oc in ((0.035,0.027,-1.0),(0.035,0.027,0.004),(0.010,0.008,0.004)):
+for buf,clr,oc in ((0.035,0.027,-1.0),(0.00306+0.0155,0.00306+0.0075,-1.0),(0.010,0.008,0.004)):
     pp=PlannerParams(m_obj=0.0226, inertia=None, mu_ee=0.2, mu_ground=0.46, ee_radius=0.00306); pp.n_obstacle=0
     geo=ObjectGeometry(make_object("pin",0.0226), pp.n_ground)
     c=SamplingC3(geo, pp, C3Options(N=7), ControllerParams(buffer_distance=buf, sample_clearance=clr, obstacle_clearance=oc, z_push=0.008, seed=0))

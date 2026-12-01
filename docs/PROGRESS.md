@@ -10914,3 +10914,15 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   front -0.6..-1.1 mm; lock_all: behind 64-193 vs front 110-669 (5 / 5), tip from behind +8 mm, from front -11 mm.
   (Old Q x100 / g 0.1 params ranked front cheaper, 11-xx entries above.) So under PA + s the 1225 stall was the sampler
   alone (0 / 400 behind spots); with the 4.4 mm neighbour clearance behind spots exist and win the ranking.
+
+### 2026-12-01 ~13:30 sampling clearances from the PUSHER SIZE (user: "the algorithm should know how big our pusher is") (src-pa)
+- DAIRLab generate_samples.cc: a sample is rejected if ComputeSignedDistanceToPoint(sample = pusher CENTRE) to ANY object
+  (and walls) <= sample_projection_clearance; only objects NOT on target are sampled. PA's pusher = sphere r 19.5 mm
+  (end_effector_simple_model.urdf) -> their 27 mm clearance / 35 mm buffer are 7.5 / 15.5 mm pusher-SURFACE gaps.
+  Copying 27 / 35 mm with our 3.06 mm tip kept the tip 24 / 32 mm off every pin.
+- Same rule, our pusher: clearance 3.06 + 7.5 = 10.6 mm, buffer 3.06 + 15.5 = 18.6 mm, for every object (no separate
+  neighbour clearance). Sampler sides (pa_sampler_sides.py, 400 draws): 1225 behind 0 -> 61, 1229 0 -> 62, 1147 p1
+  0 -> 96, 1147 p2 0 -> 0 (front 325 / side 75; there a neighbour sits behind).
+- Port fix: unmodelled clutter discs with obstacle_clearance < 0 now use PA's centre convention (was ee_radius +
+  sample_clearance, tip radius counted twice). PAS / PASM1 / PASM1L updated (buffer 18.6, clearance 10.6; PASM1 +
+  sample_objects primary = PA's "not on target" rule; the 4.4 mm neighbour clearance dropped).

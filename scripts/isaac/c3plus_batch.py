@@ -460,17 +460,21 @@ CONFIGS["PDGc3pN7A16FIXM1P"], CONFIG_ENV["PDGc3pN7A16FIXM1P"] = _FIX + ["--multi
 # 27 mm, repos height 0.1064 / speed 0.18, no learned policies, no repos_eval_contact, all faces. KEPT (physics / task /
 # safety, not planner tuning): pin geometry + 22.6 g, mu_ee 0.2, z_push 8 mm (pin height), goal tolerances, workspace
 # radius, perception noise model, declutter loop. + c3.scale_fixed=0.043.
+# Sampling distances = PA's SURFACE gaps (their 27 / 35 mm are pusher-centre distances with a 19.5 mm sphere ->
+# 7.5 / 15.5 mm) + our tip radius 3.06 mm -> clearance 10.6 / buffer 18.6 mm, one rule for every object (2026-12-01).
 _PAS = ["--admm", "3", "--g-scale", "1.0", "--set", "c3.rho_scale=3.0", "--set", "cp.w_Q=80.0", "--set", "cp.w_Q_pos=50.0",
-        "--set", "cp.progress_drop=0.5", "--set", "cp.progress_loops=16", "--set", "cp.buffer_distance=0.035",
-        "--set", "cp.sample_clearance=0.027", "--set", "cp.repos_height=0.1064", "--set", "cp.repos_speed=0.18",
+        "--set", "cp.progress_drop=0.5", "--set", "cp.progress_loops=16", "--set", "cp.buffer_distance=0.0186",
+        "--set", "cp.sample_clearance=0.0106", "--set", "cp.repos_height=0.1064", "--set", "cp.repos_speed=0.18",
         "--set", "cp.repos_eval_contact=-1.0", "--set", "cp.policy_c=()", "--set", "cp.policy_r=()", "--set", "cp.policy_s=()",
         "--set", "cp.sample_parts=()", "--set", "c3.scale_fixed=0.043"]
 CONFIGS["PDGc3pPAS"], CONFIG_ENV["PDGc3pPAS"] = _C3N7 + _PAS, PIN_ENV
 # multi-object Push Anything + s (user 2026-12-01: "multi object"): PA's multi-object model = nearest neighbour in the LCS,
 # uniform object sampling, every object with a goal at the same weight (our neighbours' goal = their current pose ->
 # extra_stay 1), object-object mu 0.3 (PA mu_per_pair_type; ours had mu_oo 0 -> mu_ground 0.46), u_lam_oo 0.5 (default).
+# Sampling: PA samples only objects NOT on target (generate_samples.cc) -> neighbours whose goal is their pose are not
+# sampled = sample_objects primary.
 CONFIGS["PDGc3pPASM1"], CONFIG_ENV["PDGc3pPASM1"] = _C3N7 + _PAS + ["--multi", "1", "--set", "cp.extra_stay=1.0",
-                                                                    "--set", "pp.mu_oo=0.3", "--set", "cp.obstacle_clearance=0.0044"], PIN_ENV
+                                                                    "--set", "pp.mu_oo=0.3", "--set", "cp.sample_objects=primary"], PIN_ENV
 # + the final-QP lock on every contact (c3.final_lock_all, src-pa 2026-12-01): PA locks only the tool edges [0..3], so the
 # final QP re-buys table propulsion; robot replays: plan = exact LCP from the front (1225), tip still drives in at contact
 # (1730). One lever on PAS / PASM1.

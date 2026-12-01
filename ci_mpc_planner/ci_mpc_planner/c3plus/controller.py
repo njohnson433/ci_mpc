@@ -659,7 +659,10 @@ class SamplingC3:
                 clr = cp.obstacle_clearance if (b > 0 and cp.obstacle_clearance >= 0) else cp.sample_clearance
                 if dist <= clr:
                     return False
-        r_e = self.pp.ee_radius + (cp.obstacle_clearance if cp.obstacle_clearance >= 0 else cp.sample_clearance)
+        # obstacle_clearance >= 0: tip SURFACE -> clutter gap (pin tunings, 11-18). < 0: PA's convention as for the bodies
+        # above, sample_clearance = pusher CENTRE -> object surface (generate_samples.cc ComputeSignedDistanceToPoint of
+        # the sample point; 2026-12-01: was ee_radius + sample_clearance, i.e. the tip radius counted twice)
+        r_e = (self.pp.ee_radius + cp.obstacle_clearance) if cp.obstacle_clearance >= 0 else cp.sample_clearance
         if any(np.linalg.norm(pw[:2] - c) <= r + r_e for c, r in self.obstacles):
             return False                                  # pusher sample inside a clutter item
         rr = np.linalg.norm(pw[:2])
