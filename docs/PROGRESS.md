@@ -10987,3 +10987,12 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
 - Levers on exactly this: final_lock_all (table edges locked: the gap can only close by moving the tip); seeding the
   projection with the current mode (tool pair released when a gap is measured) instead of delta = 0 (C3 warm start;
   PA runs cold).
+
+### 2026-12-01 ~14:05 robot pinpush_1359_2 (multi PA + s; first-knot jump gone, 0.4 mm): tip parks 25 mm from the pin (src-pa)
+- Push pin 4 (456.5, 0.9) -> (485.5, 8.7). Start pose (runner) at (435.7, 4.3): 25 mm behind pin 4 and right against
+  pin 0 (gap 1.3 mm). 79 C3 plans: gap to pin 4 p50 25.1 mm, planned tip +0.1 mm per horizon, knot-1 pin jump 0.4 mm
+  (1352: 5.5), knot-1 gap 25.3 mm. The tip never approached (user: "we are at a completely different pin"); Ctrl-C after
+  ~55 s (no summary). The tracker kept pin 4 (track within 1-3 mm of its scan pose).
+- = the user's point: without the table artefact (lock on all contacts) C3+ has no reason to move the tip toward a pin
+  25 mm away within its 7 x 75 ms horizon; the artefact is what drives the approach. With it (PA lock), the first ADMM
+  iteration closes the gap by moving the forecast pin instead (1352).
