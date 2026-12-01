@@ -10642,3 +10642,11 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   FIXLINE = small but significant gain in finished scenes, no change in per-push reach -> candidate default add-on.
 - User decision 2026-12-01: FIXLINE NOT adopted. No hand-made heuristics (push-line sample) on top of plain C3+ FIX;
   `cp.sample_push_line` stays False (code kept, off). Base stays PDGc3pN7A16FIX.
+
+### 2026-12-01 learned switching rule vs the fixed LCS scale: never trained on FIX -> Isaac ablation FIXNOS queued
+- policy_c / policy_r in the robot command = the hand rules (CMA init; pol4 did not beat them, 2026-11-25). Only
+  policy_s = (1.26, 0, 0) ("prefer behind") is learned: one weight from pol4 CMA on the honest LS stack, ADMM 8, per-mass
+  LCS scale (scale_fixed did not exist until 11-26), in push_env (failed calibration); Isaac-validated only on PDGlsRC.
+  FIX inherited it unchanged from _RN7, so all FIX results (80/114 etc.) include it.
+- One-lever test first, before any retraining: PDGc3pN7A16FIXNOS = FIX + cp.policy_s=() (f44e931), sent to src-f1 for
+  Euler (nos_p{1,2,3}). Retrain only if removing it changes FIX's outcome.
