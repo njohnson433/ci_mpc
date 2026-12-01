@@ -2,7 +2,7 @@ import sys
 exec(open('/home/njohnson/franka_ros2_ws/src/ci_mpc/scripts/sim/multi_pin/multi_forces.py').read().split("tot={}")[0])
 def one(d, multi, stay):
     o=np.array(d['obj'][0]); e=np.array(d['ee'][0]); nb=others[np.argmin(np.linalg.norm(others[:,:2]-o[:2],axis=1))]
-    c,geo=make(); c.cp.extra_stay=stay; c.reset_goal(g[:2], g[2])
+    c,geo=make(); c.cp.extra_stay=stay; c.cp.sample_objects="primary"; c.reset_goal(g[:2], g[2])
     x=np.zeros(NX+13*multi); x[IQ]=quat_yaw(o[2]); x[IPO]=[o[0],o[1],geo.h]; x[IPE]=[e[0],e[1],0.008]
     if multi: x[NX:NX+4]=quat_yaw(nb[2]); x[NX+4:NX+7]=[nb[0],nb[1],geo.h]; c.set_extras([geo])
     xg=c._goal_state(x); Q,Rm=c._costs(x,xg); cost,plan=c._evaluate(x,Q,Rm,xg)

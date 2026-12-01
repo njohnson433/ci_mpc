@@ -10793,3 +10793,17 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   (neighbour 15-23 mm). So the multi model correctly sees the tip blocked by the neighbour; it stays because table
   propulsion still "moves" the pushed pin for free. The fault is how the tip got there (neighbour sampling) and the free
   table motion, not the neighbour model.
+
+### 2026-12-01 ~11:45 robot pinpush_1130 (command split) + pinpush_1142_2 (multi primary + stay): tip planned BACKWARD (src-pa)
+- 1130: the pasted multi-line command split after line 1 ("--set: command not found" after the session) -> ran per-mass
+  s, no multi, default buffers: 2 x 120 s timeouts, 96-99 mm left of 10 cm. Not a test. One-line commands from now on.
+- 1142_2 (correct sets: --multi 1, extra_stay 1, sample_objects primary, scale_fixed 0.043, ADMM 16): abort after 2.7 s of
+  C3 "joint 4 0.12 rad from its limit": the tip ran ~90 mm AWAY from the pin (384, 24) -> (316, 84) mm; pin unmoved.
+  Logged plans: tip -0.3, -0.3, then -13.8..-18.0 mm along the goal per horizon while the plan's pin moves +52..+68 mm
+  (table propulsion, gap 14-66 mm); viol 12.4 at the first solves. The robot followed the set-point backwards.
+- First 5 C3 plans in the single-object FIX pushes (1730 x3, 1755 x3; start gaps 11-23 mm): tip +13..+47 mm forward in
+  every one. So the backward plan is multi-specific on the robot.
+- Offline (stay_test.py at the 1142_2 states, zero velocities, ee_contacts all): multi stay 1 gives +46..+50 mm at the
+  first two states -> does NOT reproduce the logged -0.3; at later states single-object also retreats (-13..-18 mm with
+  the tip 14-66 mm from the pin). Differences to the runner's multi state still to check (neighbour height = table +
+  5 mm, ee_contacts default, logged velocities, multi_scope). Robot multi-object paused until reproduced offline.
