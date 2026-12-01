@@ -515,11 +515,18 @@ for _s in ("0.043", "0.13", "0.4"):
         CONFIGS["PDGc3pPAMR"] + ["--set", "c3.scale_fixed=" + _s], PIN_ENV
 # R1844 = the robot setting of pinpush_1844 (2026-12-01; 33 / 46 robot pushes over 8 runs): PASM1RSOCL + reach check on
 # samples + vertical descent. S1 of docs/research/sim_validation_plan_2026-12-01.md: closed-loop s window.
+# The reach map (*.npz) is not synced to Euler (run_batch.sh excludes *.npz), so reach_margin() was +inf there and every
+# reach check a no-op; R1844 points DECLUTTER_REACH_MAP at the repo copy, else at a copy in the runs data dir
+# (Euler: $SCRATCH/isaac_runs/data, = ~/ci_mpc_runs in the container). Only these arms: the default path stays absent on
+# Euler, so all other arms keep running without the map.
+_RMAP = os.path.join(ROOT, "ci_mpc_planner", "config", "reach_map_pin.npz")
+_RMAP = _RMAP if os.path.exists(_RMAP) else os.path.expanduser("~/ci_mpc_runs/reach_map_pin.npz")
+R1844_ENV = dict(PIN_ENV, DECLUTTER_REACH_MAP=_RMAP)
 CONFIGS["PDGc3pR1844"], CONFIG_ENV["PDGc3pR1844"] = (CONFIGS["PDGc3pPASM1RSOCL"] + ["--set", "cp.reach_min=0.15",
-                                                     "--set", "cp.c3_vertical_first=0.002"], PIN_ENV)
+                                                     "--set", "cp.c3_vertical_first=0.002"], R1844_ENV)
 for _s in ("0.005", "0.015", "0.13", "0.4", "1.49"):
     _k = "PDGc3pR1844s" + _s.replace(".", "")
-    CONFIGS[_k], CONFIG_ENV[_k] = CONFIGS["PDGc3pR1844"] + ["--set", "c3.scale_fixed=" + _s], PIN_ENV
+    CONFIGS[_k], CONFIG_ENV[_k] = CONFIGS["PDGc3pR1844"] + ["--set", "c3.scale_fixed=" + _s], R1844_ENV
 # Push Anything's own solver / switching settings + only our corrected LCS scale (src-pa 2026-11-30, user: "exactly like
 # Push Anything but with our s"). DAIRLab anything params (docs/research/dairlib_anything_params): ADMM 3, rho_scale 3,
 # N 7, progress drop 0.5 over 16 loops, hand switching rules (no learned policy_c / policy_r / policy_s), no
