@@ -11234,3 +11234,7 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   pose error (4.4 mm, approach.py) = 7.5 mm centre (cp.sample_clearance=0.0075; the clutter discs use the same, PA
   convention). Behind-the-pin samples (pa_sampler_sides.py, 400 draws at the push start, buffer 18.6 mm): 1643_2 74 -> 98,
   1626 1 -> 44, 1438 101 -> 133, 1225 61 -> 93. Isaac arm PDGc3pPASM1RSOC (= RSO + clearance 7.5 mm).
+- Landing distance (user): same pose-error rule, tip surface 5 mm from the pushed pin (>= 3 sigma 4.4 mm) =
+  cp.buffer_distance 0.008 (PA: 15.5 mm surface). Behind-the-pin samples at the push start (clearance 7.5 mm): 1643_2
+  98 -> 129, 1626 44 -> 110, 1225 93 -> 122, 1438 133 -> 117. Robot 1524: plans reach the real pin 80 % when C3 starts
+  0-6 mm away, 3-26 % beyond. Isaac arm PDGc3pPASM1RSOCL (= RSOC + buffer 8 mm).

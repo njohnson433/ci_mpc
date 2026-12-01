@@ -495,6 +495,10 @@ CONFIGS["PDGc3pPASM1RSO"], CONFIG_ENV["PDGc3pPASM1RSO"] = CONFIGS["PDGc3pPASM1RS
 # clutter): tip radius 3.04 + 3 sigma relative pose error 4.4 mm (approach.py) = 7.5 mm centre; behind-the-pin samples
 # +25-50 % on the 1225 / 1438 / 1626 / 1643_2 states (docs/research/push_anything_on_pins.md, row 2).
 CONFIGS["PDGc3pPASM1RSOC"], CONFIG_ENV["PDGc3pPASM1RSOC"] = CONFIGS["PDGc3pPASM1RSO"] + ["--set", "cp.sample_clearance=0.0075"], PIN_ENV
+# + landing distance from the same pose-error rule: tip surface 5 mm (>= 3 sigma 4.4 mm) from the pushed pin, centre 8 mm
+# (PA: 15.5 mm surface gap for their sphere). 1524: plans reaching the real pin 80 % when C3 starts 0-6 mm away vs 3-26 %
+# beyond 6 mm; behind-the-pin samples 1643_2 98 -> 129, 1626 44 -> 110, 1225 93 -> 122, 1438 133 -> 117.
+CONFIGS["PDGc3pPASM1RSOCL"], CONFIG_ENV["PDGc3pPASM1RSOCL"] = CONFIGS["PDGc3pPASM1RSOC"] + ["--set", "cp.buffer_distance=0.008"], PIN_ENV
 # Push Anything's own solver / switching settings + only our corrected LCS scale (src-pa 2026-11-30, user: "exactly like
 # Push Anything but with our s"). DAIRLab anything params (docs/research/dairlib_anything_params): ADMM 3, rho_scale 3,
 # N 7, progress drop 0.5 over 16 loops, hand switching rules (no learned policy_c / policy_r / policy_s), no
