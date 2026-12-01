@@ -11181,3 +11181,13 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   37-44 %, gap p50 3-9 mm, planned tip +0.2..+0.3 mm per plan, knot-1 forecast jump 2.8-4.5 mm, plans reaching the real pin
   21-30 % (forecast 58-68 %); 16-17 C3 -> repos switches per long push. Same picture as 1459 (forecast stall), pins
   pushed partly sideways. Robot changes on hold until the robot-matched Isaac batch.
+
+### 2026-12-01 ~16:15 why pins go sideways: contacts at the pin ENDS + the tip sliding along the face (src-pa)
+- scripts/real/push_direction.py on 1459 / 1524 / 1544 / 1604, 832 samples where the tracked pin really moves (> 3 mm/s)
+  with the tip within 2 mm (C3): pin motion vs goal cos p50 +0.11 (66 % sideways or worse), vs tip motion +0.37, vs the
+  contact normal +0.14; tip motion vs contact normal +0.42 (89 % of samples outside the mu_ee 0.2 friction cone, i.e. the
+  tip slides along the face); contact position along the pin axis |s| p50 0.82 (68 % at an end, |s| > 0.6; s = 0 the
+  pose origin, +-1 = +-19.5 mm). Even with the contact normal pointing at the goal (cos > 0.9, n 233) the pin moves cos
+  +0.05 with the goal: a push near the end of a 39 x 10 mm, 22.6 g pin mostly turns it, and with mu 0.2 the tip cannot
+  steer it. Push Anything's whole-perimeter sampling on a 4:1 pin puts most candidates on the long sides; PA's letter
+  objects are near-square.
