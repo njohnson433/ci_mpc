@@ -11021,3 +11021,11 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   (front 77 %) 0 -> 0 %: from in front no push toward the goal exists and the forecast pin moves into the tip.
 - Remaining: where the tip lands. Front candidates win the rollout ranking (1352 t 44: front 178 vs behind 401), ties
   elsewhere; to be understood vs PA's rollout ranking.
+
+### 2026-12-01 ~14:20 robot pinpush_1415 (multi PA + s + seed_gaps oo): no improvement -> failed patches REMOVED (user)
+- User: same stall in 1415; "remove patches which did not work". Removed (code + configs): c3.seed_gaps /
+  seed_gaps_kinds, c3.final_lock_oo, c3.final_lock_all (c3plus.py, batched_c3.py; Isaac PDGc3pPASL / PASM1L),
+  cp.contact_approach, cp.sample_push_line (+ _push_line_point; Isaac FIXLINE), the "modelled neighbours use
+  obstacle_clearance" override in _acceptable. Analysis scripts cleaned. Kept: PA + s configs (PAS / PASM1), pusher-size
+  clearances, the PA centre convention for clutter discs. Regression: lock_reach.py on 1352 multi reproduces the pre-removal
+  numbers (jump 5.4 mm, real-pin reach 18 %). The findings behind them stay in this log.

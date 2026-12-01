@@ -126,9 +126,7 @@ def solve_batch(items, device="cuda", dtype=torch.float64, iters_first=150, iter
         G_lam, G_eta = G_lam * o.rho_scale, G_eta * o.rho_scale
     # final QP (c3_plus.cc AddAugmentedCost, is_final_solve): final_scaling on the inactive side of each final_idx pair
     Gf_l, Gf_e = G_lam.clone(), G_eta.clone()
-    fi = list(range(d_lam.shape[2])) if getattr(o, "final_lock_all", False) else list(o.final_idx)
-    if getattr(o, "final_lock_oo", False) and getattr(o, "_oo_idx", None):    # set by the caller from lcs.kinds
-        fi = sorted(set(fi) | set(o._oo_idx))
+    fi = list(o.final_idx)
     zero = d_lam[:, :, fi] == 0
     Gf_l[:, :, fi] = torch.where(zero, Gf_l[:, :, fi] * o.final_scaling, Gf_l[:, :, fi])
     Gf_e[:, :, fi] = torch.where(zero, Gf_e[:, :, fi], Gf_e[:, :, fi] * o.final_scaling)

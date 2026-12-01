@@ -115,19 +115,7 @@ class ControllerParams:
     # within approach_cone), standoff_dist from the face, clearance-checked (_acceptable) -> repos there (lift, over,
     # vertical descent) -> approach into the face at approach_speed until the gap <= approach_gap (or the travel limit)
     # -> C3. C3+ still decides WHEN to reposition; WHERE and HOW come from here. Off = C3+'s own targets.
-    # PUSH-LINE CANDIDATE (src-pa 2026-11-30, propulsion_budget --line-contact): offline, a tip on the line through the
-    # pin centre along the goal direction cut the projection's table share 78 -> 25 % and raised the pusher force x4.7.
-    # True: every sampling round adds that point (outside the object at buffer_distance, push height) as one more
-    # candidate ("new"); C3+ still scores and chooses. Off = unchanged.
-    sample_push_line: bool = False
     approach_designed: bool = False
-    # CONTACT APPROACH (src-pa 2026-12-01, user: no hard-coded side): C3+ picks WHERE to push (its own candidates, any face:
-    # front / side / behind); when its repos -> C3 rule fires, the tip first moves straight toward the nearest point of the
-    # TRACKED pin (measured state) at approach_speed until the gap <= approach_gap (travel limit: start gap + 8 mm), then
-    # C3. Why: C3+ plans only push the real pin when they start in contact (PA's own replays: gap < 3 mm -> 19 mm real
-    # travel, >= 3 mm -> 0; pinpush_1147: from 10-16 mm the plan's first knot launched the predicted pin into the tip and
-    # the tip "pushed" that phantom pose, 1-3 % of plans touched the real pin). Off = unchanged.
-    contact_approach: bool = False
     standoff_dist: float = 0.015
     approach_speed: float = 0.010
     approach_gap: float = 0.001
@@ -574,29 +562,6 @@ class SamplingC3:
                 return pw
         return None
 
-    def _push_line_point(self, x):
-        """tip point behind the object on the line through its centre along the goal direction, with the pusher
-        surface buffer_distance from the object (bisection on the offset), at z_push; None if not acceptable"""
-        cp = self.cp
-        if self.goal_xy is None:
-            return None
-        u = self.goal_xy - x[IPO][:2]
-        if np.linalg.norm(u) < 1e-4:
-            return None
-        u = u / np.linalg.norm(u)
-        R = quat_to_mat(x[IQ] / np.linalg.norm(x[IQ]))
-        target = self.pp.ee_radius + cp.buffer_distance
-        lo, hi = 0.0, 0.15
-        for _ in range(40):
-            r = 0.5 * (lo + hi)
-            pw = np.r_[x[IPO][:2] - r * u, cp.z_push]
-            if self.geom.nearest_to_sphere(pw, R, x[IPO])[0] < target:
-                lo = r
-            else:
-                hi = r
-        pw = np.r_[x[IPO][:2] - hi * u, cp.z_push]
-        return pw if self._acceptable(pw, x) else None
-
     def _sample_perimeter(self, x):
         """generate_samples.cc PerimeterSampling (strategy 4): uniform body-frame (x, y) in the grid until the
         pusher sphere there overlaps the object; move it to the nearest surface point + (r + clearance) along
@@ -652,12 +617,7 @@ class SamplingC3:
             for b, g in enumerate([self.geom] + self.extras):     # too close to any object (Push Anything)
                 sq, sp_, _, _ = body_slices(b)
                 dist, _, _ = g.nearest_to_sphere(pw, quat_to_mat(x[sq] / np.linalg.norm(x[sq])), x[sp_])
-                # modelled neighbours (b > 0) get the same clearance as the unmodelled clutter (obstacle_clearance, when
-                # set): PA's 27 mm sample clearance is scaled to their 10-20 cm objects on an open table; applied to every
-                # pin in a cluster it left only the open (front) side valid (pinpush_1225 / 1229, 2026-12-01: 400 / 400
-                # samples in front). obstacle_clearance < 0 = unchanged (sample_clearance for all bodies).
-                clr = cp.obstacle_clearance if (b > 0 and cp.obstacle_clearance >= 0) else cp.sample_clearance
-                if dist <= clr:
+                if dist <= cp.sample_clearance:
                     return False
         # obstacle_clearance >= 0: tip SURFACE -> clutter gap (pin tunings, 11-18). < 0: PA's convention as for the bodies
         # above, sample_clearance = pusher CENTRE -> object surface (generate_samples.cc ComputeSignedDistanceToPoint of
@@ -815,11 +775,6 @@ class SamplingC3:
             n_new = max(n_new, cp.n_samples_first)
         for _ in range(n_new):
             s = self._sample_point(x)
-            if s is not None:
-                cands.append(s)
-                tags.append("new")
-        if cp.sample_push_line:
-            s = self._push_line_point(x)
             if s is not None:
                 cands.append(s)
                 tags.append("new")
@@ -1002,8 +957,6 @@ class SamplingC3:
                 self.unsucc.append(x[IPE].copy())
                 self.progress.clear()
                 reason = "at target"
-                if cp.contact_approach and not cp.approach_designed:
-                    reason = self._contact_approach_start(x_meas) or reason
             if self.mode == "repos" and self.repos_target is None:     # first decision (start_repos): go to the best
                 if len(others):
                     self.repos_target = cands[ib].copy()
@@ -1014,8 +967,6 @@ class SamplingC3:
                     self.progress.clear()
         if cp.approach_designed:
             reason = self._approach_step(x, x_meas, t, z_meas) or reason
-        elif cp.contact_approach and self.mode == "approach" and prev_mode == "approach":
-            reason = self._contact_approach_step(x_meas) or reason
         self.first_decision = False
         if self.mode != prev_mode or self.t_mode0 is None:
             self.t_mode0 = t
@@ -1209,37 +1160,6 @@ class SamplingC3:
     def _clear_of_others(self, pw, clear):
         """tip surface at pw keeps `clear` from every obstacle disc (the other pins)."""
         return all(np.linalg.norm(pw[:2] - np.asarray(c)) - r - self.pp.ee_radius >= clear for c, r in self.obstacles)
-
-    def _contact_approach_start(self, x_meas):
-        """repos -> C3 just fired at C3+'s own target: if the tip is not yet touching the TRACKED pin, approach it along the
-        direction to its nearest surface point first (contact_approach)."""
-        cp = self.cp
-        R = quat_to_mat(x_meas[IQ] / np.linalg.norm(x_meas[IQ]))
-        dist, q, _ = self.geom.nearest_to_sphere(x_meas[IPE], R, x_meas[IPO])
-        gap = float(dist - self.pp.ee_radius)
-        d = np.asarray(q, float)[:2] - x_meas[IPE][:2]
-        if gap <= cp.approach_gap or np.linalg.norm(d) < 1e-6:
-            return ""
-        self.mode = "approach"
-        self.app_dir = d / np.linalg.norm(d)
-        self.app_p0 = x_meas[IPE][:2].copy()
-        self.app_gap0 = gap
-        return "approach"
-
-    def _contact_approach_step(self, x_meas):
-        cp = self.cp
-        R = quat_to_mat(x_meas[IQ] / np.linalg.norm(x_meas[IQ]))
-        dist, q, _ = self.geom.nearest_to_sphere(x_meas[IPE], R, x_meas[IPO])
-        gap = float(dist - self.pp.ee_radius)
-        d = np.asarray(q, float)[:2] - x_meas[IPE][:2]
-        if np.linalg.norm(d) > 1e-6:
-            self.app_dir = d / np.linalg.norm(d)                 # re-aim at the tracked pin as it is now
-        travelled = float(np.linalg.norm(x_meas[IPE][:2] - self.app_p0))
-        if gap <= cp.approach_gap or travelled >= getattr(self, "app_gap0", 0.0) + 0.008:
-            self.mode = "c3"
-            self.progress.clear()
-            return "contact"
-        return ""
 
     def _approach_step(self, x, x_meas, t, z_meas):
         """Update the designed approach; returns a reason string on a phase change.

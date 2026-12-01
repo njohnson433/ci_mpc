@@ -1,4 +1,4 @@
-"""(2026-12-01) PA + s with the tool-only lock (PA) vs the lock on all contacts, at logged robot C3 states: does the
+"""(2026-12-01) PA + s (tool-only final lock = PA) at logged robot C3 states (the lock-all / seed variants were removed): does the
 planned tip go to the TRACKED pin, does the plan then push (planned tip / pin along the goal), exact pin motion."""
 import sys, os, json, numpy as np
 P_=sys.argv[1]; MULTI=int(sys.argv[2]) if len(sys.argv)>2 else 0
@@ -13,8 +13,8 @@ agg={}
 for d in PL:
     o=np.array(d['obj'][0]); e=np.array(d['ee'][0]); nb=others[np.argmin(np.linalg.norm(others[:,:2]-o[:2],axis=1))]
     g0=gq(e,o); row=[]
-    for lock in (0,3):
-        c,geo=make(); c.c3.o.final_lock_all=(lock==1); c.c3.o.final_lock_oo=(lock==2); c.c3.o.seed_gaps=(lock==3); c.c3.o.seed_gaps_kinds=("oo","obs"); c.reset_goal(g[:2], g[2])
+    for lock in (0,):
+        c,geo=make(); c.reset_goal(g[:2], g[2])
         x=np.zeros(NX+13*MULTI); x[IQ]=quat_yaw(o[2]); x[IPO]=[o[0],o[1],geo.h]; x[IPE]=[e[0],e[1],0.008]
         if MULTI: x[NX:NX+4]=quat_yaw(nb[2]); x[NX+4:NX+7]=[nb[0],nb[1],geo.h]; c.set_extras([geo])
         xg=c._goal_state(x); Q,Rm=c._costs(x,xg); cost,plan=c._evaluate(x,Q,Rm,xg)

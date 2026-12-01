@@ -60,25 +60,6 @@ class C3Options:
     u_eta: float = 0.5               # w_U 0.5 x u_eta 1
     final_scaling: float = 1000.0
     final_idx: tuple = (0, 1, 2, 3)  # lam indices of the pusher-object pair
-    # final_lock_all (src-pa 2026-12-01): the final-QP x final_scaling lock on EVERY contact index (tool, table, object-
-    # object), not only final_idx (PA: [0, 1, 2, 3], "applied selectively to avoid over-constraining", c3_plus.cc).
-    # Robot replays: with the tool-only lock the final QP re-buys table propulsion (pinpush_1225 from the front: plan pin
-    # +42.6 mm/s, exact 0, table 115 % of the forward force); locking all: plan = exact LCP (+0.05 mm/s), and at contact
-    # states (1730) the tip still drives in (+38 vs +55 mm/s), table friction opposes. Off = PA.
-    final_lock_all: bool = False
-    # final_lock_oo (src-pa 2026-12-01): also lock the object-object pairs in the final QP (tool + "oo" edges; the table stays
-    # PA's soft weight). Multi-object robot plans (pinpush_1352): the RELEASED pin-neighbour pair 27.6 mm apart pushed the
-    # pin -30 mm/s along / +32 mm/s toward the tip in knot 0 (the ADMM QP has no lam >= 0 and the final QP pinned only the
-    # tool edges) -> the forecast pin jumped 5.4 mm to the tip, 18 % of plans reached the real pin (single-object 100 %).
-    final_lock_oo: bool = False
-    # seed_gaps (src-pa 2026-12-01): instead of the cold start delta = 0 (eta = 0 = "every pair closed", which made the first
-    # QP close the tool gap / the pin-neighbour gap by moving the PIN: robot plans knot 1 gap 7.9 -> 0.9 mm, pin 75-79 % of
-    # it), start the projection at the MEASURED complementarity state: pairs with an open gap at x0 (eta0 = E x0 + c > 0)
-    # get delta = (lam 0, eta eta0) on every knot; the rest stay 0. w = 0 as before. Off = PA (cold start).
-    seed_gaps: bool = False
-    # () = every pair; ("oo", "obs") = only object-object pairs (the tool pair's cold "close the gap" target is what drives
-    # the tip to the pin: seeding it too dropped single-object real-pin contact 100 -> 18 %, 1352 / 1730 replays)
-    seed_gaps_kinds: tuple = ()
     u_xy_max: float = 10.0
     u_z_max: float = 3.0
     ee_v_max: float = 0.14
@@ -279,15 +260,6 @@ class C3Plus:
         w = np.zeros(nc)
         if warm is not None and len(warm[0]) == nc:          # warm start (dairlib C3 warm_start): previous delta / w
             delta, w = np.array(warm[0], float), np.array(warm[1], float)
-        elif o.seed_gaps:
-            eta0 = E @ x0 + c                                 # scaled units, zero force / input: the open gaps at x0
-            sel = np.ones(nl, bool)
-            if o.seed_gaps_kinds and getattr(lcs, "kinds", None):  # only these pair kinds (e.g. object-object)
-                per_ = nl // len(lcs.kinds)
-                sel = np.repeat(np.array([k_ in o.seed_gaps_kinds for k_ in lcs.kinds]), per_)[:nl]
-            dl0 = delta.reshape(N, 2, nl)
-            dl0[:, 1, :] = np.where((eta0 > 0) & sel, eta0, 0.0)[None, :]
-            delta = dl0.reshape(-1)
         viol = []
         dec_contact, dec_k0 = [], []      # per round: share of knots / knot 0 projected to pusher contact (lam > 0)
         pidx = list(o.final_idx)
@@ -326,14 +298,10 @@ class C3Plus:
             w = (w + zc - delta) / o.rho_scale
             G = G * o.rho_scale
         # final QP (c3_plus.cc AddAugmentedCost, is_final_solve)
-        fidx = list(o.final_idx)
-        if o.final_lock_oo and getattr(lcs, "kinds", None):
-            per_ = nl // len(lcs.kinds)
-            fidx += [per_ * i + q for i, k_ in enumerate(lcs.kinds) if k_ in ("oo", "obs") for q in range(per_)]
         Gf = G.copy().reshape(N, 2, nl)
         dl = delta.reshape(N, 2, nl)
         for k in range(N):
-            for j in (range(nl) if o.final_lock_all else fidx):
+            for j in o.final_idx:
                 if dl[k, 0, j] == 0:
                     Gf[k, 0, j] *= o.final_scaling
                 else:

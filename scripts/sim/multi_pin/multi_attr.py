@@ -11,7 +11,7 @@ from collections import defaultdict
 tot=defaultdict(list)
 for d in PL:
     o=np.array(d['obj'][0]); e=np.array(d['ee'][0]); nb=others[np.argmin(np.linalg.norm(others[:,:2]-o[:2],axis=1))]
-    c,geo=make(); c.cp.sample_objects="primary"; c.reset_goal(g[:2], g[2]); c.c3.o.final_lock_oo=bool(int(os.environ.get("LOCKOO","0")))
+    c,geo=make(); c.cp.sample_objects="primary"; c.reset_goal(g[:2], g[2])
     x=np.zeros(NX+13); x[IQ]=quat_yaw(o[2]); x[IPO]=[o[0],o[1],geo.h]; x[IPE]=[e[0],e[1],0.008]
     x[NX:NX+4]=quat_yaw(nb[2]); x[NX+4:NX+7]=[nb[0],nb[1],geo.h]; c.set_extras([geo])
     xg=c._goal_state(x); Q,Rm=c._costs(x,xg); cost,plan=c._evaluate(x,Q,Rm,xg)

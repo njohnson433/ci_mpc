@@ -31,8 +31,6 @@ def make():
         c.cp.w_Q, c.cp.w_Q_pos, c.cp.g_scale = 80.0, 50.0, 1.0
         c.cp.buffer_distance, c.cp.sample_clearance, c.cp.extra_stay = 0.035, 0.027, float(E_.get("STAY", "0"))
         c.c3.o.admm_iter, c.c3.o.rho_scale = 3, 3.0
-    if E_.get("LOCK_ALL"):
-        c.c3.o.final_lock_all = True
     return c, geo
 tot={}
 for d in sel:

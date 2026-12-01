@@ -438,7 +438,6 @@ CONFIGS["PDGc3pN7A16FIX09"], CONFIG_ENV["PDGc3pN7A16FIX09"] = _C3N7 + ["--admm",
 # propulsion levers on top of FIX (src-pa 2026-11-30, PROGRESS ~19:00): push-line contact candidate in the sampler;
 # lam >= 0 in the ADMM QP (no pulling tip edges -> more than one carrying edge for the final-QP lock)
 _FIX = _C3N7 + ["--admm", "16", "--set", "c3.scale_fixed=0.043"]
-CONFIGS["PDGc3pN7A16FIXLINE"], CONFIG_ENV["PDGc3pN7A16FIXLINE"] = _FIX + ["--set", "cp.sample_push_line=True"], PIN_ENV
 CONFIGS["PDGc3pN7A16FIXNN"], CONFIG_ENV["PDGc3pN7A16FIXNN"] = _FIX + ["--set", "c3.lam_nonneg=True"], PIN_ENV
 # FIX without the learned "prefer behind" candidate weight (src-pa 2026-12-01): policy_s (1.26, 0, 0) came from the
 # pol4 CMA on the honest LS stack, ADMM 8, PER-MASS LCS scale, in push_env (failed calibration); never trained or
@@ -475,11 +474,6 @@ CONFIGS["PDGc3pPAS"], CONFIG_ENV["PDGc3pPAS"] = _C3N7 + _PAS, PIN_ENV
 # sampled = sample_objects primary.
 CONFIGS["PDGc3pPASM1"], CONFIG_ENV["PDGc3pPASM1"] = _C3N7 + _PAS + ["--multi", "1", "--set", "cp.extra_stay=1.0",
                                                                     "--set", "pp.mu_oo=0.3", "--set", "cp.sample_objects=primary"], PIN_ENV
-# + the final-QP lock on every contact (c3.final_lock_all, src-pa 2026-12-01): PA locks only the tool edges [0..3], so the
-# final QP re-buys table propulsion; robot replays: plan = exact LCP from the front (1225), tip still drives in at contact
-# (1730). One lever on PAS / PASM1.
-CONFIGS["PDGc3pPASL"], CONFIG_ENV["PDGc3pPASL"] = CONFIGS["PDGc3pPAS"] + ["--set", "c3.final_lock_all=True"], PIN_ENV
-CONFIGS["PDGc3pPASM1L"], CONFIG_ENV["PDGc3pPASM1L"] = CONFIGS["PDGc3pPASM1"] + ["--set", "c3.final_lock_all=True"], PIN_ENV
 # Push Anything's own solver / switching settings + only our corrected LCS scale (src-pa 2026-11-30, user: "exactly like
 # Push Anything but with our s"). DAIRLab anything params (docs/research/dairlib_anything_params): ADMM 3, rho_scale 3,
 # N 7, progress drop 0.5 over 16 loops, hand switching rules (no learned policy_c / policy_r / policy_s), no
