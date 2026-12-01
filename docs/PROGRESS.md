@@ -11280,3 +11280,11 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   it (PA behaviour); cp.repos_target_check (debounced: 3 mm inside the clearance for 3 cycles; added after pinpush_1749,
   same failure; off since e36e7b8) would have dropped it. The 8 mm landing distance leaves less room for this than 18.6 mm.
 - Knot-1 forecast jump 13-21 mm in this run vs 1.5-3.0 mm in 1653 (same command) - not explained yet.
+
+### 2026-12-01 ~17:18 robot pinpush_1718 (PA model + repos_target_check): push 1 graspable 1.5 s, push 2 ABORT 14.8 N (src-pa)
+- Push 2 abort = same pattern as 1708 push 4, and NOT a stale target (target check fired 0x; tip 4.4 mm outside the pin's
+  tracked outline): repos reports 'at target' and C3 takes over with the tip still at z 23-27 mm (push height 8 mm);
+  the PA-model plan moves the setpoint 10-20 mm sideways at once (knot-1 forecast jump 12-20 mm; 1653: 1.5-3 mm), so the
+  tip comes down DIAGONALLY onto the pin's top edge (stopped at z 14.6-15.1 mm in both aborts, setpoint 10.5 mm).
+- cp.c3_vertical_first (C3: measured tip > z_push + this -> descend vertically, xy held; added 11-23 for the same diagonal
+  descent, guard_diag 100 % reached alone; off since e36e7b8 like the other guards) addresses exactly this.
