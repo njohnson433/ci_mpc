@@ -11362,3 +11362,14 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
 - Neighbour stops: push 5 = 10 cm goal (2nd today after 1752 p1), pin moved 21 mm in 1.5 s, knot-1 jump 8.0 mm, start gap
   12.0 mm; push 7 = 3 cm goal, neighbour 5.7 mm away at the start, pin moved 5.4 mm and touched it in 1.2 s.
 - 10 cm goals (> switch_dist 5 cm = position phase) failed 2 / 2 today within 1.5 s; 7 cm (push 6) graspable after 39.5 s.
+
+### 2026-12-01 ~18:12 robot pinpush_1812 (+ c3_vertical_first): 2 / 5; force abort on a DRAGGED neighbour; long goals (src-pa)
+- c3_vertical_first works: push 5's last descent was vertical (setpoint xy held at (426.7, 8.8) mm from z 21 to 10.5 mm).
+- push 5 abort 12.6 N: the tip stopped at z 14.8 mm at (424.9, 10.7) mm, 4.3 mm off the pushed pin's outline and > 25 mm
+  from every neighbour's START pose. The pushed pin started TOUCHING neighbour 6 (gap 0.0 mm, (403.8, 40.6)) and moved
+  (392.5, 56.6) -> (411.8, 34.7), i.e. through neighbour 6's start position: neighbour 6 was very likely shoved along and
+  lay under the landing spot. Neighbours are fixed at the scan pose during a push (only the pushed pin is tracked), so
+  the sampler's clearance checked a stale pose. Not verified (no scan after the abort).
+- Goals were longer in this run (5 / 5 / 3 / 5.5 / 7 cm): 3 cm graspable 1.6 s; 5 cm graspable 4.7 s; 5 / 5.5 cm both
+  TIMEOUT 120 s (tip front 60-79 %, 16-20 'cheaper sample' switches); 7 cm abort. Today goals > 3 cm: 2 / 7 ok
+  (1752 p1, 1758 p5 / p6, 1812 p1 / p2 / p4 / p5) vs 3 cm mostly ok.
