@@ -10942,3 +10942,13 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   pushing: tip -1.4..+0.5 mm per horizon, planned pin -0.1..-0.4 mm. Honest C3+ at rest does not plan a push (the 11-20
   finding: with static friction the converged local model gives no motion for a small push, so pushing only adds cost).
 - Cycle 0.34-0.54 s (wall 439-466 ms): machine load 8.8-13 from other sessions during the run.
+- 1316 push direction: pin (368.4, -52.5) -> declutter target (346.7, -74.5), 31 mm along (-0.70, -0.71) = away from the
+  4.8 mm neighbour at +x (cos -0.70): the planner chose the right declutter direction. The tip sat behind (side +0.8) but
+  the TRACKED pin moved +5.1 mm along +x (cos -0.73 with the push) = toward the neighbour, which a push from behind
+  cannot do -> track drift, not motion. Per-camera fits (pin_tracks.jsonl "per"): camera A within 1.5 mm all push,
+  camera B 3-5 mm off before the approach (wrist calibration offset) and 7-12.8 mm once the tool was close; the tracker
+  averages them (pin_tracker.py:203). User sees no contact in the video: the planner believed contact (1-2 mm to the
+  track) while the real pin was further away; with lock_all the honest plan then held still.
+- Tried offline: "cameras disagree > 3 mm -> keep the fit nearest the previous estimate" does not help (follows the slow
+  drifter; 1316 push 2 max 7.7 -> 13.9 mm). Dropped. Next: wrist ChArUco refit; then occlusion-aware fusion (weight a
+  camera by how much of the projected pin its tool mask hides) - needs logged images to test.
