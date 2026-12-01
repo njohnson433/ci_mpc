@@ -11158,3 +11158,13 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
 - Open: official RSS template; verify bib entries; "to our knowledge unreported" needs a literature check; the single-state
   number (fixed scale, 16 rounds: 21.5 / 2.1 mm); better hardware photo; the NOS result above (FIX 51 vs FIXNOS 29 of 66)
   is not in the paper yet and supports H7 (the learned weight is load-bearing on the fixed-scale planner).
+
+### 2026-12-01 ~15:50 robot pinpush_1544 (multi PA + s + policy_s + split + ee_contacts all) (src-pa)
+- 5 pushes: push 1 graspable in 20.4 s (pin 59 mm toward a 68 mm goal); push 2 120 s timeout (pin 8 mm, turned +52 deg,
+  planned tip -0.3 mm, 16 C3 -> repos switches); pushes 3-5 NEIGHBOUR stops: pins TURNED +90 / -48 / +60 deg while moving
+  only 2.1 / 18.5 / 3.6 mm (cos with the goal +0.25 / -0.44 / +0.99) -> a 39 mm pin turning sweeps its ends into a
+  neighbour 14-27 mm away (start gaps 14.1-23.8 mm). The tip now pushes (no >= 1 s stalls in any push), but the pushes
+  spin the pin.
+- Multi-object robot runs today, all on this layout family: 1352 (PA + s) 1 graspable / stalls at the forecast; 1415
+  (+ seed) same; 1459 (+ policy_s) 3 / 6, stalls 4-15 mm behind; 1524 (+ split) 3 / 8, fast pushes, 4 neighbour stops
+  from sideways pushes; 1544 (+ ee_contacts all) 1 / 5, 3 neighbour stops from spinning pins. Each fix moved the failure.
