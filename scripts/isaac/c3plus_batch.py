@@ -451,6 +451,9 @@ CONFIGS["PDGc3pN7A16FIXNOS"], CONFIG_ENV["PDGc3pN7A16FIXNOS"] = _FIX + ["--set",
 # arm 2 = + neighbour x, y held with the pushed pin's position weight (extra_stay 1).
 CONFIGS["PDGc3pN7A16FIXM1"], CONFIG_ENV["PDGc3pN7A16FIXM1"] = _FIX + ["--multi", "1"], PIN_ENV
 CONFIGS["PDGc3pN7A16FIXM1S"], CONFIG_ENV["PDGc3pN7A16FIXM1S"] = _FIX + ["--multi", "1", "--set", "cp.extra_stay=1.0"], PIN_ENV
+# robot pinpush_0941 (2026-12-01): with uniform object sampling C3 spent ~70 s at the goal-less neighbour -> contacts on
+# the pushed pin only (the neighbour stays in the LCS).
+CONFIGS["PDGc3pN7A16FIXM1P"], CONFIG_ENV["PDGc3pN7A16FIXM1P"] = _FIX + ["--multi", "1", "--set", "cp.sample_objects=primary"], PIN_ENV
 # Push Anything's own solver / switching settings + only our corrected LCS scale (src-pa 2026-11-30, user: "exactly like
 # Push Anything but with our s"). DAIRLab anything params (docs/research/dairlib_anything_params): ADMM 3, rho_scale 3,
 # N 7, progress drop 0.5 over 16 loops, hand switching rules (no learned policy_c / policy_r / policy_s), no
