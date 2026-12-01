@@ -10962,3 +10962,15 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
 - Tool re-gripped after the refit: tool_1346. Length 261.5 mm (ZED side view, 6 pairs, spread 0.72 mm; tool_0913_2:
   261.6 mm, spread 4.6), lateral (-1.7, 1.4) mm, radius 3.04 mm; wrist SAM two-ray gap 0.07 mm (0913_2: 0.42); wrist
   depth end 263.7 vs ZED 261.5 mm (2.2 mm; was 7.8). The ">3 mm cameras disagree" warning is the depth tip estimate (always).
+
+### 2026-12-01 ~13:55 robot pinpush_1352 (multi PA + s, new calibration, tool_1346): tip next to the forecast pin again (src-pa)
+- Perception now OK: per-camera pin fits agree p50 1.0 / p90 2.9 mm (1316: 3-13 mm).
+- 68 C3 plans: plans touching the PLANNED pin 94 % vs the REAL pin 19 %; knot-1 planned pin jump 5.5 mm (p50), net
+  horizon pin motion +0.3 mm, tip +0.6 mm; tip side 66 % side / 24 % front / 10 % behind, gap p50 7.5 mm. = the PA
+  first-knot table impulse (tool-only final lock), now without perception errors.
+- Track moved 6 mm at ~t 20 s and 17-20 mm at ~t 50 s, both in REPOS mode (+1), then the neighbour guard stopped the push
+  at 35.9 s of push time: candidates for real knocks by short low repositioning moves (PA default repos_vertical_descent
+  False: targets within repos_straight_xy are reached on a straight line at low height). Not yet checked in video.
+- Note: 1316's "lock_all plans do not push at contact" happened while the track was 3-13 mm wrong (planner saw 1-2 mm to
+  a drifted track); offline at real contact states (1730) lock_all pushes (+38 mm/s). Retest lock_all with the fixed
+  perception.
