@@ -11394,3 +11394,12 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   object pairs, clearances, goal length), what the paper must change (H2 two-sided; PA's s comes from its fixed 1 kg
   model; H4 holds on hardware with M3 in the window; new cold-start-on-pairs finding), experiments S1-S7.
 - S1 arms added (config-only): PDGc3pR1844 + s 0.005 / 0.015 / 0.13 / 0.4 / 1.49.
+
+### 2026-12-01 ~19:00 S1 queued; Euler never had the reach map (src-99 via src-pa)
+- run_batch.sh's rsync excludes *.npz: reach_map_pin.npz was never on Euler, so reach_margin() = +inf and every reach
+  check (DECLUTTER_REACH_MARGIN, REACH_START, cp.reach_min) was a no-op in ALL past Euler runs (incl. the e2e numbers
+  quoted next to REACH_MARGIN). src-99 fix 04edf51: R1844_ENV sets DECLUTTER_REACH_MAP (map uploaded to
+  $SCRATCH/isaac_runs/data/); only the R1844* arms use it.
+- S1 queued: 6 R1844 arms, s0-21 x 3, s1_p{1,2,3}, jobs 23289964 / 65 / 66 (after pas_p).
+- Caveat: R1844 vs PASM1RSOCL differs in reach map + reach_min + vertical descent (= the robot); the s window within S1
+  is a one-lever sweep.
