@@ -527,6 +527,11 @@ CONFIGS["PDGc3pR1844"], CONFIG_ENV["PDGc3pR1844"] = (CONFIGS["PDGc3pPASM1RSOCL"]
 for _s in ("0.005", "0.015", "0.13", "0.4", "1.49"):
     _k = "PDGc3pR1844s" + _s.replace(".", "")
     CONFIGS[_k], CONFIG_ENV[_k] = CONFIGS["PDGc3pR1844"] + ["--set", "c3.scale_fixed=" + _s], R1844_ENV
+# S8 (touching neighbours, robot 0 / 3 on 12-01: 1812 p5, 1829 p4, 1854 p2): T = neighbours tracked (drop --multi-static:
+# the planner / sampler see the clutter's live true poses = perfect neighbour tracking); C = declutter close-start rule
+# (a pin starting < 2 mm from another may only be pushed if the push opens that gap first; src-f1 11-20, off since).
+CONFIGS["PDGc3pR1844T"], CONFIG_ENV["PDGc3pR1844T"] = [x for x in CONFIGS["PDGc3pR1844"] if x != "--multi-static"], R1844_ENV
+CONFIGS["PDGc3pR1844C"], CONFIG_ENV["PDGc3pR1844C"] = CONFIGS["PDGc3pR1844"], dict(R1844_ENV, DECLUTTER_CLOSE_START="0.002")
 # Push Anything's own solver / switching settings + only our corrected LCS scale (src-pa 2026-11-30, user: "exactly like
 # Push Anything but with our s"). DAIRLab anything params (docs/research/dairlib_anything_params): ADMM 3, rho_scale 3,
 # N 7, progress drop 0.5 over 16 loops, hand switching rules (no learned policy_c / policy_r / policy_s), no

@@ -29,6 +29,7 @@ R1844 push** (the paper's baseline: 66-83 % of near-part time in stalls).
 | C | **Size sets how much glide is tolerable.** A 12-20 mm forecast slide is ~10 % of PA's 13 cm letters (the tip still meets a face) but more than a 10 mm-wide pin. Why PA works at s 1.49 and we do not. | none (inference) | **untested** |
 | D | **The cold start also targets object-object pairs** (delta = 0 = "all closed"): in multi-object the forecast pin moves toward its neighbour. Seeding those pairs at the measured gap fixes the direction. | 1604 knot-1 cos(goal) -0.51 -> 1626 +0.75..+0.94; 0 / 3 -> 5 / 6 (different layouts) | replays + 2 runs |
 | E | **PA's clearances (7.5 / 15.5 mm surface gap, for a 19.5 mm sphere) block the push side in clutter.** | samples behind the pin +25-150 %; 1626 5 / 6 -> 1653 8 / 8 (different layouts) | weak (layout confound) |
+| G | **Pins that start touching a neighbour fail**: the neighbour is not tracked during a push (scan pose only), so the sampler checks a stale pose and the planner's neighbour model is wrong once the pair moves together. | 0 / 3 (1812 p5 force abort on the shoved neighbour; 1829 p4 no valid sample, 120 s; 1854 p2 stuck 10 mm short, tip 2.9 mm into the neighbour) vs 34 / 48 overall | robot only |
 | F | **Goals beyond the 5 cm pose/position switch fail** (position phase drives harder; knot-1 jump 6-8 mm). | > 3 cm 3 / 11 vs 3 cm 30 / 35 | robot only; cause not isolated |
 
 ## 3. Consequences for the paper's claims (`main.tex`)
@@ -67,8 +68,9 @@ and `isaac_forecast.py` (knot-1 jump, planned tip -> real vs forecast pin, phant
 | **S4** cold start on pairs | D | PASM1RS vs PASM1RSO (running) | RSO higher goal rate; knot-1 cos(goal) > 0 | in batch |
 | **S5** clearances | E | PASM1RSO vs RSOC vs RSOCL (running) | more behind-pin pushes, no more landings on neighbours | in batch |
 | **S6** goal length | F | per-goal analysis of the batches by goal distance; R1844 with declutter steps capped at 3 cm | > 5 cm goals fail more; capping restores | needs a `DECLUTTER_RADII` env option |
+| **S8** touching neighbours | G | (a) per-push outcome by start gap (< 2 mm vs more) in every batch; (b) R1844T = neighbours tracked (live true poses, no `--multi-static`); (c) R1844C = declutter close-start rule (`DECLUTTER_CLOSE_START` 2 mm) | (a) touching starts fail more; (b) tracking restores them = build neighbour tracking on the robot; (c) avoiding them restores the scene rate = a planner rule is enough | config-only, 2 arms |
 | **S7** PA sim, mechanism | how PA handles it | released docker sim, Push-T + letters: knot-1 forecast jump / object size, planned tip -> real vs forecast object, stall share | PA's jumps are as large as ours in mm but small relative to the object | logs exist (12,427 plans), needs the ehz-style metric |
 
-Order: S4 / S5 read-out when the running batches land; S1 next (it decides the paper's main claim, config-only);
+Order: S4 / S5 read-out when the running batches land; S1 (queued) and S8 next (it decides the paper's main claim, config-only);
 S7 (existing logs, local, no robot overlap); S2 replays; S3 and S6 need small code options.
 Robot: hold the R1844 setting; next robot change only after S1 / S6.

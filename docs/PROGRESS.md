@@ -11410,3 +11410,5 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   4 stalls >= 1 s (8 s of 68 s C3), the tip came 2.9 mm INTO pin 6's tracked outline (pushed the neighbour).
 - R1844 family now 34 / 48 pushes (71 %); 3 cm goals 31 / 37. Pins that start touching a neighbour: 1812 p5 (force
   abort on the dragged neighbour), 1829 p4 (no valid sample, timeout), 1854 p2 (timeout) - 0 / 3.
+- S8 added to sim_validation_plan (hypothesis G, touching neighbours): per-push analysis by start gap + arms
+  PDGc3pR1844T (neighbours tracked = no --multi-static) and PDGc3pR1844C (DECLUTTER_CLOSE_START 2 mm).
