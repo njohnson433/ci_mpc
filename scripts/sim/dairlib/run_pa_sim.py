@@ -330,7 +330,8 @@ def main():
         open(os.path.join(args.out, "overrides.diff"), "w").write(diff)
 
     lc = lcm.LCM(lcm_url)
-    state = {"goal": None, "goal_names": None, "obj": {}, "goals_reached": 0, "sim_t": -1.0, "last_obj": None}
+    state = {"goal": None, "goal_names": None, "obj": {}, "goals_reached": 0, "sim_t": -1.0, "last_obj": None,
+             "last_plan": None}
     events = open(os.path.join(args.out, "events.jsonl"), "w")
     t_start = [None]
     chans = []
@@ -339,6 +340,7 @@ def main():
         return time.time() - t_start[0] if t_start[0] else -1.0
 
     def on_goal(ch, data):
+        state["last_plan"] = time.time()  # C3_FINAL_TARGET comes from the planner every solve
         m = lcmt_c3_state.decode(data)
         g = list(m.state)
         k = 3 + 7 * max(1, len(chans))
@@ -411,6 +413,10 @@ def main():
                     if re.search(r"\[(sampling_c3|franka_sim|franka_osc)\] (terminated|exited)", line):
                         exit_reason = "process died: " + line.strip()[-70:]
                         raise StopIteration
+            if state["last_plan"] is not None and time.time() - state["last_plan"] > args.stale:
+                # s3/k050 (12-01): the planner went silent at ~45 s without a sheriff 'terminated' line
+                exit_reason = f"planner silent for {args.stale} s (no C3_FINAL_TARGET)"
+                raise StopIteration
             if time.time() - state["last_obj"] > args.stale:
                 exit_reason = f"no object state for {args.stale} s"
                 raise StopIteration

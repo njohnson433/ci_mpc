@@ -6,3 +6,4 @@ heavy_theirs|1.0|1.0|||
 pin_nominal|0.0226|1.0|||pin
 pin_true|0.0226|0.0226|||pin
 pin_nominal_b|0.0226|1.0|||pin
+k050_r|0.0226|1.0||0.5|
