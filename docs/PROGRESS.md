@@ -10640,3 +10640,5 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
 - Re-pooled with all 66 scene pairs (reruns in; 5 runs hit the 90-min limit, not 6): FIXLINE done 61 vs 52 (better 12 /
   worse 3, sign p 0.035), reach diff -0.028 (se 0.032, n.s.). FIXNN done 24 vs 52 (4 / 32), reach -0.447 (se 0.038).
   FIXLINE = small but significant gain in finished scenes, no change in per-push reach -> candidate default add-on.
+- User decision 2026-12-01: FIXLINE NOT adopted. No hand-made heuristics (push-line sample) on top of plain C3+ FIX;
+  `cp.sample_push_line` stays False (code kept, off). Base stays PDGc3pN7A16FIX.
