@@ -1,0 +1,9 @@
+# S3 (docs/research/sim_validation_plan_2026-12-01.md): PA's exact Push-T with the T, the pusher sphere and the
+# sampler / goal lengths scaled by k; light sim T (22.6 g, our pin's mass) and their 1 kg controller model =
+# the robot case (cf. mass_matrix/light_nominal = k 1: 35 goals in 900 s).
+# name | sim mass | model mass | scale_lcs | geom scale
+k025|0.0226|1.0||0.25
+k050|0.0226|1.0||0.5
+k025_b|0.0226|1.0||0.25
+k050_b|0.0226|1.0||0.5
+k100_b|0.0226|1.0||

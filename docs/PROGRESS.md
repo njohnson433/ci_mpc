@@ -11453,3 +11453,30 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   12-20 mm = 2.4-4 w (failed). Consistent with hypotheses A + C (window, set relative to object size), NOT a proof:
   bins are correlational (plans in contact forecast more motion) and the > 2 w side is thin in PA's data. The
   controlled test is S3 (same planner, object scaled).
+
+### 2026-12-01 ~21:15 CORRECTION to S7 + PA's own sim shows the s window; S3 queued (src-pa)
+- **S7 correction:** exact_pusht_900 (11-26, overrides none, clean tree) is THEIR Push-T: 2 x 0.5 kg = **1 kg** in sim
+  and in the controller model, not 22.6 g. The 22.6 g I read was a mass_matrix override live in their tree at the time.
+  The S7 numbers stand (knot-1 p50 12.5 mm = 0.63 w), but they belong to PA's 1 kg model, i.e. the same model and s
+  as our robot PA-model runs (1708 / 1718: 12-20 mm). Same planner, same mm jump: 0.63 w on the 40 mm bar works,
+  2.4-4 w on the 10 mm pin failed.
+- **mass_matrix** (exact Push-T, 900 s each, one stack; ~/ext/pa_runs/mass_matrix; pa_forecast_size.py --near 0.11):
+
+  | sim T | controller model | s | knot-1 jump p50 | goals / 900 s |
+  |---|---|---|---|---|
+  | 22.6 g | 22.6 g | theirs (per mass) | 0.2 mm (0.01 w) | **0** |
+  | 22.6 g | 1 kg | theirs | 12.5 mm (0.63 w) | **35** |
+  | 22.6 g | 22.6 g | scale_lcs off (s = 1) | 51.5 mm (2.6 w) | 23 |
+  | 1 kg | 22.6 g | theirs | 0.4 mm | 0 |
+  | 1 kg | 1 kg | theirs | - | 23 (exact_pusht_900); 7 (heavy_theirs, moved to aborted/ as a controller crash by another session) |
+
+  Reading: in PA's own unmodified stack the controller fails at **0 goals** as soon as its model has the true light
+  mass; the simulated object's mass does not matter (1 kg sim with a light model also 0). This is hypothesis A's
+  left side (sticky plans, jump 0.01 w), shown in their sim. The right side is NOT shown for the T: 2.6 w with s = 1
+  still reaches 23 goals (fewer than 35; actual travel p50 8 vs 20 mm). So "> 2 w fails" holds for our pin on the
+  robot but not for the 40 mm T in their sim; S3 tests whether the tolerance shrinks with object size.
+- **S3 queued** (run_pa_sim.py --geom-scale k: T footprint, pusher sphere (and the sim peg, else it sticks out past
+  the smaller sphere), sampler grid / clearances / retention radii, goal position tolerance and pose-switch distance
+  all x k; heights and masses unchanged; box inertias recomputed). Cells = the robot case (22.6 g sim, 1 kg model):
+  k 0.25 (40 x 10 mm bars, sphere r 4.9 mm) x2, k 0.5 x2, k 1 repeat (scripts/sim/dairlib/s3_runs.txt,
+  queue_mass_matrix.sh RUNS_FILE=..., ~/ext/pa_runs/s3). k 0.25 smoke: no tipping (tilt 0.0 deg), T moves.

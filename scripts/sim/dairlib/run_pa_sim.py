@@ -21,6 +21,7 @@ import argparse
 import json
 import math
 import os
+import re
 import select
 import signal
 import subprocess
@@ -50,6 +51,111 @@ def dexec(cmd):
     return subprocess.run(["sg", "docker", "-c", "docker exec pa-exact " + cmd], capture_output=True, text=True)
 
 
+OBJ_FILES = {"sim": "examples/sampling_c3/urdf/push_t.sdf", "model": "examples/sampling_c3/urdf/push_t_control.sdf"}
+C3PLUS_OPTS = "examples/sampling_c3/push_t/parameters/sampling_c3plus_options.yaml"
+# --geom-scale (S3): files whose in-plane lengths scale with the object
+EE_FILES = ["examples/sampling_c3/urdf/end_effector_full.urdf", "examples/sampling_c3/urdf/end_effector_simple_model.urdf"]
+PT = "examples/sampling_c3/push_t/parameters/"
+LEN_KEYS = {PT + "sampling_params.yaml": ["grid_x_limits", "grid_y_limits", "sample_projection_clearance", "c3_min_clearance",
+                                          "unsuccessful_radius", "pos_error_sample_retention",
+                                          "unsuccessful_pos_error_sample_retention"],
+            PT + "goal_params.yaml": ["position_success_threshold"],
+            PT + "progress_params_c3plus.yaml": ["cost_switching_threshold_distance"]}
+ALL_OVERRIDE_FILES = list(OBJ_FILES.values()) + [C3PLUS_OPTS] + EE_FILES + list(LEN_KEYS)
+
+
+def scale_sdf_mass(path, total):
+    """Set the summed link mass of an SDF to `total` kg; masses and inertia tensors scale by the same factor."""
+    s = open(path).read()
+    old = sum(float(m) for m in re.findall(r"<mass>\s*([-+.\deE]+)\s*</mass>", s))
+    k = total / old
+    s = re.sub(r"<(mass|i[xyz][xyz])>\s*([-+.\deE]+)\s*</\1>", lambda m: f"<{m.group(1)}>{float(m.group(2)) * k:.9g}</{m.group(1)}>", s)
+    open(path, "w").write(s)
+    return old
+
+
+def _num_fmt(x):
+    return f"{x:.9g}"
+
+
+def scale_sdf_geometry(path, k):
+    """Push-T SDF: scale every box's x / y size and every pose's x / y by k (heights unchanged, so the table contact
+    and the pusher height stay as theirs); each link's inertia is recomputed as a uniform box of the link's mass."""
+    s = open(path).read()
+    s = re.sub(r"<size>\s*([-+.\deE]+)\s+([-+.\deE]+)\s+([-+.\deE]+)\s*</size>",
+               lambda m: f"<size>{_num_fmt(float(m.group(1)) * k)} {_num_fmt(float(m.group(2)) * k)} {m.group(3)}</size>", s)
+    s = re.sub(r"<pose>\s*([-+.\deE]+)\s+([-+.\deE]+)\s+(.*?)\s*</pose>",
+               lambda m: f"<pose>{_num_fmt(float(m.group(1)) * k)} {_num_fmt(float(m.group(2)) * k)} {m.group(3)}</pose>", s)
+
+    def link(m):
+        L = m.group(0)
+        mass = float(re.search(r"<mass>\s*([-+.\deE]+)", L).group(1))
+        a, b, c = (float(v) for v in re.search(r"<box>\s*<size>\s*(\S+)\s+(\S+)\s+(\S+)\s*</size>", L).groups())
+        I = {"ixx": mass * (b * b + c * c) / 12, "iyy": mass * (a * a + c * c) / 12, "izz": mass * (a * a + b * b) / 12}
+        return re.sub(r"<(i[xyz][xyz])>\s*[-+.\deE]+\s*</\1>",
+                      lambda n: f"<{n.group(1)}>{_num_fmt(I.get(n.group(1), 0.0))}</{n.group(1)}>", L)
+    s = re.sub(r"<link name=.*?</link>", link, s, flags=re.S)
+    open(path, "w").write(s)
+
+
+def scale_lengths(root, k):
+    """--geom-scale: object footprint, pusher sphere (and the sim's peg, which would otherwise stick out past the
+    smaller sphere and touch the T), and the sampler / goal / pose-switch lengths, all by k."""
+    touched = []
+    for key in ("sim", "model"):
+        scale_sdf_geometry(os.path.join(root, OBJ_FILES[key]), k)
+        touched.append(OBJ_FILES[key])
+    for f in EE_FILES:
+        path = os.path.join(root, f)
+        s = open(path).read()
+        s2 = re.sub(r'(<(?:sphere|cylinder) radius=")([-+.\deE]+)(")',
+                    lambda m: m.group(1) + (_num_fmt(float(m.group(2)) * k) if float(m.group(2)) < 0.02 else m.group(2))
+                    + m.group(3), s)
+        assert s2 != s
+        open(path, "w").write(s2)
+        touched.append(f)
+    for f, keys in LEN_KEYS.items():
+        path = os.path.join(root, f)
+        s = open(path).read()
+        for key in keys:
+            pat = re.compile(r"(?m)^(" + key + r":\s*)(\[[^\]]*\]|[-+.\deE]+)")
+            m = pat.search(s)
+            assert m, (f, key)
+            v = m.group(2)
+            if v.startswith("["):
+                new = "[" + ", ".join(_num_fmt(float(x) * k) for x in v.strip("[]").split(",")) + "]"
+            else:
+                new = _num_fmt(float(v) * k)
+            s = s[:m.start(2)] + new + s[m.end(2):]
+        open(path, "w").write(s)
+        touched.append(f)
+    return touched
+
+
+def apply_overrides(root, args):
+    """Push-T only: edit their model files in place (their binaries read them at start-up through bazel runfiles).
+    Returns the list of touched files; restore_overrides() puts their versions back."""
+    touched = scale_lengths(root, args.geom_scale) if args.geom_scale is not None else []
+    for key, val in (("sim", args.sim_mass), ("model", args.model_mass)):
+        if val is not None:
+            scale_sdf_mass(os.path.join(root, OBJ_FILES[key]), val)
+            if OBJ_FILES[key] not in touched:
+                touched.append(OBJ_FILES[key])
+    if args.scale_lcs is not None:
+        path = os.path.join(root, C3PLUS_OPTS)
+        s = open(path).read()
+        s2 = re.sub(r"(?m)^scale_lcs:\s*\w+", "scale_lcs: " + ("true" if args.scale_lcs else "false"), s)
+        assert s2.count("scale_lcs:") == 1
+        open(path, "w").write(s2)
+        touched.append(C3PLUS_OPTS)
+    return touched
+
+
+def restore_overrides(root, touched):
+    if touched:
+        subprocess.run(["git", "-C", root, "checkout", "--"] + touched, check=False)
+
+
 def read_channels(root, demo):
     from ruamel.yaml import YAML
     path = f"{root}/examples/sampling_c3/{demo}/parameters/lcm_channels_simulation.yaml"
@@ -73,8 +179,18 @@ def main():
     ap.add_argument("--ang-tol", type=float, default=0.1)
     ap.add_argument("--lcmlog", action="store_true", help="record all LCM channels (passive lcm-logger)")
     ap.add_argument("--stale", type=float, default=20.0, help="stop if no object state for this many s")
+    ap.add_argument("--sim-mass", type=float, help="push_t: total mass [kg] of the simulated T (theirs: 1.0)")
+    ap.add_argument("--model-mass", type=float, help="push_t: total mass [kg] of the controller's T model (theirs: 1.0)")
+    ap.add_argument("--scale-lcs", type=int, choices=[0, 1], help="push_t: C3+ scale_lcs (theirs: 1)")
+    ap.add_argument("--geom-scale", type=float, help="push_t (S3): scale the T's footprint, the pusher sphere and the "
+                    "sampler / goal-tolerance / pose-switch lengths by this factor (heights and masses unchanged)")
     args = ap.parse_args()
+    if args.geom_scale is not None and args.pos_tol == 0.02:
+        args.pos_tol = 0.02 * args.geom_scale
     os.makedirs(args.out, exist_ok=True)
+    overrides = any(v is not None for v in (args.sim_mass, args.model_mass, args.scale_lcs, args.geom_scale))
+    if overrides and args.demo != "push_t":
+        sys.exit("--sim-mass / --model-mass / --scale-lcs / --geom-scale are implemented for push_t only")
 
     root = os.path.expanduser("~/ext/dairlib_docker" if args.docker else "~/ext/dairlib_pa")
     lcm_url = "udpm://239.255.76.67:7667?ttl=0" if args.docker else f"udpm://239.255.76.67:{args.lcm_port}?ttl=0"
@@ -121,6 +237,20 @@ def main():
             if r.returncode != 0:
                 sys.exit(f"multiyaml_rewrite failed, see {args.out}/multi_rewrite.log")
         rev = subprocess.run(["git", "-C", root, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+
+    def on_term(signum, frame):  # the queue stops a run with SIGTERM (SIGINT is ignored in background jobs)
+        raise KeyboardInterrupt
+    signal.signal(signal.SIGTERM, on_term)
+
+    touched = []
+    if overrides:
+        dirty = subprocess.run(["git", "-C", root, "status", "--porcelain", "--", *ALL_OVERRIDE_FILES],
+                               capture_output=True, text=True).stdout.strip()
+        if dirty:
+            sys.exit("their tree already has edits in the override files (left over?):\n" + dirty)
+        touched = apply_overrides(root, args)
+        diff = subprocess.run(["git", "-C", root, "diff", "--"] + touched, capture_output=True, text=True).stdout
+        open(os.path.join(args.out, "overrides.diff"), "w").write(diff)
 
     lc = lcm.LCM(lcm_url)
     state = {"goal": None, "goal_names": None, "obj": {}, "goals_reached": 0, "sim_t": -1.0, "last_obj": None}
@@ -180,6 +310,7 @@ def main():
         t_start[0] = time.time()
     state["last_obj"] = time.time() + 30  # grace for startup
     meta = {"demo": args.demo, "docker": args.docker, "dairlib_rev": rev, "channels": chans,
+            "sim_mass": args.sim_mass, "model_mass": args.model_mass, "scale_lcs": args.scale_lcs, "geom_scale": args.geom_scale,
             "channel_file": chan_file, "lcm": lcm_url, "start": time.strftime("%Y-%m-%d %H:%M:%S")}
     json.dump(meta, open(os.path.join(args.out, "meta.json"), "w"), indent=1)
 
@@ -187,6 +318,7 @@ def main():
     errs = open(os.path.join(args.out, "errors.jsonl"), "w")
     last_err = -1.0
     exit_reason = "duration"
+    last_crash_check = [time.time()]
     try:
         while now() < args.duration:
             if select.select([lc.fileno()], [], [], 0.1)[0]:
@@ -195,6 +327,13 @@ def main():
                 if p.poll() is not None:
                     exit_reason = f"{n} exited rc={p.returncode}"
                     raise StopIteration
+            if args.docker and time.time() - last_crash_check[0] > 5.0:
+                # their sim keeps publishing when the planner dies, so a dead controller looks like a stall
+                last_crash_check[0] = time.time()
+                for line in open(os.path.join(args.out, "sheriff.log"), errors="replace"):
+                    if re.search(r"\[(sampling_c3|franka_sim|franka_osc)\] (terminated|exited)", line):
+                        exit_reason = "process died: " + line.strip()[-70:]
+                        raise StopIteration
             if time.time() - state["last_obj"] > args.stale:
                 exit_reason = f"no object state for {args.stale} s"
                 raise StopIteration
@@ -224,6 +363,7 @@ def main():
             exit_reason = "interrupted"
     finally:
         stop_all()
+        restore_overrides(root, touched)
         n_ctrl = None
         try:
             n_ctrl = open(os.path.join(args.out, "sheriff.log" if args.docker else "sampling_c3.log")).read().count("Detected goal change!") - 1
