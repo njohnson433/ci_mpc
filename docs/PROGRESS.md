@@ -11547,3 +11547,21 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   Open question, tested next (S3b, queued): PA's exact stack on our pin (39 x 10 mm box, tip r 3.04 mm, 5 mm above
   the table; --object pin). If PA plans ~2 mm jumps there too, the 12-20 mm comes from our side (LCS / contact
   model / tip-pin geometry / robot), not from PA's design.
+
+### 2026-12-01 ~23:00 S3b: Push Anything's exact stack on OUR pin - our propulsion stall appears (src-pa)
+- run_pa_sim.py --object pin: 39 x 10 mm pin in the Push-T slot (two rigidly joined halves; their push_t controller
+  hard-codes the T's vertical_link + horizontal_link, a single-link model aborted it at start, 3 runs in
+  s3pin/crashed_single_link), tip r 3.04 mm, tip centre 5 mm above the table (a lone bar pushed 25 mm up tips),
+  sampler / goal lengths x0.25 (goal tolerance 5 mm), 22.6 g sim, their 1 kg model.
+- pin_nominal: **0 goals / 898 s**. First goal = turn 90 deg in place: angle done by 152 s (0.05 rad) but 16 mm
+  drift, then creeps to 8 mm and stays (their 2 cm tolerance would have counted it at ~150 s).
+  pa_mechanism: **98 % phantom plans** (k025 T: 64 %); planned object travel 7.2 mm vs planned EE 1.5 mm, actual EE
+  0.0 mm, EE 20 mm from the centre (12 mm off the surface); 481 C3 -> "unproductive" -> reposition -> C3 cycles;
+  progress toward the goal -8 mm (k025 T: +3.4 m, 20 goals). Knot-1 jump only 0.7 mm (0.15 w): the plans are
+  sticky / the object is forecast to move while the pusher stays, not the large-glide stall of 1708 / 1718.
+- So PA's own controller, run exactly, shows our hardware failure mode on our pin while it works on a T of the same
+  scale. Confound (mine): the pin case also lowers the tip to 2 mm over the table and uses r 3.04 mm. S3c (queued,
+  s3_pin_runs3.txt): T k 0.25 with the pin's tip (r 3.04, z -0.024); pin with the T-k0.25 sphere (r 4.875, z -0.022);
+  T k 0.25 lowered with its own sphere. pin_true (true mass model) and pin_nominal_b running.
+- PA stack stability: planner abort (signal 6) or silent hang mid-run in 4 of 9 S3 / mass runs (heavy_theirs,
+  k100_b, k050, k050_r); goals counted up to the stop.
