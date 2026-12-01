@@ -10729,3 +10729,7 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   f_ext +1.94 N along the goal: the tip presses the pin from the goal side. The plan pulls the pin toward the goal with
   the tip contact (pusher force -0.017 N = negative, non-physical lambda; the ADMM QP has no lam >= 0) plus table
   propulsion (+0.037 N), predicts 67 mm/s pin motion, so progress never drops and no reposition is triggered.
+- 0955 push 4 (abort 12.5 N, f_z -12.4): pushed pin (449.5, 38.3) and a neighbour (447.4, 23.1) were touching (start gap
+  0.0 mm). At the repos -> C3 descent the tip (463.7, 19.8, z 13.2) came down on that neighbour's shank right at the
+  junction (ZED + camera_1 frames, scratch p4_zed_overlay.png). Third landing-on-a-pin abort today (0941, 0955/4) after
+  1807: landing targets next to touching pins leave no margin for the ~4-7 mm scan / track error.
