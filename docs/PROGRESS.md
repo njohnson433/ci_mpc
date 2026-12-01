@@ -11269,3 +11269,14 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   the long pushes (100 % in push 4). Remaining: 'cheaper sample' switching (5-12 per push; push 5 21 C3 -> repos
   switches, 13 with the tip within 2 mm of the pin).
 - One run, one layout: Isaac PDGc3pPAMR (smoke 23278325) is the test across 22 layouts.
+
+### 2026-12-01 ~17:08 robot pinpush_1708 (PA exact object model, same command as 1653, crowded layout): 1 / 4, force abort (src-pa)
+- push 1 (5 cm goal): pin moved 26 mm in 1.2 s, turned +35 deg, swept into a neighbour 21.5 mm ahead-side -> neighbour stop.
+  push 2 (5 cm): neighbour only 5.0 mm away at the start, pin turned -21 deg -> neighbour stop at 5.4 s. push 3 (3 cm):
+  graspable after 102 s (tip FRONT 67 %, behind 2 %). push 4: ABORT 14.6 N - the tip descended ONTO the pushed pin.
+- Push 4 mechanism: repos target (422.2, 119.3) chosen at t 25.96 with the pin at (403.4, 119.7), yaw 44 deg; the pin was
+  still turning from the previous contact (98 -> 44 -> -1 deg) with no tool contact and ended with the target 4.4 mm inside
+  its outline; the tip came down on it (z stopped at 15 mm). The controller keeps a chosen repos target without re-checking
+  it (PA behaviour); cp.repos_target_check (debounced: 3 mm inside the clearance for 3 cycles; added after pinpush_1749,
+  same failure; off since e36e7b8) would have dropped it. The 8 mm landing distance leaves less room for this than 18.6 mm.
+- Knot-1 forecast jump 13-21 mm in this run vs 1.5-3.0 mm in 1653 (same command) - not explained yet.
