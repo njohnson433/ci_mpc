@@ -11122,3 +11122,13 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   D * s_lam, E / s_eta, F * s_lam / s_eta, c / s_eta, H / s_eta. The scaled problem equals the 1 kg one, the dynamics and
   output forces stay the 22.6 g pin's. Replays: 1459 push 5 100 % (tip +16.1 mm, jump 0.4), push 6 100 % (+18.2), 1352
   45 %, 1730 40 / 86 % (= the 1 kg results). Default off. Isaac arm PDGc3pPASM1RSS (= PASM1RS + split).
+
+### 2026-12-01 ~15:30 robot pinpush_1524 (multi PA + s + policy_s + scale_split): first closed-loop split-scale run (src-pa)
+- 8 pushes, 3 graspable: push 1 in 1.6 s and push 3 in 1.7 s (planned tip +22 / +19 mm, plans reaching the real pin 100 / 50 %,
+  pin 11 / 10.5 mm in under 2 s), push 4 in 78.7 s (pin moved 44 mm). Push 7: 120 s timeout, pin moved 31 mm.
+  Knot-1 forecast jump 1.0-2.5 mm (1459: 1.4-3.9; 1352: 5.5). No >= 1 s stalls next to the pin.
+- 4 / 8 pushes ended by the NEIGHBOUR GUARD (2, 5, 6, 8): the pin moved sideways / backward, not toward the goal (cos with
+  the goal direction -0.84, -0.15, 0.00, -0.39; push 2 also turned 36 deg) into a neighbour 1.4-15 mm away; pushes 5-8 are the
+  same pin 5 restarted 0-6 mm from a neighbour (start gaps 4.1 / 1.4 / 0.0 / 6.2 mm).
+- Remaining: push 2 (tip ~22 mm away, planned tip -0.8 mm, real-pin reach 14 %) = far landing; 13 'cheaper sample'
+  switches in pushes 4 and 7; per-camera track disagreement p90 11-15 mm in pushes 4, 7, 8 (late in the run).
