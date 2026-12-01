@@ -11258,3 +11258,14 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
 - push_c3plus.w_init: pp.inertia set -> every modelled neighbour gets the same model (PA convention). Isaac arm PDGc3pPAMR =
   PASM1R (multi, robot flags) + pp.m_obj 1.0 + pp.inertia PA + scale_fixed 0 + clearance 7.5 / landing 8 mm; no policy_s,
   no seed_oo.
+
+### 2026-12-01 ~16:53 robot pinpush_1653: Push Anything's EXACT object model (multi, no policy_s, no seed_oo): 8 / 8 graspable (src-pa)
+- New layout, 8 pins, 5 ungraspable at the start. Pushes 1-4 all ended graspable (25.4 / 16.6 / 40.2 / 1.6 s, pin moved
+  12-23 mm) -> 8 / 8 graspable on the tracked list; confirmation scan found pin 1 not graspable -> push 5 reached its
+  target in 107.8 s (end error 7 mm); pushes 6-7 were blocker steps on an already graspable pin (stopped after 0.6 s);
+  final scans 8 / 8.
+- C3 plans: tip BEHIND 71-100 % without the learned policy_s (PA-model ranking no longer prefers the front; with the
+  true pin model NOS was 29 vs 51 / 66 in Isaac), no >= 1 s stalls, knot-1 jump 1.5-3.0 mm, real-pin reach 38-66 % in
+  the long pushes (100 % in push 4). Remaining: 'cheaper sample' switching (5-12 per push; push 5 21 C3 -> repos
+  switches, 13 with the tip within 2 mm of the pin).
+- One run, one layout: Isaac PDGc3pPAMR (smoke 23278325) is the test across 22 layouts.
