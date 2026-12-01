@@ -10675,3 +10675,18 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   -12.2 / -10.3 mm -> spread 4.6 mm, median unaffected). tool_1718 was 270.8 mm: the new grip holds it 9.2 mm shorter.
   Lateral (-2.1, 1.2) mm (was (0.4, 3.0)), radius 3.06 mm. ZED vs wrist SAM two-ray tip 2.4 mm (tool_1718: 1.8 mm).
   Wrist cameras still disagree > 3 mm (same warning as 1718) -> ChArUco wrist refit still open.
+
+### 2026-12-01 09:41 robot pinpush_0941: first multi-object C3+ run with the fixed scale (--multi 1) -> 10 N abort after 113 s (src-pa)
+- Command: robot FIX (tool_0913_2) + --multi 1; 7 pins, push 1 = pin 0 -> 3.0 cm. Abort "external force 10.0 N" (peak
+  11.5 N, f_z -11.4 N) at t 130 s: tip stopped at z 14 mm while the set-point descended to 10.5 mm (C3 start).
+- ZED video with the scan overlaid (scratch z0941_seq.png): scan poses matched the pins at the start; at the abort the
+  tip is ON pin 2's head. Pin 2 (a neighbour) had been moved / turned by the tool earlier in the push.
+- Timeline (log.jsonl, 460 steps, 405 c3 / 55 repos): t 17-31 C3 at the start, pin 0 still; t 34-42 repos, pin 0 jumps
+  22 mm to (354, -40) (13.6 mm short of its target), then never moves again. t 60-128: the tip sits at (360, 10) mm,
+  ~50 mm from pin 0's centre; ee_gap 4.6-5 mm = the gap to pin 2's SCAN pose (computed 4.5 mm) -> C3 was working
+  against the neighbour for ~70 s.
+- Why: (1) cp.sample_objects "uniform" (Push Anything default): contact samples are drawn on the neighbour too, but in
+  our task the neighbour has no goal and (q_extra position 0) no cost, so plans at the neighbour score as well as plans at
+  the pin; (2) on the robot the neighbours are static scan poses (not tracked): once pin 2 moved, the planner kept its old
+  pose and later descended onto it; (3) solve 244 / 266 ms (p50 / p90) per cycle vs the 70 ms period.
+- In Isaac (FIXM1) (2) does not happen (true neighbour states), (1) does. Next robot try: + cp.sample_objects=primary.
