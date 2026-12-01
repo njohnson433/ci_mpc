@@ -11205,3 +11205,13 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   off -> on: 1604 p1 -0.51 / -0.18 / -0.4 mm / 20 % -> +0.78 / +0.98 / +0.8 mm / 30 %; 1604 p3 -0.93 / -0.32 / +0.5 / 70 % ->
   +0.94 / +0.99 / +4.6 / 60 %; 1459 p5 -0.52 / +0.12 / +0.8 / 0 % -> +0.75 / +0.92 / +3.6 / 100 %; 1459 p6 -0.61 / +0.10 / +1.1 /
   20 % -> +0.76 / +0.94 / +4.9 / 70 %. The forecast now points at the goal in every case. Isaac arm PDGc3pPASM1RSO.
+
+### 2026-12-01 ~16:27 robot pinpush_1626 (multi PA + s + policy_s + seed_oo): 5 / 6 pushes successful, scene 6 / 6 graspable (src-pa)
+- push 1 graspable 17.9 s (pin 36 mm); push 2 neighbour stop 17.9 s (pin 17 mm, tip landed 17 mm away, planned +16 mm);
+  push 3 reached its target in 117 s (end error 8 mm; 21 C3 -> repos switches, 14 'cheaper sample'); push 4 reached in 19 s
+  (7 mm); push 5 graspable 2.1 s (pin 33 mm); push 6 graspable 1.2 s (pin 19 mm). The tracked list reached 6 / 6 graspable
+  twice; the first confirmation scan found pin 0 3 mm off its track and not graspable -> push 6; then scan 4.
+- C3 plans: real-pin reach 62-100 % (1604: 21-30 %), knot-1 forecast jump 1.6-3.6 mm, no >= 1 s stalls next to the pin.
+  Remaining: 'cheaper sample' switching in push 3 (14x, 7 with the tip within 2 mm of the pin); per-camera track
+  disagreement p90 10.6-11.6 mm in pushes 4 and 6.
+- Same day, same layout family, multi-object: 1352 1 graspable, 1459 3 / 6, 1524 3 / 8, 1544 1 / 5, 1604 0 / 3, 1626 5 / 6.
