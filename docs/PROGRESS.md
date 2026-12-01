@@ -11087,3 +11087,9 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   forecast pin motion grew +7.9 -> +23.5 mm (exact 0), planned tip +11.6 -> +7.4 mm, rollout pin 1.5 -> 0.0 mm: raising
   the task weights against the fixed consensus weights buys more fake table motion (= old Q x100). switch_frac alone
   (existing option): behind 121-126 vs front 65-69, still front. Neither makes a push from behind win.
+
+### 2026-12-01 ~15:15 Isaac NOS A/B (FIX vs FIX without policy_s "prefer behind"), 62 scene pairs (p1 partial)
+- Pooled: done 49 vs 27 (better 4 / worse 26, sign p < 0.001), reach-rate diff -0.326 (se 0.046); FIXNOS 7.5-8 pushes /
+  scene, ~540 vs ~238 sim s. The learned 'prefer behind' candidate weight (cost x0.28 behind / x3.5 in front) carries
+  FIX in Isaac. Fits the 1438 / 1352 robot finding: without it C3+'s rollout ranking prefers spots in front.
+  4 runs re-running (job 23259679).
