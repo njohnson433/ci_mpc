@@ -471,6 +471,11 @@ CONFIGS["PDGc3pPAS"], CONFIG_ENV["PDGc3pPAS"] = _C3N7 + _PAS, PIN_ENV
 # extra_stay 1), object-object mu 0.3 (PA mu_per_pair_type; ours had mu_oo 0 -> mu_ground 0.46), u_lam_oo 0.5 (default).
 CONFIGS["PDGc3pPASM1"], CONFIG_ENV["PDGc3pPASM1"] = _C3N7 + _PAS + ["--multi", "1", "--set", "cp.extra_stay=1.0",
                                                                     "--set", "pp.mu_oo=0.3", "--set", "cp.obstacle_clearance=0.0044"], PIN_ENV
+# + the final-QP lock on every contact (c3.final_lock_all, src-pa 2026-12-01): PA locks only the tool edges [0..3], so the
+# final QP re-buys table propulsion; robot replays: plan = exact LCP from the front (1225), tip still drives in at contact
+# (1730). One lever on PAS / PASM1.
+CONFIGS["PDGc3pPASL"], CONFIG_ENV["PDGc3pPASL"] = CONFIGS["PDGc3pPAS"] + ["--set", "c3.final_lock_all=True"], PIN_ENV
+CONFIGS["PDGc3pPASM1L"], CONFIG_ENV["PDGc3pPASM1L"] = CONFIGS["PDGc3pPASM1"] + ["--set", "c3.final_lock_all=True"], PIN_ENV
 # Push Anything's own solver / switching settings + only our corrected LCS scale (src-pa 2026-11-30, user: "exactly like
 # Push Anything but with our s"). DAIRLab anything params (docs/research/dairlib_anything_params): ADMM 3, rho_scale 3,
 # N 7, progress drop 0.5 over 16 loops, hand switching rules (no learned policy_c / policy_r / policy_s), no
