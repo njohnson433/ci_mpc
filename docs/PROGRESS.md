@@ -11340,3 +11340,11 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   (REACH_MARGIN 0.15), not the tip's sample points.
 - Fix (physical, robot kinematics): cp.reach_min (default 0 = PA) rejects sample points with reach margin < reach_min in
   _acceptable; robot: 0.15 (= REACH_MARGIN, x >= ~0.34 m on the axis).
+
+### 2026-12-01 ~17:39 robot pinpush_1739_2 (1653 setting + cp.reach_min 0.15): 8 / 8 pushes successful, 0 aborts (src-pa)
+- 8 pins. Pushes 1-4 graspable in 9.2 / 8.9 / 10.5 / 9.2 s; push 5 reached its target in 35 s (7 mm); push 6 graspable
+  6.8 s; tracked list 8 / 8 graspable -> confirmation scan -> push 7 graspable 11.3 s, push 8 reached in 21.1 s (7 mm).
+  Total pushing ~112 s. No stalls >= 1 s, knot-1 jump 1.9-3.0 mm, C3 -> repos switches 1-7 per push.
+- Late per-camera disagreement (push 5 p90 14.9 mm, push 6 p50 13.8 mm): tool occlusion of one wrist camera again.
+- Setting = Isaac PASM1RSOCL + reach_min. Robot multi today: 1626 5 / 6, 1653 8 / 8 graspable, 1731 0 / 2 (joint-4 abort
+  -> reach_min), 1739_2 8 / 8 pushes. PA exact model (1708 / 1718) 2 / 6 with 2 force aborts.
