@@ -1493,6 +1493,7 @@ def main():
                                              viol=r["viol"], lam_ee0=r["lam_ee0"], route_left=r.get("route_left"),
                                              n_route=r.get("n_route"), sw=r.get("sw"), ref=r.get("ref"),
                                              hz=_hz(r), ehz=_ehz(r))) + "\n")
+                log_fh.flush()       # a job killed at its time limit kept 0 bytes (PASM1R smoke 2026-12-01)
         # a held (stale-track) run must still reach its goal timeout: the timeout is evaluated on a solve result, and
         # with no solves while held a run hung until the batch job limit (ovn_b1 ON/s0, src-eb 2026-11-16)
         if fut is None and t >= next_solve and (not held or t - t_goal0 > a.timeout):
