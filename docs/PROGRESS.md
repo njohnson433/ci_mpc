@@ -11005,3 +11005,19 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   the tip slides off the side (gap 6-8 mm, cos +0.45) and sits there 4 s (forecast-contact stall) until 'progress'.
   So the approach from behind works on the robot; the losses are (1) the cost spike at contact triggering a switch,
   (2) off-centre contact turning the pin so the tip slides off.
+
+### 2026-12-01 ~14:40 why the tip goes to the FORECAST pin in multi-object: cold start on the pin-neighbour pair (src-pa)
+- scripts/sim/multi_pin/lock_reach.py (PA + s, logged robot C3 states, 12 per run, tip >= 3 mm from the pin):
+  1352 single-object: knot-1 jump 1.9 mm, planned tip +5.8 mm, plans reaching the REAL pin 100 %; same states
+  multi-object: 5.4 mm, +2.5 mm, 18 % (robot 19 %). -> the multi-object model causes it.
+- multi_attr.py: in knot 0 the pushed pin is moved mostly by the pin-NEIGHBOUR pair 27.6 mm apart (-30 mm/s along the
+  goal, +32 mm/s toward the tip); that pair is released in the projection but carries a NEGATIVE force in the final QP
+  (-0.002..-0.007 N: the pins "pull" across 25-29 mm; no lam >= 0, final lock on tool edges only). Locking it (new
+  c3.final_lock_oo) removes that force but the table takes over (+13 mm/s toward the tip): the optimisation itself wants
+  the pin there = the cold start delta = 0 targets eta = 0 ("closed") for the pin-neighbour pair too.
+- New c3.seed_gaps (+ seed_gaps_kinds): start the projection at the measured open gaps. All pairs: worse (single 100 ->
+  18 %: the tool pair's cold "close the gap" target is what drives the tip to the pin). Only ("oo", "obs"): 1352 multi
+  18 -> 91 %, tip +2.5 -> +5.2 mm, jump 5.4 -> 2.2 mm; single unchanged. But 1147 (tip in front 68 %) 58 -> 42 %, 1304_2
+  (front 77 %) 0 -> 0 %: from in front no push toward the goal exists and the forecast pin moves into the tip.
+- Remaining: where the tip lands. Front candidates win the rollout ranking (1352 t 44: front 178 vs behind 401), ties
+  elsewhere; to be understood vs PA's rollout ranking.
