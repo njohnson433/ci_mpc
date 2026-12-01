@@ -60,6 +60,12 @@ class C3Options:
     u_eta: float = 0.5               # w_U 0.5 x u_eta 1
     final_scaling: float = 1000.0
     final_idx: tuple = (0, 1, 2, 3)  # lam indices of the pusher-object pair
+    # final_lock_all (src-pa 2026-12-01): the final-QP x final_scaling lock on EVERY contact index (tool, table, object-
+    # object), not only final_idx (PA: [0, 1, 2, 3], "applied selectively to avoid over-constraining", c3_plus.cc).
+    # Robot replays: with the tool-only lock the final QP re-buys table propulsion (pinpush_1225 from the front: plan pin
+    # +42.6 mm/s, exact 0, table 115 % of the forward force); locking all: plan = exact LCP (+0.05 mm/s), and at contact
+    # states (1730) the tip still drives in (+38 vs +55 mm/s), table friction opposes. Off = PA.
+    final_lock_all: bool = False
     u_xy_max: float = 10.0
     u_z_max: float = 3.0
     ee_v_max: float = 0.14
@@ -301,7 +307,7 @@ class C3Plus:
         Gf = G.copy().reshape(N, 2, nl)
         dl = delta.reshape(N, 2, nl)
         for k in range(N):
-            for j in o.final_idx:
+            for j in (range(nl) if o.final_lock_all else o.final_idx):
                 if dl[k, 0, j] == 0:
                     Gf[k, 0, j] *= o.final_scaling
                 else:
