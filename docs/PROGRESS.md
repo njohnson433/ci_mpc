@@ -11348,3 +11348,11 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
 - Late per-camera disagreement (push 5 p90 14.9 mm, push 6 p50 13.8 mm): tool occlusion of one wrist camera again.
 - Setting = Isaac PASM1RSOCL + reach_min. Robot multi today: 1626 5 / 6, 1653 8 / 8 graspable, 1731 0 / 2 (joint-4 abort
   -> reach_min), 1739_2 8 / 8 pushes. PA exact model (1708 / 1718) 2 / 6 with 2 force aborts.
+
+### 2026-12-01 ~17:52 robot pinpush_1752 (1653 setting + reach_min): 3 / 5, neighbour stop + force abort (src-pa)
+- push 1: 10 cm goal (declutter), pin shot 17.6 mm in 1.0 s into a neighbour (planned tip +21 mm, knot-1 5.9 mm; > 5 cm
+  = position phase). pushes 2-4 ok (24.8 s 5 mm / graspable 18.1 s / 23.4 s 8 mm). push 5: ABORT 11.1 N.
+- push 5 = the 1708 / 1718 diagonal descent again, now with a small forecast jump (2.3 mm): C3 took over 'at target'
+  with the tip at z 22 mm and moved the setpoint 4-8 mm sideways while descending; the tip stopped at z 14.4 mm ON the
+  pin's edge (tip centre 0.3 mm inside the outline). With the 8 mm landing distance (5 mm surface gap) a few mm of
+  sideways motion during the descent reaches the pin top; the old 15.5 mm gap hid it. -> cp.c3_vertical_first 0.002.
