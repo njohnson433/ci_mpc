@@ -15,6 +15,7 @@ Read this before starting work (and before re-investigating something "new").
   | sim mass | model mass | goals / sim s | first goal | planned object / pusher travel per horizon (med) | plans with pusher > 5 mm forward | "unproductive" switches | object progress in C3 | rtf |
   | 1 kg | 1 kg (11-26 exact_pusht_900) | 23 / 898 | 30 s | 38 / +10 mm | 71 % | 288 | +3.3 m | 0.98 |
   | 1 kg | 1 kg (today; planner crashed at 240 s) | 7 / 232 | 26 s | 38.4 / +12.5 mm | 80 % | 73 | +1.15 m | 1.00 |
+  | 1 kg | 1 kg (today, clean repeat by src-99, ~/ext/pa_runs/s3pin/heavy_theirs) | 25 / 892 | 12 s | (pa_mechanism not run) | - | - | - | 0.99 |
   | 22.6 g | 1 kg (their recipe) | 35 / 887 | 18 s | 43.6 / +11.6 mm | 74 % | 263 | +7.37 m | 0.985 |
   | 22.6 g | 22.6 g (true mass) | **0 / 843** | never | 2.4 / -0.4 mm | 18 % | 289 | -0.022 m | 0.936 |
   | 1 kg | 22.6 g | **0 / 879** | never | 2.4 / -0.3 mm | 18 % | 289 | -0.126 m | 0.976 |
@@ -35,8 +36,9 @@ Read this before starting work (and before re-investigating something "new").
   Until then 7 goals at the usual rate (median gap 29.5 s). run_pa_sim.py now ends a run with exit "process died" when
   sampling_c3 / franka_sim / franka_osc terminate (check summary.json "exit"; such a run is not repeated automatically).
   The crashed run is in mass_matrix/aborted/heavy_theirs_controller_crash_2001. No crash in the other runs.
-- **Where to resume:** (1) clean same-day repeat of the 1 kg / 1 kg control (`queue_mass_matrix.sh <out> 900
-  heavy_theirs`); src-99's S3 queue (scaled Push-T, ~/ext/pa_runs/s3) holds the docker sim until ~22:25. (2) Repeats per
+  Control repeated cleanly at ~22:25 (25 goals, row above). The same abort hit src-99's k100_b (22.6 g sim / 1 kg model)
+  at 227 s: twice at ~230-240 s wall, both with the 1 kg model; cause not looked at.
+- **Where to resume:** (1) done (control row). (2) Repeats per
   cell (n = 1 now), intermediate model masses (0.05 / 0.1 / 0.25 kg) to trace the threshold against the replay grid
   (pusher-forward share ~0 below 0.05 kg). (3) Paper: this is E4 / H4 for the released code in closed loop; not in
   docs/paper_rss yet.
