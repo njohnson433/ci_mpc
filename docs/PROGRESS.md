@@ -10733,3 +10733,19 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   0.0 mm). At the repos -> C3 descent the tip (463.7, 19.8, z 13.2) came down on that neighbour's shank right at the
   junction (ZED + camera_1 frames, scratch p4_zed_overlay.png). Third landing-on-a-pin abort today (0941, 0955/4) after
   1807: landing targets next to touching pins leave no margin for the ~4-7 mm scan / track error.
+
+### 2026-12-01 ~11:20 propulsion quantified on robot plans; why the tip does not chase the propelled pin (src-pa)
+- propulsion_budget.py: new --t-range (log-time window). Replays (planner from summary.json, logged states):
+
+  | plans | propulsive plans (table force toward goal) | 1st knot pusher / table [N] | table friction vs physics (sliding) | plan pin v / exact [mm/s] |
+  |---|---|---|---|---|
+  | robot FIX, 1730 + 1755 (66) | 24 % | +0.037 / -0.027 | resists at 0.37 mu m g (physics 1.0) | 44 / 0 (p90 13) |
+  | 1739 push 4 stall 48-120 s, PA settings (80) | 100 % | -0.017 / +0.037 (table 185 % of net) | 0.27 | 67 / 0 |
+  So on the FIX stack the artefact is mostly "too little table friction" (63 % missing), on the stalled PA plans it is
+  outright propulsion + a pulling tool contact.
+- Logged plans in the 1739 stall (dash.jsonl): planned tip ee stays at (413.1, 42.4) over the horizon (< 0.1 mm), the
+  pin moves 6.3 mm in the first knot toward the goal - through the tip's position (frozen contact geometry).
+- Why the tip does not chase the planned pin: nothing in C3+'s cost asks for it. Tip position weight 0.01 towards
+  object + 6 cm z (DAIRLab goal_generator), tip velocity weight 15 / 15 / 10 vs pin position 200; the table delivers the
+  planned pin motion for free, so any tip motion only adds cost. Each replan starts from the measured (unmoved) pin ->
+  same plan, cost keeps "dropping" -> no reposition.

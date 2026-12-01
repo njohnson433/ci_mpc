@@ -103,6 +103,8 @@ def main():
     ap.add_argument("push", nargs="+")
     ap.add_argument("--every", type=int, default=4)
     ap.add_argument("--max", type=int, default=60)
+    ap.add_argument("--t-range", nargs=2, type=float, default=None,
+                    help="only plans with log time t (log.jsonl 't', s since the push start) in [t0, t1]")
     ap.add_argument("--set", nargs="*", action="extend", default=[], help="planner overrides: cp.w_Q=80 c3.rho_scale=3 admm=3 N=7")
     ap.add_argument("--dump", default="", help="save per-knot force / velocity arrays of every plan (npz)")
     ap.add_argument("--mass", type=float, default=0.0, help="override the object mass [kg] (mass test); 0 = the run's")
@@ -126,6 +128,11 @@ def main():
         c.reset_goal(np.array(goal[:2]), float(goal[2]))
         tz = states[0]["data"]["table_z"]
         n_done = 0
+        if a.t_range is not None:                   # log.jsonl t = plan time - push start; align on the first c3 plan
+            lg = [json.loads(l) for l in open(os.path.join(pdir, "log.jsonl"))]
+            t_c3 = [l["t"] for l in lg if l.get("mode") == "c3"]
+            off = t_c3[0] - plans[0]["ts"] if t_c3 and plans else 0.0
+            plans = [pl for pl in plans if a.t_range[0] <= pl["ts"] + off <= a.t_range[1]]
         for pl in plans[::a.every]:
             if n_done >= a.max:
                 break
