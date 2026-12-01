@@ -11403,3 +11403,10 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
 - S1 queued: 6 R1844 arms, s0-21 x 3, s1_p{1,2,3}, jobs 23289964 / 65 / 66 (after pas_p).
 - Caveat: R1844 vs PASM1RSOCL differs in reach map + reach_min + vertical descent (= the robot); the s window within S1
   is a one-lever sweep.
+
+### 2026-12-01 ~18:54 robot pinpush_1854 (R1844): 1 / 2, then the session ended (src-pa)
+- push 1 graspable 8.4 s. push 2 (3 cm, pin 7 started TOUCHING pin 6): 29 -> 10 mm in 20 s, then 100 s at 10-14 mm
+  (pos_tol 5 mm) -> TIMEOUT; 22 C3 -> repos switches (12 'cheaper sample', 11 with the tip within 2 mm of the pin),
+  4 stalls >= 1 s (8 s of 68 s C3), the tip came 2.9 mm INTO pin 6's tracked outline (pushed the neighbour).
+- R1844 family now 34 / 48 pushes (71 %); 3 cm goals 31 / 37. Pins that start touching a neighbour: 1812 p5 (force
+  abort on the dragged neighbour), 1829 p4 (no valid sample, timeout), 1854 p2 (timeout) - 0 / 3.
