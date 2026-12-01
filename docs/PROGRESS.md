@@ -11139,3 +11139,5 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   (PA's rule): once the neighbour is nearer, the LCS has no tool contact with the pushed pin. Replay push 2 (split):
   nearest 9 % real-pin reach (tip -3.0 mm) -> "all" 100 % (tip +30.8 mm) for tip >= 3 mm away (n 11); 1 at-pin state
   100 -> 0 %. Isaac arm PDGc3pPASM1RSSA (= RSS + pp.ee_contacts all).
+- NOS final (66 / 66 scene pairs): done FIX 51 vs FIXNOS 29 (better 6 / worse 28, sign p < 0.001), reach-rate diff -0.313
+  (se 0.047). Confirms: the prefer-behind weight is load-bearing.
