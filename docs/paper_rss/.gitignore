@@ -1,0 +1,9 @@
+# LaTeX build products and the derived Overleaf zip
+*.aux
+*.bbl
+*.blg
+*.fdb_latexmk
+*.fls
+*.log
+*.out
+overleaf.zip

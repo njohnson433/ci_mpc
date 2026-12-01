@@ -1,0 +1,453 @@
+<title>Pusher–Box Weight Tuner</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Serif:wght@600&display=swap">
+<style>
+/* Layout: control rail (sliders) left, live scene + ratios + table right; sweeps full width below; guide last. */
+:root {
+  --bg: #f7f8f7; --surface: #ffffff; --fg: #1b1d21; --muted: #5e636e; --rule: #e1e3e6; --grid: #eceef0;
+  --accent: #2a5bd7; --crit: #d6383a; --crit-bg: #fdecec; --warn: #9a6200; --warn-bg: #fff4dc; --ok: #1f7a3a; --ok-bg: #e7f5ea;
+  --s1: #257de0; --s2: #f47230; --s3: #00a07f; --ink-soft: #8a8f99; --box: #e9ecf2; --pusher: #cfd6e4;
+  --r0: #c9ccd2; --r1: #2e9e57; --r2: #e3a21a; --r3: #e8613a; --r4: #c2357a; --pos: #2f6fd6; --neg: #d6383a; --mid: #e6e7ea;
+  --f-text: "IBM Plex Sans", system-ui, sans-serif; --f-head: "IBM Plex Serif", Georgia, serif; --f-mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #14161a; --surface: #1c1f24; --fg: #e8e9ec; --muted: #9a9fa9; --rule: #2d3138; --grid: #262a30;
+  --accent: #7ea2ff; --crit: #f07172; --crit-bg: #3a1d1e; --warn: #f2c46b; --warn-bg: #33280f; --ok: #6fd08c; --ok-bg: #16301f;
+  --s1: #338ced; --s2: #e76624; --s3: #00a888; --ink-soft: #7d828c; --box: #2a2f38; --pusher: #3a4252; --r0: #4a4f58; --r1: #3fb76b; --r2: #d9a034; --r3: #ee7450; --r4: #e05a9a; --pos: #5b93ef; --neg: #f07172; --mid: #30343b; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #14161a; --surface: #1c1f24; --fg: #e8e9ec; --muted: #9a9fa9; --rule: #2d3138; --grid: #262a30;
+  --accent: #7ea2ff; --crit: #f07172; --crit-bg: #3a1d1e; --warn: #f2c46b; --warn-bg: #33280f; --ok: #6fd08c; --ok-bg: #16301f;
+  --s1: #338ced; --s2: #e76624; --s3: #00a888; --ink-soft: #7d828c; --box: #2a2f38; --pusher: #3a4252; --r0: #4a4f58; --r1: #3fb76b; --r2: #d9a034; --r3: #ee7450; --r4: #e05a9a; --pos: #5b93ef; --neg: #f07172; --mid: #30343b; color-scheme: dark }
+body { background: var(--bg); color: var(--fg); font: 14px/1.55 var(--f-text); }
+.wrap { max-width: 1240px; margin: 0 auto; padding-block: 24px 64px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+h1, h2 { font-family: var(--f-head); font-weight: 600; text-wrap: balance; margin: 0; line-height: 1.25; }
+h1 { font-size: 1.75rem; }
+h2 { font-size: 1.15rem; }
+h3 { font-size: .8rem; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 .5rem; }
+p { margin: .4rem 0; }
+.lede { color: var(--muted); max-width: 72ch; margin-top: .4rem; }
+.mono, code { font-family: var(--f-mono); font-size: .9em; }
+.layout { display: grid; grid-template-columns: 330px minmax(0, 1fr); gap: 20px; margin-top: 18px; align-items: start; }
+@media (max-width: 900px) { .layout { grid-template-columns: minmax(0, 1fr); } }
+.panel { background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; padding: 14px 16px; min-width: 0; }
+.rail { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 12px); max-height: calc(100vh - 24px); overflow-y: auto; }
+@media (max-width: 900px) { .rail { position: static; max-height: none; } }
+.seg { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--rule); border-radius: 6px; overflow: hidden; margin-bottom: 10px; }
+.seg button { font: 500 .85rem var(--f-text); padding: .5rem .4rem; border: 0; background: transparent; color: var(--muted); cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--accent); color: var(--surface); }
+.presets { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.presets button { font: 500 .78rem var(--f-text); border: 1px solid var(--rule); background: var(--bg); color: var(--fg); border-radius: 999px; padding: .25rem .65rem; cursor: pointer; }
+.presets button:hover { border-color: var(--accent); }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+fieldset { border: 0; padding: 0; margin: 0 0 12px; }
+legend { font-size: .72rem; font-weight: 600; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); margin-bottom: 4px; }
+.sl { display: grid; grid-template-columns: 4.6rem minmax(0, 1fr) 4.8rem; align-items: center; gap: 8px; margin: 2px 0; }
+.sl label { font-family: var(--f-mono); font-size: .82rem; }
+.sl input[type=range] { width: 100%; accent-color: var(--accent); }
+.sl output { font: .8rem var(--f-mono); text-align: right; font-variant-numeric: tabular-nums; }
+.sl.changed label { color: var(--accent); font-weight: 500; }
+.main { display: grid; gap: 16px; min-width: 0; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; min-height: 1.6rem; }
+.chip { font-size: .78rem; font-weight: 500; padding: .2rem .6rem; border-radius: 999px; }
+.chip.crit { background: var(--crit-bg); color: var(--crit); }
+.chip.warn { background: var(--warn-bg); color: var(--warn); }
+.chip.ok { background: var(--ok-bg); color: var(--ok); }
+.modes { font: .78rem var(--f-mono); color: var(--muted); margin-top: 4px; }
+svg.scene { width: 100%; height: auto; display: block; }
+svg text { font: 11px var(--f-mono); fill: var(--muted); }
+.ratios { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+.ratio { border: 1px solid var(--rule); border-radius: 6px; padding: 10px 12px; display: grid; gap: 4px; align-content: start; }
+.ratio .k { font-size: .78rem; color: var(--muted); }
+.ratio .v { font: 500 1.15rem var(--f-mono); font-variant-numeric: tabular-nums; }
+.ratio .v.bad { color: var(--crit); } .ratio .v.mid { color: var(--warn); } .ratio .v.good { color: var(--ok); }
+.ratio .rule { font: .74rem var(--f-mono); color: var(--muted); }
+.two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+@media (max-width: 700px) { .two { grid-template-columns: minmax(0, 1fr); } }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; font-size: .84rem; }
+th, td { text-align: right; padding: .22rem .4rem; border-bottom: 1px solid var(--rule); font-family: var(--f-mono); }
+th:first-child, td:first-child { text-align: left; }
+th { font: 600 .72rem var(--f-text); text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+td.neg { color: var(--crit); }
+.bars { display: grid; gap: 5px; }
+.bar { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr) 4.4rem; gap: 8px; align-items: center; font-size: .8rem; }
+.bar .lab { font-family: var(--f-mono); font-size: .78rem; }
+.bar .track { height: 10px; background: var(--grid); border-radius: 3px; overflow: hidden; }
+.bar .fill { height: 100%; background: var(--s1); border-radius: 3px; }
+.bar .num { text-align: right; font-family: var(--f-mono); font-size: .78rem; }
+.sweephead { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+select { font: .85rem var(--f-text); padding: .3rem .5rem; border: 1px solid var(--rule); border-radius: 6px; background: var(--surface); color: var(--fg); }
+.legend { display: flex; gap: 14px; font-size: .78rem; color: var(--muted); }
+.legend span::before { content: ""; display: inline-block; width: 14px; height: 2px; margin-right: 6px; vertical-align: middle; background: var(--c); }
+.sgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 10px; }
+@media (max-width: 1000px) { .sgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 520px) { .sgrid { grid-template-columns: minmax(0, 1fr); } }
+.sc { position: relative; min-width: 0; }
+.sc h4 { margin: 0; font-size: .8rem; font-weight: 600; }
+svg.plot { width: 100%; height: auto; display: block; overflow: visible; }
+.tip { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--rule); border-radius: 4px; padding: 5px 7px;
+  font: 11.5px/1.45 var(--f-mono); color: var(--fg); box-shadow: 0 2px 8px rgba(0,0,0,.14); white-space: nowrap; z-index: 2; }
+.mapwrap { position: relative; margin-top: 10px; }
+canvas#map { width: 100%; max-width: 900px; aspect-ratio: 900 / 520; display: block; cursor: crosshair; }
+.rleg { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: .78rem; color: var(--muted); }
+.rleg span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; background: var(--c); }
+.tip i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--c); }
+.guide { margin-top: 28px; max-width: 860px; }
+.guide h2 { margin-top: 1.6rem; }
+.guide ol { padding-left: 1.2rem; } .guide li { margin: .6rem 0; }
+.formula { font-family: var(--f-mono); background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; padding: .4rem .7rem; display: inline-block; margin: .2rem 0; overflow-x: auto; max-width: 100%; }
+.foot { color: var(--muted); font-size: .8rem; margin-top: 2rem; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+<script src="core.js"></script>
+
+<div class="wrap">
+  <h1>Pusher–Box Weight Tuner</h1>
+  <p class="lede">Move a weight, see the optimum. Penalty = whiteboard QP; exact = λ ≥ 0, η ≥ 0, λ·η = 0.</p>
+
+  <div class="layout">
+    <aside class="panel rail" aria-label="Weights and parameters">
+      <div class="seg" role="group" aria-label="Contact model">
+        <button id="m-penalty" aria-pressed="true">Whiteboard penalty</button>
+        <button id="m-comp" aria-pressed="false">Exact contact</button>
+      </div>
+      <div class="presets" id="presets"></div>
+      <div id="sliders"></div>
+    </aside>
+
+    <div class="main">
+      <section class="panel" aria-label="Scene">
+        <h3><span id="modelname">whiteboard penalty</span></h3>
+        <svg class="scene" id="scene" viewBox="0 0 640 230" role="img" aria-label="Pusher and box with optimal forces and velocities"></svg>
+        <div class="chips" id="chips"></div>
+        <div class="modes" id="modes"></div>
+      </section>
+
+      <section class="panel" aria-label="Deciding ratios">
+        <h3>Ratios</h3>
+        <div class="ratios" id="ratios"></div>
+      </section>
+
+      <div class="two">
+        <section class="panel" aria-label="Solution values">
+          <h3>Optimum</h3>
+          <table id="vals"></table>
+        </section>
+        <section class="panel" aria-label="Cost breakdown">
+          <h3>Cost · <span id="costmodel"></span></h3>
+          <div class="bars" id="bars"></div>
+          <p class="mono" style="color:var(--muted);font-size:.78rem;margin-top:.6rem" id="jtot"></p>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <section class="panel" style="margin-top:16px" aria-label="Push map">
+    <div class="sweephead">
+      <h2>Push map</h2>
+      <label>x <select id="mx"></select></label>
+      <label>y <select id="my"></select></label>
+      <label>color <select id="mc"><option value="regime">regime</option><option value="lambda">λ</option><option value="v">v</option></select></label>
+    </div>
+    <div class="rleg" id="mleg" style="margin-top:8px"></div>
+    <div class="mapwrap"><canvas id="map" width="900" height="520" aria-label="Regime map"></canvas><div class="tip" id="mtip" hidden></div></div>
+  </section>
+
+  <section class="panel" style="margin-top:16px" aria-label="Sweep">
+    <div class="sweephead">
+      <h2>Sweep</h2>
+      <label>x <select id="sweep"></select></label>
+      <label>curves <select id="family"></select></label>
+      <label>show <select id="outset"><option value="lam">λ and ν</option><option value="motion">motion</option></select></label>
+      <div class="legend" id="famlegend"></div>
+    </div>
+    <div class="sgrid" id="sgrid"></div>
+  </section>
+
+  <p class="foot">N = 1 toy · solver <code>web/pusher_box_qp/core.js</code> · matches <code>scripts/derivations/pusher_box_qp_n1.py</code></p>
+</div>
+
+<script>
+const D = PBQP.DEFAULTS;
+const SL = [   // key, label, group, scale, lo, hi, unit, format
+  ['phi0', 'φ₀', 'Task', 'lin', -0.005, 0.02, 'm'], ['qref', 'q_ref', 'Task', 'lin', 0, 0.3, 'm'],
+  ['Qq', 'Q_q', 'Tracking and damping', 'log', -2, 8], ['Qv', 'Q_v', 'Tracking and damping', 'log', -3, 5], ['Qvp', 'Q_vp', 'Tracking and damping', 'log', -3, 5],
+  ['R', 'R', 'Tracking and damping', 'log', -5, 3],
+  ['ap', 'α_p', 'Contact force regularisers', 'log', -8, 1], ['at', 'α_t', 'Contact force regularisers', 'log', -8, 1],
+  ['bp', 'β_p', 'Gap penalties', 'log', -4, 4, '', true], ['bt', 'β_t', 'Gap penalties', 'log', -4, 4, '', true],
+  ['dt', 'dt', 'Model', 'log', -3, -0.7, 's'], ['m', 'm', 'Model', 'log', -2, 1, 'kg'], ['mp', 'm_p', 'Model', 'log', -2, 1, 'kg'], ['mu', 'μ', 'Model', 'lin', 0.01, 1.5],
+];
+const PRESETS = {
+  'Whiteboard': {},
+  'Table holds the box': { at: 1e-6 },
+  'Tracking ≫ damping': { at: 1e-6, Qq: 1e4, Qv: 0.1, Qvp: 10 },
+  'Exact contact, no β': { bp: 0, bt: 0, at: 1e-6, ap: 1e-6, model: 'comp' },
+  'PA-like ratios': { dt: 0.075, Qq: 1e4, Qv: 2.5, Qvp: 750, R: 3.25e-4, ap: 1e-6, at: 1e-6, bp: 0, bt: 0, mp: 0.057, mu: 0.46, model: 'comp' },
+};
+let P = Object.assign({}, D), model = 'penalty', sweepKey = 'Qq';
+const fmt = v => { if (v === 0 || !isFinite(v)) return v === 0 ? '0' : '—'; const a = Math.abs(v); if (a >= 1e4 || a < 1e-3) return v.toExponential(2).replace('e+', 'e'); return (+v.toPrecision(3)).toString(); };
+const el = (tag, attrs = {}, parent, text) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text !== undefined) e.textContent = text; parent && parent.appendChild(e); return e; };
+
+// ---------- sliders ----------
+const sliderEls = {};
+(function buildSliders() {
+  const host = document.getElementById('sliders'); let fs = null, grp = null;
+  for (const [k, lab, g, sc, lo, hi, unit, zeroable] of SL) {
+    if (g !== grp) { grp = g; fs = document.createElement('fieldset'); fs.innerHTML = `<legend>${g}</legend>`; host.appendChild(fs); }
+    const row = document.createElement('div'); row.className = 'sl';
+    row.innerHTML = `<label for="s-${k}">${lab}</label><input type="range" id="s-${k}" min="0" max="1000" step="1"><output id="o-${k}"></output>`;
+    fs.appendChild(row);
+    const inp = row.querySelector('input');
+    const toVal = t => sc === 'log' ? (zeroable && t === 0 ? 0 : Math.pow(10, lo + (hi - lo) * t / 1000)) : lo + (hi - lo) * t / 1000;
+    const toPos = v => sc === 'log' ? (v <= 0 ? 0 : Math.round((Math.log10(v) - lo) / (hi - lo) * 1000)) : Math.round((v - lo) / (hi - lo) * 1000);
+    sliderEls[k] = { inp, row, toPos, out: row.querySelector('output'), unit };
+    inp.addEventListener('input', () => { P[k] = toVal(+inp.value); update(); });
+  }
+})();
+function syncSliders() {
+  for (const k in sliderEls) { const s = sliderEls[k]; s.inp.value = Math.max(0, Math.min(1000, s.toPos(P[k]))); s.out.textContent = fmt(P[k]) + (s.unit ? ' ' + s.unit : '');
+    s.row.classList.toggle('changed', Math.abs(P[k] - D[k]) > 1e-12 * (1 + Math.abs(D[k]))); }
+}
+(function buildPresets() {
+  const host = document.getElementById('presets');
+  for (const name in PRESETS) { const b = document.createElement('button'); b.textContent = name; host.appendChild(b);
+    b.addEventListener('click', () => { const pr = Object.assign({}, PRESETS[name]); if (pr.model) { setModel(pr.model); delete pr.model; } P = Object.assign({}, D, pr); update(); }); }
+})();
+function setModel(m) { model = m; document.getElementById('m-penalty').setAttribute('aria-pressed', m === 'penalty'); document.getElementById('m-comp').setAttribute('aria-pressed', m === 'comp'); }
+document.getElementById('m-penalty').addEventListener('click', () => { setModel('penalty'); update(); });
+document.getElementById('m-comp').addEventListener('click', () => { setModel('comp'); update(); });
+
+// ---------- scene ----------
+function arrow(svg, x1, y1, x2, y2, color, label, lx, ly, anchor = 'middle', dashed = false) {
+  const len = Math.hypot(x2 - x1, y2 - y1); if (len < 2) return;
+  const ux = (x2 - x1) / len, uy = (y2 - y1) / len, h = Math.min(8, len * 0.5);
+  el('line', { x1, y1, x2: x2 - ux * h * 0.8, y2: y2 - uy * h * 0.8, stroke: color, 'stroke-width': 2.5, 'stroke-linecap': 'round', ...(dashed ? { 'stroke-dasharray': '5 4' } : {}) }, svg);
+  el('path', { d: `M${x2},${y2} L${x2 - ux * h - uy * h * 0.55},${y2 - uy * h + ux * h * 0.55} L${x2 - ux * h + uy * h * 0.55},${y2 - uy * h - ux * h * 0.55} Z`, fill: color }, svg);
+  if (label) { const t = el('text', { x: lx, y: ly, 'text-anchor': anchor }, svg, label); t.style.fill = color; }
+}
+const fLen = f => 70 * Math.abs(f) / (Math.abs(f) + 4);        // saturating: 4 N -> 35 px
+const vLen = v => 70 * Math.abs(v) / (Math.abs(v) + 0.02);     // 20 mm/s -> 35 px
+function drawScene(o) {
+  const svg = document.getElementById('scene'); svg.textContent = '';
+  const ty = 180, bx = 330, bw = 120, bh = 80, pw = 44, ph = 36;
+  const gapPx = Math.max(-18, Math.min(70, P.phi0 * 3000));
+  el('line', { x1: 20, x2: 620, y1: ty, y2: ty, stroke: 'var(--muted)', 'stroke-width': 1.5 }, svg);
+  for (let x = 24; x < 620; x += 14) el('line', { x1: x, y1: ty + 1, x2: x - 8, y2: ty + 9, stroke: 'var(--rule)', 'stroke-width': 1 }, svg);
+  el('rect', { x: bx, y: ty - bh, width: bw, height: bh, rx: 3, fill: 'var(--box)', stroke: 'var(--muted)', 'stroke-width': 1.2 }, svg);
+  el('text', { x: bx + bw / 2, y: ty - bh / 2 + 4, 'text-anchor': 'middle' }, svg, `box ${fmt(P.m)} kg`);
+  const px2 = bx - gapPx, px1 = px2 - pw, py = ty - 22 - ph;
+  el('rect', { x: px1, y: py, width: pw, height: ph, rx: 3, fill: 'var(--pusher)', stroke: 'var(--muted)', 'stroke-width': 1.2 }, svg);
+  el('text', { x: px1 + pw / 2, y: py - 6, 'text-anchor': 'middle' }, svg, 'pusher');
+  if (Math.abs(P.phi0) > 1e-5) el('text', { x: (px2 + bx) / 2, y: py + ph + 14, 'text-anchor': 'middle' }, svg, P.phi0 > 0 ? `gap ${fmt(P.phi0 * 1000)} mm` : `overlap ${fmt(-P.phi0 * 1000)} mm`);
+  // pusher contact force on the box
+  const cy = py + ph / 2, lam = o.lambda;
+  if (Math.abs(lam) > 1e-6) {
+    const L = fLen(lam), col = lam < 0 ? 'var(--crit)' : 'var(--s1)';
+    if (lam > 0) arrow(svg, bx, cy, bx + L, cy, col, `λ ${fmt(lam)} N`, bx + L / 2 + 4, cy - 8);
+    else arrow(svg, bx, cy, bx - L, cy, col, `λ ${fmt(lam)} N  pulls`, bx - 6, cy - 22, 'end');
+  }
+  // table normal and friction
+  const s = o['lambda_+'] + o['lambda_-'], d = o['lambda_+'] - o['lambda_-'], fr = P.mu * d, mg = P.m * P.g;
+  const nx = bx + bw * 0.3;
+  if (Math.abs(s) > 1e-6) arrow(svg, nx, ty, nx, ty - fLen(s) * (s > 0 ? 1 : -1), s > 0 ? 'var(--s3)' : 'var(--crit)', `λ₊+λ₋ ${fmt(s)} N (${fmt(100 * s / mg)} % mg)`, nx - 8, ty - fLen(s) - 6, 'end');
+  arrow(svg, bx + bw * 0.62, ty - bh / 2, bx + bw * 0.62, ty - bh / 2 + fLen(mg), 'var(--ink-soft)', `mg ${fmt(mg)} N`, bx + bw * 0.62 + 8, ty - bh / 2 + fLen(mg) + 2, 'start');
+  if (Math.abs(fr) > 1e-6) arrow(svg, bx + bw / 2, ty + 18, bx + bw / 2 + (fr > 0 ? 1 : -1) * fLen(fr), ty + 18, 'var(--warn)', `friction μ(λ₊−λ₋) ${fmt(fr)} N`, bx + bw / 2, ty + 40);
+  // velocities (dashed)
+  if (Math.abs(o.v) > 1e-7) arrow(svg, bx + bw / 2, ty - bh - 12, bx + bw / 2 + (o.v > 0 ? 1 : -1) * vLen(o.v), ty - bh - 12, 'var(--s2)', `v ${fmt(o.v * 1000)} mm/s`, bx + bw / 2, ty - bh - 20, 'middle', true);
+  if (Math.abs(o.v_p) > 1e-7) arrow(svg, px1 + pw / 2, py - 22, px1 + pw / 2 + (o.v_p > 0 ? 1 : -1) * vLen(o.v_p), py - 22, 'var(--s2)', `v_p ${fmt(o.v_p * 1000)} mm/s`, px1 + pw / 2, py - 30, 'middle', true);
+  if (Math.abs(o.w) > 1e-7) arrow(svg, bx + bw + 16, ty - bh / 2, bx + bw + 16, ty - bh / 2 + (o.w > 0 ? -1 : 1) * vLen(o.w), o.w < 0 ? 'var(--crit)' : 'var(--s2)', `w ${fmt(o.w * 1000)} mm/s${o.w < 0 ? ' (sinks)' : ' (lifts)'}`, bx + bw + 24, ty - bh / 2 + 4, 'start', true);
+  if (Math.abs(o.u) > 1e-7) el('text', { x: px1 + pw / 2, y: py + ph + (Math.abs(P.phi0) > 1e-5 ? 28 : 14), 'text-anchor': 'middle' }, svg, `u ${fmt(o.u)} m/s²`);
+}
+
+function chips(o) {
+  const rc = PBQP.classify(o, P), out = [[['warn', 'ok', 'warn', 'crit', 'crit'][rc.code], rc.code === 0 ? 'Box stuck' : rc.code === 1 ? 'Pushes' : rc.code === 2 ? 'Pushes + friction assist' : rc.code === 3 ? 'Friction propulsion' : 'Pulls']], mg = P.m * P.g, s = o['lambda_+'] + o['lambda_-'], fr = P.mu * (o['lambda_+'] - o['lambda_-']);
+  if (o['lambda_+'] < -1e-6 || o['lambda_-'] < -1e-6) out.push(['crit', 'λ± < 0']);
+  if (o.w < -1e-3) out.push(['crit', 'Box sinks']);
+  if (o.w > 1e-4) out.push(['warn', 'Box lifts']);
+  if (Math.abs(o.u) < 1e-4 && Math.abs(o.lambda) > 1e-4) out.push(['warn', 'u ≈ 0']);
+  document.getElementById('chips').innerHTML = out.map(([c, t]) => `<span class="chip ${c}">${t}</span>`).join('');
+  document.getElementById('modes').textContent = o.modes ? o.modes.join(' · ') : '';
+}
+
+function ratios(o) {
+  const r = PBQP.ratios(P), mg = P.m * P.g, share = (o['lambda_+'] + o['lambda_-']) / mg;
+  const uf = P.mu * P.m * P.g / P.mp, qbreak = 2 * P.R * uf / Math.max(P.qref, 1e-9) / P.dt ** 2;
+  const cls = (v, good, bad, higherBetter = true) => higherBetter ? (v >= good ? 'good' : v <= bad ? 'bad' : 'mid') : (v <= good ? 'good' : v >= bad ? 'bad' : 'mid');
+  const cards = [
+    ['Table support', fmt(100 * share) + ' % mg', cls(share, 0.98, 0.8), `α_t·m² ${fmt(P.at * P.m ** 2)} vs 4β_t·dt² ${fmt(4 * P.bt * P.dt ** 2)}`],
+    ['u vs λ price', fmt(r.uOverLam) + '×', model === 'penalty' ? cls(r.uOverLam, 1, 30, false) : 'mid', 'R / (α_p·m_p²)'],
+    ['Box speed asked', fmt(r.vCap * 1000) + ' mm/s', cls(r.vCap * P.dt * 10 / Math.max(P.qref, 1e-9), 1, 0.05), `Q_q·dt² ${fmt(P.Qq * P.dt ** 2)} vs Q_v ${fmt(P.Qv)}`],
+    ['Gap cost', fmt(P.bp * r.gapVel ** 2), Math.abs(P.phi0) < 1e-6 || P.bp === 0 ? 'good' : 'mid', 'β_p·(φ₀/dt)²'],
+    ['Breakaway', fmt(P.Qq / qbreak) + '×', cls(P.Qq / qbreak, 3, 0.3), `Q_q / ${fmt(qbreak)}`],
+  ];
+  document.getElementById('ratios').innerHTML = cards.map(([k, v, c, rule]) => `<div class="ratio"><div class="k">${k}</div><div class="v ${c}">${v}</div><div class="rule">${rule}</div></div>`).join('');
+}
+
+function table(op, oc) {
+  const rows = [['u', 'u', 'm/s²', 1], ['λ (pusher)', 'lambda', 'N', 1], ['λ₊', 'lambda_+', 'N', 1], ['λ₋', 'lambda_-', 'N', 1],
+    ['v_p', 'v_p', 'mm/s', 1e3], ['v (box)', 'v', 'mm/s', 1e3], ['w (box, vertical)', 'w', 'mm/s', 1e3], ['η (pusher gap)', 'eta', 'mm/s', 1e3], ['cost J', 'J', '', 1], ...[0, 1, 3, 4, 5, 6].map(i => ['ν' + '₀₁₂₃₄₅₆'[i], 'nu' + i, '', 1])];
+  const neg = (k, v) => (['lambda', 'lambda_+', 'lambda_-'].includes(k) && v < -1e-6) || (k === 'w' && v < -1e-3);
+  document.getElementById('vals').innerHTML = `<tr><th>Variable</th><th>Penalty</th><th>Exact</th><th></th></tr>` +
+    rows.map(([lab, k, unit, sc]) => `<tr><td>${lab}</td><td class="${neg(k, op[k]) ? 'neg' : ''}">${fmt(op[k] * sc)}</td><td class="${neg(k, oc[k]) ? 'neg' : ''}">${fmt(oc[k] * sc)}</td><td style="color:var(--muted)">${unit}</td></tr>`).join('');
+}
+
+function bars(o) {
+  const t = o.terms, tot = Object.values(t).reduce((a, v) => a + v, 0) || 1;
+  const ent = Object.entries(t).sort((a, b) => b[1] - a[1]);
+  document.getElementById('bars').innerHTML = ent.map(([k, v]) => `<div class="bar"><span class="lab">${k}</span><span class="track"><span class="fill" style="display:block;width:${(100 * v / tot).toFixed(1)}%"></span></span><span class="num">${fmt(100 * v / tot)} %</span></div>`).join('');
+  document.getElementById('jtot').textContent = `total J = ${fmt(o.J)}`;
+  document.getElementById('costmodel').textContent = model === 'penalty' ? 'penalty' : 'exact contact';
+}
+
+// ---------- sweep: x parameter, 3 curves of a second parameter, everything else fixed at the sliders ----------
+const sweepSel = document.getElementById('sweep'), famSel = document.getElementById('family'), outSel = document.getElementById('outset');
+let famKey = 'ap';
+SL.forEach(([k, lab]) => { for (const s of [sweepSel, famSel]) { const op = document.createElement('option'); op.value = k; op.textContent = lab; s.appendChild(op); } });
+{ const op = document.createElement('option'); op.value = ''; op.textContent = 'none'; famSel.prepend(op); }
+sweepSel.value = sweepKey; famSel.value = famKey;
+sweepSel.addEventListener('change', () => { sweepKey = sweepSel.value; drawSweep(); });
+famSel.addEventListener('change', () => { famKey = famSel.value; drawSweep(); });
+outSel.addEventListener('change', drawSweep);
+const NU_LAB = ['ν₀ (v_p eq.)', 'ν₁ (v eq.)', 'ν₂ (x eq.)', 'ν₃ (q eq.)', 'ν₄ (η eq.)', 'ν₅ (η₊ eq.)', 'ν₆ (η₋ eq.)'];
+const OUTSETS = {
+  lam: [['lambda', 'λ', 'N', 1], ['lambda_+', 'λ₊', 'N', 1], ['lambda_-', 'λ₋', 'N', 1], ...NU_LAB.map((l, i) => ['nu' + i, l, '', 1]).filter((_, i) => i !== 2)],
+  motion: [['u', 'u', 'm/s²', 1], ['v_p', 'v_p', 'mm/s', 1e3], ['v', 'v', 'mm/s', 1e3], ['w', 'w', 'mm/s', 1e3], ['eta', 'η', 'mm/s', 1e3], ['J', 'cost J', '', 1]],
+};
+function famValues() {
+  if (!famKey) return [null];
+  const [k, , , sc, lo, hi] = SL.find(s => s[0] === famKey), cur = P[k];
+  if (sc === 'log') { const c = cur > 0 ? cur : Math.pow(10, (lo + hi) / 2); return [c / 10, c, c * 10]; }
+  const d = 0.2 * (hi - lo); return [cur - d, cur, cur + d];
+}
+function drawSweep() {
+  const spec = SL.find(s => s[0] === sweepKey), [k, lab, , sc, lo, hi] = spec, n = 81;
+  const xs = Array.from({ length: n }, (_, i) => sc === 'log' ? Math.pow(10, lo + (hi - lo) * i / (n - 1)) : lo + (hi - lo) * i / (n - 1));
+  const fams = famKey === sweepKey ? [null] : famValues(), famLab = famKey ? SL.find(s => s[0] === famKey)[1] : '';
+  const runs = fams.map((fv, j) => ({ c: 's' + (j + 1), lab: fv === null ? (model === 'penalty' ? 'penalty' : 'exact') : `${famLab} = ${fmt(fv)}`,
+    res: xs.map(x => PBQP.solve(Object.assign({}, P, fv === null ? {} : { [famKey]: fv }, { [k]: x }), model)) }));
+  document.getElementById('famlegend').innerHTML = runs.map(r => `<span style="--c:var(--${r.c})">${r.lab}</span>`).join('') + `<span style="--c:var(--ink-soft)">x now</span>`;
+  const host = document.getElementById('sgrid'); host.textContent = '';
+  const W = 300, H = 180, M = { l: 50, r: 10, t: 12, b: 30 };
+  for (const [ok, title, unit, mul] of OUTSETS[outSel.value]) {
+    const card = document.createElement('div'); card.className = 'sc'; card.innerHTML = `<h4>${title}${unit ? ` <span style="color:var(--muted);font-weight:400">[${unit}]</span>` : ''}</h4>`;
+    const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, class: 'plot', role: 'img', 'aria-label': `${title} vs ${lab}` }, card);
+    const S = runs.map(r => ({ c: r.c, lab: r.lab, y: r.res.map(o => o[ok] * mul) }));
+    const fx = sc === 'log' ? Math.log10 : (v => v), xlo = fx(xs[0]), xhi = fx(xs[n - 1]);
+    let ys = S.flatMap(s => s.y).filter(isFinite).concat([0]); let ylo = Math.min(...ys), yhi = Math.max(...ys);
+    if (yhi - ylo < 1e-12) { yhi += 1; ylo -= 1; } const pad = (yhi - ylo) * 0.07; ylo -= pad; yhi += pad;
+    const sx = v => M.l + (fx(v) - xlo) / (xhi - xlo) * (W - M.l - M.r), sy = v => H - M.b - (v - ylo) / (yhi - ylo) * (H - M.t - M.b);
+    const span = yhi - ylo, mag = Math.pow(10, Math.floor(Math.log10(span / 4))), step = [1, 2, 5, 10].map(s => s * mag).find(s => span / s <= 5);
+    for (let v = Math.ceil(ylo / step) * step; v <= yhi; v += step) { const vv = Math.abs(v) < step * 1e-6 ? 0 : v;
+      el('line', { x1: M.l, x2: W - M.r, y1: sy(vv), y2: sy(vv), stroke: vv === 0 ? 'var(--ink-soft)' : 'var(--grid)', 'stroke-width': 1 }, svg);
+      el('text', { x: M.l - 5, y: sy(vv) + 4, 'text-anchor': 'end' }, svg, fmt(vv)); }
+    if (sc === 'log') { for (let e = Math.ceil(xlo); e <= Math.floor(xhi); e++) if ((e - Math.ceil(xlo)) % Math.max(1, Math.round((xhi - xlo) / 5)) === 0) el('text', { x: sx(10 ** e), y: H - M.b + 15, 'text-anchor': 'middle' }, svg, '1e' + e); }
+    else { for (let i = 0; i <= 4; i++) { const v = xs[0] + (xs[n - 1] - xs[0]) * i / 4; el('text', { x: sx(v), y: H - M.b + 15, 'text-anchor': 'middle' }, svg, fmt(v)); } }
+    el('text', { x: W - M.r, y: H - 2, 'text-anchor': 'end' }, svg, lab);
+    const cur = P[k]; if ((sc !== 'log' || cur > 0) && fx(cur) >= xlo && fx(cur) <= xhi) el('line', { x1: sx(cur), x2: sx(cur), y1: M.t, y2: H - M.b, stroke: 'var(--ink-soft)', 'stroke-dasharray': '4 4' }, svg);
+    S.forEach(s => { let d = ''; s.y.forEach((v, i) => { if (isFinite(v)) d += (d ? 'L' : 'M') + sx(xs[i]).toFixed(1) + ',' + sy(v).toFixed(1); });
+      el('path', { d, fill: 'none', stroke: `var(--${s.c})`, 'stroke-width': 2, 'stroke-linejoin': 'round' }, svg); });
+    const cross = el('line', { y1: M.t, y2: H - M.b, stroke: 'var(--muted)', visibility: 'hidden' }, svg);
+    const dots = S.map(s => el('circle', { r: 4, fill: `var(--${s.c})`, stroke: 'var(--surface)', 'stroke-width': 2, visibility: 'hidden' }, svg));
+    const tip = document.createElement('div'); tip.className = 'tip'; tip.hidden = true; card.appendChild(tip);
+    const hit = el('rect', { x: M.l, y: M.t, width: W - M.l - M.r, height: H - M.t - M.b, fill: 'transparent' }, svg);
+    hit.addEventListener('pointermove', ev => {
+      const r = svg.getBoundingClientRect(), px = (ev.clientX - r.left) / r.width * W;
+      let i = 0, best = 1e9; xs.forEach((xv, j) => { const dd = Math.abs(sx(xv) - px); if (dd < best) { best = dd; i = j; } });
+      cross.setAttribute('x1', sx(xs[i])); cross.setAttribute('x2', sx(xs[i])); cross.setAttribute('visibility', 'visible');
+      S.forEach((s, j) => { if (!isFinite(s.y[i])) return; dots[j].setAttribute('cx', sx(xs[i])); dots[j].setAttribute('cy', sy(s.y[i])); dots[j].setAttribute('visibility', 'visible'); });
+      tip.innerHTML = `<div>${lab} = ${fmt(xs[i])}</div>` + S.map(s => `<div><i style="--c:var(--${s.c})"></i>${s.lab}: ${fmt(s.y[i])}</div>`).join('');
+      tip.hidden = false; const cr = card.getBoundingClientRect();
+      tip.style.left = Math.max(0, Math.min(ev.clientX - cr.left + 10, cr.width - tip.offsetWidth)) + 'px'; tip.style.top = Math.max(0, ev.clientY - cr.top - tip.offsetHeight - 10) + 'px';
+    });
+    hit.addEventListener('pointerleave', () => { cross.setAttribute('visibility', 'hidden'); dots.forEach(d => d.setAttribute('visibility', 'hidden')); tip.hidden = true; });
+    host.appendChild(card);
+  }
+}
+
+// ---------- push map: regime of every (x, y), other parameters at the sliders; click a cell to jump there ----------
+const MAPN = 41, mx = document.getElementById('mx'), my = document.getElementById('my'), mc = document.getElementById('mc');
+SL.forEach(([k, lab]) => { for (const s of [mx, my]) { const op = document.createElement('option'); op.value = k; op.textContent = lab; s.appendChild(op); } });
+mx.value = 'Qq'; my.value = 'R';
+let MAP = null;
+const axisVals = k => { const [, , , sc, lo, hi] = SL.find(s => s[0] === k); return Array.from({ length: MAPN }, (_, i) => sc === 'log' ? Math.pow(10, lo + (hi - lo) * i / (MAPN - 1)) : lo + (hi - lo) * i / (MAPN - 1)); };
+function computeMap() {
+  const xk = mx.value, yk = my.value, xs = axisVals(xk), ys = axisVals(yk), cells = [];
+  for (let j = 0; j < MAPN; j++) for (let i = 0; i < MAPN; i++) {
+    const pp = Object.assign({}, P, { [xk]: xs[i], [yk]: ys[j] }), o = PBQP.solve(pp, model);
+    cells.push({ o, c: PBQP.classify(o, pp) });
+  }
+  MAP = { xk, yk, xs, ys, cells, model };
+}
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const hex = h => { const m = h.replace('#', ''); return [0, 2, 4].map(i => parseInt(m.slice(i, i + 2), 16)); };
+const mix = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
+const ML = { l: 62, r: 12, t: 10, b: 40 };
+function drawMap() {
+  if (!MAP) return;
+  const cv = document.getElementById('map'), dpr = window.devicePixelRatio || 1, Wc = 900, Hc = 520;
+  if (cv.width !== Wc * dpr) { cv.width = Wc * dpr; cv.height = Hc * dpr; }
+  const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, Wc, Hc);
+  const pw = Wc - ML.l - ML.r, ph = Hc - ML.t - ML.b, cw = pw / MAPN, ch = ph / MAPN;
+  const R = [0, 1, 2, 3, 4].map(i => css('--r' + i)), pos = hex(css('--pos')), neg = hex(css('--neg')), mid = hex(css('--mid'));
+  const key = mc.value, vals = MAP.cells.map(c => key === 'lambda' ? c.o.lambda : c.o.v);
+  const vmax = Math.max(...vals.map(Math.abs).filter(isFinite), 1e-12), floor = vmax * 1e-4;
+  const sl = v => Math.sign(v) * Math.log10(1 + Math.abs(v) / floor) / Math.log10(1 + vmax / floor);   // symlog to [-1, 1]
+  MAP.cells.forEach((c, n) => {
+    const i = n % MAPN, j = Math.floor(n / MAPN);
+    let col;
+    if (key === 'regime') col = R[c.c.code];
+    else { const s = sl(vals[n]); col = `rgb(${mix(mid, s >= 0 ? pos : neg, Math.abs(s)).join(',')})`; }
+    g.fillStyle = col; g.fillRect(ML.l + i * cw, ML.t + (MAPN - 1 - j) * ch, Math.ceil(cw), Math.ceil(ch));
+  });
+  // axes
+  g.fillStyle = css('--muted'); g.font = '11px "IBM Plex Mono", monospace'; g.textAlign = 'center';
+  const ax = (k, vs, horiz) => { const [, lab, , sc, lo, hi] = SL.find(s => s[0] === k);
+    const ticks = sc === 'log' ? Array.from({ length: Math.floor(hi) - Math.ceil(lo) + 1 }, (_, i) => Math.ceil(lo) + i).filter((e, i, a) => a.length <= 8 || i % 2 === 0).map(e => [(e - lo) / (hi - lo), '1e' + e])
+      : [0, .25, .5, .75, 1].map(f => [f, fmt(lo + (hi - lo) * f)]);
+    ticks.forEach(([f, s]) => { if (horiz) g.fillText(s, ML.l + f * pw, Hc - ML.b + 16); else { g.textAlign = 'right'; g.fillText(s, ML.l - 6, ML.t + (1 - f) * ph + 4); g.textAlign = 'center'; } });
+    if (horiz) g.fillText(lab, ML.l + pw / 2, Hc - 6); else { g.save(); g.translate(14, ML.t + ph / 2); g.rotate(-Math.PI / 2); g.fillText(lab, 0, 0); g.restore(); } };
+  ax(MAP.xk, MAP.xs, true); ax(MAP.yk, MAP.ys, false);
+  // current point
+  const pos01 = k => { const [, , , sc, lo, hi] = SL.find(s => s[0] === k), v = P[k]; return sc === 'log' ? (v > 0 ? (Math.log10(v) - lo) / (hi - lo) : -1) : (v - lo) / (hi - lo); };
+  const fx = pos01(MAP.xk), fy = pos01(MAP.yk);
+  if (fx >= 0 && fx <= 1 && fy >= 0 && fy <= 1) { const cx = ML.l + fx * pw, cy = ML.t + (1 - fy) * ph;
+    g.lineWidth = 2; g.strokeStyle = css('--surface'); g.beginPath(); g.arc(cx, cy, 7, 0, 7); g.stroke(); g.strokeStyle = css('--fg'); g.lineWidth = 1.5; g.beginPath(); g.arc(cx, cy, 5, 0, 7); g.stroke(); }
+  // legend with counts
+  const leg = document.getElementById('mleg');
+  if (key === 'regime') { const cnt = [0, 0, 0, 0, 0]; MAP.cells.forEach(c => cnt[c.c.code]++);
+    leg.innerHTML = PBQP.REGIMES.map((nm, i) => `<span style="--c:var(--r${i})">${nm} ${Math.round(100 * cnt[i] / MAP.cells.length)} %</span>`).join(''); }
+  else leg.innerHTML = `<span style="--c:var(--pos)">${key} > 0</span><span style="--c:var(--neg)">${key} < 0</span><span style="--c:var(--mid)">≈ 0</span><span>max |${key}| ${fmt(vmax * (key === 'v' ? 1000 : 1))} ${key === 'v' ? 'mm/s' : 'N'} (log shading)</span>`;
+}
+function mapCell(ev) {
+  const cv = document.getElementById('map'), r = cv.getBoundingClientRect(), X = (ev.clientX - r.left) / r.width * 900, Y = (ev.clientY - r.top) / r.height * 520;
+  const i = Math.floor((X - ML.l) / ((900 - ML.l - ML.r) / MAPN)), j = MAPN - 1 - Math.floor((Y - ML.t) / ((520 - ML.t - ML.b) / MAPN));
+  return i >= 0 && i < MAPN && j >= 0 && j < MAPN ? { i, j } : null;
+}
+const mapCv = document.getElementById('map'), mtip = document.getElementById('mtip');
+mapCv.addEventListener('pointermove', ev => {
+  const c = MAP && mapCell(ev); if (!c) { mtip.hidden = true; return; }
+  const cell = MAP.cells[c.j * MAPN + c.i], o = cell.o, xl = SL.find(s => s[0] === MAP.xk)[1], yl = SL.find(s => s[0] === MAP.yk)[1];
+  mtip.innerHTML = `<div>${xl} = ${fmt(MAP.xs[c.i])}, ${yl} = ${fmt(MAP.ys[c.j])}</div><div><i style="--c:var(--r${cell.c.code})"></i>${cell.c.name}</div>` +
+    `<div>λ ${fmt(o.lambda)} N · friction ${fmt(cell.c.f)} N</div><div>v ${fmt(o.v * 1000)} mm/s · w ${fmt(o.w * 1000)} mm/s</div>`;
+  mtip.hidden = false; const wr = mapCv.parentElement.getBoundingClientRect();
+  mtip.style.left = Math.max(0, Math.min(ev.clientX - wr.left + 12, wr.width - mtip.offsetWidth)) + 'px'; mtip.style.top = Math.max(0, ev.clientY - wr.top - mtip.offsetHeight - 10) + 'px';
+});
+mapCv.addEventListener('pointerleave', () => { mtip.hidden = true; });
+mapCv.addEventListener('click', ev => { const c = MAP && mapCell(ev); if (!c) return; P[MAP.xk] = MAP.xs[c.i]; P[MAP.yk] = MAP.ys[c.j]; update(); });
+for (const s of [mx, my]) s.addEventListener('change', () => { computeMap(); drawMap(); });
+mc.addEventListener('change', drawMap);
+try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', drawMap); new MutationObserver(drawMap).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] }); } catch (e) {}
+let mapTimer = null;
+
+let sweepTimer = null;
+function update() {
+  syncSliders();
+  const op = PBQP.solve(P, 'penalty'), oc = PBQP.solve(P, 'comp'), o = model === 'penalty' ? op : oc;
+  document.getElementById('modelname').textContent = model === 'penalty' ? 'whiteboard penalty' : 'exact contact';
+  drawScene(o); chips(o); ratios(o); table(op, oc); bars(o);
+  clearTimeout(sweepTimer); sweepTimer = setTimeout(drawSweep, 60);
+  clearTimeout(mapTimer); mapTimer = setTimeout(() => { computeMap(); drawMap(); }, 150);
+}
+update(); drawSweep(); computeMap(); drawMap();
+</script>

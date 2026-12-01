@@ -1,0 +1,105 @@
+<title>Pusher–Box Horizon 10</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400&family=IBM+Plex+Sans:wght@400;600&family=IBM+Plex+Serif:wght@600&display=swap">
+<style>
+/* Layout: case picker, fixed-values table, 2x2 time plots over the horizon. */
+:root { --bg: #fbfbfa; --surface: #ffffff; --fg: #1b1d21; --muted: #5e636e; --rule: #e3e4e8; --grid: #eceef1; --accent: #2a5bd7; --ref: #8a8f99;
+  --c1: #257de0; --c2: #f47230; --c3: #00a07f;
+  --f-text: "IBM Plex Sans", system-ui, sans-serif; --f-head: "IBM Plex Serif", Georgia, serif; --f-mono: "IBM Plex Mono", ui-monospace, monospace; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg: #15171b; --surface: #1c1f24; --fg: #e8e9ec; --muted: #9a9fa9; --rule: #2d3138; --grid: #262a30; --accent: #7ea2ff; --ref: #7d828c;
+  --c1: #338ced; --c2: #e76624; --c3: #00a888; color-scheme: dark } }
+:root[data-theme="dark"] { --bg: #15171b; --surface: #1c1f24; --fg: #e8e9ec; --muted: #9a9fa9; --rule: #2d3138; --grid: #262a30; --accent: #7ea2ff; --ref: #7d828c;
+  --c1: #338ced; --c2: #e76624; --c3: #00a888; color-scheme: dark }
+body { background: var(--bg); color: var(--fg); font: 14px/1.5 var(--f-text); }
+.wrap { max-width: 980px; margin: 0 auto; padding-block: 24px 56px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+h1 { font: 600 1.6rem var(--f-head); margin: 0; }
+.sub { color: var(--muted); font: .82rem var(--f-mono); margin: .2rem 0 .8rem; }
+.cases { display: flex; flex-wrap: wrap; gap: 6px; }
+.cases button { font: 600 .82rem var(--f-text); border: 1px solid var(--rule); background: var(--surface); color: var(--fg); border-radius: 999px; padding: .3rem .8rem; cursor: pointer; }
+.cases button[aria-pressed="true"] { background: var(--accent); color: var(--surface); border-color: var(--accent); }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tabwrap { overflow-x: auto; }
+.basetab { border-collapse: collapse; font: .8rem var(--f-mono); margin: 10px 0; font-variant-numeric: tabular-nums; }
+.basetab td { padding: .15rem .9rem .15rem 0; white-space: nowrap; }
+.basetab td.k { color: var(--muted); } .basetab td.diff { color: var(--accent); font-weight: 600; }
+.basetab caption { text-align: left; font: 600 .72rem var(--f-text); text-transform: uppercase; letter-spacing: .05em; color: var(--muted); padding-bottom: 2px; }
+.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+@media (max-width: 640px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+.ch { position: relative; min-width: 0; background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; padding: 10px 12px 6px; }
+.ch h4 { margin: 0; font: 600 .85rem var(--f-text); }
+.legend { display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: .78rem; color: var(--muted); margin: 2px 0; }
+.legend span::before { content: ""; display: inline-block; width: 14px; height: 2px; margin-right: 6px; vertical-align: middle; background: var(--c); }
+svg { width: 100%; height: auto; display: block; overflow: visible; }
+svg text { fill: var(--muted); font: 10.5px var(--f-mono); }
+.tip { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--rule); border-radius: 4px; padding: 5px 7px;
+  font: 11.5px/1.45 var(--f-mono); color: var(--fg); box-shadow: 0 2px 8px rgba(0,0,0,.14); white-space: nowrap; z-index: 2; }
+.tip i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--c); }
+.foot { color: var(--muted); font: .78rem var(--f-mono); margin-top: 1.5rem; }
+</style>
+<div class="wrap">
+  <h1>Pusher–Box Horizon 10</h1>
+  <p class="sub">whiteboard penalty QP · N = 10 · terminal cost Q_N·v_N² (target v_N = 0) · x-axis: step k</p>
+  <div class="cases" id="cases"></div>
+  <div class="tabwrap"><table class="basetab" id="basetab"></table></div>
+  <div class="grid" id="grid"></div>
+  <p class="foot">scripts/derivations/pusher_box_qp_horizon.py · N = 1, Q_N = 0 reproduces pusher_box_qp_n1.py</p>
+</div>
+<script>
+const CASES = [{"name": "Whiteboard, Q_N = 1e4", "params": {"dt": 0.01, "m": 1.0, "mp": 0.5, "mu": 0.5, "g": 9.81, "Q": 10.0, "R": 0.1, "ap": 0.001, "at": 0.001, "bp": 1.0, "bt": 1.0, "phi0": 0.0, "qref": 0.1, "QN": 10000.0, "N": 10}, "lam": [-0.07304762319691553, -0.04159941785381833, -0.01602614347356371, 9.734970680343083e-05, 0.009847104779378262, 0.0157677989748389, 0.019417070992592784, 0.021319208148928907, 0.018741730400491152, -0.011220570421285101], "fric": [0.32112754558108314, 0.13025765057604088, 0.03100051558740269, -0.020462572381785282, -0.04694693296704733, -0.06050097763880036, -0.06754875829594775, -0.07166311161839145, -0.0753654155347172, -0.08296588966351437], "u": [0.0035765135735657803, 0.001510573595777237, 0.00039013587343496694, -0.00020511247245339693, -0.0005187048538241179, -0.000683848771600693, -0.0007725729383048605, -0.0008232271573360763, -0.0008473628077690624, -0.0007735560449116278], "vp": [0.0, 1.4967175996739686, 2.343811692708108, 2.668235920913731, 2.6642378020531288, 2.462108657927323, 2.139914190714538, 1.7438470414796334, 1.3092306069276947, 0.9259223708401807, 1.1425982188167665], "v": [0.0, 2.4807992238416747, 3.367381551063901, 3.5171252722022937, 3.3134730454524766, 2.942474763575789, 2.4951429769361706, 2.0138261039026246, 1.5103870692080006, 0.9441502178657396, 0.002285617017745875], "w": [0.0, -0.49853896560068944, -0.40710115228174276, 0.4737290260976301, 2.506207616509479, 5.863099055581563, 9.714684733838988, 10.886006420745355, 2.3162319941693283, -27.409873234144683, -90.6340367496592], "x": [-4.743384504624082e-19, 0.014967175996898415, 0.03840529292394282, 0.06508765213317969, 0.09173003015373112, 0.11635111673303006, 0.13775025864015567, 0.1551887290549323, 0.16828103512420917, 0.17754025883258714, 0.18896624102073836], "q": [-5.251604272976662e-17, 0.024807992238419656, 0.05848180774900832, 0.0936530604712391, 0.12678779092578563, 0.15621253856159864, 0.181163968330935, 0.20130222936994951, 0.21640610006203906, 0.22584760224069172, 0.22587045841084824], "gap": [-5.204170427930421e-17, 0.009840816241521243, 0.020076514825065495, 0.028565408338059418, 0.0350577607720545, 0.03986142182856858, 0.04341370969077935, 0.046113500315017195, 0.04812506493782987, 0.04830734340810456, 0.036904217390109885], "J": 1.4352139714355214}, {"name": "Whiteboard, Q_N = 0", "params": {"dt": 0.01, "m": 1.0, "mp": 0.5, "mu": 0.5, "g": 9.81, "Q": 10.0, "R": 0.1, "ap": 0.001, "at": 0.001, "bp": 1.0, "bt": 1.0, "phi0": 0.0, "qref": 0.1, "QN": 0.0, "N": 10}, "lam": [-0.073485990261325, -0.04177783294754702, -0.01630610023520499, -0.00040429815863268683, 0.008983688389682396, 0.014316926927392372, 0.017052846215253863, 0.0179058603219741, 0.016950415475155734, 0.01308582077372178], "fric": [0.3210809821902081, 0.13038602048555026, 0.03134573886136005, -0.019709388193343003, -0.04538326813015381, -0.057337040623425484, -0.06125903907728203, -0.05929529188742544, -0.05101799360786763, -0.03338733451582909], "u": [0.003578239774979935, 0.001512749370342054, 0.0003949878899851405, -0.00019507239123682502, -0.0004987511234968314, -0.0006449550411904609, -0.0006978546221945294, -0.0006824822208219662, -0.0005949320137489419, -0.00039930244922455337], "vp": [0.0, 1.5055022029762997, 2.356186355630661, 2.6862582392346117, 2.692393478494897, 2.5077321994662807, 2.214944110506529, 1.866908639979506, 1.5019666113318046, 1.1570089816912004, 0.8912995417245192], "v": [0.0, 2.4759499192888326, 3.3620317946688667, 3.5124281809304168, 3.311291317410659, 2.9472955200059445, 2.5170943830456087, 2.0750324544253282, 1.6611381387708137, 1.3204623574436936, 1.1174472200226198], "w": [0.0, -0.4985389656007172, -0.40710115228177746, 0.4737290260975746, 2.5062076165095206, 5.863099055581716, 9.714684733839196, 10.886006420745563, 2.316231994169536, -27.409873234144435, -90.63403674965886], "x": [1.3552527156068805e-19, 0.0150550220298873, 0.03861688558628968, 0.06547946797869536, 0.092403402763667, 0.11748072475832771, 0.1396301658633968, 0.15829925226315752, 0.1733189183764284, 0.18488900819334667, 0.19380200361059097], "q": [8.470329472543003e-17, 0.024759499192857234, 0.058379817139628115, 0.09350409894909961, 0.1266170121232305, 0.15608996732331737, 0.1812609111537709, 0.2020112356979974, 0.21862261708566774, 0.23182724066014246, 0.24300171286031244], "gap": [8.456776945386935e-17, 0.009704477162969934, 0.019762931553338435, 0.02802463097040425, 0.03421360935956352, 0.03860924256498964, 0.04163074529037411, 0.043711983434839875, 0.04530369870923935, 0.04693823246679579, 0.04919970924972147], "J": 1.4351884308717078}, {"name": "\u03b1_t = 1e-6, Q = 1e4, Q_N = 1e4", "params": {"dt": 0.01, "m": 1.0, "mp": 0.5, "mu": 0.5, "g": 9.81, "Q": 10000.0, "R": 0.1, "ap": 0.001, "at": 1e-06, "bp": 1.0, "bt": 1.0, "phi0": 0.0, "qref": 0.1, "QN": 10000.0, "N": 10}, "lam": [-0.001886530440301432, 4.7789469264128314e-05, 9.31372138788078e-05, 0.00013251068442228877, 0.0001669364997684333, 0.00019642525798172676, 0.00022098581992087692, 0.00024062557218194953, 0.00025537494913244966, 0.000264752135411452], "fric": [0.9942289693798392, -0.09984252208316047, -0.09971192707434984, -0.09959307346753299, -0.09948913665046932, -0.09940009265455796, -0.09932592072318158, -0.09926660357359962, -0.09922225081962877, -0.1486493247972307], "u": [1.9374946871069766e-05, -1.2373730664784348e-06, -1.4628058389223617e-06, -1.6584846550751532e-06, -1.8295743632004875e-06, -1.9761277139358203e-06, -2.0981888040077657e-06, -2.195794393569348e-06, -2.269097750596864e-06, -2.810254668924039e-06], "vp": [0.0, 0.03792435827473934, 0.03695619515879199, 0.03507882282282661, 0.032412024287830084, 0.029054998548829408, 0.025106732112055517, 0.020666033825597903, 0.015831564438023214, 0.010701374477868257, 0.005378229222949977], "v": [0.0, 9.923424389395382, 8.925477063256414, 7.9292891646517045, 6.934683536820595, 5.9414615353135805, 4.949424861347814, 3.958375512315205, 2.9681157323010314, 1.9784469735960688, 0.4946012469778791], "w": [0.0, 5.23192600354605e-12, -1.4028361805529244e-10, -2.54589405113137e-09, 4.679373555305233e-08, 1.2202421018070453e-06, -1.4127316029670537e-05, -0.0005517375626833341, 0.003533571473156145, 0.23808189654057205, -0.4844945480987836], "x": [-2.1726395097072804e-18, 0.0003792435830871424, 0.0007488055346254602, 0.0010995937626568503, 0.0014237140053719594, 0.0017142639910321805, 0.0019653313120431004, 0.0021719916502142833, 0.0023303072946485176, 0.0024373210394137285, 0.002491103331638221], "q": [4.648093298057973e-17, 0.09923424389418456, 0.18848901452665814, 0.2677819061729679, 0.33712874154098255, 0.39654335689426473, 0.4460376055076267, 0.4856213606306938, 0.515302517953755, 0.5350869876896995, 0.5400330001594057], "gap": [4.865357249028701e-17, 0.09885500031109742, 0.18774020899203267, 0.26668231241031104, 0.3357050275356106, 0.39482909290323254, 0.4440722741955836, 0.48344936898047947, 0.5129722106591065, 0.5326496666502858, 0.5375418968277674], "J": 996.1892222078858}, {"name": "\u03c6\u2080 = 5 mm, Q_N = 1e4", "params": {"dt": 0.01, "m": 1.0, "mp": 0.5, "mu": 0.5, "g": 9.81, "Q": 10.0, "R": 0.1, "ap": 0.001, "at": 0.001, "bp": 1.0, "bt": 1.0, "phi0": 0.005, "qref": 0.1, "QN": 10000.0, "N": 10}, "lam": [-4.491349948666029, 1.0024241188682244, 1.1759220348235693, 0.8154311546824489, 0.5256005862077809, 0.33717599895730954, 0.21958156620621969, 0.14707530288527312, 0.10387649601136217, 0.08726379609901627], "fric": [-1.4667218089125826, 0.021644311787945902, 0.3453723220807592, 0.36149497501890737, 0.2913538130183344, 0.2076271607905813, 0.13566475130193956, 0.08321289761731698, 0.05220694572461482, 0.044999137586384186], "u": [0.007789531658060164, -0.004795677478835539, -0.0024258869545110934, -0.00046220602345195153, 0.0002855351992857751, 0.0003903916133125164, 0.00025873968211638466, 9.675246179470344e-05, 2.6869771906613556e-06, 1.3672395375528325e-05], "vp": [0.0, 89.90489428990116, 69.80845513774833, 46.26575557173184, 29.952510417848348, 19.443354045685588, 12.703737982672518, 8.314694055369289, 5.374155522281774, 3.2966524718264374, 1.5515132737998674], "v": [0.0, -59.58071757578611, -49.34003326922442, -34.12708970018114, -22.35782840316757, -14.188284410906418, -8.740252813427507, -5.187789638345911, -2.884907633320011, -1.3240732159602424, -0.0014438791062377089], "w": [0.0, -0.49853896560074495, -0.40710115228168725, 0.4737290260977689, 2.5062076165096316, 5.863099055581911, 9.714684733839368, 10.886006420745847, 2.3162319941698195, -27.409873234143845, -90.63403674965848], "x": [-8.673617379884035e-18, 0.899048942897448, 1.5971334942747022, 2.0597910499924232, 2.3593161541703576, 2.553749694627417, 2.680787074453774, 2.7639340150076452, 2.8176755702304668, 2.850642094948721, 2.866157227686731], "q": [-1.951563910473908e-15, -0.595807175758948, -1.089207508451241, -1.4304784054530015, -1.6540566894851123, -1.7959395335940256, -1.8833420617286605, -1.935219958111959, -1.9640690344451393, -1.9773097666047414, -1.9773242053958153], "gap": [4.999999999999998, 3.5051438813436038, 2.3136589972740564, 1.509730544554575, 0.9866271563445301, 0.6503107717785571, 0.43587086381756573, 0.3008460268803959, 0.21825539532439397, 0.17204813844653738, 0.15651856691745353], "J": 1.9654777764429006}];
+const DEF = CASES[0].params;   // whiteboard values with Q_N = 1e4
+const PLOTS = [
+  ['Forces [N]', [['λ pusher', 'lam', '--c1'], ['friction μ(λ₊−λ₋)', 'fric', '--c2']], 'k'],
+  ['Velocities [mm/s]', [['v_p pusher', 'vp', '--c1'], ['v box', 'v', '--c2']], 'n'],
+  ['Positions [mm]', [['x pusher', 'x', '--c1'], ['q box', 'q', '--c2'], ['gap φ₀+q−x', 'gap', '--c3']], 'n'],
+  ['Box vertical velocity w [mm/s]', [['w', 'w', '--c3']], 'n'],
+];
+const W = 440, H = 200, M = { l: 52, r: 10, t: 10, b: 26 };
+const fmt = v => { if (!isFinite(v)) return '—'; const a = Math.abs(v); if (a === 0) return '0'; if (a >= 1e4 || a < 1e-3) return v.toExponential(1).replace('e+', 'e'); return (+v.toPrecision(3)).toString(); };
+const el = (tag, at, par, txt) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in at) e.setAttribute(k, at[k]); if (txt !== undefined) e.textContent = txt; par && par.appendChild(e); return e; };
+let cur = 0;
+function table(p) {
+  const LAB = [['N', 'N'], ['QN', 'Q_N'], ['Q', 'Q'], ['R', 'R'], ['ap', 'α_p'], ['at', 'α_t'], ['bp', 'β_p'], ['bt', 'β_t'], ['phi0', 'φ₀', 'm'], ['qref', 'q_ref', 'm'],
+    ['dt', 'dt', 's'], ['m', 'm', 'kg'], ['mp', 'm_p', 'kg'], ['mu', 'μ'], ['g', 'g', 'm/s²']];
+  const cells = LAB.map(([k, l, u]) => `<td class="k">${l}</td><td class="${p[k] !== DEF[k] ? 'diff' : ''}">${fmt(p[k])}${u ? ' ' + u : ''}</td>`);
+  let h = ''; for (let i = 0; i < cells.length; i += 5) h += '<tr>' + cells.slice(i, i + 5).join('') + '</tr>';
+  document.getElementById('basetab').innerHTML = `<caption>Values · highlighted: differs from first case</caption>` + h;
+}
+function chart(title, series, c, axis) {
+  const card = document.createElement('div'); card.className = 'ch';
+  card.innerHTML = `<h4>${title}</h4>` + (series.length > 1 ? `<div class="legend">${series.map(([n, , col]) => `<span style="--c:var(${col})">${n}</span>`).join('')}</div>` : '');
+  const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': title }, card);
+  const S = series.map(([n, k, col]) => { const y = c[k]; const off = axis === 'k' ? 0 : 0; return { n, col, y, x: y.map((_, i) => i + (axis === 'n' ? 0 : 0)) }; });
+  const xmax = Math.max(...S.map(s => s.y.length - 1));
+  let ys = S.flatMap(s => s.y).concat([0]), lo = Math.min(...ys), hi = Math.max(...ys);
+  if (hi - lo < 1e-12) { hi += 1; lo -= 1; } const pad = (hi - lo) * 0.08; lo -= pad; hi += pad;
+  const sx = v => M.l + v / xmax * (W - M.l - M.r), sy = v => H - M.b - (v - lo) / (hi - lo) * (H - M.t - M.b);
+  const span = hi - lo, mag = Math.pow(10, Math.floor(Math.log10(span / 3))), step = [1, 2, 5, 10].map(s => s * mag).find(s => span / s <= 5);
+  for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) { const vv = Math.abs(v) < step * 1e-6 ? 0 : v;
+    el('line', { x1: M.l, x2: W - M.r, y1: sy(vv), y2: sy(vv), stroke: vv === 0 ? 'var(--ref)' : 'var(--grid)' }, svg);
+    el('text', { x: M.l - 5, y: sy(vv) + 3.5, 'text-anchor': 'end' }, svg, fmt(vv)); }
+  for (let k = 0; k <= xmax; k++) el('text', { x: sx(k), y: H - 8, 'text-anchor': 'middle' }, svg, k);
+  S.forEach(s => { el('path', { d: s.y.map((v, i) => (i ? 'L' : 'M') + sx(i).toFixed(1) + ',' + sy(v).toFixed(1)).join(''), fill: 'none', stroke: `var(${s.col})`, 'stroke-width': 2, 'stroke-linejoin': 'round' }, svg);
+    s.y.forEach((v, i) => el('circle', { cx: sx(i), cy: sy(v), r: 2.5, fill: `var(${s.col})` }, svg)); });
+  const cross = el('line', { y1: M.t, y2: H - M.b, stroke: 'var(--muted)', visibility: 'hidden' }, svg);
+  const tip = document.createElement('div'); tip.className = 'tip'; tip.hidden = true; card.appendChild(tip);
+  const hit = el('rect', { x: M.l, y: M.t, width: W - M.l - M.r, height: H - M.t - M.b, fill: 'transparent' }, svg);
+  hit.addEventListener('pointermove', ev => {
+    const r = svg.getBoundingClientRect(), px = (ev.clientX - r.left) / r.width * W, k = Math.max(0, Math.min(xmax, Math.round((px - M.l) / (W - M.l - M.r) * xmax)));
+    cross.setAttribute('x1', sx(k)); cross.setAttribute('x2', sx(k)); cross.setAttribute('visibility', 'visible');
+    tip.innerHTML = `<div>k = ${k}</div>` + S.filter(s => k < s.y.length).map(s => `<div><i style="--c:var(${s.col})"></i>${s.n} ${fmt(s.y[k])}</div>`).join('');
+    tip.hidden = false; const cr = card.getBoundingClientRect();
+    tip.style.left = Math.max(0, Math.min(ev.clientX - cr.left + 10, cr.width - tip.offsetWidth)) + 'px'; tip.style.top = Math.max(0, ev.clientY - cr.top - tip.offsetHeight - 8) + 'px';
+  });
+  hit.addEventListener('pointerleave', () => { cross.setAttribute('visibility', 'hidden'); tip.hidden = true; });
+  return card;
+}
+function render() {
+  const c = CASES[cur]; table(c.params);
+  document.querySelectorAll('#cases button').forEach((b, i) => b.setAttribute('aria-pressed', i === cur));
+  const g = document.getElementById('grid'); g.textContent = '';
+  PLOTS.forEach(([t, s, ax]) => g.appendChild(chart(t, s, c, ax)));
+}
+CASES.forEach((c, i) => { const b = document.createElement('button'); b.textContent = c.name; b.addEventListener('click', () => { cur = i; render(); }); document.getElementById('cases').appendChild(b); });
+render();
+</script>

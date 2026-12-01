@@ -1,0 +1,542 @@
+% RSS Stage 1 extended abstract: 5 pages of content + 1 page of references.
+% Build: latexmk -pdf main.tex   (IEEEtran.cls is vendored here; swap for the official RSS template before submission)
+\documentclass[conference]{IEEEtran}
+\usepackage{times}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{microtype}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[hidelinks]{hyperref}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,patterns}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.17}
+\definecolor{cplan}{HTML}{1F6FD0}   % plan / relaxed
+\definecolor{creal}{HTML}{D9541E}   % real / exact contact
+\definecolor{cpath}{HTML}{C2529B}   % planned pusher path
+\definecolor{cgoal}{HTML}{12976F}
+\definecolor{cmute}{HTML}{6F747C}
+\pgfplotsset{paper/.style={
+  width=\columnwidth, height=4.1cm, scale only axis=false,
+  axis lines=left, axis line style={line width=0.4pt, -}, tick style={line width=0.4pt, black}, minor tick style={draw=none},
+  tick label style={font=\scriptsize}, label style={font=\footnotesize}, legend style={font=\scriptsize, draw=none, fill=none},
+  xlabel shift=-2pt, ylabel shift=-2pt, clip=false, every axis plot/.append style={line width=1.1pt}}}
+
+\newtheorem{proposition}{Proposition}
+\newcommand{\lam}{\lambda}
+\newcommand{\lp}{\lambda_{+}}
+\newcommand{\lm}{\lambda_{-}}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\todo}[1]{\textcolor{red}{[#1]}}
+\DeclareMathOperator*{\argmin}{arg\,min}
+
+\pdfinfo{/Author (Anonymous) /Title (Phantom Propulsion in Contact-Implicit MPC)}
+
+\begin{document}
+
+\title{Phantom Propulsion in Contact-Implicit MPC:\\Diagnosis and a Physically Consistent Remedy for Pushing}
+
+\author{\IEEEauthorblockN{Anonymous Authors}}
+
+\maketitle
+
+\begin{abstract}
+Contact-implicit model predictive control (CI-MPC) plans through contact by relaxing the complementarity conditions
+of rigid contact, and has recently enabled pushing of unseen objects on hardware.
+We show that for objects resting on a support surface this relaxation lets the optimizer move the object with
+table forces that no table can produce, while the pusher stays nearly idle; we call this artifact
+\emph{phantom propulsion}.
+We derive it in closed form on a one-step pusher--box problem, trace it to three properties of projection-based
+consensus solvers, and show that the heuristic scaling of the complementarity variables sets the resulting slip
+penalty as $1/s^{2}$, so that a single mass-dependent scalar decides whether the artifact dominates the plan or is
+suppressed.
+On 17{,}778 plans logged on a real manipulator, 74\,\% predict object motion that does not occur, which causes
+closed-loop stalls; in simulation the unmodified planner reaches 70\,\% of goals when the artifact is present and
+5\,\% when it is suppressed.
+We propose a physically consistent alternative that uses exact contact rollouts as plan states and a
+support-friction model without complementarity, which removes both the artifact and the scale.
+In preliminary closed-loop tests it raises success from 33\,\% to 62\,\%. We lay out experiments that test whether one
+parameter set then transfers across object mass, shape and friction, and whether the remaining hand-tuned switching
+rules can be learned.
+\end{abstract}
+
+\IEEEpeerreviewmaketitle
+
+% ---------------------------------------------------------------------------------------------------------------------
+\section{Introduction}
+Pushing, pivoting and sliding objects requires a controller to decide when to make and break contact.
+Contact-implicit MPC leaves that decision to the optimizer: the contact forces are decision variables, tied to the
+motion by complementarity conditions, and the mode sequence is found online.
+Consensus complementarity control (C3)~\cite{aydinoglu2024c3} and its successors
+\cite{huang2024adaptive,venkatesh2025sampling,bui2026pushanything} make this fast enough for hardware by
+splitting the problem with ADMM~\cite{boyd2011admm}: a quadratic program (QP) that ignores complementarity alternates with a
+cheap projection that restores it. Push Anything~\cite{bui2026pushanything} reports single- and multi-object pushing
+of unseen objects with this scheme (C3+).
+
+We ported C3+ to a Franka FR3 that rearranges small steel parts with an impedance-controlled pusher, and reproduced the
+published planner exactly. On hardware the arm often \emph{stalls}: the pusher parks next to the part and the planner
+keeps predicting progress that never happens.
+Inspecting the plans shows why. In the plan the part slides to its goal while the table friction that should resist it
+is almost absent, and the pusher force is far below what is needed to break stiction. The plan is driven by forces the
+environment cannot supply (Fig.~\ref{fig:teaser}b, Fig.~\ref{fig:schem}).
+
+This paper asks where this comes from, when it matters, and what to do about it.
+The answer is not specific to our parts or tuning: the same structure appears in a one-step problem that we solve
+by hand (Sec.~\ref{sec:toy}), in the C3+ iteration (Sec.~\ref{sec:c3}), and in plans produced by the authors'
+released code on their own task (Sec.~\ref{sec:prelim}).
+
+Our contributions are:
+\begin{itemize}
+\item \textbf{Analysis.} A minimal pusher--box problem with a closed-form solution that isolates the artifact, and an
+analysis of the C3+ iteration that explains its two regimes and why no number of ADMM rounds reaches Coulomb sliding.
+\item \textbf{Scale.} The complementarity scale $s$ sets the slip penalty, grows with the model mass, and can hide or
+amplify the artifact; the unmodified planner succeeds only where the artifact is present.
+\item \textbf{Method.} A physically consistent planner (exact-rollout plan states, complementarity-free support
+friction) with no mass-dependent scale, and a learned replacement for the hand-tuned switching rules.
+\item \textbf{Evidence and protocol.} Preliminary results from 17{,}778 real plans and closed-loop simulation, and an
+evaluation protocol for generalization across objects.
+\end{itemize}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[x=0.92mm,y=0.92mm,font=\scriptsize]
+  \node[anchor=south west,inner sep=0] (photo) at (-68,-24) {\includegraphics[height=34.5mm]{figs/teaser_photo.png}};
+  \node[anchor=north west,fill=white,inner sep=1.5pt] at ([xshift=1mm,yshift=-1mm]photo.north west) {(a)};
+  \draw[cmute,line width=0.4pt] (-25,-24) rectangle (27,13.5);
+  \node[anchor=north west] at (-24.5,13) {(b)};
+  \input{figs/data/snap.tex}
+  \node[creal,anchor=west] at ([xshift=2.6mm]tip) {pusher};
+  \node[cplan,anchor=west] at (-24,-17) {planned: $+4.3$\,mm};
+  \node[anchor=west] at (-24,-21) {actual: $-0.2$\,mm};
+  \draw[line width=0.8pt] (14,-21.5) -- (24,-21.5) node[midway,above=-1pt] {10\,mm};
+\end{tikzpicture}
+\caption{(a) A Franka FR3 rearranges 22.6\,g steel parts with a thin pusher. (b) One logged plan of the baseline
+planner, top view: the part now (grey), where the plan puts it after the 0.9\,s horizon (blue), where it actually is
+(dashed), the direction to its goal (green), the pusher (orange) and its planned path (pink). The plan moves the part 4.3\,mm toward its goal without the
+pusher behind it; the real part does not move.}
+\label{fig:teaser}
+\end{figure}
+
+
+% ---------------------------------------------------------------------------------------------------------------------
+\section{Related Work}
+\textbf{Relaxed contact in planning.} Direct methods through contact~\cite{posa2014direct} and fast
+CI-MPC~\cite{lecleach2024fast} relax complementarity with a central-path or penalty parameter; quasi-dynamic
+smoothing~\cite{pang2023global} and complementarity-free models~\cite{jin2025complementarityfree} replace it by a
+smooth surrogate. Force at a distance and softened friction are known consequences of smoothing, usually discussed for
+the \emph{manipulator's} contacts. We study the \emph{support} contact, where the same relaxation turns the table into
+an actuator, and we study it for the projection-based family, which is not a smoothing method.
+
+\textbf{C3 and C3+.} C3~\cite{aydinoglu2024c3} solves the MPC for a linear complementarity system (LCS) by ADMM;
+\cite{venkatesh2025sampling} adds end-effector sampling and \cite{bui2026pushanything} a slack formulation (C3+) with a
+closed-form projection and multi-object models; \cite{huang2024adaptive} adapts the LCS online. These works report
+task success; to our knowledge none reports whether the returned plan is consistent with the contact model it was
+computed from. The time-stepping model is Anitescu's convex relaxation~\cite{anitescu2006optimization} of
+\cite{stewart1996implicit}. Our proposed support model uses the limit surface~\cite{goyal1991planar,lynch1996stable}.
+
+% ---------------------------------------------------------------------------------------------------------------------
+\section{Background: LCS and C3+}\label{sec:bg}
+C3+ plans for the LCS
+\begin{equation}
+x_{k+1}=Ax_k+Bu_k+D\lam_k+d,\quad 0\le\lam_k\perp\eta_k\ge 0,\label{eq:lcs}
+\end{equation}
+with $\eta_k=Ex_k+F\lam_k+Hu_k+c$. Each contact contributes polyhedral friction-cone edges $n+\mu d_j$ with one force
+$\lam_j$ and one gap velocity $\eta_j$ each~\cite{anitescu2006optimization}. For a support point with slip $v$ along
+$x$, the two edges $\pm x$ satisfy
+\begin{equation}
+\eta_{\pm}=a\pm\mu v,\qquad a=\phi/\Delta t+v_z,\label{eq:etapm}
+\end{equation}
+and the tangential force on the object is $f=\mu(\lp-\lm)$. Under~\eqref{eq:lcs}, sliding at $v>0$ forces $\lp=0$ and
+$f=-\mu N$: Coulomb friction.
+
+C3+ minimizes $\sum_k \|x_k-x^{\mathrm d}_k\|_Q^2+\|u_k\|_R^2$ over $z=(x,u,\lam,\eta)$ by repeating
+(i) a QP with the equalities of~\eqref{eq:lcs} but \emph{without} $\lam\ge0$, $\eta\ge0$ or $\lam\perp\eta$,
+augmented by $\|z-(\delta-w)\|_G^2$ on $(\lam,\eta)$;
+(ii) a per-edge projection: keep $\eta_j$ and set $\lam_j=0$ if $\eta_j\sqrt{U_\eta}>\lam_j\sqrt{U_\lam}$, otherwise
+keep $\lam_j$ and set $\eta_j=0$, then clamp at zero;
+(iii) $w\leftarrow(w+z-\delta)/\rho$, $G\leftarrow\rho G$.
+Before solving, the LCS is rescaled by $s=\|A\|_F/\|D\|_F$, so that the solver works in $\tilde\lam=\lam/s$,
+$\tilde\eta=\eta/s$. The plan returned to the robot is the $x,u$ of a final QP after 3--8 rounds.
+
+% ---------------------------------------------------------------------------------------------------------------------
+\section{A Minimal Model with a Closed-Form Solution}\label{sec:toy}
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[x=1mm,y=1mm,font=\scriptsize,>={Stealth[length=1.6mm]}]
+  \foreach \ox/\ttl in {0/{(a) relaxed plan},44/{(b) exact contact}} {
+    \begin{scope}[xshift=\ox mm]
+      \draw[cmute,line width=0.5pt] (0,0)--(40,0);
+      \fill[pattern=north east lines,pattern color=cmute!60] (0,-1.6) rectangle (40,0);
+      \draw[fill=black!6] (17,0) rectangle (31,10);
+      \draw[fill=black!18] (10,3) rectangle (17,8);
+      \node at (25.5,7.6) {box};
+      \node[anchor=west,font=\footnotesize] at (0,19) {\ttl};
+    \end{scope}}
+  % (a) friction drives, pusher idle or pulling
+  \draw[->,creal,line width=1pt] (20,-3.4)--(30,-3.4);
+  \node[creal,anchor=north] at (24,-4.2) {table friction: $+75\,\%$};
+  \draw[->,cplan,line width=1pt] (17,4.2)--(21.5,4.2);
+  \node[cplan,anchor=south west] at (0,10.5) {pusher: $+25\,\%$};
+  \draw[->,dashed,line width=0.7pt] (24,13.5)--(32,13.5) node[right] {$v^\star$};
+  % (b) pusher drives, friction opposes
+  \draw[->,creal,line width=1pt] (74,-3.4)--(66,-3.4);
+  \node[creal,anchor=north] at (68,-4.2) {table friction: $-62\,\%$};
+  \draw[->,cplan,line width=1pt] (61,4.2)--(70,4.2);
+  \node[cplan,anchor=south west] at (44,10.5) {pusher: $+162\,\%$};
+  \draw[->,dashed,line width=0.7pt] (68,13.5)--(76,13.5) node[right] {$v$};
+\end{tikzpicture}
+\caption{What moves the box in the one-step problem (shares of the net forward force $mv/\Delta t$). (a) Relaxed
+plan~\eqref{eq:toyqp}: three quarters come from table friction acting \emph{along} the motion, for every tracking
+weight. (b) Exact complementarity: the pusher supplies everything and friction opposes.}
+\label{fig:schem}
+\end{figure}
+Consider a pusher (mass $m_p$, position $x$, velocity $v_p$, input $u$) and a box (mass $m$, position $q$, velocity $v$)
+on a table, in one dimension, for one step of length $\Delta t$ from rest (Fig.~\ref{fig:schem}).
+The pusher force is $\lam$, the table carries the box with two cone edges $\lam_\pm$:
+\begin{align}
+v_p&=\Delta t\,(u-\lam/m_p), & v&=\tfrac{\Delta t}{m}\big(\lam+\mu(\lp-\lm)\big),\nonumber\\
+w&=-\Delta t\,g+\tfrac{\Delta t}{m}(\lp+\lm), & \eta&=\phi_0/\Delta t+v-v_p,\label{eq:toydyn}
+\end{align}
+and $\eta_\pm=w\pm\mu v$ as in~\eqref{eq:etapm}. The QP step of a relaxed planner, with complementarity replaced by quadratic
+terms that pull forces and gaps to a target (here zero, the cold start $\delta=w=0$ of C3+), is
+\begin{multline}
+\min\; Q(q-q^\star)^2+Q(v_p^2+v^2)+Ru^2+\alpha_p\lam^2+\alpha_t(\lp^2+\lm^2)\\
++\beta_p\eta^2+\beta_t(\eta_+^2+\eta_-^2)\quad\text{s.t. }\eqref{eq:toydyn}.\label{eq:toyqp}
+\end{multline}
+Problem~\eqref{eq:toyqp} is an equality-constrained QP, and its KKT system can be solved symbolically. With
+$\sigma=\lp+\lm$ and $\delta_t=\lp-\lm$ the cost separates, because
+$\eta_+^2+\eta_-^2=2w^2+2\mu^2v^2$, $w$ depends only on $\sigma$ and $v$ only on $(\lam,\delta_t)$.
+Every optimal variable has the form $z^\star=(K^{\phi}_z\phi_0+K^{q}_zq^\star)/D$ with one common polynomial $D$ in
+the thirteen parameters (plus a gravity term for $\lam_\pm$, $\eta_\pm$, $w$). Three results matter here.
+
+\textbf{(a) Support is a trade-off.} The normal direction decouples exactly:
+\begin{equation}
+\frac{\sigma^\star}{mg}=\frac{4\beta_t\Delta t^2}{\alpha_t m^2+4\beta_t\Delta t^2},\qquad
+w^\star=-\Delta t\,g\Big(1-\frac{\sigma^\star}{mg}\Big).\label{eq:normal}
+\end{equation}
+The table carries the weight only if $\alpha_t m^2\ll4\beta_t\Delta t^2$; the ratio scales with $m^2/\Delta t^2$.
+
+\textbf{(b) Slip is a viscous penalty, and the pusher is not needed.}
+For vanishing force regularization ($\alpha_p,\alpha_t\to0$) and $\phi_0=0$,
+\begin{equation}
+u^\star=0,\qquad
+v^\star=\frac{Q\,\Delta t\,q^\star}{Q(1+\Delta t^2)+2\mu^2\beta_t}\quad(\beta_p=0),\label{eq:vstar}
+\end{equation}
+\begin{equation}
+\lam^\star=-\frac{m_p\beta_p}{\Delta t\,Q}\,\eta^\star\le0,\qquad
+f^\star=\mu\,\delta_t^\star=\frac{m v^\star-\Delta t\,\lam^\star}{\Delta t}>0 .\label{eq:lamstar}
+\end{equation}
+The box moves at a speed set by the tracking weight against the slip penalty $2\beta_t\mu^2v^2$, with zero input
+(Fig.~\ref{fig:slip}).
+The force that moves it is table friction \emph{along} the motion; the pusher force is zero or \emph{negative}
+(the box pulls the pusher). Since $\delta_t$ enters~\eqref{eq:toyqp} only through even terms, its optimal sign is
+always that of the desired motion: the relaxed problem has no Coulomb friction, it has a second actuator.
+With an initial gap $\phi_0>0$, $\lam^\star<0$ grows linearly: the contact force is the cheapest way to close a gap
+that complementarity would have left free, because per unit of pusher acceleration $\lam$ costs $\alpha_pm_p^2$
+and $u$ costs $R$.
+
+\textbf{(c) Exact contact has a threshold instead.} Enforcing $0\le\lam\perp\eta\ge0$ on all three pairs (27 mode
+combinations, each an equality-constrained QP) gives only two outcomes over all weights we scanned: the box is stuck,
+or the pusher pushes with $\lam>\mu mg$ and friction opposes the motion (Fig.~\ref{fig:schem}b). The threshold is
+of the order of $Q\sim2R\,u_f/(q^\star\Delta t^2)$, $u_f=\mu mg/m_p$. No weight setting of the relaxed problem
+produces a push with opposing friction.
+
+\textbf{Closed loop.} We run the $N{=}10$ version of~\eqref{eq:toyqp} in receding horizon on a plant that solves the
+one-step LCP exactly. With the default weights the planned first step relies on $+0.32$\,N of table propulsion and
+asks the pusher for $1.8$\,mN; the real box does not move, the state does not change, and the planner returns the same
+plan: a deadlock (Fig.~\ref{fig:cl}). Making table forces expensive and velocities cheap yields real pushes, but the plan then
+models a frictionless table and overestimates progress by $1.7$--$4.2\times$. In all cases, every knot of every plan violates
+at least one contact condition.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{loglogaxis}[paper, height=4.4cm, xmin=1e-3, xmax=2e5, ymin=1e-4, ymax=3, ytick={1e-4,1e-3,1e-2,1e-1,1}, xtick={1e-3,1e-1,1e1,1e3,1e5},
+  xlabel={slip weight $\beta_t=G_\eta/s^{2}$}, ylabel={planned box speed $v^\star$ [mm/s]}]
+  \addplot[cplan] table[x=bt,y=v] {figs/data/slip_law.dat};
+  \addplot[cplan, only marks, mark=o, mark size=1.3pt, line width=0.5pt, mark options={fill=white}] table[x=bt,y=v] {figs/data/slip_num.dat};
+  \node[cmute,anchor=south west,font=\scriptsize] at (axis cs:1.5e-3,1.15) {glide: $u^\star=0$};
+  \node[cmute,anchor=west,font=\scriptsize] at (axis cs:1.2e3,0.12) {stick: $v^\star\!\propto\!1/\beta_t$};
+  \draw[->,line width=0.5pt] (axis cs:20,2.2e-3) -- (axis cs:1e-2,2.2e-3);
+  \node[anchor=south,font=\scriptsize] at (axis cs:0.45,2.5e-3) {larger scale $s$};
+  \node[cmute,anchor=north,font=\scriptsize] at (axis cs:0.45,1.8e-3) {$s\times44\Rightarrow\beta_t/1950$};
+\end{loglogaxis}
+\end{tikzpicture}
+\caption{The planned box speed of the relaxed one-step plan is set by the slip weight alone: Eq.~\eqref{eq:vstar}
+(line) and the numerical solution of~\eqref{eq:toyqp} (circles). With exact complementarity the box stays at rest for
+these weights. In C3+ the slip weight is $G_\eta/s^2$, so the scale $s$ moves the plan along this curve.}
+\label{fig:slip}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[paper, height=4.1cm, xmin=0, xmax=10, ymin=0, ymax=50, xtick={0,2,...,10},
+  xlabel={closed-loop step}, ylabel={box position [mm]}]
+  \addplot[cplan, dashed] table[x=k,y=pt] {figs/data/closedloop.dat};
+  \addplot[creal, dashed] table[x=k,y=rt] {figs/data/closedloop.dat};
+  \addplot[cplan] table[x=k,y=pd] {figs/data/closedloop.dat};
+  \addplot[creal] table[x=k,y=rd] {figs/data/closedloop.dat};
+  \node[cplan,anchor=south east,font=\scriptsize] at (axis cs:6.6,31) {planner's belief};
+  \node[creal,anchor=east,font=\scriptsize] at (axis cs:9.9,31.5) {real plant};
+  \node[cmute,anchor=south east,font=\scriptsize] at (axis cs:10,0.6) {solid: default weights (real box at 0)};
+  \node[cmute,anchor=north west,font=\scriptsize] at (axis cs:0.2,50) {dashed: tuned weights};
+\end{axis}
+\end{tikzpicture}
+\caption{Receding-horizon control with the relaxed planner on an exact-contact plant: box position predicted by
+applying the plan's own forces (blue) and the real position (orange).}
+\label{fig:cl}
+\end{figure}
+
+% ---------------------------------------------------------------------------------------------------------------------
+\section{Phantom Propulsion in C3+}\label{sec:c3}
+The C3+ QP is~\eqref{eq:toyqp} with targets $\delta-w$ from the projection and weights $G$. Three properties carry the
+toy result over.
+
+\textbf{P1: both friction edges stay active.} A supported object must carry its weight at every knot. The
+minimum-norm forces that give normal load $N$ and tangential force $f$ are $\lam_\pm=N/4\pm f/(2\mu)$, positive on both
+edges while $|f|<\mu N/2$. From a cold start the first QP spreads the load over all edges with $\eta\approx0$, the
+projection keeps $\lam$ on both, and later rounds inherit this.
+
+\textbf{P2: the physical mode is out of reach.} The scale $s$ cancels in the projection test, which reads
+$\eta>\kappa\lam$ with $\kappa=\sqrt{U_\lam/U_\eta}$. With the opposite edge held at $\eta\approx0$,
+\eqref{eq:etapm} gives $\eta=2\mu|v|$ on the edge that Coulomb friction must release, so it is released only if
+\begin{equation}
+|v|>v^{\ast}=\kappa\lam/(2\mu).\label{eq:vrel}
+\end{equation}
+The test compares a velocity with a force. For the published $\kappa=\sqrt{1000}$ and a 22.6\,g part, $v^\ast=0.70$\,m/s,
+five times the planner's velocity limit; $v^\ast\propto m$.
+
+\textbf{P3: in that branch friction is viscous.} With $\delta_\eta=0$ on both edges, the only coupling between slip
+and friction in the QP is the consensus term
+\begin{equation}
+\frac{G_\eta}{s^{2}}\big(\eta_+^2+\eta_-^2\big)\;\ge\;c_{\mathrm{slip}}\,v^{2},\qquad
+c_{\mathrm{slip}}=\frac{2G_\eta\mu^{2}}{s^{2}},\label{eq:cslip}
+\end{equation}
+which is the term $2\beta_t\mu^2v^2$ of Sec.~\ref{sec:toy} with $\beta_t=G_\eta/s^2$.
+
+\begin{proposition}[Glide]\label{prop:glide}
+At finite $G$ the planned object slides with near-zero net table friction; its speed follows from the tracking cost
+against $c_{\mathrm{slip}}v^2$ as in~\eqref{eq:vstar}, not from the pusher.
+\end{proposition}
+\begin{proposition}[Stick]\label{prop:stick}
+As $G\to\infty$ the QP enforces $\eta_j=0$ on all edges of every support point; by~\eqref{eq:etapm} $v=0$, the object
+position does not depend on $u$, and the minimizer does not push.
+\end{proposition}
+More ADMM rounds therefore trade glide for stick and never pass through Coulomb sliding, which would need~\eqref{eq:vrel}.
+
+\textbf{The scale $s$ sets the slip penalty.} $G$ is specified in scaled units, so the physical consensus weight
+is $G/s^2$, and the regime after $K$ rounds is governed by $G_\eta\rho^{K}/s^{2}$.
+$\|D\|_F$ is dominated by the object's inverse inertia, so $s\propto m$ when the inertia follows the geometry:
+$s=9.7\cdot10^{-4}$ for a 22.6\,g part and $4.3\cdot10^{-2}$ for a 1\,kg model, exactly linear. By~\eqref{eq:cslip}
+the slip penalty of the same planner then differs by $(0.043/0.00097)^2\approx1950$.
+With the default $s$ at the true (light) mass the penalty is so large that the artifact is \emph{suppressed}: the plan
+is close to stick and the planned pusher does not advance. With $s$ of a 1\,kg model the penalty is negligible, the
+object glides far, and the planned pusher follows it.
+A scalar introduced for numerical conditioning thus decides how much unphysical motion the plan contains.
+It can be tuned (as can $G$, $K$ or the model mass) until the artifact is out of sight, but
+this moves the plan along the glide--stick axis and never onto Coulomb sliding.
+
+\textbf{Why a gliding plan can still push.} The pusher--object pairs are also relaxed, and the QP keeps their gap
+velocity near its target. We hypothesize (H4) that a gliding object draws the planned pusher along behind it, whereas
+with a suppressed glide the planned pusher has no reason to move. The forward pusher path, not the predicted object
+motion, is what reaches the robot.
+
+\textbf{Execution.} Plans are executed by tracking the planned pusher positions with an impedance controller of
+stiffness $K$. A real object moves only if the set-point penetrates it by $e_n$ with $K e_n>\mu mg$ (41\,\textmu m
+sustained for our part at $K=2500$\,N/m). In a phantom plan the object moves by
+itself, so the planned pusher need not advance into it; the set-point parks at the surface, the object stays, and the
+next solve starts from the same state. The stall is a fixed point of the closed loop that the cost never registers.
+
+% ---------------------------------------------------------------------------------------------------------------------
+\section{Hypotheses and Proposed Methods}\label{sec:method}
+\textbf{H1 (mechanism).} Phantom propulsion follows from P1--P3 and is present for every object mass, cost and ADMM
+budget; these only change its magnitude.
+\textbf{H2 (scale).} The planned glide is governed by $c_{\mathrm{slip}}\propto G_\eta/s^2$: changing $s$ at fixed
+mass reproduces the effect of changing the mass, and closed-loop success of the unmodified planner \emph{increases}
+with the glide.
+\textbf{H3 (closed loop).} Stalls are phantom fixed points; their share grows with time in contact.
+\textbf{H4 (why it works at all).} The planner pushes \emph{because of} the glide: a gliding object draws the planned
+pusher path forward, and tracking that path produces the push. Success then depends on side effects (pusher path,
+repositioning) rather than on the predicted object motion, and degrades when the glide is suppressed.
+\textbf{H5 (remedy).} A planner whose plan is consistent with its own contact model removes the stalls without
+external force heuristics.
+\textbf{H6 (generalization).} Without support complementarity there is no $c_{\mathrm{slip}}$ and no scale to tune, so one
+parameter set transfers across object mass, size and friction, where the baseline needs retuning.
+\textbf{H7 (learned switching).} The hand-tuned rules that decide when to abandon a push and where to re-engage can be
+learned, but only on a consistent planner: with phantom plans their main input, the predicted progress, is wrong, and
+a learned rule compensates for the artifact instead of transferring.
+
+We propose three methods, ordered by how much of the original algorithm they keep.
+
+\textbf{M1: honest plan states.} After the final QP, discard its states and roll the planned inputs through the
+exact LCP of~\eqref{eq:lcs}, re-linearizing along the way. The plan is then physical by construction, the tracked
+pusher path is one that produces the predicted motion, and the cost used for sample selection~\cite{venkatesh2025sampling}
+scores real progress.
+
+\textbf{M2: support friction without complementarity.} P1--P3 act on the support pairs only. We replace them by a
+planar limit-surface mobility~\cite{goyal1991planar,lynch1996stable} in a quasi-dynamic
+model~\cite{pang2023global}: the object's planar twist is a (linearized) function of the applied wrench,
+and the pusher--object pairs remain complementarity constraints handled by C3+. No support $\lam,\eta$ are left for
+the QP to use as actuators, and none for $s$ to scale.
+
+\textbf{M3: an explicit slip penalty.} Keep the algorithm, but replace $s=\|A\|_F/\|D\|_F$ by a fixed scale that
+does not vary with the model mass, so that $c_{\mathrm{slip}}$ becomes a stated design parameter, and make the
+projection test dimensionally consistent. M3 does not make plans physical; it is the control condition that separates
+``the heuristic is mis-tuned'' from ``the relaxation is at fault''.
+
+\textbf{M4: learning the switching rules.} Sampling-based CI-MPC~\cite{venkatesh2025sampling} switches between
+pushing and repositioning with hand-set thresholds on predicted cost and progress, and ranks candidate contact
+locations with hand-set weights. We keep the planner as the low-level policy and learn only these decisions, as in
+MPC-parameterized reinforcement learning~\cite{gros2020data}: a small policy over dimensionless features of the
+candidate plans (rollout progress, approach side, travel, clearance), trained in simulation with object mass and
+friction randomized per episode and evaluated on held-out objects. Because the features come from M1 rollouts, they
+measure motion that will occur.
+
+\textbf{What we will measure.}
+For every plan: (i) \emph{rollout gap}, planned minus exact-LCP object travel for the plan's inputs; (ii)
+\emph{propulsion share}, the fraction of the planned object impulse supplied by support friction along the motion;
+(iii) \emph{friction ratio}, opposing friction over $\mu N$ on sliding knots (Coulomb: 1). In closed loop: success,
+time-outs, and the share of time in phantom fixed points.
+Negative outcomes are informative: if M3 alone removes stalls, the algorithm is sound and the heuristic is at fault;
+if only M2 does, complementarity on support contacts should be avoided in projection-based CI-MPC; if M1--M3 make
+plans physical but success does not improve, then H4 holds and the reported performance of this planner family comes
+from the surrounding sampling and reactive layers.
+
+% ---------------------------------------------------------------------------------------------------------------------
+\section{Preliminary Results and Evaluation Plan}\label{sec:prelim}
+\textbf{Setup.} Franka FR3, Cartesian impedance control, 6\,mm pusher, steel parts of 22.6\,g on a table, poses from
+an RGB-D tracker. The planner is a line-by-line port of the released C3+ code; on identical inputs it returns the same
+plans as the original implementation.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[paper, width=0.56\columnwidth, height=0.56\columnwidth, xmin=-5, xmax=25, ymin=-5, ymax=25,
+  xtick={0,10,20}, ytick={0,10,20}, xlabel={planned travel [mm]}, ylabel={actual travel [mm]}, clip=true,
+  title={\scriptsize 17{,}778 plans, 74\,\% phantom}, title style={yshift=-5pt}]
+  \addplot graphics[xmin=-5,xmax=25,ymin=-5,ymax=25] {figs/data/robot_density.png};
+  \addplot[cmute, densely dashed, line width=0.5pt, domain=-5:25] {x};
+  \node[cmute,font=\scriptsize,rotate=45,anchor=south,inner sep=2.5pt] at (axis cs:17.5,17.5) {plan $=$ real};
+\end{axis}
+\end{tikzpicture}\hfill
+\begin{tikzpicture}
+\begin{axis}[paper, width=0.5\columnwidth, height=0.56\columnwidth, ybar, bar width=7pt, ymin=0, ymax=27,
+  symbolic x coords={3,8,16,32}, xtick=data, enlarge x limits=0.2,
+  xlabel={ADMM rounds}, ylabel={object travel [mm]}, title={\scriptsize 51 replayed states}, title style={yshift=-5pt},
+  nodes near coords, nodes near coords style={font=\tiny, /pgf/number format/.cd, fixed, precision=1},
+  point meta=explicit symbolic]
+  \addplot[fill=cplan, draw=none] coordinates {(3,23.3)[23.3] (8,5.5)[5.5] (16,0.09)[0.1] (32,0.0)[0.0]};
+  \node[cmute,font=\scriptsize,anchor=west] at (axis cs:8,13) {glide};
+  \node[cmute,font=\scriptsize] at (axis cs:32,4.5) {stick};
+\end{axis}
+\end{tikzpicture}
+\caption{Baseline C3+ on the real robot. Left: planned vs.\ actual object travel over the 0.9\,s horizon for all
+logged plans (density, log scale); phantom: planned $>2$\,mm, actual $<1$\,mm. Right: median planned travel against
+the number of ADMM rounds (default scale); the exact-contact rollout of the same inputs is 0.0\,mm in every case.}
+\label{fig:robot}
+\end{figure}
+
+\textbf{The plans are not physical (H1).} On 51 logged robot states, both friction edges are active on 100\,\% of
+sliding pair-knots, the release ratio $\eta/(\kappa\lam)$ has median 0.004 (none above 1), and the friction opposing
+the slip is $0.009\,\mu N$. The planned travel is 5.5\,mm per horizon; the exact rollout of the same inputs moves the
+part 0.0\,mm in every plan (Fig.~\ref{fig:robot}). With 3, 8, 16 and 32 ADMM rounds the planned travel is 23.3, 5.5,
+0.09 and 0.00\,mm: glide turns into stick as predicted by Props.~\ref{prop:glide}--\ref{prop:stick}. Consistent
+with the regime parameter $G_\eta\rho^K/s^2$, 16 rounds with the fixed scale used below still glide (one
+representative state: 21.5\,mm planned, 2.1\,mm exact; default scale: 0.0 and 0.0).
+
+\textbf{It dominates the logged runs (H3).} Over 17{,}778 plans from 152 pushes, 74\,\% predict more than 2\,mm of
+motion while the tracked part moves less than 1\,mm. Plans made with the pusher more than 15\,mm from the part predict
+the \emph{most} motion (median 11.3\,mm), which rules out the pusher as its source. With the pusher behind the part, the
+phantom share rises from 35\,\% in the first 5\,s of a push to 57\,\% after 30\,s.
+
+\textbf{Scale and glide (H2).} On 213 robot states, the default scale (true mass) gives a planned travel of 5.4\,mm
+and a planned first-knot pusher velocity of $-7.6$\,mm/s (retreating). Fixing $s$ at the 1\,kg value, with the true mass,
+gives 28.5\,mm and $+44$\,mm/s. The exact rollout of the planned inputs is 0.00 and 0.02\,mm: the larger $s$ produces
+more planned motion, not more physical motion (Table~\ref{tab:knot}). The released implementation shows the same
+dependence on the model mass: at its 1\,kg default it resembles our fixed-scale plans, at the part's mass our
+default-scale plans.
+
+\begin{table}[t]
+\caption{First knot of the plan, medians over logged states. ``Released'': the original C3+ implementation.}
+\label{tab:knot}
+\centering
+\setlength{\tabcolsep}{3.2pt}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+ & \multicolumn{2}{c}{ours} & \multicolumn{2}{c}{released} \\
+ & default $s$ & fixed $s$ & 1\,kg & part mass \\
+\midrule
+planned pusher velocity [mm/s] & $-7.6$ & $+43.8$ & $+49.7$ & $-11.5$ \\
+table share of forward force & 100\,\% & 85\,\% & 81\,\% & 55\,\% \\
+plans in which the table propels & 48\,\% & 36\,\% & 44\,\% & 43\,\% \\
+exact rollout, object [mm/s] & 0.00 & 0.02 & 0.00 & 0.00 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\caption{Closed-loop rearrangement in simulation (22 scenes of 22.6\,g parts): scenes solved and goals reached per
+push attempted. M1+M2 is the consistent planner of Sec.~\ref{sec:method}; the other rows are the unmodified algorithm.}
+\label{tab:cl}
+\centering
+\setlength{\tabcolsep}{4pt}\begin{tabular}{@{}lcc@{}}
+\toprule
+Planner & scenes & goals / pushes \\
+\midrule
+default scale ($s=9.7\!\cdot\!10^{-4}$) & 6/22 & 9/166 (5\,\%) \\
+fixed scale $s=0.043$ & 14/22 & 80/114 (70\,\%) \\
+no scaling & 17/22 & 70/115 (61\,\%) \\
+M1+M2 (consistent plan) & 18/22 & 90/109 (83\,\%) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{The unmodified planner works only through the artifact (H2, H4).} In closed loop (Table~\ref{tab:cl}),
+suppressing the glide with the default scale leaves the planner at 5\,\% of goals; restoring it with a fixed scale
+gives 70\,\%, although the plans are still not physical. Over three repetitions (66 scene runs) the goal rate is
+39, 69 and 66\,\% for $s=0.02$, $0.043$ and $0.09$. Adding $\lam\ge0$ to the QP, which forbids pulling forces, does not
+make the pusher take over: scenes solved drop from 52 to 24 of 66.
+The same holds for the released Push Anything code in its own simulation, which we reproduce to within 1\,mm on
+200/200 logged plans: at the first knot the table supplies about 87\,\% of the planned forward force, 32\,\% of
+12{,}427 plans are phantom, and the object's motion correlates with the executed pusher path (0.80) rather than with
+the planned object motion (0.31).
+
+\textbf{A consistent plan removes stalls (H5).} In a contact simulation initialized from 41 real push starts
+(2 seeds), M1+M2 raise success from 33\,\% to 62\,\% without any force heuristic ($+29$ points, 95\,\% CI
+$[+17,+40]$), and time-outs drop from 39\,\% to 12\,\%. In the rearrangement suite they reach 83\,\% of goals
+(Table~\ref{tab:cl}), and in three first hardware runs the phantom share of plans is 1\,\%.
+
+\textbf{Learned switching (H7), including a negative result.} A first policy search (CMA-ES over 19 weights of the
+switching and ranking rules, on the consistent planner) did \emph{not} beat the hand rules on held-out pushes. Its one
+consistent signal, a preference for candidates behind the object, kept as a single learned weight, removed
+time-outs in the rearrangement suite (0 in 245 pushes vs.\ 14 in 274) and cut the scene time by a third, with the
+share of goals unchanged. On the baseline planner the same rule is blind: in a 77\,s hardware stall the plan predicted
+67\,mm/s of object motion throughout, so the progress rule never fired. Whether the learned weight transfers across
+planner variants and objects is untested and is part of E1b.
+
+\textbf{Planned experiments.} (E1) Metrics (i)--(iii) for the baseline and M1--M3 over model mass
+$\{0.02,0.1,1\}$\,kg, friction, ADMM rounds and $s$, in simulation and on logged robot states.
+(E1b, H6) Closed-loop success of each planner with \emph{one} parameter set across objects spanning two decades of
+mass and several shapes, against the baseline tuned per object. (E2) Closed-loop
+pushing in simulation on a rearrangement suite (single part, farther goals, clutter), tuning and held-out splits kept
+apart. (E3) Hardware: the same pushes with the baseline and the best remedy, reporting success, time and
+phantom share. (E4) The released planner on its own tasks with metric (i)--(iii) logged, to test H4 at the published
+settings.
+
+\textbf{Limitations.} The analysis covers the Anitescu cone with polyhedral edges and the C3+ projection; other
+relaxations need their own treatment, for which the minimal model of Sec.~\ref{sec:toy} is a template.
+M2 assumes planar support.
+
+\section*{Use of AI Tools}
+A large language model was used to support the writing and editing of this manuscript and to write
+analysis and plotting code under the authors' direction. The authors reviewed and verified all text, derivations,
+code and results, and take full responsibility for the content.
+
+\bibliographystyle{plainnat}
+\bibliography{refs}
+
+\end{document}

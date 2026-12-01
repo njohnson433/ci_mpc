@@ -1,0 +1,116 @@
+<title>Push or Propulsion</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400&family=IBM+Plex+Sans:wght@400;600&family=IBM+Plex+Serif:wght@600&display=swap">
+<style>
+/* Layout: one row per parameter, two charts per row (forces | box velocity). */
+:root { --bg: #fbfbfa; --surface: #ffffff; --fg: #1b1d21; --muted: #5e636e; --rule: #e3e4e8; --grid: #eceef1; --accent: #2a5bd7;
+  --lam: #257de0; --fric: #f47230; --vel: #00a07f; --ref: #8a8f99;
+  --f-text: "IBM Plex Sans", system-ui, sans-serif; --f-head: "IBM Plex Serif", Georgia, serif; --f-mono: "IBM Plex Mono", ui-monospace, monospace; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg: #15171b; --surface: #1c1f24; --fg: #e8e9ec; --muted: #9a9fa9; --rule: #2d3138; --grid: #262a30; --accent: #7ea2ff;
+  --lam: #338ced; --fric: #e76624; --vel: #00a888; --ref: #7d828c; color-scheme: dark } }
+:root[data-theme="dark"] { --bg: #15171b; --surface: #1c1f24; --fg: #e8e9ec; --muted: #9a9fa9; --rule: #2d3138; --grid: #262a30; --accent: #7ea2ff;
+  --lam: #338ced; --fric: #e76624; --vel: #00a888; --ref: #7d828c; color-scheme: dark }
+body { background: var(--bg); color: var(--fg); font: 14px/1.5 var(--f-text); }
+.wrap { max-width: 980px; margin: 0 auto; padding-block: 24px 56px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+h1 { font: 600 1.6rem var(--f-head); margin: 0; }
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; margin: 12px 0 4px; }
+.seg { display: inline-grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--rule); border-radius: 6px; overflow: hidden; }
+.seg button { font: 600 .85rem var(--f-text); padding: .4rem .9rem; border: 0; background: transparent; color: var(--muted); cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--accent); color: var(--surface); }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.basetab { border-collapse: collapse; font: .8rem var(--f-mono); margin: 8px 0 10px; font-variant-numeric: tabular-nums; }
+.basetab td { padding: .15rem .9rem .15rem 0; white-space: nowrap; }
+.basetab td.k { color: var(--muted); }
+.basetab td.diff { color: var(--accent); font-weight: 600; }
+.basetab caption { text-align: left; font: 600 .72rem var(--f-text); text-transform: uppercase; letter-spacing: .05em; color: var(--muted); padding-bottom: 2px; }
+.tabwrap { overflow-x: auto; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: .8rem; color: var(--muted); }
+.legend span::before { content: ""; display: inline-block; width: 14px; height: 2px; margin-right: 6px; vertical-align: middle; background: var(--c); }
+.legend span.dash::before { background: repeating-linear-gradient(90deg, var(--c) 0 4px, transparent 4px 7px); }
+.row { display: grid; grid-template-columns: 4.5rem minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--rule); }
+.row .p { font: 600 1rem var(--f-mono); }
+@media (max-width: 640px) { .row { grid-template-columns: minmax(0, 1fr); } }
+.ch { position: relative; min-width: 0; }
+.ch h4 { margin: 0; font: .72rem var(--f-text); color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+svg { width: 100%; height: auto; display: block; overflow: visible; }
+svg text { fill: var(--muted); font: 10.5px var(--f-mono); }
+.tip { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--rule); border-radius: 4px; padding: 5px 7px;
+  font: 11.5px/1.45 var(--f-mono); color: var(--fg); box-shadow: 0 2px 8px rgba(0,0,0,.14); white-space: nowrap; z-index: 2; }
+.tip i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--c); }
+</style>
+<script src="core.js"></script>
+<div class="wrap">
+  <h1>Push or Propulsion</h1>
+  <div class="bar">
+    <div class="seg" role="group" aria-label="Contact model"><button id="b-pen" aria-pressed="true">Whiteboard penalty</button><button id="b-exa" aria-pressed="false">Exact contact</button></div>
+    </div>
+  <div class="tabwrap"><table class="basetab" id="basetab"></table></div>
+  <div class="legend"><span style="--c:var(--lam)">λ pusher force</span><span style="--c:var(--fric)">friction μ(λ₊−λ₋)</span><span style="--c:var(--vel)">box velocity v</span><span class="dash" style="--c:var(--ref)">base value</span></div>
+  <div class="legend" style="margin-top:2px"><span>push: λ &gt; 0, friction &lt; 0 · propulsion: friction &gt; 0</span></div>
+  <div id="rows"></div>
+</div>
+<script>
+const BASE = { penalty: {}, comp: { Qq: 2e6 } };   // exact contact is stuck at the whiteboard Q = 10, so its base pushes
+const SWEEP = [
+  ['Qq', 'Q_q', 'log', 0, 8], ['R', 'R', 'log', -5, 2], ['ap', 'α_p', 'log', -7, 1], ['at', 'α_t', 'log', -7, 1],
+  ['bp', 'β_p', 'log', -3, 4], ['bt', 'β_t', 'log', -3, 4], ['phi0', 'φ₀ [mm]', 'lin', -0.005, 0.02, 1000], ['mu', 'μ', 'lin', 0.05, 1.5], ['dt', 'dt', 'log', -3, -0.7],
+];
+const N = 61, W = 400, H = 150, M = { l: 50, r: 8, t: 8, b: 22 };
+let model = 'penalty';
+const fmt = v => { if (!isFinite(v)) return '—'; const a = Math.abs(v); if (a === 0) return '0'; if (a >= 1e4 || a < 1e-3) return v.toExponential(1).replace('e+', 'e'); return (+v.toPrecision(3)).toString(); };
+const el = (tag, at, par, txt) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in at) e.setAttribute(k, at[k]); if (txt !== undefined) e.textContent = txt; par && par.appendChild(e); return e; };
+
+function chart(host, title, xs, xsc, series, baseX, xmul) {
+  const card = document.createElement('div'); card.className = 'ch'; card.innerHTML = `<h4>${title}</h4>`; host.appendChild(card);
+  const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': title }, card);
+  const fx = xsc === 'log' ? Math.log10 : (v => v), X = xs.map(v => v * (xmul || 1)), xlo = fx(X[0]), xhi = fx(X[N - 1]);
+  let ys = series.flatMap(s => s.y).filter(isFinite).concat([0]), lo = Math.min(...ys), hi = Math.max(...ys);
+  if (hi - lo < 1e-12) { hi += 1; lo -= 1; } const pad = (hi - lo) * 0.08; lo -= pad; hi += pad;
+  const sx = v => M.l + (fx(v) - xlo) / (xhi - xlo) * (W - M.l - M.r), sy = v => H - M.b - (v - lo) / (hi - lo) * (H - M.t - M.b);
+  const span = hi - lo, mag = Math.pow(10, Math.floor(Math.log10(span / 3))), step = [1, 2, 5, 10].map(s => s * mag).find(s => span / s <= 4);
+  for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) { const vv = Math.abs(v) < step * 1e-6 ? 0 : v;
+    el('line', { x1: M.l, x2: W - M.r, y1: sy(vv), y2: sy(vv), stroke: vv === 0 ? 'var(--ref)' : 'var(--grid)' }, svg);
+    el('text', { x: M.l - 5, y: sy(vv) + 3.5, 'text-anchor': 'end' }, svg, fmt(vv)); }
+  if (xsc === 'log') { for (let e = Math.ceil(xlo); e <= Math.floor(xhi); e++) if ((e - Math.ceil(xlo)) % Math.max(1, Math.round((xhi - xlo) / 4)) === 0) el('text', { x: sx(10 ** e), y: H - 6, 'text-anchor': 'middle' }, svg, '1e' + e); }
+  else for (let i = 0; i <= 4; i++) { const v = X[0] + (X[N - 1] - X[0]) * i / 4; el('text', { x: sx(v), y: H - 6, 'text-anchor': 'middle' }, svg, fmt(v)); }
+  const bx = baseX * (xmul || 1); el('line', { x1: sx(bx), x2: sx(bx), y1: M.t, y2: H - M.b, stroke: 'var(--ref)', 'stroke-dasharray': '4 4' }, svg);
+  series.forEach(s => { let d = ''; s.y.forEach((v, i) => { if (isFinite(v)) d += (d ? 'L' : 'M') + sx(X[i]).toFixed(1) + ',' + sy(v).toFixed(1); });
+    el('path', { d, fill: 'none', stroke: `var(${s.c})`, 'stroke-width': 2, 'stroke-linejoin': 'round' }, svg); });
+  const cross = el('line', { y1: M.t, y2: H - M.b, stroke: 'var(--muted)', visibility: 'hidden' }, svg);
+  const dots = series.map(s => el('circle', { r: 3.5, fill: `var(${s.c})`, stroke: 'var(--surface)', 'stroke-width': 1.5, visibility: 'hidden' }, svg));
+  const tip = document.createElement('div'); tip.className = 'tip'; tip.hidden = true; card.appendChild(tip);
+  const hit = el('rect', { x: M.l, y: M.t, width: W - M.l - M.r, height: H - M.t - M.b, fill: 'transparent' }, svg);
+  hit.addEventListener('pointermove', ev => {
+    const r = svg.getBoundingClientRect(), px = (ev.clientX - r.left) / r.width * W; let i = 0, b = 1e9;
+    X.forEach((xv, j) => { const d = Math.abs(sx(xv) - px); if (d < b) { b = d; i = j; } });
+    cross.setAttribute('x1', sx(X[i])); cross.setAttribute('x2', sx(X[i])); cross.setAttribute('visibility', 'visible');
+    series.forEach((s, j) => { dots[j].setAttribute('cx', sx(X[i])); dots[j].setAttribute('cy', sy(s.y[i])); dots[j].setAttribute('visibility', 'visible'); });
+    tip.innerHTML = `<div>${fmt(X[i])}</div>` + series.map(s => `<div><i style="--c:var(${s.c})"></i>${s.n} ${fmt(s.y[i])}</div>`).join('');
+    tip.hidden = false; const cr = card.getBoundingClientRect();
+    tip.style.left = Math.max(0, Math.min(ev.clientX - cr.left + 10, cr.width - tip.offsetWidth)) + 'px'; tip.style.top = Math.max(0, ev.clientY - cr.top - tip.offsetHeight - 8) + 'px';
+  });
+  hit.addEventListener('pointerleave', () => { cross.setAttribute('visibility', 'hidden'); dots.forEach(d => d.setAttribute('visibility', 'hidden')); tip.hidden = true; });
+}
+
+function render() {
+  const base = Object.assign({}, PBQP.DEFAULTS, BASE[model]);
+  const LAB = [['Qq', 'Q_q'], ['Qvp', 'Q_vp'], ['Qv', 'Q_v'], ['R', 'R'], ['ap', 'α_p'], ['at', 'α_t'], ['bp', 'β_p'], ['bt', 'β_t'],
+    ['phi0', 'φ₀', 'm'], ['qref', 'q_ref', 'm'], ['dt', 'dt', 's'], ['m', 'm', 'kg'], ['mp', 'm_p', 'kg'], ['mu', 'μ'], ['g', 'g', 'm/s²']];
+  const cells = LAB.map(([k, l, u]) => `<td class="k">${l}</td><td class="${base[k] !== PBQP.DEFAULTS[k] ? 'diff' : ''}">${fmt(base[k])}${u ? ' ' + u : ''}</td>`);
+  let rowsH = ''; for (let i = 0; i < cells.length; i += 5) rowsH += '<tr>' + cells.slice(i, i + 5).join('') + '</tr>';
+  document.getElementById('basetab').innerHTML = `<caption>Fixed values (all except the swept one)${model === 'comp' ? ' · highlighted: differs from whiteboard' : ''}</caption>` + rowsH;
+  const host = document.getElementById('rows'); host.textContent = '';
+  for (const [k, lab, sc, lo, hi, xmul] of SWEEP) {
+    const xs = Array.from({ length: N }, (_, i) => sc === 'log' ? Math.pow(10, lo + (hi - lo) * i / (N - 1)) : lo + (hi - lo) * i / (N - 1));
+    const res = xs.map(x => PBQP.solve(Object.assign({}, base, { [k]: x }), model));
+    const row = document.createElement('div'); row.className = 'row'; row.innerHTML = `<div class="p">${lab}</div>`; host.appendChild(row);
+    chart(row, 'forces [N]', xs, sc, [{ n: 'λ', c: '--lam', y: res.map(o => o.lambda) }, { n: 'friction', c: '--fric', y: res.map(o => base.mu * (o['lambda_+'] - o['lambda_-'])) }], base[k], xmul);
+    chart(row, 'box velocity v [mm/s]', xs, sc, [{ n: 'v', c: '--vel', y: res.map(o => o.v * 1000) }], base[k], xmul);
+  }
+}
+const setM = m => { model = m; document.getElementById('b-pen').setAttribute('aria-pressed', m === 'penalty'); document.getElementById('b-exa').setAttribute('aria-pressed', m === 'comp'); render(); };
+document.getElementById('b-pen').addEventListener('click', () => setM('penalty'));
+document.getElementById('b-exa').addEventListener('click', () => setM('comp'));
+render();
+</script>

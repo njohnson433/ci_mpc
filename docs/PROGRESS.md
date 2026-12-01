@@ -11141,3 +11141,20 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   100 -> 0 %. Isaac arm PDGc3pPASM1RSSA (= RSS + pp.ee_contacts all).
 - NOS final (66 / 66 scene pairs): done FIX 51 vs FIXNOS 29 (better 6 / worse 28, sign p < 0.001), reach-rate diff -0.313
   (se 0.047). Confirms: the prefer-behind weight is load-bearing.
+
+### 2026-12-01 (later) RSS Stage-1 draft: scoped to C3 / C3+, native figures, method diagram (docs/paper_rss)
+- Title: "Removing Phantom Propulsion from Consensus Complementarity Control". The paper names the solver family, why we
+  use it (no mode schedule, many contacts in one LCS, control-rate QP + projection, hardware pushing) and the drawback
+  it tackles (the plan comes from a QP in which complementarity is only a penalty). Scope stated: C3 / C3+ only.
+- Added: Problem Statement (definition of a consistent plan / rollout gap, questions Q1 / Q2), Proposition 1 for the
+  one-step problem with proof sketch (friction along the motion for ALL positive weights: b_Delta is a sum of positive
+  monomials), "glide" relabelled an Observation, "stick" a Proposition with proof; H6 (generalization), H7 + M4 (learned
+  switching, incl. the negative 19-weight CMA result); AI-use statement; contributions rewritten as 5 checkable claims.
+- Figures are native TikZ / pgfplots (user: no matplotlib look): teaser (photo + logged plan 1216 p5 t = 41.3 s),
+  force-share schematic (relaxed 25 / 75 %, exact 162 / -62 %), slip law, method overview (full width, M1 / M2 / M4 vs
+  baseline), robot density + ADMM bars. Data: figs/make_data.py -> figs/data/. The toy closed-loop plot was dropped for
+  the method diagram (numbers stay in the text).
+- State: 6 pages (content ends at the bottom of page 5; AI statement + references on page 6). overleaf/ = upload folder.
+- Open: official RSS template; verify bib entries; "to our knowledge unreported" needs a literature check; the single-state
+  number (fixed scale, 16 rounds: 21.5 / 2.1 mm); better hardware photo; the NOS result above (FIX 51 vs FIXNOS 29 of 66)
+  is not in the paper yet and supports H7 (the learned weight is load-bearing on the fixed-scale planner).
