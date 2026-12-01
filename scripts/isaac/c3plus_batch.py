@@ -466,6 +466,11 @@ _PAS = ["--admm", "3", "--g-scale", "1.0", "--set", "c3.rho_scale=3.0", "--set",
         "--set", "cp.repos_eval_contact=-1.0", "--set", "cp.policy_c=()", "--set", "cp.policy_r=()", "--set", "cp.policy_s=()",
         "--set", "cp.sample_parts=()", "--set", "c3.scale_fixed=0.043"]
 CONFIGS["PDGc3pPAS"], CONFIG_ENV["PDGc3pPAS"] = _C3N7 + _PAS, PIN_ENV
+# multi-object Push Anything + s (user 2026-12-01: "multi object"): PA's multi-object model = nearest neighbour in the LCS,
+# uniform object sampling, every object with a goal at the same weight (our neighbours' goal = their current pose ->
+# extra_stay 1), object-object mu 0.3 (PA mu_per_pair_type; ours had mu_oo 0 -> mu_ground 0.46), u_lam_oo 0.5 (default).
+CONFIGS["PDGc3pPASM1"], CONFIG_ENV["PDGc3pPASM1"] = _C3N7 + _PAS + ["--multi", "1", "--set", "cp.extra_stay=1.0",
+                                                                    "--set", "pp.mu_oo=0.3"], PIN_ENV
 # Push Anything's own solver / switching settings + only our corrected LCS scale (src-pa 2026-11-30, user: "exactly like
 # Push Anything but with our s"). DAIRLab anything params (docs/research/dairlib_anything_params): ADMM 3, rho_scale 3,
 # N 7, progress drop 0.5 over 16 loops, hand switching rules (no learned policy_c / policy_r / policy_s), no
