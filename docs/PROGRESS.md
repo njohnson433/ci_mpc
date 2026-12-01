@@ -11040,5 +11040,5 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   neighbour guard, the graspable stop, timeout 120 s, pos_tol 5 mm, yaw_symmetry 2 pi, the robot workspace box, and
   used TRUE per-cycle neighbour states (robot: scan poses, untracked). New Isaac --multi-static (neighbours frozen at
   each goal start) and configs PDGc3pPASR / PDGc3pPASM1R (= PAS / PASM1 + those). Not matched: perception model and
-  planning latency (Isaac sim time per solve 0.13-0.17 s vs robot 0.29-0.45 s wall). log.jsonl now also records the
+  (perception only; planning latency now matched by --min-plan-latency 0.10 single / 0.30 multi). log.jsonl now also records the
   planned tip path (ehz) so Isaac runs get the same "touches the planned vs the real pin" check as the robot.

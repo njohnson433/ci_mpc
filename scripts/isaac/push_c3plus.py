@@ -835,6 +835,9 @@ def main():
     ap.add_argument("--obs-pos-std", type=float, default=0.0, help="observed object xy noise std [m] (0 = truth)")
     ap.add_argument("--obs-yaw-std", type=float, default=0.0, help="observed object yaw noise std [rad]")
     ap.add_argument("--obs-latency", type=float, default=0.0, help="observed object pose age [s]")
+    ap.add_argument("--min-plan-latency", type=float, default=0.0, help="a finished solve is used no earlier than this many "
+                    "sim seconds after its state was taken (2026-12-01: robot planning latency, multi-object 0.29-0.32 s, "
+                    "single ~0.10 s per cycle; Isaac otherwise 0.13-0.17 s). 0 = as soon as ready")
     ap.add_argument("--obs-rate", type=float, default=0.0, help="object measurement rate [Hz] (0 = every reading, 30 Hz)")
     ap.add_argument("--obs-vel", choices=["gt", "fd"], default="gt",
                     help="object velocity: delayed ground truth, or low-passed finite difference of the measurements")
@@ -1378,7 +1381,7 @@ def main():
             elif not stale and held:
                 held = False
                 next_solve = t
-        if fut is not None and fut.done():
+        if fut is not None and fut.done() and t - fut_t >= a.min_plan_latency:
             r = fut.result()
             last_solve = t - fut_t
             fut = None
