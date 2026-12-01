@@ -10959,3 +10959,6 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   cam-vs-cam 0.25 / 0.27 / 0.66 mm; saved held-out 0.32 / 0.37 / 0.85 mm. ZED pose (all 3): reprojection 0.53 px,
   hold-out in-plane ZED-vs-wrist 0.84 / 1.21 / 0.30 mm, installed in push_cams_real.yaml (backup
   pre_zedcal_20261201.yaml). Joint offsets j2 0.0186 -> 0.0165 rad. Tool calibration must be redone (re-grip).
+- Tool re-gripped after the refit: tool_1346. Length 261.5 mm (ZED side view, 6 pairs, spread 0.72 mm; tool_0913_2:
+  261.6 mm, spread 4.6), lateral (-1.7, 1.4) mm, radius 3.04 mm; wrist SAM two-ray gap 0.07 mm (0913_2: 0.42); wrist
+  depth end 263.7 vs ZED 261.5 mm (2.2 mm; was 7.8). The ">3 mm cameras disagree" warning is the depth tip estimate (always).
