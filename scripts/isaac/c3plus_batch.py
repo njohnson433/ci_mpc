@@ -444,6 +444,13 @@ CONFIGS["PDGc3pN7A16FIXNN"], CONFIG_ENV["PDGc3pN7A16FIXNN"] = _FIX + ["--set", "
 # pol4 CMA on the honest LS stack, ADMM 8, PER-MASS LCS scale, in push_env (failed calibration); never trained or
 # tested on FIX. One lever: does FIX still need it? policy_c / policy_r stay (they equal the hand rules).
 CONFIGS["PDGc3pN7A16FIXNOS"], CONFIG_ENV["PDGc3pN7A16FIXNOS"] = _FIX + ["--set", "cp.policy_s=()"], PIN_ENV
+# MULTI-OBJECT C3+ on FIX (src-pa 2026-12-01, scripts/sim/multi_pin/scale_multi.py at the 1345 push start): with the fixed
+# scale the 2-body ADMM converges (ADMM 16 viol 0.54 vs single 0.58; per-mass: 26.7 at ADMM 8, QP failure at 16) and the
+# pin is planned forward (17 vs -5 mm). Phantom neighbour motion remains in the plan (12.6 mm, exact rollout 1.5 mm).
+# Arm 1 = Push Anything defaults (nearest neighbour in the LCS, uniform object sampling, no stay cost);
+# arm 2 = + neighbour x, y held with the pushed pin's position weight (extra_stay 1).
+CONFIGS["PDGc3pN7A16FIXM1"], CONFIG_ENV["PDGc3pN7A16FIXM1"] = _FIX + ["--multi", "1"], PIN_ENV
+CONFIGS["PDGc3pN7A16FIXM1S"], CONFIG_ENV["PDGc3pN7A16FIXM1S"] = _FIX + ["--multi", "1", "--set", "cp.extra_stay=1.0"], PIN_ENV
 # Push Anything's own solver / switching settings + only our corrected LCS scale (src-pa 2026-11-30, user: "exactly like
 # Push Anything but with our s"). DAIRLab anything params (docs/research/dairlib_anything_params): ADMM 3, rho_scale 3,
 # N 7, progress drop 0.5 over 16 loops, hand switching rules (no learned policy_c / policy_r / policy_s), no

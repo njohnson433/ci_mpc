@@ -10650,3 +10650,22 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   FIX inherited it unchanged from _RN7, so all FIX results (80/114 etc.) include it.
 - One-lever test first, before any retraining: PDGc3pN7A16FIXNOS = FIX + cp.policy_s=() (f44e931), sent to src-f1 for
   Euler (nos_p{1,2,3}). Retrain only if removing it changes FIX's outcome.
+
+### 2026-12-01 multi-object C3+ with the fixed LCS scale: the 2-body ADMM now converges (offline) -> Isaac FIXM1 / FIXM1S (src-pa)
+- scripts/sim/multi_pin/scale_multi.py: one C3 step at the 1345 push-1 start (neighbour 16 mm; N 7, current defaults incl.
+  u_lam_oo 0.5), pusher 0.5 mm behind the pin. Exact = LCP rollout of the plan's U through the frozen unscaled LCS.
+
+  | case | ADMM | viol | pin plan / exact mm | tip plan / exact mm | neighbour plan / exact mm |
+  |---|---|---|---|---|---|
+  | single, per-mass s | 16 | 0.01 | 0.0 / 0.0 | 0.6 / 0.6 | - |
+  | single, fixed 0.043 | 16 | 0.58 | 21.5 / 2.1 | 22.0 / 2.6 | - |
+  | multi, per-mass s | 8 / 16 | 26.7 / QP fail | -5.4 / 0.0 | -8.5 / -10.0 | 7.5 / 0.0 |
+  | multi, fixed 0.043 | 3 | 8.07 | 29.3 / 4.4 | 27.3 / 8.8 | 33.1 / 0.7 |
+  | multi, fixed 0.043 | 16 | 0.54 | 17.2 / 0.0 | 26.3 / 10.2 | 12.6 / 1.5 |
+- So the 11-19 non-convergence was the per-mass scale (the 11-19 "not the scale" test only varied s x0.5-x2 around the
+  per-mass value). With s fixed the multi plan converges as well as single and drives the tip forward 26 mm (the
+  executor follows the planned tip). Remaining: phantom neighbour motion in the plan (12.6 mm; the neighbour is BEHIND
+  the pin, oo force 0): carried by the pusher-NEIGHBOUR pair at 9.7 mm gap (0.05 on one Anitescu edge in the ADMM
+  states) - the frozen-LCS phantom force, but exact physics moves it only 1.5 mm.
+- Isaac arms (one lever each vs FIX): PDGc3pN7A16FIXM1 (--multi 1, Push Anything defaults), PDGc3pN7A16FIXM1S (+
+  cp.extra_stay=1). Reference: old stack PDGffaMulti 8/69 pushes vs PDGffa 56/67 (11-24).
