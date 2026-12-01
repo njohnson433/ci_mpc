@@ -652,7 +652,12 @@ class SamplingC3:
             for b, g in enumerate([self.geom] + self.extras):     # too close to any object (Push Anything)
                 sq, sp_, _, _ = body_slices(b)
                 dist, _, _ = g.nearest_to_sphere(pw, quat_to_mat(x[sq] / np.linalg.norm(x[sq])), x[sp_])
-                if dist <= cp.sample_clearance:
+                # modelled neighbours (b > 0) get the same clearance as the unmodelled clutter (obstacle_clearance, when
+                # set): PA's 27 mm sample clearance is scaled to their 10-20 cm objects on an open table; applied to every
+                # pin in a cluster it left only the open (front) side valid (pinpush_1225 / 1229, 2026-12-01: 400 / 400
+                # samples in front). obstacle_clearance < 0 = unchanged (sample_clearance for all bodies).
+                clr = cp.obstacle_clearance if (b > 0 and cp.obstacle_clearance >= 0) else cp.sample_clearance
+                if dist <= clr:
                     return False
         r_e = self.pp.ee_radius + (cp.obstacle_clearance if cp.obstacle_clearance >= 0 else cp.sample_clearance)
         if any(np.linalg.norm(pw[:2] - c) <= r + r_e for c, r in self.obstacles):

@@ -10893,3 +10893,14 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   (0955 push 2, 1807 push 1).
 - Isaac config PDGc3pPAS (f3df67a). Kept ours only for physics / task / safety: pin geometry + mass, mu_ee 0.2, z_push
   8 mm (pin height), goal tolerances, workspace radius, perception model, declutter loop, force / table aborts.
+
+### 2026-12-01 ~12:40 robot pinpush_1225 (PA + s, single) / 1229 (PA + s, multi), both Ctrl-C: tip parks IN FRONT (src-pa)
+- 1225: 48 s, 156 C3 plans, ALL in front of the pin (gap p50 3.7 mm), planned tip +4.6 mm, planned pin +9.1 mm, plans
+  touching the real pin 0 %, pin moved 0.2 mm. 1229 (same layout): 143 C3 plans, front 76 % / behind 21 %, gap 10.2 mm,
+  real-pin contact 1 %, pin moved 1.3 mm; cycle 0.30 s (machine load 16 from other sessions).
+- Cause = the sampler, not the planner: PA's sample_clearance 27 mm applied to every other pin (obstacle_clearance -1 =
+  sample_clearance; in multi also the modelled neighbour) -> at both push starts 400 / 400 valid samples lie in FRONT
+  (pa_sampler_sides.py); with 4 mm to the other pins: behind 48-53 / 400. PA has no clutter: their 27 mm is scaled to
+  10-20 cm objects on an open table. The clearance to OTHER pins is a task / safety quantity: tool must not touch a
+  neighbour on the descent = 3 sigma of the relative pose error = 4.4 mm (approach.py derivation).
+- controller._acceptable: modelled neighbours (extras) now use obstacle_clearance when it is set (default unchanged).
