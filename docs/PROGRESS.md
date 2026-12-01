@@ -10821,3 +10821,9 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
 - Switching: the progress rule (measured config cost, honest) fires: 45 + 7 repositions; but progress_loops 64 counts
   cycles: at 0.22 s per multi cycle that is ~14 s per stalled attempt (designed: 64 x 0.07 = 4.5 s). Each reposition then
   lands in front / far again. Open: why the repos target ranking picks front spots (cost_roll of candidates).
+- User (replay): "multi-object pushes the C3 pin horizon, not the tracked pin". Confirmed (replay t = session time;
+  107.8 s = push 1 log t ~26.6, 150.4 s = log t ~69): per C3 plan, does the planned tip touch (< 1 mm) the PLANNED pin in
+  the horizon vs the REAL pin pose? 1147 push 1: 53 % vs 3 %; push 2: 19 % vs 1 %. Single FIX 1730 / 1755: 80-100 % vs
+  87-100 % (they coincide: C3 plans start with the tip at the pin, start gap p50 -1..+6 mm vs 11-16 mm in 1147).
+  At log t 66-71 the plan's pin travels 17 mm (table) INTO the tip, which stays ~8-11 mm from the real pin: the plan's
+  contact is with a phantom pin pose. At log t 24-27 the tip leaves the pin = progress-rule reposition (switch 24.2 / 25.5).
