@@ -11168,3 +11168,9 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
 - Multi-object robot runs today, all on this layout family: 1352 (PA + s) 1 graspable / stalls at the forecast; 1415
   (+ seed) same; 1459 (+ policy_s) 3 / 6, stalls 4-15 mm behind; 1524 (+ split) 3 / 8, fast pushes, 4 neighbour stops
   from sideways pushes; 1544 (+ ee_contacts all) 1 / 5, 3 neighbour stops from spinning pins. Each fix moved the failure.
+- User: remove the patches that did not work well. REMOVED c3.scale_split (code + Isaac PDGc3pPASM1RSS / PASM1RSSA,
+  multi_forces SPLIT env): it fixed the first-knot gap closure in replays and on the robot (no stalls at the forecast), but the
+  outcome did not improve (1524: 3 / 8 graspable vs 1459: 3 / 6; 1544 with ee_contacts all: 1 / 5, spinning pins).
+  pp.ee_contacts is an older option (6a4f026, 11-19) and stays in the code, no longer used. Kept: policy_s (old option,
+  Isaac NOS: load-bearing). Regression: lock_reach on 1459 push 5 multi reproduces the pre-split numbers (jump 4.4 mm, 0 %).
+  The finding (mass in the force penalty, 1 kg / split replays 0 -> 100 %) stays in this log.

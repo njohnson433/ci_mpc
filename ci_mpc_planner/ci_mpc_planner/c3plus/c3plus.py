@@ -50,7 +50,6 @@ class C3Options:
     # s ∝ object mass, so the ADMM weights act as 1/s^2 ∝ 1/m^2 physically (pin ~1900x stiffer than 1 kg). 0.043 = the
     # pin LCS's s at a 1 kg model (PROGRESS 11-24) = 1 kg penalty weighting with the true pin mass. 0 = off (default).
     scale_fixed: float = 0.0
-    scale_split: bool = False        # with scale_fixed: lam per-mass (||A|| / ||D||), eta at scale_fixed (see solve)
     # per-contact LCS scaling (src-f1, 2026-11-21, light-pin conditioning experiment): a positive (n_lam,) vector S used
     # INSTEAD of the single scalar s = ||A||/||D||: lam = S lam~, eta~ = S^-1 eta -> D S, S^-1 E, S^-1 F S, S^-1 H,
     # S^-1 c (complementarity is invariant under a positive diagonal scaling). None = the scalar rule (C3 default).
@@ -132,16 +131,6 @@ class C3Plus:
             s = np.asarray(o.scale_vec, float)
             assert s.shape == (nl,) and np.all(s > 0), "scale_vec must be a positive (n_lam,) vector"
             D, E, F, c, H = D * s[None, :], E / s[:, None], F * s[None, :] / s[:, None], c / s, H / s[:, None]
-        elif o.scale_lcs and o.scale_split and getattr(o, "scale_fixed", 0.0) > 0:
-            # split scale (2026-12-01): forces lam in PA's per-mass units (s_lam = ||A|| / ||D|| ~ object mass), the
-            # complementarity slacks eta (velocities: gap / dt, slip) in the fixed 1 kg units (s_eta = scale_fixed).
-            # One s for both was right for one of them only: per-mass s made slip ~1 / m^2 stiff (no push), the fixed s
-            # made a fake force on the 22.6 g pin ~1950x cheaper than on PA's 1 kg objects, so the first knot closed the
-            # tool gap by moving the PIN (robot pinpush_1459: plans reaching the real pin 0 %; 1 kg planner 100 %).
-            # With the split the scaled problem equals the 1 kg one, the dynamics stay the real pin's.
-            s_eta = o.scale_fixed
-            s = np.linalg.norm(A) / np.linalg.norm(D)
-            D, E, F, c, H = D * s, E / s_eta, F * (s / s_eta), c / s_eta, H / s_eta
         elif o.scale_lcs:
             s = np.linalg.norm(A) / np.linalg.norm(D)
             if getattr(o, "scale_fixed", 0.0) > 0:           # diagnostics / multi-object: a fixed LCS scale
