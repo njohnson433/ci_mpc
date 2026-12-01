@@ -11518,3 +11518,30 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   all x k; heights and masses unchanged; box inertias recomputed). Cells = the robot case (22.6 g sim, 1 kg model):
   k 0.25 (40 x 10 mm bars, sphere r 4.9 mm) x2, k 0.5 x2, k 1 repeat (scripts/sim/dairlib/s3_runs.txt,
   queue_mass_matrix.sh RUNS_FILE=..., ~/ext/pa_runs/s3). k 0.25 smoke: no tipping (tilt 0.0 deg), T moves.
+
+### 2026-12-01 ~22:20 S3: PA's exact Push-T scaled to pin size (src-pa)
+- run_pa_sim.py --geom-scale k (T footprint, pusher sphere + sim peg, sampler / goal / switch lengths x k; heights,
+  masses unchanged), 22.6 g sim T + their 1 kg controller model (the robot case), 900 s per run, one stack.
+  pa_forecast_size.py, w = bar half width, plans with the EE near the T.
+
+  | k (bar width) | run | goals | knot-1 jump p50 | notes |
+  |---|---|---|---|---|
+  | 1 (40 mm) | light_nominal | 35 / 887 s | 12.5 mm = 0.63 w | |
+  | 1 | k100_b | 8 / 223 s (same rate) | - | sampling_c3 aborted (signal 6) at 227 s, as heavy_theirs at ~240 s |
+  | 0.5 (20 mm) | k050 | invalid | - | planner silent from ~45 s (no sheriff line); run_pa_sim now ends such runs |
+  | 0.5 | k050_b | 27 / 883 s | 6.6 mm = 0.66 w | |
+  | 0.25 (10 mm) | k025 | 20 / 886 s | 1.7 mm = 0.34 w | no tipping (tilt 0.0 deg) |
+  | 0.25 | k025_b | 8 / 898 s | 0-240 s: 2.0 mm = 0.39 w; 240-900 s: 9.8 mm = 2.0 w | stuck 660 s, T ~150 deg off goal |
+
+- **The forecast jump scales with the geometry** (12.5 -> 6.6 -> 1.7-2.0 mm while working, ~0.4-0.66 w at every k), so
+  hypothesis C as written ("PA's jump is fixed in mm, small objects cannot tolerate it") is NOT what PA's own stack
+  does: with the 1 kg model its planner stays near 0.5 w at pin size and still reaches goals (20 and 8 at k 0.25
+  vs 35 at k 1; 2 runs, high variance).
+- k025_b's stuck phase is our propulsion stall inside PA's stack: EE 12 mm from the centre (in contact: 5 mm half
+  width + 4.9 mm sphere), knot-1 9.8 mm = 2.0 w, horizon forecast 171 mm, actual 0.0 mm for 660 s. Not seen in any
+  full-size run (incl. s = 1 at 2.6 w median). One episode: a hint that the stall needs both a large relative jump
+  and a small object, not a claim.
+- So our robot PA-model runs' 12-20 mm (2.4-4 w) are NOT what PA's planner does with a pin-sized object (1.7-2 mm).
+  Open question, tested next (S3b, queued): PA's exact stack on our pin (39 x 10 mm box, tip r 3.04 mm, 5 mm above
+  the table; --object pin). If PA plans ~2 mm jumps there too, the 12-20 mm comes from our side (LCS / contact
+  model / tip-pin geometry / robot), not from PA's design.
