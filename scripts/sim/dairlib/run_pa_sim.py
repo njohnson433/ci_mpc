@@ -132,10 +132,81 @@ def scale_lengths(root, k):
     return touched
 
 
+PIN = dict(L=0.039, W=0.010, H=0.040, tip_r=0.00304, z_center=-0.024, k_len=0.25)
+
+
+def pin_sdf(control, mass=0.0226):
+    """Our pin's footprint (39 x 10 mm) as a single box in their Push-T model slot (model / link names kept, so their
+    push_t parameters, base_names and channels apply). Height stays 40 mm (all their z parameters unchanged; the tip
+    is lowered instead). Control model: their three 1 mm ground spheres at the bar's ends, as in push_t_control."""
+    L, W, H = PIN["L"], PIN["W"], PIN["H"]
+    I = (mass * (W * W + H * H) / 12, mass * (L * L + H * H) / 12, mass * (L * L + W * W) / 12)
+    prox = ("<drake:proximity_properties><drake:compliant_hydroelastic/><drake:hydroelastic_modulus>3.0e7"
+            "</drake:hydroelastic_modulus><drake:mesh_resolution_hint>0.18</drake:mesh_resolution_hint>"
+            "<drake:hunt_crossley_dissipation>10</drake:hunt_crossley_dissipation><drake:mu_dynamic>0.3"
+            "</drake:mu_dynamic></drake:proximity_properties>")
+    spheres = ""
+    if control:
+        for n, (x, y) in (("top_left_sphere", (-0.45 * L, 0.4 * W)), ("top_right_sphere", (-0.45 * L, -0.4 * W)),
+                          ("bottom_sphere", (0.45 * L, 0.0))):
+            spheres += (f'<collision name="{n}"><pose>{x:.6g} {y:.6g} {-H / 2:.6g} 0 0 0</pose>'
+                        '<geometry><sphere><radius>0.001</radius></sphere></geometry></collision>')
+    return (f'<?xml version="1.0"?>\n<sdf version="1.7"><model name="t_shape"><link name="vertical_link"><inertial>'
+            f'<pose>0 0 0 0 0 0</pose><mass>{mass}</mass><inertia><ixx>{I[0]:.9g}</ixx><iyy>{I[1]:.9g}</iyy>'
+            f'<izz>{I[2]:.9g}</izz><ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia></inertial>'
+            f'<visual name="vertical_link"><pose>0 0 0 0 0 0</pose><geometry><box><size>{L} {W} {H}</size></box>'
+            f'</geometry><material><diffuse>0 0.8 0.8 1</diffuse></material></visual>'
+            f'<collision name="vertical_link_volume"><pose>0 0 0 0 0 0</pose><geometry><box><size>{L} {W} {H}</size>'
+            f'</box></geometry>{prox}</collision>{spheres}</link></model></sdf>\n')
+
+
+def apply_pin(root):
+    """--object pin: the pin in place of the T, our tip radius (sim peg thinned below it), the tip lowered to 5 mm
+    above the table (a lone 10 mm bar pushed 25 mm up tips before it slides), sampler grid = the pin's box, and the
+    other sampler / goal / switch lengths x0.25 (as --geom-scale 0.25, whose bar is the pin's footprint)."""
+    touched = []
+    for key in ("sim", "model"):
+        open(os.path.join(root, OBJ_FILES[key]), "w").write(pin_sdf(key == "model"))
+        touched.append(OBJ_FILES[key])
+    for f in EE_FILES:
+        path = os.path.join(root, f)
+        s = open(path).read()
+        s = re.sub(r'(<sphere radius=")0\.0195(")', lambda m: m.group(1) + str(PIN["tip_r"]) + m.group(2), s)
+        s = re.sub(r'(<cylinder radius=")0\.0127(")', lambda m: m.group(1) + str(0.8 * PIN["tip_r"]) + m.group(2), s)
+        open(path, "w").write(s)
+        touched.append(f)
+    k = PIN["k_len"]
+    for f, keys in LEN_KEYS.items():
+        path = os.path.join(root, f)
+        s = open(path).read()
+        for key in keys:
+            pat = re.compile(r"(?m)^(" + key + r":\s*)(\[[^\]]*\]|[-+.\deE]+)")
+            m = pat.search(s)
+            v = m.group(2)
+            if key == "grid_x_limits":
+                new = f"[{-PIN['L'] / 2}, {PIN['L'] / 2}]"
+            elif key == "grid_y_limits":
+                new = f"[{-PIN['W'] / 2}, {PIN['W'] / 2}]"
+            elif v.startswith("["):
+                new = "[" + ", ".join(_num_fmt(float(x) * k) for x in v.strip("[]").split(",")) + "]"
+            else:
+                new = _num_fmt(float(v) * k)
+            s = s[:m.start(2)] + new + s[m.end(2):]
+        if f.endswith("sampling_params.yaml"):
+            s2 = re.sub(r"(?m)^(z_height:\s*)[-+.\deE]+", lambda m: m.group(1) + str(PIN["z_center"]), s)
+            assert s2 != s
+            s = s2
+        open(path, "w").write(s)
+        touched.append(f)
+    return touched
+
+
 def apply_overrides(root, args):
     """Push-T only: edit their model files in place (their binaries read them at start-up through bazel runfiles).
     Returns the list of touched files; restore_overrides() puts their versions back."""
     touched = scale_lengths(root, args.geom_scale) if args.geom_scale is not None else []
+    if args.object == "pin":
+        touched = apply_pin(root)
     for key, val in (("sim", args.sim_mass), ("model", args.model_mass)):
         if val is not None:
             scale_sdf_mass(os.path.join(root, OBJ_FILES[key]), val)
@@ -184,11 +255,17 @@ def main():
     ap.add_argument("--scale-lcs", type=int, choices=[0, 1], help="push_t: C3+ scale_lcs (theirs: 1)")
     ap.add_argument("--geom-scale", type=float, help="push_t (S3): scale the T's footprint, the pusher sphere and the "
                     "sampler / goal-tolerance / pose-switch lengths by this factor (heights and masses unchanged)")
+    ap.add_argument("--object", choices=["t", "pin"], default="t", help="push_t: 'pin' = our 39 x 10 mm pin in the T's "
+                    "slot, our tip radius, tip 5 mm above the table (see apply_pin)")
     args = ap.parse_args()
+    if args.object == "pin" and args.geom_scale is not None:
+        sys.exit("--object pin sets its own lengths; no --geom-scale")
+    if args.object == "pin" and args.pos_tol == 0.02:
+        args.pos_tol = 0.02 * PIN["k_len"]
     if args.geom_scale is not None and args.pos_tol == 0.02:
         args.pos_tol = 0.02 * args.geom_scale
     os.makedirs(args.out, exist_ok=True)
-    overrides = any(v is not None for v in (args.sim_mass, args.model_mass, args.scale_lcs, args.geom_scale))
+    overrides = any(v is not None for v in (args.sim_mass, args.model_mass, args.scale_lcs, args.geom_scale)) or args.object != "t"
     if overrides and args.demo != "push_t":
         sys.exit("--sim-mass / --model-mass / --scale-lcs / --geom-scale are implemented for push_t only")
 
@@ -310,7 +387,7 @@ def main():
         t_start[0] = time.time()
     state["last_obj"] = time.time() + 30  # grace for startup
     meta = {"demo": args.demo, "docker": args.docker, "dairlib_rev": rev, "channels": chans,
-            "sim_mass": args.sim_mass, "model_mass": args.model_mass, "scale_lcs": args.scale_lcs, "geom_scale": args.geom_scale,
+            "sim_mass": args.sim_mass, "model_mass": args.model_mass, "scale_lcs": args.scale_lcs, "geom_scale": args.geom_scale, "object": args.object,
             "channel_file": chan_file, "lcm": lcm_url, "start": time.strftime("%Y-%m-%d %H:%M:%S")}
     json.dump(meta, open(os.path.join(args.out, "meta.json"), "w"), indent=1)
 

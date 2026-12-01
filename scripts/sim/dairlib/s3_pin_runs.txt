@@ -1,0 +1,8 @@
+# S3b: Push Anything's exact stack on OUR pin (39 x 10 mm box, 22.6 g in sim, tip r 3.04 mm, 5 mm above the table;
+# run_pa_sim.py --object pin). pin_nominal = their 1 kg controller model (= our robot PA-model runs 1708 / 1718);
+# pin_true = the pin's true mass in the model with their per-mass s. heavy_theirs = ci-mpc-35's 1 kg / 1 kg repeat.
+# name | sim mass | model mass | scale_lcs | geom scale | object
+heavy_theirs|1.0|1.0|||
+pin_nominal|0.0226|1.0|||pin
+pin_true|0.0226|0.0226|||pin
+pin_nominal_b|0.0226|1.0|||pin
