@@ -11565,3 +11565,29 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   T k 0.25 lowered with its own sphere. pin_true (true mass model) and pin_nominal_b running.
 - PA stack stability: planner abort (signal 6) or silent hang mid-run in 4 of 9 S3 / mass runs (heavy_theirs,
   k100_b, k050, k050_r); goals counted up to the stop.
+
+### 2026-12-02 ~00:10 S3c: PA's exact stack fails on the PIN, not because of size or tip (src-pa)
+All: their exact stack, 22.6 g sim object, their 1 kg controller model + per-mass s, goal tolerance 5 mm / 0.1 rad,
+same first goal in every run (turn 90 deg in place), 900 s (or until their planner stopped), pa_mechanism.py.
+
+| object (footprint) | tip r / centre z | runs | goals | phantom plans | progress toward goals |
+|---|---|---|---|---|---|
+| T k 0.25 (bars 40 x 10 mm) | 4.875 mm / -0.004 (25 mm up) | k025, k025_b | 20, 8 | 64 % | +3.4 m (k025) |
+| T k 0.25 | 3.04 mm / -0.024 (pin's tip) | k025_low | 18 | 64 % | +2.6 m |
+| T k 0.25 | 4.875 mm / -0.022 | k025_low_r49 | 10 in 430 s (planner hang) | 55 % | |
+| pin 39 x 10 mm | 3.04 mm / -0.024 | pin_nominal, pin_nominal_b | **0, 0** | 98 %, 97 % | -8 mm, -10 mm |
+| pin | 4.875 mm / -0.022 | pin_r49 | **0** | 99 % | |
+| pin, true 22.6 g model (s per mass) | 3.04 mm / -0.024 | pin_true | 0 (never turns it) | 100 % | |
+
+First goal: the T does it in 40-78 s in all 3 full runs; the pin never within 5 mm (angle done in ~150 s, then 8-16 mm
+position error it creeps on at ~1 mm/min). Pin failure signature = ours on the robot: planned object travel 5-10 mm
+per plan while the planned pusher travel is 0.5-2.6 mm and the actual pusher travel ~0; ~475 C3 -> "unproductive" ->
+reposition -> C3 cycles per run.
+
+**Reading:** with Push Anything's own planner, model, s, weights and sampler, run exactly in its own sim, the pin fails
+and a T of the same scale (same 10 mm contact face, same tip, same tip height, same mass) works. So the hardware
+failure is not (only) our implementation, the robot, the size, or the tip: it comes with the object. What about the
+pin (single 4:1 bar; much smaller yaw inertia than the T at the same mass, izz 1.4e-4 vs ~5e-4 kg m^2 at 1 kg; no
+second bar to push against for turning) is not isolated yet. Hypothesis C (size) is replaced by "object shape /
+inertia distribution": next cell = pin with the T's yaw inertia in the model only (izz override), then the
+4:1 bar vs a 2:1 bar.
