@@ -11225,3 +11225,12 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   surface gap it rejects it head-only but accepts it on the whole outline (which we now sample) -> not the decisive cause.
 - 1626 (5 / 6) vs 1643_2 (fails at push 1) with the same command: strongly layout-dependent; the robot-matched Isaac batch
   (22 layouts x 3, PASM1RSO) is the test.
+
+### 2026-12-01 ~17:00 sample clearance from OUR pose error (user: 10.6 mm too far in clutter); PA-on-pins note (src-pa)
+- docs/research/push_anything_on_pins.md (new): the 7 Push Anything settings that do not hold for 22.6 g pins in clutter,
+  with evidence and what we use (LCS scale, clearance / buffer, pose switch, ranking, cold start on object pairs,
+  nearest-object tool contact, whole-perimeter sampling on a 4:1 pin).
+- Clearance: PA's 27 mm centre / 19.5 mm sphere = 7.5 mm surface gap -> ours 10.6 mm; now tip radius + our 3 sigma relative
+  pose error (4.4 mm, approach.py) = 7.5 mm centre (cp.sample_clearance=0.0075; the clutter discs use the same, PA
+  convention). Behind-the-pin samples (pa_sampler_sides.py, 400 draws at the push start, buffer 18.6 mm): 1643_2 74 -> 98,
+  1626 1 -> 44, 1438 101 -> 133, 1225 61 -> 93. Isaac arm PDGc3pPASM1RSOC (= RSO + clearance 7.5 mm).

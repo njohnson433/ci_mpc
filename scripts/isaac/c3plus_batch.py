@@ -491,6 +491,10 @@ CONFIGS["PDGc3pPASM1R"], CONFIG_ENV["PDGc3pPASM1R"] = (CONFIGS["PDGc3pPASM1"] + 
 CONFIGS["PDGc3pPASM1RS"], CONFIG_ENV["PDGc3pPASM1RS"] = CONFIGS["PDGc3pPASM1R"] + ["--set", "cp.policy_s=(1.26,0.0,0.0)"], PIN_ENV
 # + object-object pairs seeded at their measured gap (c3.seed_oo, 2026-12-01; 1604: knot-1 forecast toward the neighbour)
 CONFIGS["PDGc3pPASM1RSO"], CONFIG_ENV["PDGc3pPASM1RSO"] = CONFIGS["PDGc3pPASM1RS"] + ["--set", "c3.seed_oo=True"], PIN_ENV
+# + clearance to every pin from OUR pose error instead of PA's 7.5 mm surface gap (user 2026-12-01: 10.6 mm is too far in
+# clutter): tip radius 3.04 + 3 sigma relative pose error 4.4 mm (approach.py) = 7.5 mm centre; behind-the-pin samples
+# +25-50 % on the 1225 / 1438 / 1626 / 1643_2 states (docs/research/push_anything_on_pins.md, row 2).
+CONFIGS["PDGc3pPASM1RSOC"], CONFIG_ENV["PDGc3pPASM1RSOC"] = CONFIGS["PDGc3pPASM1RSO"] + ["--set", "cp.sample_clearance=0.0075"], PIN_ENV
 # Push Anything's own solver / switching settings + only our corrected LCS scale (src-pa 2026-11-30, user: "exactly like
 # Push Anything but with our s"). DAIRLab anything params (docs/research/dairlib_anything_params): ADMM 3, rho_scale 3,
 # N 7, progress drop 0.5 over 16 loops, hand switching rules (no learned policy_c / policy_r / policy_s), no
