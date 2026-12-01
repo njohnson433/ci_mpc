@@ -5,6 +5,42 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-12-01 ~21:15 Push Anything's OWN closed loop fails when the planner gets the true light mass; scale_lcs off restores it (mass_matrix)
+- Question (user): show the stall is not our implementation. Until now their solver was only replayed offline (PA_MASS).
+  New: closed loop in their exact docker sim (image / commit / launch script as 11-26, Push-T, their parameters), only
+  the T's mass changed. run_pa_sim.py --sim-mass / --model-mass (masses and inertias of push_t.sdf / push_t_control.sdf
+  scaled) / --scale-lcs; their files are edited per run and restored by git checkout, diff in <run>/overrides.diff.
+  queue_mass_matrix.sh: one stack at a time, starts only after 10 robot-free minutes, aborts and repeats a run when a
+  robot session starts. Out ~/ext/pa_runs/mass_matrix (+ aborted/), 15 min wall each, pa_mechanism.py --max-dist 120.
+  | sim mass | model mass | goals / sim s | first goal | planned object / pusher travel per horizon (med) | plans with pusher > 5 mm forward | "unproductive" switches | object progress in C3 | rtf |
+  | 1 kg | 1 kg (11-26 exact_pusht_900) | 23 / 898 | 30 s | 38 / +10 mm | 71 % | 288 | +3.3 m | 0.98 |
+  | 1 kg | 1 kg (today; planner crashed at 240 s) | 7 / 232 | 26 s | 38.4 / +12.5 mm | 80 % | 73 | +1.15 m | 1.00 |
+  | 22.6 g | 1 kg (their recipe) | 35 / 887 | 18 s | 43.6 / +11.6 mm | 74 % | 263 | +7.37 m | 0.985 |
+  | 22.6 g | 22.6 g (true mass) | **0 / 843** | never | 2.4 / -0.4 mm | 18 % | 289 | -0.022 m | 0.936 |
+  | 1 kg | 22.6 g | **0 / 879** | never | 2.4 / -0.3 mm | 18 % | 289 | -0.126 m | 0.976 |
+  | 22.6 g | 22.6 g, scale_lcs off | 23 / 886 | 17 s | 59.6 / +0.6 mm | 37 % | 258 | +4.20 m | 0.983 |
+- Reading: (1) the failure is in their code too: with the true light mass in the model the stack never reaches a first
+  goal (also 0 goals in three robot-interrupted starts of the same cell: 556 / 77 / 305 sim s; final error 3-4 cm vs the
+  2 cm tolerance). (2) It follows the MODEL mass, not the simulated object (both 22.6 g-model cells 0; the light T with
+  the 1 kg model is the fastest cell). (3) The lever is the LCS scaling: scale_lcs off alone gives 0 -> 23 goals, as the
+  1/s^2 slip-penalty derivation (11-26 ~13:45) says. (4) Signature = ours at default scale (Isaac 9/166 goals, robot
+  "tip parks at the pin"): plans move the object ~2.4 mm per horizon, the pusher is not planned forward, the progress
+  check fires ~every 3 s without net progress. It is the STICK end: phantom share by the >= 2 mm definition is not the
+  right metric here (few plans predict 2 mm at all).
+- Caveats: one full run per cell; Push-T only. scale_lcs off is not a consistent plan: it predicts the most object
+  travel (59.6 mm) with a planned pusher travel of +0.6 mm (median), longest gap between goals 181 s (glide regime).
+  light_true ran at rtf 0.936 (browser tab at 100 % CPU, load 16 from camera I/O wait); the other cells at 0.976-1.00.
+- Bug / correction: today's 1 kg control looked like an 11 min stall (T frozen after 232 s). It was their planner
+  process dying: sheriff.log "[sampling_c3] terminated by signal 6 (Aborted)" at 240 s wall, the sim keeps publishing.
+  Until then 7 goals at the usual rate (median gap 29.5 s). run_pa_sim.py now ends a run with exit "process died" when
+  sampling_c3 / franka_sim / franka_osc terminate (check summary.json "exit"; such a run is not repeated automatically).
+  The crashed run is in mass_matrix/aborted/heavy_theirs_controller_crash_2001. No crash in the other runs.
+- **Where to resume:** (1) clean same-day repeat of the 1 kg / 1 kg control (`queue_mass_matrix.sh <out> 900
+  heavy_theirs`); src-99's S3 queue (scaled Push-T, ~/ext/pa_runs/s3) holds the docker sim until ~22:25. (2) Repeats per
+  cell (n = 1 now), intermediate model masses (0.05 / 0.1 / 0.25 kg) to trace the threshold against the replay grid
+  (pusher-forward share ~0 below 0.05 kg). (3) Paper: this is E4 / H4 for the released code in closed loop; not in
+  docs/paper_rss yet.
+
 ### 2026-11-30 ~17:50 ROBOT run B (Push Anything settings + c3.scale_fixed=0.043, ADMM 3 rho 3): pinpush_1739 vs A (src-pa)
 - Same 7-pin layout re-laid by hand (initial scan: A 3/7 graspable, 2 planned steps; B 2/7, 2 planned steps). Both end
   7/7 graspable on the tracked list; both confirming scans aborted on the camera_2 stall.
