@@ -10757,3 +10757,17 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   0.2 x 40.7 = 8.1 = v_n. So the pin may move away from the tip at mu x (slip speed) while the "contact" stays satisfied:
   the lock holds, the Anitescu relaxation with a single active edge lets them separate. Planned tip velocity +8.1 mm/s
   vs pin 67 mm/s.
+
+### 2026-12-01 ~11:50 ADMM 3 (Push Anything) vs 16 on logged robot states: fewer iterations = MORE propulsion (src-pa)
+- propulsion_budget replays, first knot, along the goal:
+
+  | states | ADMM | propulsive plans | table share of fwd force | plan pin v / exact [mm/s] | plan tip v [mm/s] |
+  |---|---|---|---|---|---|
+  | robot FIX 1730 + 1755 (66) | 16 (run) | 24 % | -63 % (resists) | 44 / 0 | +42 |
+  | same | 3, rho 3 | 53 % | +43 % | 124 / 0 | +37 |
+  | 1739 push 4 stall (80) | 3 (run) | 100 % | +185 % | 67 / 0 | +8 |
+  | same | 16 | 99 % (tiny) | -188 % | -0.008 / 0 (plan = exact) | -7.4 |
+- ADMM 3 leaves the consensus unconverged, so the plan keeps more fake table force and predicts ~3x more pin motion.
+  At the stall states ADMM 16 gives an honest "nothing moves from here" plan (plan forces = exact LCP), so its cost
+  would not drop and the progress rule would reposition; ADMM 3 hid the stall. Keep 16 (robot B 1739 at ADMM 3: static
+  39 % vs 5 %). Isaac PAFIX (ADMM 3 + PA switching, bundled) still queued.
