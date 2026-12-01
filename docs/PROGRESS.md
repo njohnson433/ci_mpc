@@ -11215,3 +11215,13 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   Remaining: 'cheaper sample' switching in push 3 (14x, 7 with the tip within 2 mm of the pin); per-camera track
   disagreement p90 10.6-11.6 mm in pushes 4 and 6.
 - Same day, same layout family, multi-object: 1352 1 graspable, 1459 3 / 6, 1524 3 / 8, 1544 1 / 5, 1604 0 / 3, 1626 5 / 6.
+
+### 2026-12-01 ~16:45 robot pinpush_1643_2 (same command as 1626, NEW layout): first push fails, Ctrl-C at 110 s (src-pa)
+- Push pin 2 (511, 43) mm -> (540, 51), 3 cm in +x, 5 pins ungraspable (tight cluster). 209 C3 plans: tip behind 10 % /
+  side 46 % / front 44 %, gap p50 12.6 mm, planned tip +0.9 mm, knot-1 jump 3.5 mm, plans reaching the real pin 6 %; pin
+  moved 5.3 mm. Candidates offered: front 1328 / side 105 / behind 42 (neighbours 13.7 and 20.9 mm away on the behind /
+  side region block most spots under the 10.6 mm clearance); chosen at C3 -> repos: behind 6, side 5, front 5.
+- Declutter access check vs the sampler: access_ok(head_only, side 2 mm) accepted the push; with the sampler's 7.5 mm
+  surface gap it rejects it head-only but accepts it on the whole outline (which we now sample) -> not the decisive cause.
+- 1626 (5 / 6) vs 1643_2 (fails at push 1) with the same command: strongly layout-dependent; the robot-matched Isaac batch
+  (22 layouts x 3, PASM1RSO) is the test.
