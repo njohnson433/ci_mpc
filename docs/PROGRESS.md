@@ -11191,3 +11191,12 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   +0.05 with the goal: a push near the end of a 39 x 10 mm, 22.6 g pin mostly turns it, and with mu 0.2 the tip cannot
   steer it. Push Anything's whole-perimeter sampling on a 4:1 pin puts most candidates on the long sides; PA's letter
   objects are near-square.
+
+### 2026-12-01 ~16:30 1604 push 1 (replay 120.8 s on): the forecast pin goes AWAY from the goal = toward the NEIGHBOUR (src-pa)
+- Goal passing checked: declutter target (455.9, -48.4) mm / 79.3 deg = the planner goal = the lookahead, constant all push.
+- Logged plans: forecast horizon cos with the goal +0.1..+0.39, knot-1 jump cos -0.02..-0.41. Replays
+  (scripts/sim/multi_pin/forecast_dir.py, 10 states, PA + s): multi (pose phase, as run) knot 1 cos -0.51, horizon -0.18,
+  real-pin reach 20 %; multi position phase (switch_frac 0.2) -0.51 / -0.11 / 50 %; multi 1 kg -0.16 / -0.19 / 50 %;
+  SINGLE-object model +0.91 / +0.99 / 60 %. The knot-1 forecast moves the pin straight toward the modelled NEIGHBOUR
+  (cos +1.00; the neighbour lies 23 mm away, cos -0.38 with the goal). = the cold start (delta = 0) asking the
+  pin-neighbour pair to be closed (1352 multi_attr). Pose vs position phase changes engagement, not the direction.
