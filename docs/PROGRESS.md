@@ -11200,3 +11200,8 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   SINGLE-object model +0.91 / +0.99 / 60 %. The knot-1 forecast moves the pin straight toward the modelled NEIGHBOUR
   (cos +1.00; the neighbour lies 23 mm away, cos -0.38 with the goal). = the cold start (delta = 0) asking the
   pin-neighbour pair to be closed (1352 multi_attr). Pose vs position phase changes engagement, not the direction.
+- c3.seed_oo RE-ADDED (user "lets try it out"): object-object / object-obstacle pairs only, tool pair stays cold. forecast_dir.py
+  (10 states each, multi PA + s), knot-1 forecast cos with the goal / horizon cos / planned tip / real-pin reach,
+  off -> on: 1604 p1 -0.51 / -0.18 / -0.4 mm / 20 % -> +0.78 / +0.98 / +0.8 mm / 30 %; 1604 p3 -0.93 / -0.32 / +0.5 / 70 % ->
+  +0.94 / +0.99 / +4.6 / 60 %; 1459 p5 -0.52 / +0.12 / +0.8 / 0 % -> +0.75 / +0.92 / +3.6 / 100 %; 1459 p6 -0.61 / +0.10 / +1.1 /
+  20 % -> +0.76 / +0.94 / +4.9 / 70 %. The forecast now points at the goal in every case. Isaac arm PDGc3pPASM1RSO.

@@ -50,6 +50,12 @@ class C3Options:
     # s ∝ object mass, so the ADMM weights act as 1/s^2 ∝ 1/m^2 physically (pin ~1900x stiffer than 1 kg). 0.043 = the
     # pin LCS's s at a 1 kg model (PROGRESS 11-24) = 1 kg penalty weighting with the true pin mass. 0 = off (default).
     scale_fixed: float = 0.0
+    # seed_oo (src-pa 2026-12-01, re-added after the policy_s robot runs): the cold start (delta = 0 = eta 0 = "pair closed")
+    # also asked the pin-NEIGHBOUR pair to close, so the first QP moved the forecast pin toward the neighbour (1604 push 1:
+    # knot-1 forecast toward the neighbour cos +1.00, toward the goal -0.51). True: object-object / object-obstacle pairs
+    # start at their measured gap (delta eta = E x0 + c where > 0, lam 0); the tool pair keeps the cold start (its "close the
+    # gap" target is what drives the tip to the pin). Off = PA.
+    seed_oo: bool = False
     # per-contact LCS scaling (src-f1, 2026-11-21, light-pin conditioning experiment): a positive (n_lam,) vector S used
     # INSTEAD of the single scalar s = ||A||/||D||: lam = S lam~, eta~ = S^-1 eta -> D S, S^-1 E, S^-1 F S, S^-1 H,
     # S^-1 c (complementarity is invariant under a positive diagonal scaling). None = the scalar rule (C3 default).
@@ -260,6 +266,13 @@ class C3Plus:
         w = np.zeros(nc)
         if warm is not None and len(warm[0]) == nc:          # warm start (dairlib C3 warm_start): previous delta / w
             delta, w = np.array(warm[0], float), np.array(warm[1], float)
+        elif o.seed_oo and getattr(lcs, "kinds", None):
+            eta0 = E @ x0 + c                                 # scaled units, zero force / input: the open gaps at x0
+            per_ = nl // len(lcs.kinds)
+            sel = np.repeat(np.array([k_ in ("oo", "obs") for k_ in lcs.kinds]), per_)[:nl]
+            dl0 = delta.reshape(N, 2, nl)
+            dl0[:, 1, :] = np.where((eta0 > 0) & sel, eta0, 0.0)[None, :]
+            delta = dl0.reshape(-1)
         viol = []
         dec_contact, dec_k0 = [], []      # per round: share of knots / knot 0 projected to pusher contact (lam > 0)
         pidx = list(o.final_idx)
