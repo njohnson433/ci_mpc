@@ -10996,3 +10996,12 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
 - = the user's point: without the table artefact (lock on all contacts) C3+ has no reason to move the tip toward a pin
   25 mm away within its 7 x 75 ms horizon; the artefact is what drives the approach. With it (PA lock), the first ADMM
   iteration closes the gap by moving the forecast pin instead (1352).
+- 1352 candidates (log sw): NEW candidates offered over the push: behind 28 / side 80 / front 294; at the 5 C3 -> repos
+  switches the chosen target was behind 1x (t 18.7), side 1x, front 3x; several ties (188 / 188 / 188, 123 / 123): every
+  candidate's rollout predicts ~no pin motion, the ranking is a tie-break.
+- Timeline: t 17.6-18.7 the tip starts BEHIND (cos +0.89) 22 mm away and C3 drives it in (22 -> 8 -> 5 -> -0.5 mm in
+  ~1 s, track +5 mm); at contact the current cost jumps 252 -> 3091 and 'cheaper sample' (best 531 < 0.3 x curr) sends it
+  away. t 21.6-23.1: lands behind at 19 mm, C3 drives in again (19.9 -> 0.9 -> -0.8 mm), then the pin turns ~13 deg and
+  the tip slides off the side (gap 6-8 mm, cos +0.45) and sits there 4 s (forecast-contact stall) until 'progress'.
+  So the approach from behind works on the robot; the losses are (1) the cost spike at contact triggering a switch,
+  (2) off-centre contact turning the pin so the tip slides off.
