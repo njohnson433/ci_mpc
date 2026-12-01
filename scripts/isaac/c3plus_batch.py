@@ -486,6 +486,9 @@ _ROBOT = ["--clutter-aware", "--obs-r-min", "0.004", "--set", "pp.n_obstacle=0",
 CONFIGS["PDGc3pPASR"], CONFIG_ENV["PDGc3pPASR"] = CONFIGS["PDGc3pPAS"] + _ROBOT + ["--min-plan-latency", "0.10"], PIN_ENV
 CONFIGS["PDGc3pPASM1R"], CONFIG_ENV["PDGc3pPASM1R"] = (CONFIGS["PDGc3pPASM1"] + _ROBOT +
                                                        ["--multi-static", "--min-plan-latency", "0.30"], PIN_ENV)
+# + the learned "prefer behind" candidate weight (Isaac NOS A/B 2026-12-01: without it FIX finished 27 vs 49 / 62 scenes;
+# robot 1438 / 1352: PA + s ranked spots in front cheaper). Multi-object first (user focus).
+CONFIGS["PDGc3pPASM1RS"], CONFIG_ENV["PDGc3pPASM1RS"] = CONFIGS["PDGc3pPASM1R"] + ["--set", "cp.policy_s=(1.26,0.0,0.0)"], PIN_ENV
 # Push Anything's own solver / switching settings + only our corrected LCS scale (src-pa 2026-11-30, user: "exactly like
 # Push Anything but with our s"). DAIRLab anything params (docs/research/dairlib_anything_params): ADMM 3, rho_scale 3,
 # N 7, progress drop 0.5 over 16 loops, hand switching rules (no learned policy_c / policy_r / policy_s), no
