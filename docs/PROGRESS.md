@@ -10807,3 +10807,17 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   first two states -> does NOT reproduce the logged -0.3; at later states single-object also retreats (-13..-18 mm with
   the tip 14-66 mm from the pin). Differences to the runner's multi state still to check (neighbour height = table +
   5 mm, ee_contacts default, logged velocities, multi_scope). Robot multi-object paused until reproduced offline.
+
+### 2026-12-01 ~12:15 robot pinpush_1147 (multi, primary + stay, correct sets): 2 x 120 s timeouts; tip lands in front / far, plans hover (src-pa)
+- Push 1: pin moved 16 mm, final err 21 mm; push 2: pin 0 mm, err 30 mm. Tip near a neighbour 27-34 % of C3 time
+  (0955: 81-95 %), so primary sampling did its job; but the tip sat 11-16 mm (p50) from the pushed pin with planned tip
+  motion +1..+2 mm per horizon and planned pin +17..+23 mm (table).
+- Robot runs use pp.ee_contacts "nearest" (tool contact with the nearest object only); with it the offline replay
+  (stay_test.py, EE_CONTACTS=nearest) reproduces the robot plans, AND single-object plans at the same states also hover
+  (-4..+3 mm). Not multi-specific at these states.
+- Tip side per C3 plan (dash.jsonl): 1147 in front of the pin 68 %, behind 30 % (gap p50 17 mm, tip -0.1 mm); single FIX
+  1730 / 1755 behind 42 % (gap 7 mm, tip +18.2 mm), side 42 %, front 16 %. Plans only drive the tip in from close
+  (~7 mm) behind; from 15+ mm or from the front the table "progress" covers the motion.
+- Switching: the progress rule (measured config cost, honest) fires: 45 + 7 repositions; but progress_loops 64 counts
+  cycles: at 0.22 s per multi cycle that is ~14 s per stalled attempt (designed: 64 x 0.07 = 4.5 s). Each reposition then
+  lands in front / far again. Open: why the repos target ranking picks front spots (cost_roll of candidates).
