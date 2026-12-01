@@ -11415,3 +11415,25 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
 - User correction: "touching neighbours fail" is not a valid claim - Push Anything pushes objects in contact and models
   object-object contacts. Reframed G as OUR stale neighbour state (only the pushed pin is tracked; PA's sim updates every
   object each cycle). Dropped arm R1844C (avoiding touching starts = heuristic); kept R1844T (live neighbour poses).
+
+### 2026-12-01 ~19:40 neighbour tracking built (pin_tracker --track-others, runner --track-neighbours); offline replay (src-pa)
+- User: the stale neighbour state is ours to fix (PA assumes every object's state). Built:
+  - pin_tracker.py --track-others R: the --others pins within R of the pushed pin are tracked with the target's method
+    (warm-started refine, every other pin masked, 15 mm / 45 deg gates, per-camera fusion), round-robin
+    (--nb-per-image 1: refine ~10 ms per neighbour), published as nb<j>; no relocation, a lost neighbour keeps its last
+    pose; fits that interpenetrate the pushed pin / another pin are rejected (declutter.pins_overlap: a centreline point
+    > 2 mm inside the other outline - min_pin_dist is 0, not negative, for overlap). Log nb_tracks.jsonl.
+  - PerceptionSource: nb<j> tracks are never selected as the pushed object; neighbours() accessor.
+  - push_c3plus_real.py --track-neighbours R (default 0 = off): each cycle the live poses replace the scan poses in the
+    planner clutter (multi-object state + sampler clearance), other_polys (touch-down checks) and dc_others (declutter
+    neighbour guard / graspable).
+- Offline replay (scripts/real/nb_tracker_replay.py, recorded wrist videos, R 30 mm):
+  - static neighbours: 0.5-1.4 mm drift over 36-120 s (no false motion), >= 90 % of fits accepted.
+  - 1812 p5: without the overlap gate neighbour 6's track slid onto the pushed pin (swap); with it: neighbour 6 tracked
+    14.4 mm along + turned, then lost 10.9 s before the abort (pressed against the pushed pin). Its last tracked pose is
+    6.6 mm from the abort landing spot (scan pose: 30.2 mm) -> inside the 7.5 mm clearance: that spot would have been
+    rejected.
+  - 1829 p4: the TOUCHING neighbour 2 got 8 / 3600 fits (2334 rejected as overlapping): two touching pins merge in the
+    image; 1854 p2: neighbour 6 tracked, moved 3.4 mm (the tip pressed into it).
+- Limitation: the case that matters most - a neighbour in contact with the pushed pin - is tracked only until contact.
+  Next: a joint two-pin refine of the touching pair. Runner path not yet run end-to-end (no robot / fake run).

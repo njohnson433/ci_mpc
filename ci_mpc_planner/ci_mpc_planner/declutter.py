@@ -53,6 +53,30 @@ def pin_polys(p):
     return [rect(x + c * HEAD_C, y + s * HEAD_C, *HEAD_H, yaw), rect(x + c * SHANK_C, y + s * SHANK_C, *SHANK_H, yaw)]
 
 
+def point_outline_dist(pt, pose):
+    """signed distance [m] from point pt to the pin outline at pose (negative = inside)."""
+    best = 1e9
+    for P in pin_polys(tuple(pose)):
+        c = P.mean(0)
+        ax, ay = P[1] - P[0], P[2] - P[1]
+        hx, hy = np.linalg.norm(ax) / 2, np.linalg.norm(ay) / 2
+        ux, uy = ax / np.linalg.norm(ax), ay / np.linalg.norm(ay)
+        v = np.asarray(pt, float)[:2] - c
+        px, py = abs(v @ ux) - hx, abs(v @ uy) - hy
+        best = min(best, math.hypot(max(px, 0), max(py, 0)) + min(max(px, py), 0))
+    return best
+
+
+def pins_overlap(p, q, tol=0.002):
+    """True if two pin poses interpenetrate by more than tol: a centreline point (head / shank centres, their midpoint)
+    of one lies more than tol inside the other's outline. Pins touching side by side (centrelines >= 10 mm apart) do not
+    overlap. min_pin_dist is 0, not negative, for overlapping outlines, so it cannot tell contact from overlap."""
+    def pts(r):
+        c = [P.mean(0) for P in pin_polys(tuple(r))]
+        return c + [(c[0] + c[1]) / 2]
+    return any(point_outline_dist(x, q) < -tol for x in pts(p)) or any(point_outline_dist(x, p) < -tol for x in pts(q))
+
+
 def _seg_dist(p, a, b):
     ab = b - a
     t = np.clip(((p - a) @ ab) / max(ab @ ab, 1e-18), 0, 1)

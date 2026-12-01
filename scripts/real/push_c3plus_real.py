@@ -211,6 +211,11 @@ def parse_args():
     ap.add_argument("--no-stop-graspable", action="store_true", help="declutter: do NOT end the push as soon as the "
                     "tracked pin is graspable (margin + --stop-buffer) vs the other scanned pins; run to the goal instead")
     ap.add_argument("--stop-buffer", type=float, default=0.002, help="declutter stop: extra grasp margin [m]")
+    ap.add_argument("--track-neighbours", type=float, default=0.0, help="[m] --tracker pin: also track the pins within "
+                    "this of the pushed pin (wrist cameras) and feed their LIVE poses to the planner's multi-object state, "
+                    "the sampler's clearance, the runner's touch-down checks and the declutter neighbour / graspable "
+                    "rules (2026-12-01: neighbours frozen at the scan pose; Push Anything assumes every object's state). "
+                    "A neighbour without a fit keeps its last pose. 0 = off (scan poses)")
     ap.add_argument("--neighbour-guard", type=float, default=0.0015, help="declutter: stop the push (-> rescan) when "
                     "the tracked pin's footprint is closer than this to another scanned pin (contact, or the tracker slid "
                     "onto that pin: pinpush_1152) [m]; <= 0 = off")
@@ -786,6 +791,8 @@ def main():
         oth = ";".join(f"{o[0]:.4f},{o[1]:.4f},{np.degrees(o[2]):.1f}" for o in zinfo.get("others", []))
         tracker = subprocess.Popen([sys.executable, "-u", os.path.join(HERE, "pin_tracker.py"), "--hint", a.pin_hint,
                                     *(["--others", oth] if oth else []),
+                                    *(["--track-others", str(a.track_neighbours),
+                                       "--log-nb", os.path.join(a.out, "nb_tracks.jsonl")] if (oth and a.track_neighbours > 0) else []),
                                     "--table-z", str(table_z), "--tool", a.tool,
                                     "--log", os.path.join(a.out, "pin_tracks.jsonl")],
                                    stdout=plog, stderr=subprocess.STDOUT, env=env)
@@ -1496,11 +1503,33 @@ def main():
         cmd = dict(mode="hold", t=np.array([time.monotonic()]), p=x[IPE][None].copy(), f=np.zeros((1, 3)))
         psi_pending, held, retreat_T, blend = None, False, 0.0, None
         next_solve = next_pub = next_tj = time.monotonic()
+        nb_seen = set()
         while gi < len(goals):
             rclpy.spin_once(node, timeout_sec=0.0005)
             t = time.monotonic()
             check()
             x = state()
+            if a.track_neighbours > 0 and zinfo.get("others"):
+                # live neighbour poses (pin_tracker nb<j>, j = index in zinfo["others"]): planner clutter (multi state +
+                # sampler clearance), the runner's touch-down checks (other_polys) and the declutter rules (dc_others)
+                for j_, ((_, nxy, nyaw, nv, nw), nage) in obs.neighbours().items():
+                    if j_ >= len(zinfo["others"]):
+                        continue
+                    if j_ not in nb_seen:
+                        nb_seen.add(j_)
+                        print(f"push_c3plus_real: neighbour {j_} tracked at {np.round(nxy, 4).tolist()} "
+                              f"(scan {np.round(zinfo['others'][j_][:2], 4).tolist()})", flush=True)
+                    live = nage < 1.0
+                    if clutter is not None:
+                        c_ = clutter[j_]
+                        c_["pos"][0], c_["pos"][1] = float(nxy[0]), float(nxy[1])
+                        c_["quat_wxyz"] = [math.cos(nyaw / 2), 0.0, 0.0, math.sin(nyaw / 2)]
+                        c_["lin_vel"] = [float(nv[0]), float(nv[1]), 0.0] if live else [0.0, 0.0, 0.0]
+                        c_["ang_vel"] = [0.0, 0.0, float(nw) if live else 0.0]
+                    if dc_others:
+                        dc_others[j_] = np.array([nxy[0], nxy[1], nyaw])
+                    if other_polys:
+                        other_polys[2 * j_:2 * j_ + 2] = DC_.pin_polys((nxy[0], nxy[1], nyaw))
             age = track_age()
             s["box"] = (x[IPO][:2].copy(), float(yaw_of(x[IQ])))
             if age > a.perc_abort + (retreat_T if held else 0.0):

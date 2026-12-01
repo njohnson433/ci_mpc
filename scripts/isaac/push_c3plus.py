@@ -624,8 +624,15 @@ class PerceptionSource:
         now_ = self.clock()
         return {k: v for k, v in self.tracks.items() if now_ - v[0] < 1.0 and time.time() - v[5] < 1.0 and v[0] > self.t_reset}
 
+    def neighbours(self, max_age=1.0):
+        """tracked neighbours (pin_tracker --track-others): {j: (stamp, xy, yaw, v, w)} of every nb<j> track ever seen,
+        with its age [s]; a lost one keeps its last pose (the caller decides)."""
+        now_ = self.clock()
+        return {int(k[2:]): (v[:5], now_ - v[0]) for k, v in self.tracks.items() if k.startswith("nb") and v[0] > self.t_reset}
+
     def update(self, o=None):
-        tr = self.fresh()
+        # neighbour tracks (nb<j>) are never the pushed object: a lost target must not re-select a neighbour
+        tr = {k: v for k, v in self.fresh().items() if not k.startswith("nb")}
         if self.sel not in tr:
             # lost (occluded in contact, or the tracker re-created it under a new id): nearest fresh track to the last
             # estimate within reselect_r. The first smoke (2026-11-13) only allowed 5 cm and then returned the stale
