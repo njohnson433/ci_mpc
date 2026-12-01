@@ -11318,3 +11318,14 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
 - PA's s = ||A|| / ||D|| gives 1.49 for its model: inside its own working range presumably (13 cm objects, far goals -
   a 10-20 mm forecast slide is small against a 13 cm face; NOT tested), far above ours for a 10 mm wide pin.
 - Closed loop: Isaac arms PDGc3pPAMRs043 / s13 / s4 (PA model, s fixed) next to PAMR (s 1.49).
+
+### 2026-12-01 ~18:00 Isaac test of the s window / forecast-stall mechanism (user: show it in real Isaac sims) (src-pa)
+- Running on Euler (code 4d973e9, flush per line, ehz logged): PA model PAMR (s 1.49) / PAMRs4 (0.4) / PAMRs13 (0.13) /
+  PAMRs043 (0.043), s0-21 x 3 passes, jobs 23281972 / 23282044 / 23282048; next to the robot-matched 7-arm batch (incl.
+  PASM1RSOCL = the 1653 robot setting). PAMR smoke s3: plans execute (no PASM1R hang), 0 / 6 reached, err 29-49 mm.
+- isaac_forecast.py now also reports where the PLANNED TIP path goes (ehz): reaches the real pin vs the forecast pin
+  (< 1 mm), the robot stall_report metric. Smoke check: PASR 14 % real / 68 % forecast, knot-1 jump 3.3 mm, phantom
+  stalls 11 %; PASM1RSS 40 % / 48 %, 1.0 mm, 0 %.
+- Read-out per arm when it lands: goals reached (pool_ab.py) + knot-1 jump, planned tip -> real / forecast pin, phantom
+  stalls (isaac_forecast.py over all runs of the arm). Prediction from the replays: jump and forecast-only plans rise and
+  success falls from s 0.043 / 0.13 to 0.4 / 1.49.
