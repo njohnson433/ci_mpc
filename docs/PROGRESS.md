@@ -10904,3 +10904,8 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   10-20 cm objects on an open table. The clearance to OTHER pins is a task / safety quantity: tool must not touch a
   neighbour on the descent = 3 sigma of the relative pose error = 4.4 mm (approach.py derivation).
 - controller._acceptable: modelled neighbours (extras) now use obstacle_clearance when it is set (default unchanged).
+- User: "it looks like we try to PULL the pin". Replay 1225 (60 plans, PA + s, reproduction 9.3 vs logged 9.2 mm):
+  first knot along the goal: tool force -0.002 N (pulling sign, -0.02 mu m g), table +0.016 N (115 % of the net
+  forward force, 100 % of plans propulsive), planned tip -18 mm/s (toward the pin it sits in front of), planned pin
+  +42.6 mm/s toward the goal = toward the tip; exact LCP 0 / 0. So yes: from the front the plan draws the pin toward
+  the tip and on to the goal (table + a slightly negative tool force); physically the tip can only push it back.
