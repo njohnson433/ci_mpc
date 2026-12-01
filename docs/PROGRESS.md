@@ -11259,7 +11259,7 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   PASM1R (multi, robot flags) + pp.m_obj 1.0 + pp.inertia PA + scale_fixed 0 + clearance 7.5 / landing 8 mm; no policy_s,
   no seed_oo.
 
-### 2026-12-01 ~16:53 robot pinpush_1653: Push Anything's EXACT object model (multi, no policy_s, no seed_oo): 8 / 8 graspable (src-pa)
+### 2026-12-01 ~16:53 robot pinpush_1653: [CORRECTED 17:40: this run was NOT the PA model - see 17:40] 8 / 8 graspable (src-pa)
 - New layout, 8 pins, 5 ungraspable at the start. Pushes 1-4 all ended graspable (25.4 / 16.6 / 40.2 / 1.6 s, pin moved
   12-23 mm) -> 8 / 8 graspable on the tracked list; confirmation scan found pin 1 not graspable -> push 5 reached its
   target in 107.8 s (end error 7 mm); pushes 6-7 were blocker steps on an already graspable pin (stopped after 0.6 s);
@@ -11288,3 +11288,18 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   tip comes down DIAGONALLY onto the pin's top edge (stopped at z 14.6-15.1 mm in both aborts, setpoint 10.5 mm).
 - cp.c3_vertical_first (C3: measured tip > z_push + this -> descend vertically, xy held; added 11-23 for the same diagonal
   descent, guard_diag 100 % reached alone; off since e36e7b8 like the other guards) addresses exactly this.
+
+### 2026-12-01 ~17:40 CORRECTION: 1653 ran the true pin model; the PA exact object model lost on the robot (src-pa)
+- summary.json params: 1653 = true pin model, scale_fixed 0.043, seed_oo, policy_s (1.26,0,0), clearance 7.5 / landing 8 mm
+  (= Isaac PASM1RSOCL), NOT the PA model. 1708 / 1718 are the only PA-model runs (m_obj 1.0, PA inertia, per-mass s).
+  The 16:53 entry's "PA model / without policy_s" reading was wrong.
+- Robot, multi, by setting: 1626 (true model + s 0.043 + seed_oo + policy_s, clearance 10.6 / landing 18.6) 5 / 6;
+  1653 (same + clearance 7.5 / landing 8) 8 / 8 graspable, 0 aborts, knot-1 jump 1.5-3.0 mm; 1708 + 1718 (PA model)
+  2 / 6 pushes, 2 force aborts (diagonal descent onto the pin), knot-1 jump 12-20 mm, user: tip again stuck to the C3
+  forecast pin (1718 push 2: plans touching forecast 48 % / real pin 33 %).
+- Mechanism (replays, forecast_dir.py, PA model, multi): per-mass s (1.49) -> knot-1 forecast jump 11.5-20.6 mm on
+  1718 p2 / 1708 p3 / 1653 p1 / 1653 p5, real-pin reach 30 / 60 / 20 / 80 %; the same model with s 0.043 -> 1.1-2.0 mm.
+  The 1 kg model with PA's s makes the scaled table force cheap again (lambda = s * lambda~, penalties on lambda~): the
+  forecast pin slides 12-20 mm in one knot and the 1000x tool lock follows it = the original forecast-stall mechanism.
+- Decision pending the user: PA exact model rejected for the robot (2 runs, both worse, mechanism above); back to the
+  1653 setting.

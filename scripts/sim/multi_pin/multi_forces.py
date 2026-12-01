@@ -27,7 +27,7 @@ def make():
     pp=PlannerParams(m_obj=1.0 if PAM else float(__import__("os").environ.get("MASS","0.0226")), inertia=(0.003,0.003,0.006) if PAM else None, mu_ee=0.2, mu_ground=0.46, ee_radius=0.00306); pp.n_obstacle=0; pp.ee_contacts=__import__("os").environ.get("EE_CONTACTS","all")
     geo=ObjectGeometry(make_object("pin",pp.m_obj), pp.n_ground)
     if PAM: geo.inertia=np.diag([0.003,0.003,0.006])          # the modelled neighbours get the same model (PA: every object)
-    c=SamplingC3(geo, pp, C3Options(N=7, admm_iter=16, rho_scale=1.73, scale_fixed=0.0 if PAM else 0.043, u_lam_oo=uoo, lam_off_gap=log), ControllerParams(**cp))
+    c=SamplingC3(geo, pp, C3Options(N=7, admm_iter=16, rho_scale=1.73, scale_fixed=float(__import__("os").environ.get("SCALE") or ("0.0" if PAM else "0.043")), u_lam_oo=uoo, lam_off_gap=log), ControllerParams(**cp))
     E_=__import__("os").environ
     if E_.get("PA_PARAMS"):           # Push Anything + s (PDGc3pPAS): Q 80 / 50, w_G x1, ADMM 3, rho 3, PA buffers
         c.cp.w_Q, c.cp.w_Q_pos, c.cp.g_scale = 80.0, 50.0, 1.0
