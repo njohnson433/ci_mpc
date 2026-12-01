@@ -89,6 +89,9 @@ def w_init(cfg):
     geom = ObjectGeometry(make_object(cfg.get("object", "box"), pp.m_obj), pp.n_ground, pp.ground_support)
     _C["aware"], _C["route_on"] = cfg.get("aware", False), cfg.get("route", False)
     _C["multi"], _C["geoms"], _C["n_ground"] = cfg.get("multi", 0), {}, pp.n_ground
+    # an explicit planner object model (pp.inertia set, e.g. Push Anything's 1 kg / diag(0.003, 0.003, 0.006)) applies to
+    # EVERY object in the LCS, as in PA's *_controller.sdf; default (inertia None): each neighbour its own true model
+    _C["obj_model"] = (pp.m_obj, np.diag(pp.inertia)) if pp.inertia is not None else None
     _C["table_z"] = cfg.get("table_z", 0.2)
     _C["obs_r_min"] = cfg.get("obs_r_min", 0.012)   # obstacle disc inflation; real pins: 0.004 (true half-widths)
     _C["route_mode"] = cfg.get("route_mode", "pose")
@@ -226,7 +229,12 @@ def _multi_state(x, clutter):
         xs[o + 10:o + 13] = c["lin_vel"]
         key = (c["kind"], c.get("mass", 0.1))
         if key not in _C["geoms"]:
-            _C["geoms"][key] = ObjectGeometry(make_object(c["kind"], key[1]), _C["n_ground"])
+            if _C.get("obj_model"):
+                g_ = ObjectGeometry(make_object(c["kind"], _C["obj_model"][0]), _C["n_ground"])
+                g_.inertia = _C["obj_model"][1]
+                _C["geoms"][key] = g_
+            else:
+                _C["geoms"][key] = ObjectGeometry(make_object(c["kind"], key[1]), _C["n_ground"])
         geoms.append(_C["geoms"][key])
     _C["ctrl"].set_extras(geoms)
     return xs

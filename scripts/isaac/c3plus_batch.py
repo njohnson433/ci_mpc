@@ -499,6 +499,14 @@ CONFIGS["PDGc3pPASM1RSOC"], CONFIG_ENV["PDGc3pPASM1RSOC"] = CONFIGS["PDGc3pPASM1
 # (PA: 15.5 mm surface gap for their sphere). 1524: plans reaching the real pin 80 % when C3 starts 0-6 mm away vs 3-26 %
 # beyond 6 mm; behind-the-pin samples 1643_2 98 -> 129, 1626 44 -> 110, 1225 93 -> 122, 1438 133 -> 117.
 CONFIGS["PDGc3pPASM1RSOCL"], CONFIG_ENV["PDGc3pPASM1RSOCL"] = CONFIGS["PDGc3pPASM1RSOC"] + ["--set", "cp.buffer_distance=0.008"], PIN_ENV
+# PUSH ANYTHING'S EXACT OBJECT MODEL (2026-12-01): PA plans every object as 1 kg with I diag(0.003, 0.003, 0.006)
+# (*_controller.sdf) although its simulated objects weigh 0.05 kg (I_zz 0.9-2.0e-4); with that model its own per-mass s
+# rule applies (scale_fixed off). Robot-matched multi, pose-error clearance / landing (7.5 / 8 mm), no policy_s, no
+# seed_oo. Replays: forecast toward the goal (knot-1 cos +0.84..+1.00 vs -0.5), planned tip +2..+17 mm, real-pin reach
+# 1459 p5 0 -> 100 %, p6 20 -> 70 %, 1604 p1 20 -> 40 %. The modelled neighbours get the same model (push_c3plus obj_model).
+CONFIGS["PDGc3pPAMR"], CONFIG_ENV["PDGc3pPAMR"] = (CONFIGS["PDGc3pPASM1R"] + ["--set", "pp.m_obj=1.0", "--set", "pp.inertia=(0.003,0.003,0.006)",
+                                                   "--set", "c3.scale_fixed=0.0", "--set", "cp.sample_clearance=0.0075",
+                                                   "--set", "cp.buffer_distance=0.008"], PIN_ENV)
 # Push Anything's own solver / switching settings + only our corrected LCS scale (src-pa 2026-11-30, user: "exactly like
 # Push Anything but with our s"). DAIRLab anything params (docs/research/dairlib_anything_params): ADMM 3, rho_scale 3,
 # N 7, progress drop 0.5 over 16 loops, hand switching rules (no learned policy_c / policy_r / policy_s), no

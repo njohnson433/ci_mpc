@@ -11238,3 +11238,23 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   cp.buffer_distance 0.008 (PA: 15.5 mm surface). Behind-the-pin samples at the push start (clearance 7.5 mm): 1643_2
   98 -> 129, 1626 44 -> 110, 1225 93 -> 122, 1438 133 -> 117. Robot 1524: plans reach the real pin 80 % when C3 starts
   0-6 mm away, 3-26 % beyond. Isaac arm PDGc3pPASM1RSOCL (= RSOC + buffer 8 mm).
+
+### 2026-12-01 ~17:30 Push Anything's EXACT object model: PA plans every object as 1 kg, I diag(0.003, 0.003, 0.006) (src-pa)
+- Found: PA's *_controller.sdf (G / R / A / S) = 1.0 kg, I diag(0.003, 0.003, 0.006) for every object, while its simulated
+  objects (*.sdf) weigh 0.05 kg, I_zz 0.9-2.0e-4. Our runner / Isaac used the pin's TRUE model (inertia=None: 22.6 g,
+  I_zz 2.9e-6 from the geometry) -> none of today's "PA + s" runs had PA's object model; yaw ~2000x easier, 44x lighter.
+  s = ||A|| / ||D|| depends on that model, which is why the per-mass s failed on the true pin and s was fixed at 0.043.
+- Replays (forecast_dir.py, PA params, nearest contact, no seed_oo), ours vs PA model (1 kg, PA inertia, per-mass s,
+  neighbours same model):
+  | state | knot-1 forecast cos(goal) | horizon cos(goal) | planned tip -> goal | real-pin reach |
+  | 1459 p5 multi | -0.52 -> +0.86 | +0.12 -> +0.99 | +0.8 -> +12.9 mm | 0 -> 100 % |
+  | 1459 p6 multi | -0.61 -> +0.84 | +0.10 -> +0.98 | +1.1 -> +13.0 mm | 20 -> 70 % |
+  | 1604 p1 multi | -0.51 -> +1.00 | -0.18 -> +1.00 | -0.4 -> +2.1 mm | 20 -> 40 % |
+  | 1643_2 p1 multi | +0.79 -> +0.96 | +0.91 -> +0.99 | +3.3 -> +3.8 mm | 30 -> 30 % |
+  | 1438 p1 single | +1.00 -> +0.98 | +1.00 -> +0.98 | +3.2 -> +9.5 mm | 0 -> 0 % |
+  | 1730 p1 single (good) | +0.59 -> +0.13 | +0.96 -> +0.99 | +6.2 -> +16.7 mm | 100 -> 100 % |
+  The forecast then points at the goal without seed_oo (the wrong-direction knot-1 came from the light model), the tip
+  plans to advance 2-17 mm; forecast jumps are larger (12-30 mm vs 2-5) as the model's pin slides more per knot.
+- push_c3plus.w_init: pp.inertia set -> every modelled neighbour gets the same model (PA convention). Isaac arm PDGc3pPAMR =
+  PASM1R (multi, robot flags) + pp.m_obj 1.0 + pp.inertia PA + scale_fixed 0 + clearance 7.5 / landing 8 mm; no policy_s,
+  no seed_oo.
