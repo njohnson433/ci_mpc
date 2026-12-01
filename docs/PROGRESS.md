@@ -10974,3 +10974,16 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
 - Note: 1316's "lock_all plans do not push at contact" happened while the track was 3-13 mm wrong (planner saw 1-2 mm to
   a drifted track); offline at real contact states (1730) lock_all pushes (+38 mm/s). Retest lock_all with the fixed
   perception.
+
+### 2026-12-01 ~14:10 WHY the forecast pin jumps in knot 1: the cold start closes the tool gap in one step, by moving the PIN (src-pa)
+- Logged robot plans starting >= 3 mm from the pin (gap = tip surface to the planned pin):
+  1352: 58 plans, gap 7.9 -> 0.9 mm in knot 1 (closed < 1 mm in 66 %), pin moves 5.8 mm / tip 1.7 mm (pin 79 % of it);
+  1147: 491 plans, 11.0 -> 0.7 mm (52 %), pin 7.7 / tip 2.4 mm (77 %); 1225: 123 plans, 4.5 -> 0.4 mm (60 %), 3.3 / 1.1 (75 %).
+- Mechanism: C3 cold start (delta = 0, w = 0 every solve, = DAIRLab) targets eta = 0 for EVERY pair, i.e. "every gap
+  closed"; for knot 0 eta = phi0 / dt + J v_1, so eta = 0 means the whole gap closes in the first 75 ms. The cheapest way
+  in the QP is to move the pin with the soft table forces (tip motion costs R + tip velocity weight). The projection then
+  sees eta ~ 0 on the tool pair -> keeps it as contact (eta > 31.6 lam needed to release) -> the final QP locks the tool
+  edges x1000 -> the executed plan keeps the tip against the forecast pin. The real pin never got a force.
+- Levers on exactly this: final_lock_all (table edges locked: the gap can only close by moving the tip); seeding the
+  projection with the current mode (tool pair released when a gap is measured) instead of delta = 0 (C3 warm start;
+  PA runs cold).
