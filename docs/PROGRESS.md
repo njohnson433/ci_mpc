@@ -10909,3 +10909,8 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   forward force, 100 % of plans propulsive), planned tip -18 mm/s (toward the pin it sits in front of), planned pin
   +42.6 mm/s toward the goal = toward the tip; exact LCP 0 / 0. So yes: from the front the plan draws the pin toward
   the tip and on to the goal (table + a slightly negative tool force); physically the tip can only push it back.
+- Candidate ranking under PA + s (front_vs_behind.py, PA_PARAMS=1, 1225 states, candidates 10 mm behind / in front):
+  tool-only lock: behind cost_roll 62-230 vs front 80-94 (behind cheaper 4 / 5), planned tip from behind +15 mm, from
+  front -0.6..-1.1 mm; lock_all: behind 64-193 vs front 110-669 (5 / 5), tip from behind +8 mm, from front -11 mm.
+  (Old Q x100 / g 0.1 params ranked front cheaper, 11-xx entries above.) So under PA + s the 1225 stall was the sampler
+  alone (0 / 400 behind spots); with the 4.4 mm neighbour clearance behind spots exist and win the ranking.
