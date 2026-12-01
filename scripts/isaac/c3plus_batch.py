@@ -454,6 +454,18 @@ CONFIGS["PDGc3pN7A16FIXM1S"], CONFIG_ENV["PDGc3pN7A16FIXM1S"] = _FIX + ["--multi
 # robot pinpush_0941 (2026-12-01): with uniform object sampling C3 spent ~70 s at the goal-less neighbour -> contacts on
 # the pushed pin only (the neighbour stays in the LCS).
 CONFIGS["PDGc3pN7A16FIXM1P"], CONFIG_ENV["PDGc3pN7A16FIXM1P"] = _FIX + ["--multi", "1", "--set", "cp.sample_objects=primary"], PIN_ENV
+# PUSH ANYTHING EXACTLY + corrected LCS scale (user 2026-12-01: "same as Push Anything, only s adjusted"). Every planner
+# weight / solver / switching / sampling value back to DAIRLab's anything params (= ControllerParams / C3Options
+# defaults): Q 80 / 50 (was x100), w_G x1 (was --g-scale 0.1), ADMM 3, rho 3, progress 0.5 / 16, buffer 35 / clearance
+# 27 mm, repos height 0.1064 / speed 0.18, no learned policies, no repos_eval_contact, all faces. KEPT (physics / task /
+# safety, not planner tuning): pin geometry + 22.6 g, mu_ee 0.2, z_push 8 mm (pin height), goal tolerances, workspace
+# radius, perception noise model, declutter loop. + c3.scale_fixed=0.043.
+_PAS = ["--admm", "3", "--g-scale", "1.0", "--set", "c3.rho_scale=3.0", "--set", "cp.w_Q=80.0", "--set", "cp.w_Q_pos=50.0",
+        "--set", "cp.progress_drop=0.5", "--set", "cp.progress_loops=16", "--set", "cp.buffer_distance=0.035",
+        "--set", "cp.sample_clearance=0.027", "--set", "cp.repos_height=0.1064", "--set", "cp.repos_speed=0.18",
+        "--set", "cp.repos_eval_contact=-1.0", "--set", "cp.policy_c=()", "--set", "cp.policy_r=()", "--set", "cp.policy_s=()",
+        "--set", "cp.sample_parts=()", "--set", "c3.scale_fixed=0.043"]
+CONFIGS["PDGc3pPAS"], CONFIG_ENV["PDGc3pPAS"] = _C3N7 + _PAS, PIN_ENV
 # Push Anything's own solver / switching settings + only our corrected LCS scale (src-pa 2026-11-30, user: "exactly like
 # Push Anything but with our s"). DAIRLab anything params (docs/research/dairlib_anything_params): ADMM 3, rho_scale 3,
 # N 7, progress drop 0.5 over 16 loops, hand switching rules (no learned policy_c / policy_r / policy_s), no
