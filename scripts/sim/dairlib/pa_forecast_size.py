@@ -29,7 +29,9 @@ ap.add_argument("--half-width", type=float, required=True, help="[m] object half
 ap.add_argument("--dt", type=float, default=0.075, help="[s] planner knot spacing")
 ap.add_argument("--near", type=float, default=0.0, help="[m] only plans with the EE this close to the object centre "
                 "(0 = all; the letters: 4 objects, most plans are for an object that is not being pushed)")
+ap.add_argument("--t-range", default="", help="lo,hi [s sim time]: only plans solved in this window")
 a = ap.parse_args()
+t_lo, t_hi = (float(v) for v in a.t_range.split(",")) if a.t_range else (-1e9, 1e9)
 meta = json.load(open(os.path.join(a.run, "meta.json")))
 chans = meta["channels"]
 nobj = len(chans)
@@ -69,6 +71,8 @@ def at(arr, t):
 io = 3 + 7 * o + 4
 R = []
 for t0, X in plans:
+    if not t_lo <= t0 <= t_hi:
+        continue
     k = bisect.bisect_right(dbg_t, t0) - 1
     if k < 0 or not dbg[k][1]:
         continue
