@@ -492,6 +492,10 @@ CONFIGS["PDGc3pPASM1RS"], CONFIG_ENV["PDGc3pPASM1RS"] = CONFIGS["PDGc3pPASM1R"] 
 # + split LCS scale (c3.scale_split, 2026-12-01): forces at PA's per-mass scale, slacks at the fixed 1 kg scale = the
 # 1 kg-equivalent scaled problem with the real pin dynamics (robot 1459 replays: real-pin reach 0 -> 100 %).
 CONFIGS["PDGc3pPASM1RSS"], CONFIG_ENV["PDGc3pPASM1RSS"] = CONFIGS["PDGc3pPASM1RS"] + ["--set", "c3.scale_split=True"], PIN_ENV
+# + tool contacts with EVERY modelled object (pp.ee_contacts all; PA: nearest only). Robot 1524 push 2: with the neighbour
+# nearer than the pushed pin the LCS had no tool contact with the pushed pin -> tip parked at the neighbour; replay:
+# real-pin reach 9 -> 100 %.
+CONFIGS["PDGc3pPASM1RSSA"], CONFIG_ENV["PDGc3pPASM1RSSA"] = CONFIGS["PDGc3pPASM1RSS"] + ["--set", "pp.ee_contacts=all"], PIN_ENV
 # Push Anything's own solver / switching settings + only our corrected LCS scale (src-pa 2026-11-30, user: "exactly like
 # Push Anything but with our s"). DAIRLab anything params (docs/research/dairlib_anything_params): ADMM 3, rho_scale 3,
 # N 7, progress drop 0.5 over 16 loops, hand switching rules (no learned policy_c / policy_r / policy_s), no

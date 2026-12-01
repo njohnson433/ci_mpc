@@ -11132,3 +11132,10 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   same pin 5 restarted 0-6 mm from a neighbour (start gaps 4.1 / 1.4 / 0.0 / 6.2 mm).
 - Remaining: push 2 (tip ~22 mm away, planned tip -0.8 mm, real-pin reach 14 %) = far landing; 13 'cheaper sample'
   switches in pushes 4 and 7; per-camera track disagreement p90 11-15 mm in pushes 4, 7, 8 (late in the run).
+- User: replay 130-179 s "chilling at a different pin" = push 2 (pin 5): tip 26-41 mm from pin 5 and 3-9 mm from pin #1,
+  cycling C3 <-> repos; C3 even drove the tip there (134 -> 136 s: 23 mm sideways). Whole run, by tip distance to the
+  pushed pin: 0-6 mm 46 plans, real-pin reach 80 %, other pins 16.7 mm away; 6-12 mm 38 plans 26 %, nearest OTHER pin
+  -2.5 mm (touching); 12-18 mm 54 plans 26 %; 18-60 mm 99 plans 3 %, other pin -3.0 mm. Cause: pp.ee_contacts "nearest"
+  (PA's rule): once the neighbour is nearer, the LCS has no tool contact with the pushed pin. Replay push 2 (split):
+  nearest 9 % real-pin reach (tip -3.0 mm) -> "all" 100 % (tip +30.8 mm) for tip >= 3 mm away (n 11); 1 at-pin state
+  100 -> 0 %. Isaac arm PDGc3pPASM1RSSA (= RSS + pp.ee_contacts all).
