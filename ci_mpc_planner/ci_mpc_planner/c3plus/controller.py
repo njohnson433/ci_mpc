@@ -121,6 +121,13 @@ class ControllerParams:
     # candidate ("new"); C3+ still scores and chooses. Off = unchanged.
     sample_push_line: bool = False
     approach_designed: bool = False
+    # CONTACT APPROACH (src-pa 2026-12-01, user: no hard-coded side): C3+ picks WHERE to push (its own candidates, any face:
+    # front / side / behind); when its repos -> C3 rule fires, the tip first moves straight toward the nearest point of the
+    # TRACKED pin (measured state) at approach_speed until the gap <= approach_gap (travel limit: start gap + 8 mm), then
+    # C3. Why: C3+ plans only push the real pin when they start in contact (PA's own replays: gap < 3 mm -> 19 mm real
+    # travel, >= 3 mm -> 0; pinpush_1147: from 10-16 mm the plan's first knot launched the predicted pin into the tip and
+    # the tip "pushed" that phantom pose, 1-3 % of plans touched the real pin). Off = unchanged.
+    contact_approach: bool = False
     standoff_dist: float = 0.015
     approach_speed: float = 0.010
     approach_gap: float = 0.001
@@ -987,6 +994,8 @@ class SamplingC3:
                 self.unsucc.append(x[IPE].copy())
                 self.progress.clear()
                 reason = "at target"
+                if cp.contact_approach and not cp.approach_designed:
+                    reason = self._contact_approach_start(x_meas) or reason
             if self.mode == "repos" and self.repos_target is None:     # first decision (start_repos): go to the best
                 if len(others):
                     self.repos_target = cands[ib].copy()
@@ -997,6 +1006,8 @@ class SamplingC3:
                     self.progress.clear()
         if cp.approach_designed:
             reason = self._approach_step(x, x_meas, t, z_meas) or reason
+        elif cp.contact_approach and self.mode == "approach" and prev_mode == "approach":
+            reason = self._contact_approach_step(x_meas) or reason
         self.first_decision = False
         if self.mode != prev_mode or self.t_mode0 is None:
             self.t_mode0 = t
@@ -1190,6 +1201,37 @@ class SamplingC3:
     def _clear_of_others(self, pw, clear):
         """tip surface at pw keeps `clear` from every obstacle disc (the other pins)."""
         return all(np.linalg.norm(pw[:2] - np.asarray(c)) - r - self.pp.ee_radius >= clear for c, r in self.obstacles)
+
+    def _contact_approach_start(self, x_meas):
+        """repos -> C3 just fired at C3+'s own target: if the tip is not yet touching the TRACKED pin, approach it along the
+        direction to its nearest surface point first (contact_approach)."""
+        cp = self.cp
+        R = quat_to_mat(x_meas[IQ] / np.linalg.norm(x_meas[IQ]))
+        dist, q, _ = self.geom.nearest_to_sphere(x_meas[IPE], R, x_meas[IPO])
+        gap = float(dist - self.pp.ee_radius)
+        d = np.asarray(q, float)[:2] - x_meas[IPE][:2]
+        if gap <= cp.approach_gap or np.linalg.norm(d) < 1e-6:
+            return ""
+        self.mode = "approach"
+        self.app_dir = d / np.linalg.norm(d)
+        self.app_p0 = x_meas[IPE][:2].copy()
+        self.app_gap0 = gap
+        return "approach"
+
+    def _contact_approach_step(self, x_meas):
+        cp = self.cp
+        R = quat_to_mat(x_meas[IQ] / np.linalg.norm(x_meas[IQ]))
+        dist, q, _ = self.geom.nearest_to_sphere(x_meas[IPE], R, x_meas[IPO])
+        gap = float(dist - self.pp.ee_radius)
+        d = np.asarray(q, float)[:2] - x_meas[IPE][:2]
+        if np.linalg.norm(d) > 1e-6:
+            self.app_dir = d / np.linalg.norm(d)                 # re-aim at the tracked pin as it is now
+        travelled = float(np.linalg.norm(x_meas[IPE][:2] - self.app_p0))
+        if gap <= cp.approach_gap or travelled >= getattr(self, "app_gap0", 0.0) + 0.008:
+            self.mode = "c3"
+            self.progress.clear()
+            return "contact"
+        return ""
 
     def _approach_step(self, x, x_meas, t, z_meas):
         """Update the designed approach; returns a reason string on a phase change.
