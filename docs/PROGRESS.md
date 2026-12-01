@@ -10854,3 +10854,13 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
 - Offline, the sampler at the first logged state (sample_sides.py) DOES offer -y/behind samples (209-218 of 400, head
   only) -> the robot's sampler state differs from this replay; open: replay the runner's own sampler (its obstacles /
   extras / pin pose over the push) to find what rejected the behind samples.
+
+### 2026-12-01 ~13:20 next robot run (user): whole-pin sampling + start C3 at the REAL pin (designed approach) (src-pa)
+- User: sample the entire pin, and fix "pushes the horizon pin, not the tracked pin". PA's own plans only move the object
+  when the plan starts in contact (gap < 3 mm: 19.1 mm real travel; >= 3 mm: 0), so the fix is to start every C3 phase
+  in contact with the tracked pin, behind its push face: cp.approach_designed (11-24 module, never on the robot): standoff
+  behind the face -> straight into the real pin until gap <= approach_gap -> C3. Parameters re-derived with approach.py
+  for the multi cycle (tracker near 0.9 mm, tool 0.73 mm, t_detect 0.22 + 0.045 s): standoff 4.4 mm, gap 1.47 mm,
+  speed 5.5 mm/s. History: lost on the phantom stack in push_env (75 vs 100 %), won on the LS stack (100 %, 12 vs 22 s);
+  FIX plans from contact drive the tip (+18 mm, 1730), so the handover should hold now.
+- + cp.sample_parts=() (all faces, = PA; overrides the runner's head-only default from pinpush_1134).
