@@ -1,0 +1,5 @@
+# S3b retry (two-link pin; the single-link pin crashed their controller at start: it hard-codes the T's links)
+# name | sim mass | model mass | scale_lcs | geom scale | object
+pin_nominal|0.0226|1.0|||pin
+pin_true|0.0226|0.0226|||pin
+pin_nominal_b|0.0226|1.0|||pin

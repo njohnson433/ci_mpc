@@ -136,28 +136,35 @@ PIN = dict(L=0.039, W=0.010, H=0.040, tip_r=0.00304, z_center=-0.024, k_len=0.25
 
 
 def pin_sdf(control, mass=0.0226):
-    """Our pin's footprint (39 x 10 mm) as a single box in their Push-T model slot (model / link names kept, so their
-    push_t parameters, base_names and channels apply). Height stays 40 mm (all their z parameters unchanged; the tip
-    is lowered instead). Control model: their three 1 mm ground spheres at the bar's ends, as in push_t_control."""
+    """Our pin's footprint (39 x 10 mm) in their Push-T model slot. Their controller hard-codes the T's bodies
+    (franka_sampling_c3_controller.cc: vertical_link volume + 3 ground spheres, horizontal_link volume, EE contact
+    resolved to the nearer of the two), so the pin is two rigidly joined halves (19.5 x 10 mm) named like the T's
+    links; vertical_link's origin = the pin centre (their base_names pose). Height stays 40 mm (their z parameters
+    unchanged; the tip is lowered instead). Control model: three 1 mm ground spheres at the pin's ends."""
     L, W, H = PIN["L"], PIN["W"], PIN["H"]
-    I = (mass * (W * W + H * H) / 12, mass * (L * L + H * H) / 12, mass * (L * L + W * W) / 12)
+    m, l = mass / 2, L / 2
+    I = (m * (W * W + H * H) / 12, m * (l * l + H * H) / 12, m * (l * l + W * W) / 12)
     prox = ("<drake:proximity_properties><drake:compliant_hydroelastic/><drake:hydroelastic_modulus>3.0e7"
             "</drake:hydroelastic_modulus><drake:mesh_resolution_hint>0.18</drake:mesh_resolution_hint>"
             "<drake:hunt_crossley_dissipation>10</drake:hunt_crossley_dissipation><drake:mu_dynamic>0.3"
             "</drake:mu_dynamic></drake:proximity_properties>")
+
+    def link(name, x, extra=""):
+        pose = f"<pose>{x:.6g} 0 0 0 0 0</pose>"
+        return (f'<link name="{name}"><inertial>{pose}<mass>{m:.9g}</mass><inertia><ixx>{I[0]:.9g}</ixx>'
+                f'<iyy>{I[1]:.9g}</iyy><izz>{I[2]:.9g}</izz><ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia></inertial>'
+                f'<visual name="{name}">{pose}<geometry><box><size>{l} {W} {H}</size></box></geometry><material>'
+                f'<diffuse>0 0.8 0.8 1</diffuse></material></visual><collision name="{name}_volume">{pose}<geometry>'
+                f'<box><size>{l} {W} {H}</size></box></geometry>{prox}</collision>{extra}</link>')
     spheres = ""
     if control:
         for n, (x, y) in (("top_left_sphere", (-0.45 * L, 0.4 * W)), ("top_right_sphere", (-0.45 * L, -0.4 * W)),
                           ("bottom_sphere", (0.45 * L, 0.0))):
             spheres += (f'<collision name="{n}"><pose>{x:.6g} {y:.6g} {-H / 2:.6g} 0 0 0</pose>'
                         '<geometry><sphere><radius>0.001</radius></sphere></geometry></collision>')
-    return (f'<?xml version="1.0"?>\n<sdf version="1.7"><model name="t_shape"><link name="vertical_link"><inertial>'
-            f'<pose>0 0 0 0 0 0</pose><mass>{mass}</mass><inertia><ixx>{I[0]:.9g}</ixx><iyy>{I[1]:.9g}</iyy>'
-            f'<izz>{I[2]:.9g}</izz><ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia></inertial>'
-            f'<visual name="vertical_link"><pose>0 0 0 0 0 0</pose><geometry><box><size>{L} {W} {H}</size></box>'
-            f'</geometry><material><diffuse>0 0.8 0.8 1</diffuse></material></visual>'
-            f'<collision name="vertical_link_volume"><pose>0 0 0 0 0 0</pose><geometry><box><size>{L} {W} {H}</size>'
-            f'</box></geometry>{prox}</collision>{spheres}</link></model></sdf>\n')
+    return ('<?xml version="1.0"?>\n<sdf version="1.7"><model name="t_shape">' + link("vertical_link", l / 2, spheres)
+            + link("horizontal_link", -l / 2) + '<joint name="fixed_joint" type="fixed"><parent>vertical_link</parent>'
+            '<child>horizontal_link</child><pose>0 0 0 0 0 0</pose></joint></model></sdf>\n')
 
 
 def apply_pin(root):
