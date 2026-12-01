@@ -10932,3 +10932,13 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   PLANNED pin 78 % vs the REAL pin 6 %, plan pin +6.4 mm (knot-1 jump 3.1 mm), tip +0.8 mm. push 2 (Ctrl-C, 68 s): front
   45 % / behind 27 %, gap 2.8 mm, planned 88 % vs real 46 %, pin 1.7 mm. Cycle 0.29 s. Clearances gave behind spots but
   the plans still meet the predicted pin; next: c3.final_lock_all on the robot.
+
+### 2026-12-01 ~13:20 robot pinpush_1316 (multi PA + s + final_lock_all): phantom gone, but honest plans do not push (src-pa)
+- Both pushes ended after ~5 s by the NEIGHBOUR GUARD (summary stop 'neighbour', gap 0 mm; the runner prints every
+  non-graspable end as "TIMEOUT"): the pin started 4.8-5.2 mm from a neighbour, its track moved 4.2-5.1 mm and turned
+  ~15 deg while the tip sat 1-2 mm off (by the track). Real nudge by the tip vs track drift: not resolved from the ZED crop.
+- Plans (21 C3 plans): tip BEHIND the pin (side cos +0.76..+0.84), planned tip reaches the REAL pin (0.1-1.1 mm), plan pin
+  motion ~0 (knot 1 0.0-0.1 mm) -> lock_all removed the phantom as intended. But at contact (gap 1-2 mm) the plans stop
+  pushing: tip -1.4..+0.5 mm per horizon, planned pin -0.1..-0.4 mm. Honest C3+ at rest does not plan a push (the 11-20
+  finding: with static friction the converged local model gives no motion for a small push, so pushing only adds cost).
+- Cycle 0.34-0.54 s (wall 439-466 ms): machine load 8.8-13 from other sessions during the run.
