@@ -440,6 +440,10 @@ CONFIGS["PDGc3pN7A16FIX09"], CONFIG_ENV["PDGc3pN7A16FIX09"] = _C3N7 + ["--admm",
 _FIX = _C3N7 + ["--admm", "16", "--set", "c3.scale_fixed=0.043"]
 CONFIGS["PDGc3pN7A16FIXLINE"], CONFIG_ENV["PDGc3pN7A16FIXLINE"] = _FIX + ["--set", "cp.sample_push_line=True"], PIN_ENV
 CONFIGS["PDGc3pN7A16FIXNN"], CONFIG_ENV["PDGc3pN7A16FIXNN"] = _FIX + ["--set", "c3.lam_nonneg=True"], PIN_ENV
+# FIX without the learned "prefer behind" candidate weight (src-pa 2026-12-01): policy_s (1.26, 0, 0) came from the
+# pol4 CMA on the honest LS stack, ADMM 8, PER-MASS LCS scale, in push_env (failed calibration); never trained or
+# tested on FIX. One lever: does FIX still need it? policy_c / policy_r stay (they equal the hand rules).
+CONFIGS["PDGc3pN7A16FIXNOS"], CONFIG_ENV["PDGc3pN7A16FIXNOS"] = _FIX + ["--set", "cp.policy_s=()"], PIN_ENV
 # Push Anything's own solver / switching settings + only our corrected LCS scale (src-pa 2026-11-30, user: "exactly like
 # Push Anything but with our s"). DAIRLab anything params (docs/research/dairlib_anything_params): ADMM 3, rho_scale 3,
 # N 7, progress drop 0.5 over 16 loops, hand switching rules (no learned policy_c / policy_r / policy_s), no
