@@ -10827,3 +10827,15 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   87-100 % (they coincide: C3 plans start with the tip at the pin, start gap p50 -1..+6 mm vs 11-16 mm in 1147).
   At log t 66-71 the plan's pin travels 17 mm (table) INTO the tip, which stays ~8-11 mm from the real pin: the plan's
   contact is with a phantom pin pose. At log t 24-27 the tip leaves the pin = progress-rule reposition (switch 24.2 / 25.5).
+- Replay 336.4 s (push 2, log t ~105): same pattern - tip IN FRONT (side cos -0.57..-0.90) 11-14 mm away, plan pin +24 mm
+  into the tip, planned contact with the predicted pin (3-7 mm), real pin 8-11 mm; progress repos at 105.6 lands in
+  front again.
+- Candidate ranking (scripts/sim/multi_pin/front_vs_behind.py: one candidate 10 mm BEHIND the pin on the push line, one
+  10 mm IN FRONT, same state, robot config, raw cost_roll before policy_s):
+  1147 push 2 multi: behind 8.2-8.5k vs front 8.2-8.4k (front 0.3-0.7 % cheaper; behind plan tip -1.7 mm);
+  1147 push 2 single: behind 13.8-14.4k (plan tip +13 mm, exact pin +0.6) vs front 8.2-8.4k;
+  1730 push 1 single: behind 15.5-56.7k vs front 12.8-37.0k.
+  The rollout cost ranks a real push from behind WORSE than sitting in front (over the 0.5 s horizon the push costs pin
+  velocity / rotation more than the exact +0.6 mm gains). policy_s (x0.28 behind, x3.5 front) is the patch that offset
+  this in single-object; 1147 still landed in front 68 % - open: sample_parts (0,) (head-face samples only) may offer only
+  front-side spots for some pin / goal orientations (not checked).

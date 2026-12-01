@@ -23,7 +23,7 @@ def make():
     cp=dict(n_samples_c3=4, g_scale=0.1, radius_lim=(0.28,0.78), pos_tol=0.005, ang_tol=0.2, repos_speed=0.1, yaw_symmetry=2*math.pi,
             w_Q=8000.0, w_Q_pos=5000.0, repos_height=0.04, progress_loops=64, buffer_distance=0.010, sample_clearance=0.008,
             obstacle_clearance=0.004, sample_parts=(0,), z_push=0.008, seed=1, extra_stay=1.0)
-    pp=PlannerParams(m_obj=0.0226, inertia=None, mu_ee=0.2, mu_ground=0.46, ee_radius=0.00306); pp.n_obstacle=0; pp.ee_contacts="all"
+    pp=PlannerParams(m_obj=0.0226, inertia=None, mu_ee=0.2, mu_ground=0.46, ee_radius=0.00306); pp.n_obstacle=0; pp.ee_contacts=__import__("os").environ.get("EE_CONTACTS","all")
     geo=ObjectGeometry(make_object("pin",0.0226), pp.n_ground)
     c=SamplingC3(geo, pp, C3Options(N=7, admm_iter=16, rho_scale=1.73, scale_fixed=0.043, u_lam_oo=uoo, lam_off_gap=log), ControllerParams(**cp))
     return c, geo
