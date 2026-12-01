@@ -11412,3 +11412,6 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   abort on the dragged neighbour), 1829 p4 (no valid sample, timeout), 1854 p2 (timeout) - 0 / 3.
 - S8 added to sim_validation_plan (hypothesis G, touching neighbours): per-push analysis by start gap + arms
   PDGc3pR1844T (neighbours tracked = no --multi-static) and PDGc3pR1844C (DECLUTTER_CLOSE_START 2 mm).
+- User correction: "touching neighbours fail" is not a valid claim - Push Anything pushes objects in contact and models
+  object-object contacts. Reframed G as OUR stale neighbour state (only the pushed pin is tracked; PA's sim updates every
+  object each cycle). Dropped arm R1844C (avoiding touching starts = heuristic); kept R1844T (live neighbour poses).
