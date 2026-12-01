@@ -1,0 +1,8 @@
+# S3d: which pin property makes PA's exact stack fail (S3c: pin 0 goals vs T at the same scale 8-20)?
+# Yaw inertia about the COM in the 1 kg model: pin 1.35e-4, T k0.25 2.98e-4 kg m^2. --model-izz-scale scales each
+# half's own izz (2.0e-5 each; the parallel-axis 4.75e-5 each stays): 5.1 -> 2.98e-4 = the T's (model only).
+# pin_L20 = a 2:1 bar (20 x 10 mm), true inertia.
+# name | sim mass | model mass | scale_lcs | geom scale | object | extra
+pin_izzT|0.0226|1.0|||pin|--model-izz-scale 5.1
+pin_L20|0.0226|1.0|||pin|--pin-length 0.020
+pin_izzT_b|0.0226|1.0|||pin|--model-izz-scale 5.1
