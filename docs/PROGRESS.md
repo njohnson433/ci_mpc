@@ -11082,3 +11082,8 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   rotates it; with 3 cm goals the xy gain over the 0.5 s horizon (~15) is smaller than the rotation / spin cost, so the
   ranking prefers sitting in front. PA's weights assume ~0.2 m goal errors and heavy objects (11-17 entry: the same scale
   argument that led to Q x100).
+- Tried + REMOVED: cp.ref_obj_size (PA "anything" objects G / R / A / S longest side 0.135-0.149 m, mean 0.144; k = 3.7 for
+  the 39 mm pin; switch_dist / k = 13.5 mm and length weights x k^2). 1438 behind vs front: cost tie (921 / 921), but the
+  forecast pin motion grew +7.9 -> +23.5 mm (exact 0), planned tip +11.6 -> +7.4 mm, rollout pin 1.5 -> 0.0 mm: raising
+  the task weights against the fixed consensus weights buys more fake table motion (= old Q x100). switch_frac alone
+  (existing option): behind 121-126 vs front 65-69, still front. Neither makes a push from behind win.
