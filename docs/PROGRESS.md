@@ -11093,3 +11093,16 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   scene, ~540 vs ~238 sim s. The learned 'prefer behind' candidate weight (cost x0.28 behind / x3.5 in front) carries
   FIX in Isaac. Fits the 1438 / 1352 robot finding: without it C3+'s rollout ranking prefers spots in front.
   4 runs re-running (job 23259679).
+
+### 2026-12-01 ~15:15 robot pinpush_1459 (MULTI PA + s + policy_s "prefer behind"): tip now behind, but multi plans do not push (src-pa)
+- scripts/real/stall_report.py (new). 6 pushes: 3 graspable (push 2 in 1.7 s, push 3 81 s / 40 mm moved, push 4 76 s,
+  pin 1 mm = freed by others), 3 x 120 s timeouts (pin moved 23 / 1.6 / 1.6 mm). Tip side in C3: behind 39-84 % (1352:
+  10 %). Planned tip motion +0.1..+0.4 mm per plan in the long pushes, gap p50 4-15 mm, plans touching the REAL pin 8-40 %
+  (forecast 24-98 %), knot-1 forecast jump 1.4-3.9 mm; 13-17 C3 -> repos switches per long push. Cycle 0.30-0.33 s = the
+  multi solve itself (wall 288-330 ms); machine load 10-17 is NOT CPU (96 % idle on 32 cores: I/O-waiting camera kworkers).
+- lock_reach.py on the timeout pushes, tip >= 3 mm away: multi model reaches the real pin 0 % (pushes 1, 5, 6; tip +0.6..
+  +1.1 mm); the SAME push-5 states with the single-object model: 100 %, tip +5.4 mm. -> the remaining stall is the
+  multi-object model (neighbour pair, cold start), as in 1352.
+- Temporary (not committed) re-test of the object-pair seeding (seed_gaps on "oo" / "obs"): push 5 0 -> 100 %, push 6
+  0 -> 90 %, push 1 0 -> 10 % (push 1 sits ~14 mm away = the 18.6 mm landing distance). In 1415 the seeding could not show
+  because the tip landed in front; with policy_s the tip is behind.
