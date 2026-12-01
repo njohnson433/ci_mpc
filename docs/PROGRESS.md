@@ -11462,13 +11462,15 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   2.4-4 w on the 10 mm pin failed.
 - **mass_matrix** (exact Push-T, 900 s each, one stack; ~/ext/pa_runs/mass_matrix; pa_forecast_size.py --near 0.11):
 
+  (mass_matrix runs, goals and mechanism: ci-mpc-35's PROGRESS entry; knot-1 jumps here)
+
   | sim T | controller model | s | knot-1 jump p50 | goals / 900 s |
   |---|---|---|---|---|
   | 22.6 g | 22.6 g | theirs (per mass) | 0.2 mm (0.01 w) | **0** |
   | 22.6 g | 1 kg | theirs | 12.5 mm (0.63 w) | **35** |
   | 22.6 g | 22.6 g | scale_lcs off (s = 1) | 51.5 mm (2.6 w) | 23 |
   | 1 kg | 22.6 g | theirs | 0.4 mm | 0 |
-  | 1 kg | 1 kg | theirs | - | 23 (exact_pusht_900); 7 (heavy_theirs, moved to aborted/ as a controller crash by another session) |
+  | 1 kg | 1 kg | theirs | 12.5 mm (exact_pusht_900) | 23 (exact_pusht_900); heavy_theirs: 7 in 232 s, then sampling_c3 aborted (signal 6), same rate, run invalid after |
 
   Reading: in PA's own unmodified stack the controller fails at **0 goals** as soon as its model has the true light
   mass; the simulated object's mass does not matter (1 kg sim with a light model also 0). This is hypothesis A's
