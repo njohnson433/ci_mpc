@@ -1,7 +1,7 @@
 # S3c: which pin-vs-T difference makes PA's stack stall on the pin (pin_nominal: 98 % phantom plans, 0 goals)?
-# All 22.6 g sim / 1 kg model, 5 mm goal tolerance. Baselines: s3/k025 (T k 0.25, sphere r 4.875 mm at z -0.004: 20 goals),
+# Pusher bottom 2 mm above the table (top -0.029) in every low cell. All 22.6 g sim / 1 kg model, 5 mm goal tolerance. Baselines: s3/k025 (T k 0.25, sphere r 4.875 mm at z -0.004: 20 goals),
 # s3pin/pin_nominal (pin, r 3.04 mm at z -0.024: 0 goals).
 # name | sim mass | model mass | scale_lcs | geom scale | object | extra
 k025_low|0.0226|1.0||0.25||--z-height -0.024 --ee-radius 0.00304
-pin_r49|0.0226|1.0|||pin|--ee-radius 0.004875
-k025_low_r49|0.0226|1.0||0.25||--z-height -0.024
+pin_r49|0.0226|1.0|||pin|--ee-radius 0.004875 --z-height -0.022
+k025_low_r49|0.0226|1.0||0.25||--z-height -0.022
