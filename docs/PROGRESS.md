@@ -10926,3 +10926,9 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
 - Port fix: unmodelled clutter discs with obstacle_clearance < 0 now use PA's centre convention (was ee_radius +
   sample_clearance, tip radius counted twice). PAS / PASM1 / PASM1L updated (buffer 18.6, clearance 10.6; PASM1 +
   sample_objects primary = PA's "not on target" rule; the 4.4 mm neighbour clearance dropped).
+
+### 2026-12-01 ~13:30 robot pinpush_1304_2 (multi PA + s, pusher-derived clearances 10.6 / 18.6 mm, primary): still stalls (src-pa)
+- push 1: 120 s timeout, pin moved 0.8 mm; 175 C3 plans: front 77 % / behind 18 %, gap p50 6.0 mm, plans touching the
+  PLANNED pin 78 % vs the REAL pin 6 %, plan pin +6.4 mm (knot-1 jump 3.1 mm), tip +0.8 mm. push 2 (Ctrl-C, 68 s): front
+  45 % / behind 27 %, gap 2.8 mm, planned 88 % vs real 46 %, pin 1.7 mm. Cycle 0.29 s. Clearances gave behind spots but
+  the plans still meet the predicted pin; next: c3.final_lock_all on the robot.
