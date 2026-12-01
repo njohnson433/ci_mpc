@@ -10864,3 +10864,18 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   speed 5.5 mm/s. History: lost on the phantom stack in push_env (75 vs 100 %), won on the LS stack (100 %, 12 vs 22 s);
   FIX plans from contact drive the tip (+18 mm, 1730), so the handover should hold now.
 - + cp.sample_parts=() (all faces, = PA; overrides the runner's head-only default from pinpush_1134).
+
+### 2026-12-01 ~13:45 Q x100 (ours) vs Push Anything's Q (80 / 50) at robot states: not a clean fix (src-pa)
+- scripts/sim/multi_pin/q_scale_test.py, 8 states each, fixed s, ADMM 16, ee_contacts nearest:
+
+  | states | Q | planned tip -> goal p50 | plans reaching the REAL pin | planned pin / exact p50 |
+  |---|---|---|---|---|
+  | 1147 push 1, single (tip 11-50 mm away) | 8000 | +1.6 mm | 25 % | +14.3 / -0.2 mm |
+  | same | 80 | -1.3 mm (|tip| 10-17 mm in knots 0-3, often sideways / back) | 38 % | +2.0 / 0.0 mm |
+  | 1147 push 1, multi | 8000 | +1.2 mm | 12 % | +16.6 / -0.5 mm |
+  | same | 80 | -4.7 mm | 38 % | +7.5 / 0.0 mm |
+  | 1730 push 1, single (good push, tip at the pin) | 8000 | +14.5 mm | 100 % | +13.4 / +0.7 mm |
+  | same | 80 | +2.3 mm | 50 % | +0.4 / 0.0 mm |
+- PA's Q shrinks the phantom pin motion 3-7x and moves the tip more, but not toward the real pin, and it kills the
+  forward drive at the good contact states. Our Q x100 is what drives the tip in from contact. Neither makes the tip move
+  toward the TRACKED pin from 10+ mm -> supports the tracked-pin reference cost.
