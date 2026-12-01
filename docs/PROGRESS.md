@@ -10702,3 +10702,17 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   works at the neighbour, as in 0941, despite the stay cost (uniform object sampling kept).
 - Same family as 0941: the planner prefers contacts on the modelled neighbour; neighbours untracked -> landings on pins.
   Robot multi-object paused until the Isaac multi batch (FIXM1 / M1S / M1P).
+
+### 2026-12-01 ~10:30 "tip stops just short of the pin": no backward first knot; plan's table propulsion + impedance offset (src-pa)
+- Search over robot traj.npz (scratch hover.py; C3, tip low, gap 0.5-15 mm, pin still, >= 1 s): 1730 / 1755 / 0941 /
+  0955 none at the pushed pin except 0955 push 1 (96-109 s: gap 5.4 mm, set-point lead toward the pin +0.05 mm);
+  1739 push 4 (PA settings, ADMM 3): 77.7 s at gap 1.0 mm behind the pin (side cos +0.60), lead toward pin -0.27..+0.32 mm,
+  along goal -1.9 mm (= the impedance static offset, ~2.3 mm, 11-25).
+- Replay of 1739 push 4 (propulsion_budget, 60 plans): planned first-knot tip velocity +7.9 mm/s TOWARD the goal (not
+  negative), but the plan's pin moves via the table: first knot pusher -0.017 N, table +0.037 N along the goal (table
+  183 % of the net forward force; 98 % of plans propulsive); plan pin 67.5 mm/s vs exact LCP 0.0. The tip advance per
+  replan (~0.5 mm at 7.9 mm/s x 70 ms, re-anchored at the measured tip each cycle) is below the ~2 mm impedance offset ->
+  the tip never closes the last 1 mm. Position control (jointpos 1819: offset 0.68 vs 2.48 mm, static 19 vs 38 %) removes
+  the second half; the propulsion half is the planner.
+- Isaac multi smoke (src-99, s3): FIXM1 0/7, FIXM1S 0/7 (pin 20-44 mm short, neighbour moved 12-19 mm), FIXM1P 1/5 so
+  far; 562 ms per step vs FIX 310. Full batch queued (jobs 23222576/78/79).
