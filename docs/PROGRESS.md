@@ -11042,3 +11042,43 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   each goal start) and configs PDGc3pPASR / PDGc3pPASM1R (= PAS / PASM1 + those). Not matched: perception model and
   (perception only; planning latency now matched by --min-plan-latency 0.10 single / 0.30 multi). log.jsonl now also records the
   planned tip path (ehz) so Isaac runs get the same "touches the planned vs the real pin" check as the robot.
+
+### 2026-12-01 pusher-box minimal model (closed form, tuner, N-step, closed loop) + RSS Stage-1 draft
+- **Minimal model** (whiteboard QP: 1-D pusher + box, penalty instead of complementarity). scripts/derivations/:
+  pusher_box_qp_n1.py (SymPy; closed form in < 1 s by splitting lam+- into sum / difference, = KKT to 4e-16; `--all`
+  writes every variable as (K_phi phi0 + K_q q_ref) / D), pusher_box_qp_n1_trends.py, pusher_box_qp_horizon.py (N steps,
+  terminal costs QN on v_N, QxN on the pusher at the box edge, QqN; N = 1 reproduces the SymPy KKT),
+  pusher_box_closed_loop.py (MPC on an exact one-step LCP plant; the plant matrix is SPD -> unique solution).
+  web/pusher_box_qp/: core.js (penalty + exact contact by 27-mode enumeration), index.html (tuner, push map, sweeps),
+  curves.html, horizon.html, closedloop.html, solution.html.
+- Results (why): (1) normal support decouples exactly, s*/mg = 4 bt dt^2 / (at m^2 + 4 bt dt^2). (2) With at, ap -> 0:
+  u* = 0, v* = Q dt q_ref / (Q (1 + dt^2) + 2 mu^2 bt): the planned box speed is tracking cost vs the slip penalty
+  2 bt mu^2 v^2 (= the proof's c_slip with bt = G_eta / s^2), the box is driven by table friction along the motion, the
+  pusher force is <= 0. No weight setting gives a push with opposing friction (friction enters only through even terms).
+  (3) Exact contact: only "stuck" or "pushes, friction opposes"; threshold Q ~ 2 R mu m g / (m_p q_ref dt^2) (6.9e5 at the
+  whiteboard values). (4) Closed loop on the LCP plant, whiteboard weights: deadlock (plan relies on +0.32 N table
+  propulsion, pusher 1.8 mN, state never changes). With Q 1e4, Qv = Qvp 0.1, at 10: real box 7.4 mm / 10 steps (plan
+  31 mm); + QxN 1e6: 26 mm (plan 45). 100 % of plan knots violate a contact condition. dt 7.5 ms worse than 10 ms
+  (shorter horizon); dt 75 ms + R 1e-3: box at 90 mm, at rest. Terminal v cost does not stop the box in receding
+  horizon (terminal step always N ahead; the plan brakes by pulling / penetration).
+- **RSS Stage-1 extended abstract** (deadline 2026-12-04): docs/paper_rss/ (main.tex, refs.bib, figs/, README.md with the
+  source of every number). "Phantom propulsion": minimal model -> C3+ P1-P3 / glide vs stick -> scale s sets
+  c_slip = 2 G_eta mu^2 / s^2 -> hypotheses H1-H5, methods M1 (rollout states), M2 (limit-surface support), M3 (explicit
+  slip penalty / fixed scale) -> preliminary results from the proof, the 17,778-plan sweep, the Isaac scale A/B and the
+  DAIRLab docker sim. Compiles to 5 pages incl. references. Open items in docs/paper_rss/README.md.
+
+### 2026-12-01 ~15:00 robot pinpush_1438 (SINGLE PA + s, new clearances / calibration / tool): tip parks in FRONT; cause = the cost ranks "no push" cheaper (src-pa)
+- 2 pushes (29 / 31 mm): 120 s timeout + neighbour stop at 60.7 s; pin moved 3.8 / 6.1 mm. C3 plans: tip in front 97-98 %,
+  gap 4.5 mm, plans touching the planned pin 83-92 % vs the real pin 2-3 %. Per-camera track agreement p50 1.3-1.5 mm.
+  Machine load 8-12 again.
+- Candidates (log sw): behind spots offered plenty (push 1: 2240 behind / 642 front), but at every switch the FRONT
+  candidates cost 80-127 vs behind 125-352 -> front chosen; when only behind spots were left (t 59-68) the tip landed
+  behind, and within a cycle at 3-5 mm the current cost jumped to 581-628 -> 'cheaper sample' -> away again (4x in a row).
+- Both pushes run in the POSE phase all along (crossed True in 1289 / 1289 cycles: the 29-31 mm goal is inside PA's 5 cm
+  switch_dist; known since 11-18 for the 39 mm pin).
+- roll_breakdown.py (cost_roll by state block, 10 mm behind vs in front, 1438 states): pose phase: behind 387-457 =
+  quat 301-376 + xy 78-82 + w 3-4 (rollout pin +1.5 mm), front 81-88 (xy only). switch_frac 0.2 (position phase): behind
+  121-126 = xy 63-67 + pin angular velocity 55-63 (rollout pin +1.9-2.1 mm), front 65-69. Pushing a 22.6 g pin from behind
+  rotates it; with 3 cm goals the xy gain over the 0.5 s horizon (~15) is smaller than the rotation / spin cost, so the
+  ranking prefers sitting in front. PA's weights assume ~0.2 m goal errors and heavy objects (11-17 entry: the same scale
+  argument that led to Q x100).
