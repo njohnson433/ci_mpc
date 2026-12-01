@@ -229,6 +229,10 @@ class ControllerParams:
     ws_lo: tuple = (0.23, -0.507)
     ws_hi: tuple = (0.80, 0.507)
     radius_lim: tuple = (0.28, 0.75)
+    # robot kinematic reach (2026-12-01, pinpush_1731 push 2: a repos spot 318 mm from the base, joint-4 margin 0.09 rad
+    # by the reach map, the watchdog aborted at 0.12 rad; radius_lim allows 0.28 m = margin ~0): reject sample points whose
+    # best joint margin (declutter.reach_margin, scripts/real/reach_map.py) is below this [rad]; 0 = off (PA)
+    reach_min: float = 0.0
     seed: int = 0
     # multi-object (Push Anything §IV-B; set_extras): cost on the extra objects (no goals of their own in the clutter
     # task): w_extra x diag(q_extra) on [q (4), p (3), w (3), v (3)] towards their CURRENT pose (0 = free to shove)
@@ -629,6 +633,10 @@ class SamplingC3:
         if not (cp.ws_lo[0] <= pw[0] <= cp.ws_hi[0] and cp.ws_lo[1] <= pw[1] <= cp.ws_hi[1]
                 and cp.radius_lim[0] <= rr <= cp.radius_lim[1]):
             return False
+        if cp.reach_min > 0:
+            from ci_mpc_planner.declutter import reach_margin
+            if reach_margin(float(pw[0]), float(pw[1])) < cp.reach_min:
+                return False
         return all(np.linalg.norm(pw[:2] - u[:2]) > cp.unsucc_radius for u in self.unsucc)
 
     def _prune_buffer(self, x):

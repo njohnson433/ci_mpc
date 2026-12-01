@@ -11329,3 +11329,14 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
 - Read-out per arm when it lands: goals reached (pool_ab.py) + knot-1 jump, planned tip -> real / forecast pin, phantom
   stalls (isaac_forecast.py over all runs of the arm). Prediction from the replays: jump and forecast-only plans rise and
   success falls from s 0.043 / 0.13 to 0.4 / 1.49.
+
+### 2026-12-01 ~17:31 robot pinpush_1731 (1653 setting, crowded layout): push 1 timeout, push 2 joint-4 abort; sampler reach check (src-pa)
+- 7 pins, 6 ungraspable. Push 1: TIMEOUT 120 s, pin moved 19.5 of 29 mm (end 19 mm); tip front 50 % / behind 37 %,
+  20 C3 -> repos switches (12 'cheaper sample', 9 with the tip within 2 mm of the pin); plans reach real pin 49 %,
+  knot-1 jump 2.2 mm (s 0.043 as predicted, no forecast stall). Push 2: pin moved 29.8 mm, 8 mm from its target, real
+  72 %, then ABORT: joint 4 0.12 rad from its limit - the tip was repositioning in the air to (318, 8) mm.
+- Cause: the sampler's workspace (radius_lim >= 0.28 m) allows points the arm cannot reach well: reach map
+  (declutter.reach_margin) 0.09 rad at 318 mm, 0.007 at 290 mm; the declutter planner checks only the PIN target
+  (REACH_MARGIN 0.15), not the tip's sample points.
+- Fix (physical, robot kinematics): cp.reach_min (default 0 = PA) rejects sample points with reach margin < reach_min in
+  _acceptable; robot: 0.15 (= REACH_MARGIN, x >= ~0.34 m on the axis).
