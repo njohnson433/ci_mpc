@@ -474,6 +474,17 @@ CONFIGS["PDGc3pPAS"], CONFIG_ENV["PDGc3pPAS"] = _C3N7 + _PAS, PIN_ENV
 # sampled = sample_objects primary.
 CONFIGS["PDGc3pPASM1"], CONFIG_ENV["PDGc3pPASM1"] = _C3N7 + _PAS + ["--multi", "1", "--set", "cp.extra_stay=1.0",
                                                                     "--set", "pp.mu_oo=0.3", "--set", "cp.sample_objects=primary"], PIN_ENV
+# ROBOT-MATCHED Push Anything + s (user 2026-12-01: "Isaac must run the robot setup"): the robot runner's extra settings on
+# top of PAS / PASM1 (pinpush_1352 summary planner_sets / args): the other pins as sampler obstacles (clutter-aware, disc
+# r_min 4 mm, not LCS walls: pp.n_obstacle 0, obstacle_clearance -1 = PA convention), neighbour guard 1.5 mm, graspable
+# stop, timeout 120 s, pos_tol 5 mm, yaw_symmetry 2 pi, the robot workspace box; multi: neighbours frozen at the push start
+# (scan poses, untracked). Not matched: perception (wrist tracker vs obs noise 0.7 mm) and planning latency (sim time per
+# solve 0.13-0.17 s vs robot 0.29-0.45 s wall).
+_ROBOT = ["--clutter-aware", "--obs-r-min", "0.004", "--set", "pp.n_obstacle=0", "--set", "cp.obstacle_clearance=-1.0",
+          "--neighbour-guard", "0.0015", "--stop-graspable", "--timeout", "120", "--set", "cp.pos_tol=0.005",
+          "--set", "cp.yaw_symmetry=6.283185307179586", "--set", "cp.ws_lo=(0.22,-0.38)", "--set", "cp.ws_hi=(0.78,0.38)"]
+CONFIGS["PDGc3pPASR"], CONFIG_ENV["PDGc3pPASR"] = CONFIGS["PDGc3pPAS"] + _ROBOT, PIN_ENV
+CONFIGS["PDGc3pPASM1R"], CONFIG_ENV["PDGc3pPASM1R"] = CONFIGS["PDGc3pPASM1"] + _ROBOT + ["--multi-static"], PIN_ENV
 # Push Anything's own solver / switching settings + only our corrected LCS scale (src-pa 2026-11-30, user: "exactly like
 # Push Anything but with our s"). DAIRLab anything params (docs/research/dairlib_anything_params): ADMM 3, rho_scale 3,
 # N 7, progress drop 0.5 over 16 loops, hand switching rules (no learned policy_c / policy_r / policy_s), no

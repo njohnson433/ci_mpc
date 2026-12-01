@@ -11029,3 +11029,16 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   obstacle_clearance" override in _acceptable. Analysis scripts cleaned. Kept: PA + s configs (PAS / PASM1), pusher-size
   clearances, the PA centre convention for clutter discs. Regression: lock_reach.py on 1352 multi reproduces the pre-removal
   numbers (jump 5.4 mm, real-pin reach 18 %). The findings behind them stay in this log.
+
+### 2026-12-01 ~14:50 Isaac forecast signature + ROBOT-MATCHED Isaac configs (user: "Isaac must run the robot setup") (src-pa)
+- scripts/sim/multi_pin/isaac_forecast.py on existing Isaac runs (old FIX params, 0.7 mm obs noise): single FIX (6 scenes,
+  10011 low C3 cycles): tip in contact 34 %, 0.5-12 mm off 36 %, forecast knot-1 jump 1.4-1.6 mm, horizon 3.2-3.9 mm,
+  phantom stalls 2 %; multi FIXM1 (s3, 3877): contact 1 %, 0.5-12 mm 13 %, > 12 mm 86 %, knot-1 jump 6.4-6.8 mm, horizon
+  18-20 mm. -> multi-object fails in sim too with ~perfect state (planner); single-object robot stalls track precision
+  (landing side 1225, track 1316). Caveat: old FIX params; the PAS batch will show PA + s.
+- Robot vs Isaac PASM1 diff (1352 summary vs config): Isaac lacked the other pins as sampler obstacles, the 1.5 mm
+  neighbour guard, the graspable stop, timeout 120 s, pos_tol 5 mm, yaw_symmetry 2 pi, the robot workspace box, and
+  used TRUE per-cycle neighbour states (robot: scan poses, untracked). New Isaac --multi-static (neighbours frozen at
+  each goal start) and configs PDGc3pPASR / PDGc3pPASM1R (= PAS / PASM1 + those). Not matched: perception model and
+  planning latency (Isaac sim time per solve 0.13-0.17 s vs robot 0.29-0.45 s wall). log.jsonl now also records the
+  planned tip path (ehz) so Isaac runs get the same "touches the planned vs the real pin" check as the robot.

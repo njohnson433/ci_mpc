@@ -473,6 +473,16 @@ def _hz(r):
         return None
 
 
+def _ehz(r):
+    """C3's planned TIP path of this solve for log.jsonl: [[x, y], ...] per knot (2026-12-01: compare where the plan sends the
+    tip with the predicted (hz) and the real pin, as on the robot dash.jsonl 'ee'). None if no plan."""
+    try:
+        v = r.get("viz") or {}
+        return None if v.get("ee") is None else np.round(np.asarray(v["ee"])[:, :2], 4).tolist()
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def _viz_fields(inf, pl):
     """what the live viewer draws (scripts/real/c3_viz.py, 2026-11-16): the C3+ state plan (object / pusher knots,
     planner frame = table-relative z), the candidate pusher spots with their rollout costs and the lookahead goal.
@@ -844,6 +854,9 @@ def main():
     ap.add_argument("--route-mode", choices=["pose", "xy"], default="pose", help="pose: each waypoint is a full goal "
                     "(router yaw, advance within 3 cm / 0.35 rad); xy: waypoints steer the position only (final yaw "
                     "throughout, advance within 4 cm)")
+    ap.add_argument("--multi-static", action="store_true", help="as the robot runner (2026-12-01): the planner's clutter / "
+                    "neighbour states are frozen at each goal / push start (the robot uses the scan poses, untracked) "
+                    "instead of the true per-cycle states")
     ap.add_argument("--multi", type=int, default=0, help="Push Anything multi-object LCS: the K nearest clutter items "
                     "in the planner state (free bodies with contacts; sampler picks an object uniformly)")
     ap.add_argument("--reset-tol", type=float, default=0.02, help="pusher error after the reset move that triggers a "
@@ -1090,6 +1103,18 @@ def main():
         if o is None or not o.get("clutter"):
             return None
         return o["clutter"]
+
+    _static = {"t0": None, "c": None}
+
+    def clutter_for_plan():
+        """clutter_items(); with --multi-static the snapshot from this goal's start, at rest (robot: scan poses)."""
+        c = clutter_items()
+        if not a.multi_static or c is None:
+            return c
+        if _static["t0"] != t_goal0:
+            _static["t0"] = t_goal0
+            _static["c"] = [dict(d, lin_vel=[0.0, 0.0, 0.0], ang_vel=[0.0, 0.0, 0.0]) for d in c]
+        return _static["c"]
 
     def clutter_disp(c0):
         """per clutter body: xy displacement [m], |yaw change| [rad] since c0."""
@@ -1456,14 +1481,14 @@ def main():
                                              psi=psi, dec_contact=r["dec_contact"], dec_k0=r["dec_k0"],
                                              viol=r["viol"], lam_ee0=r["lam_ee0"], route_left=r.get("route_left"),
                                              n_route=r.get("n_route"), sw=r.get("sw"), ref=r.get("ref"),
-                                             hz=_hz(r))) + "\n")
+                                             hz=_hz(r), ehz=_ehz(r))) + "\n")
         # a held (stale-track) run must still reach its goal timeout: the timeout is evaluated on a solve result, and
         # with no solves while held a run hung until the batch job limit (ovn_b1 ON/s0, src-eb 2026-11-16)
         if fut is None and t >= next_solve and (not held or t - t_goal0 > a.timeout):
             xs, _ = state()
             xo, _ = state(observed=True)
             if xs is not None:
-                fut, fut_t = pool.submit(w_cycle, xo, t, last_solve, xs if obs.active else None, clutter_items()), t
+                fut, fut_t = pool.submit(w_cycle, xo, t, last_solve, xs if obs.active else None, clutter_for_plan()), t
                 next_solve = t + a.period
         if t >= next_pub:
             p, v = interp(cmd, t)
