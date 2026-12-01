@@ -11384,3 +11384,13 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
 - Longer goals failed again: 7 cm push 2 (neighbour 6.1 mm, stop 8.5 s), 10 cm push 3 (neighbour stop 1.9 s), 5 cm
   push 4 TIMEOUT: pin started TOUCHING a neighbour; the sampler had NO valid candidate for 498 cycles (only 'curr'), so
   'progress' fired every cycle with nowhere to go and the tip stayed in front (97 %), real-pin reach 2 %.
+
+### 2026-12-01 ~18:45 robot pinpush_1844 4 / 4 (8 / 8 graspable); day summary; simulation plan + paper consequences (src-pa)
+- 1844 (R1844 = 1653 setting + reach_min + c3_vertical_first): pushes 22.9 / 40.2 (5 cm) / 36.3 (6 mm) / 2.2 s, all ok,
+  knot-1 jump 1.1-2.8 mm, no stalls.
+- R1844 family (1653 ... 1844, 8 runs): 33 / 46 pushes (72 %); 3 cm goals 30 / 35, > 3 cm 3 / 11; 0 stalls >= 1 s.
+  PA exact model (1708 / 1718) 2 / 6.
+- docs/research/sim_validation_plan_2026-12-01.md: hypotheses A-F (s window, mass vs inertia, object size, cold start on
+  object pairs, clearances, goal length), what the paper must change (H2 two-sided; PA's s comes from its fixed 1 kg
+  model; H4 holds on hardware with M3 in the window; new cold-start-on-pairs finding), experiments S1-S7.
+- S1 arms added (config-only): PDGc3pR1844 + s 0.005 / 0.015 / 0.13 / 0.4 / 1.49.

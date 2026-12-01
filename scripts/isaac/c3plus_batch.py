@@ -513,6 +513,13 @@ CONFIGS["PDGc3pPAMR"], CONFIG_ENV["PDGc3pPAMR"] = (CONFIGS["PDGc3pPASM1R"] + ["-
 for _s in ("0.043", "0.13", "0.4"):
     CONFIGS["PDGc3pPAMRs" + _s.replace("0.", "")], CONFIG_ENV["PDGc3pPAMRs" + _s.replace("0.", "")] = \
         CONFIGS["PDGc3pPAMR"] + ["--set", "c3.scale_fixed=" + _s], PIN_ENV
+# R1844 = the robot setting of pinpush_1844 (2026-12-01; 33 / 46 robot pushes over 8 runs): PASM1RSOCL + reach check on
+# samples + vertical descent. S1 of docs/research/sim_validation_plan_2026-12-01.md: closed-loop s window.
+CONFIGS["PDGc3pR1844"], CONFIG_ENV["PDGc3pR1844"] = (CONFIGS["PDGc3pPASM1RSOCL"] + ["--set", "cp.reach_min=0.15",
+                                                     "--set", "cp.c3_vertical_first=0.002"], PIN_ENV)
+for _s in ("0.005", "0.015", "0.13", "0.4", "1.49"):
+    _k = "PDGc3pR1844s" + _s.replace(".", "")
+    CONFIGS[_k], CONFIG_ENV[_k] = CONFIGS["PDGc3pR1844"] + ["--set", "c3.scale_fixed=" + _s], PIN_ENV
 # Push Anything's own solver / switching settings + only our corrected LCS scale (src-pa 2026-11-30, user: "exactly like
 # Push Anything but with our s"). DAIRLab anything params (docs/research/dairlib_anything_params): ADMM 3, rho_scale 3,
 # N 7, progress drop 0.5 over 16 loops, hand switching rules (no learned policy_c / policy_r / policy_s), no
