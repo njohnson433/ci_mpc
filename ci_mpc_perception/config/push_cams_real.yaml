@@ -49,10 +49,13 @@ static_cameras:
     # placements, saved wrist hand-eye + joint offsets, no refit; cam-vs-cam 1.56 / 1.45 / 2.07 mm). Reprojection 0.273 px,
     # hold-out in-plane ZED-vs-wrist bias 0.57 / 0.28 / 0.42 mm. The ZED had been moved: vs the 11-25 pose 7.6 deg,
     # (+10, -31, +2) mm. Previous file: push_cams_real.pre_zedcal_20261130.yaml.
+    # 2026-12-01 zedcal_1330 / 1335 / 1341 (ChArUco, 3 placements, with the wrist refit: held-out cam-vs-cam 0.32 / 0.37 /
+    # 0.85 mm, was 2.3 mm): ZED reprojection 0.53 px, hold-out in-plane ZED-vs-wrist 0.84 / 1.21 / 0.30 mm; pose ~2-3 mm
+    # from 11-30. Previous file: push_cams_real.pre_zedcal_20261201.yaml.
     T_base_optical:
-      - [-0.529568,  0.501389, -0.684227,  1.059753]
-      - [ 0.845569,  0.247730, -0.472909,  0.372039]
-      - [-0.067608, -0.828999, -0.555149,  0.474223]
+      - [-0.531106,  0.504311, -0.680880,  1.057794]
+      - [ 0.844342,  0.247852, -0.475033,  0.373643]
+      - [-0.070807, -0.827188, -0.557447,  0.477316]
       - [ 0.000000,  0.000000,  0.000000,  1.000000]
     width: 640               # what zed_publisher.py --decimate 2 publishes (the tracker uses camera_info)
     height: 360

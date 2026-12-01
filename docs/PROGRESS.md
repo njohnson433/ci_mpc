@@ -10952,3 +10952,10 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
 - Tried offline: "cameras disagree > 3 mm -> keep the fit nearest the previous estimate" does not help (follows the slow
   drifter; 1316 push 2 max 7.7 -> 13.9 mm). Dropped. Next: wrist ChArUco refit; then occlusion-aware fusion (weight a
   camera by how much of the projected pin its tool mask hides) - needs logged images to test.
+
+### 2026-12-01 ~13:45 wrist ChArUco refit + ZED pose (zedcal_1330 / 1335 / 1341)
+- Before (current hand-eye): camera_1 vs camera_2 2.30 / 2.27 mm rms at two placements (systematic; the 1316 track drift
+  started from a 3-5 mm per-camera offset). Refit (hand-eye + joint offsets, 3 placements, 9-13 images per camera):
+  cam-vs-cam 0.25 / 0.27 / 0.66 mm; saved held-out 0.32 / 0.37 / 0.85 mm. ZED pose (all 3): reprojection 0.53 px,
+  hold-out in-plane ZED-vs-wrist 0.84 / 1.21 / 0.30 mm, installed in push_cams_real.yaml (backup
+  pre_zedcal_20261201.yaml). Joint offsets j2 0.0186 -> 0.0165 rad. Tool calibration must be redone (re-grip).
