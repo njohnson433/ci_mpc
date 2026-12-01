@@ -11437,3 +11437,19 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
     image; 1854 p2: neighbour 6 tracked, moved 3.4 mm (the tip pressed into it).
 - Limitation: the case that matters most - a neighbour in contact with the pushed pin - is tracked only until contact.
   Next: a joint two-pin refine of the touching pair. Runner path not yet run end-to-end (no robot / fake run).
+
+### 2026-12-01 ~20:10 S7: forecast jumps in Push Anything's own exact sim, relative to object size (src-pa)
+- scripts/sim/dairlib/pa_forecast_size.py on the logged exact runs (exact_pusht_900: 12,442 C3 plans; exact_anything_
+  GRAS_1800: 4 letters), plans with the EE near the object (push-T < 110 mm, letters < 100 mm from the centre).
+- Push-T: the controller models the T with 22.6 g (2 x 11.3 g bars, 160 x 40 mm) - the same mass as our pin - with its
+  own per-mass s. Knot-1 forecast jump p50 12.5 mm, p90 27.4 mm (= our robot PA-model runs, 12-20 mm) but in the bar's
+  half width w = 20 mm: 0.63 w (p50), 1.37 w (p90). Object then still (< 1 mm over the horizon): 54 % at < 0.25 w,
+  39 % at 0.25-0.5 w, 23 % at 0.5-1 w, 21 % at 1-2 w (actual travel p50 0.4 / 3.5 / 20.0 / 20.4 mm).
+- Letters (w ~15 mm assumed): knot-1 p50 4.0-26.7 mm = 0.26-1.78 w; object moves most at 0.5-2 w; above 2 w mixed
+  (G still 37 % vs 9-13 % at 0.5-2 w; R 2 %, A 19 %, S 26 %). S (stuck 26 min, rotated ~180 deg): p50 0.26 w, 81-92 %
+  still at < 0.5 w.
+- Reading: PA's planner glides as much as ours in mm; measured in the object's half width its jumps sit at ~0.5-2 w,
+  where its objects move. Our pin (w 5 mm): R1844 knot-1 1-3 mm = 0.2-0.6 w (works); PA model s 1.49 on the robot
+  12-20 mm = 2.4-4 w (failed). Consistent with hypotheses A + C (window, set relative to object size), NOT a proof:
+  bins are correlational (plans in contact forecast more motion) and the > 2 w side is thin in PA's data. The
+  controlled test is S3 (same planner, object scaled).
