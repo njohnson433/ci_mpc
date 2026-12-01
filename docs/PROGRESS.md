@@ -10839,3 +10839,18 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   velocity / rotation more than the exact +0.6 mm gains). policy_s (x0.28 behind, x3.5 front) is the patch that offset
   this in single-object; 1147 still landed in front 68 % - open: sample_parts (0,) (head-face samples only) may offer only
   front-side spots for some pin / goal orientations (not checked).
+
+### 2026-12-01 ~13:00 Push Anything has the first-knot jump too; 1147's real problem = no behind-the-pin candidates (src-pa)
+- Our 1147 plan at log t 69: planned pin jumps 8.2 mm in knot 1 (to the tip, gap 10.3 -> 0.7 mm), tip moves 2.5 mm.
+  Planner mass 1 kg (knot1_mass.py) still jumps 6-12.6 mm at the 10 mm states -> not a mass effect.
+- PA's own exact replays (1 kg, ~/ext/pa_runs/exact_pusht_900/replay_rows_kn1kg.npy, 59 plans with gap0): knot-1 object
+  motion 10-22 mm at every start gap; the planned tip travels 16-29 mm but closes on the REAL object by only 0.1-8.7 mm;
+  real object travel after the solve 19.1 mm when the plan starts in contact (gap < 3 mm, n 10), 0.0 mm otherwise. So PA
+  also chases the predicted object and only pushes from contact.
+- 1147 candidates (log sw.cands, tags 'new'): push 1 97 % front / 1 % behind (1252), push 2 92 % / 0 % (1280); chosen
+  repos targets 78-90 % front. 1730: 14-22 % behind, chosen 50-100 % behind. In the pin frame the push goes toward +y and
+  1126 of 1252 samples sit on +y (front). A neighbour sits right behind the HEAD (gap <= 0 at the head's -y face); behind
+  the SHANK there is room (8.8-9.0 mm) but sample_parts (0,) (runner override, pinpush_1134) samples the head only.
+- Offline, the sampler at the first logged state (sample_sides.py) DOES offer -y/behind samples (209-218 of 400, head
+  only) -> the robot's sampler state differs from this replay; open: replay the runner's own sampler (its obstacles /
+  extras / pin pose over the push) to find what rejected the behind samples.
