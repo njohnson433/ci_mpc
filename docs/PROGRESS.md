@@ -11303,3 +11303,18 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   forecast pin slides 12-20 mm in one knot and the 1000x tool lock follows it = the original forecast-stall mechanism.
 - Decision pending the user: PA exact model rejected for the robot (2 runs, both worse, mechanism above); back to the
   1653 setting.
+
+### 2026-12-01 ~17:50 s sweep in replays: s has a WINDOW; PA's per-mass s (1.49) is far above it for our pins (src-pa)
+- forecast_dir.py, multi, 6 robot states (1718 p2, 1708 p3, 1653 p1, 1653 p5, 1459 p5, 1604 p1), s in 0.005..1.49 x
+  planner model {true 22.6 g, pin shape at 1 kg, PA 1 kg + I diag(0.003, 0.003, 0.006)}; table in
+  docs/research/s_sweep_2026-12-01.txt. Knot-1 forecast jump (mm, range over the 6 states):
+  | s | 0.005 | 0.015 | 0.043 | 0.13 | 0.4 | 1.49 |
+  | true 22.6 g | 2.0-10.7 | 2.2-9.6 | 1.9-5.4 | 3.4-8.5 | 9.3-21.6 | 10.3-28.1 |
+  | 1 kg pin | 1.0-2.7 | 0.9-2.7 | 0.7-1.6 | 0.7-2.9 | 4.9-8.9 | 9.2-19.4 |
+  | PA model | 1.5-3.4 | 1.4-3.0 | 0.3-2.9 | 1.9-5.5 | 6.5-12.4 | 11.3-19.3 |
+- Above s ~0.13 the jump grows to 5-28 mm for every model (cheap scaled table force); at small s plans pull the tip back
+  (1718 p2 tip -> goal -11 to -25 mm; Isaac 11-26: per-mass s 0.0009 -> 9/166 goals). Mass sets the floor (the true
+  22.6 g model never gets below 1.9 mm); the inertia barely matters (1 kg pin-shape vs PA inertia, 45x apart, similar).
+- PA's s = ||A|| / ||D|| gives 1.49 for its model: inside its own working range presumably (13 cm objects, far goals -
+  a 10-20 mm forecast slide is small against a 13 cm face; NOT tested), far above ours for a 10 mm wide pin.
+- Closed loop: Isaac arms PDGc3pPAMRs043 / s13 / s4 (PA model, s fixed) next to PAMR (s 1.49).

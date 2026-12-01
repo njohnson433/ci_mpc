@@ -507,6 +507,12 @@ CONFIGS["PDGc3pPASM1RSOCL"], CONFIG_ENV["PDGc3pPASM1RSOCL"] = CONFIGS["PDGc3pPAS
 CONFIGS["PDGc3pPAMR"], CONFIG_ENV["PDGc3pPAMR"] = (CONFIGS["PDGc3pPASM1R"] + ["--set", "pp.m_obj=1.0", "--set", "pp.inertia=(0.003,0.003,0.006)",
                                                    "--set", "c3.scale_fixed=0.0", "--set", "cp.sample_clearance=0.0075",
                                                    "--set", "cp.buffer_distance=0.008"], PIN_ENV)
+# s window in closed loop (2026-12-01, docs/research/s_sweep_2026-12-01.txt): replays put the 1 kg / PA model's
+# knot-1 forecast jump at 1-3 mm for s <= 0.13 and 9-19 mm at s 1.49 (PA's own per-mass value); small s plans pull
+# the tip back. Same PA model, s fixed:
+for _s in ("0.043", "0.13", "0.4"):
+    CONFIGS["PDGc3pPAMRs" + _s.replace("0.", "")], CONFIG_ENV["PDGc3pPAMRs" + _s.replace("0.", "")] = \
+        CONFIGS["PDGc3pPAMR"] + ["--set", "c3.scale_fixed=" + _s], PIN_ENV
 # Push Anything's own solver / switching settings + only our corrected LCS scale (src-pa 2026-11-30, user: "exactly like
 # Push Anything but with our s"). DAIRLab anything params (docs/research/dairlib_anything_params): ADMM 3, rho_scale 3,
 # N 7, progress drop 0.5 over 16 loops, hand switching rules (no learned policy_c / policy_r / policy_s), no
