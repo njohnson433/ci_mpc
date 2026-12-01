@@ -10879,3 +10879,17 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
 - PA's Q shrinks the phantom pin motion 3-7x and moves the tip more, but not toward the real pin, and it kills the
   forward drive at the good contact states. Our Q x100 is what drives the tip in from contact. Neither makes the tip move
   toward the TRACKED pin from 10+ mm -> supports the tracked-pin reference cost.
+
+### 2026-12-01 ~14:10 USER DECISION: Push Anything's parameters exactly, only the LCS scale fixed (PDGc3pPAS) (src-pa)
+- User: "we can't mix and match weights; same as Push Anything, just s adjusted".
+- Audit of our pin stack vs DAIRLab anything params (ControllerParams / C3Options defaults = PA): Q x100 (w_Q 8000 /
+  w_Q_pos 5000 vs 80 / 50; 11-17 LCS-sim tuning), w_G x0.1 (runner / Isaac default --g-scale 0.1; box sweep), ADMM 16 vs 3,
+  rho 1.73 vs 3, progress 0.1 / 64 vs 0.5 / 16, buffer 10 / clearance 8 mm vs 35 / 27, repos height 0.04 / speed 0.1 vs
+  0.1064 / 0.18, learned policy_c / r / s, repos_eval_contact, head-only sampling (robot runner), obstacle_clearance 4 mm.
+  Q x100 and g 0.1 together made the consensus ~1000x weaker vs the task cost than PA's.
+- The earlier "PA settings" tests (robot pinpush_1739 B, Isaac PAFIX) still carried Q x100, g 0.1 and our buffers -> PA
+  exactly has never been tested on the pins.
+- PA's sampling distances fit our layouts (pa_sampler_fit.py): 100 % valid samples in 12 of 14 logged pushes, 0 % in 2
+  (0955 push 2, 1807 push 1).
+- Isaac config PDGc3pPAS (f3df67a). Kept ours only for physics / task / safety: pin geometry + mass, mu_ee 0.2, z_push
+  8 mm (pin height), goal tolerances, workspace radius, perception model, declutter loop, force / table aborts.
