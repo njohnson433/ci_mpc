@@ -10771,3 +10771,19 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   At the stall states ADMM 16 gives an honest "nothing moves from here" plan (plan forces = exact LCP), so its cost
   would not drop and the progress rule would reposition; ADMM 3 hid the stall. Keep 16 (robot B 1739 at ADMM 3: static
   39 % vs 5 %). Isaac PAFIX (ADMM 3 + PA switching, bundled) still queued.
+
+### 2026-12-01 ~12:30 why multi-object C3+ parks the tip away from the pin: table propulsion makes far candidates look good (src-pa)
+- Logged robot plans (dash.jsonl), C3 mode: multi runs 0941 / 0955 with the tip > 10 mm from the pushed pin (n 909):
+  planned pin travel +9..+45 mm (p50 per push) while the planned tip moves 0.5-1.0 mm. Single-object FIX (1730 / 1755 /
+  1807, n 57 such plans): tip planned 16 mm toward the pin, pin +19 mm.
+- Replays at 0955 push 3 far-tip states (scripts/sim/multi_pin/multi_forces.py, multi_vs_single.py; ADMM 16, fixed s):
+  - the pin's motion comes from its TABLE contacts (+30..+180 mm/s in knot 0); with lam_off_gap 5 mm (no far tool /
+    neighbour forces) the plan still moves the pin +14..+42 mm, all table; u_lam_oo 500 makes the oo force bigger;
+  - the SAME states solved single-object: pin +14..+47 mm planned, exact 0, tip -2..+37 mm -> the artefact is the
+    single-object table propulsion, not the second body.
+- Mechanism: with uniform object sampling the multi controller evaluates contacts on / near the goal-less neighbour, far
+  from the pushed pin; from there the only way the plan moves the pin is the table artefact, and those plans still
+  show progress -> the tip is parked there (81-95 % of C3 time). Single-object sampling never offers far candidates.
+- Fix list for multi: (1) contacts only on objects with a goal (M1P, = PA's logic since every PA object has a goal) or
+  real goals for neighbours; (2) neighbour tracking on the robot; (3) landing clearance to every pin; (4) solve time
+  (244 ms robot / 562 ms Isaac per cycle).
