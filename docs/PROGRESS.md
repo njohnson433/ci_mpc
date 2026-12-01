@@ -11106,3 +11106,19 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
 - Temporary (not committed) re-test of the object-pair seeding (seed_gaps on "oo" / "obs"): push 5 0 -> 100 %, push 6
   0 -> 90 %, push 1 0 -> 10 % (push 1 sits ~14 mm away = the 18.6 mm landing distance). In 1415 the seeding could not show
   because the tip landed in front; with policy_s the tip is behind.
+
+### 2026-12-01 ~15:40 DEEP DIVE: why the first knot closes the tool gap by moving the PIN -> mass in the force penalty -> split LCS scale (src-pa)
+- PA's own weights (q_vector / q_vector_position): tip velocity 15 / 15 / 10, object velocity 0.05 -> moving the tip
+  costs 300x more per unit speed than moving the object; what makes moving the object expensive is the consensus
+  penalty on the force, which scales with MASS (lam = m a). With s fixed at the 1 kg value the fake force for the 22.6 g
+  pin is 44x smaller and its penalty ~1950x smaller than for PA's 1 kg objects -> the cheapest gap closure is moving the pin.
+- Controlled replay (lock_reach.py, MASS env, everything else PA + s), plans reaching the REAL pin, tip >= 3 mm away,
+  22.6 g -> planner mass 1 kg: 1459 push 5 (multi, behind) 0 -> 100 % (tip +1.1 -> +13.7 mm, knot-1 jump 4.4 -> 0.8 mm);
+  push 6 0 -> 100 %; 1352 18 -> 55 %; 1459 push 1 (~14 mm away) 0 -> 10 %; 1147 / 1438 (tip in front) 58 -> 58 / 0 -> 8 %;
+  1730 (single, good) 100 -> 40 % from far, 100 -> 86 % at contact (tip +16 mm).
+- Principled form (user rejected a flat 1 kg planner mass on 11-20): C3's single LCS scale serves two quantities - lam
+  (forces ~ mass) and eta (slacks = velocities). Per-mass s (PA) was right for lam, wrong for eta (slip 1/m^2 stiff);
+  fixed s right for eta, wrong for lam. New c3.scale_split: lam at s_lam = ||A|| / ||D|| (per-mass), eta at scale_fixed:
+  D * s_lam, E / s_eta, F * s_lam / s_eta, c / s_eta, H / s_eta. The scaled problem equals the 1 kg one, the dynamics and
+  output forces stay the 22.6 g pin's. Replays: 1459 push 5 100 % (tip +16.1 mm, jump 0.4), push 6 100 % (+18.2), 1352
+  45 %, 1730 40 / 86 % (= the 1 kg results). Default off. Isaac arm PDGc3pPASM1RSS (= PASM1RS + split).
