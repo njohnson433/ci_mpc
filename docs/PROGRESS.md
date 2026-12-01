@@ -11373,3 +11373,14 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
 - Goals were longer in this run (5 / 5 / 3 / 5.5 / 7 cm): 3 cm graspable 1.6 s; 5 cm graspable 4.7 s; 5 / 5.5 cm both
   TIMEOUT 120 s (tip front 60-79 %, 16-20 'cheaper sample' switches); 7 cm abort. Today goals > 3 cm: 2 / 7 ok
   (1752 p1, 1758 p5 / p6, 1812 p1 / p2 / p4 / p5) vs 3 cm mostly ok.
+
+### 2026-12-01 ~18:30 robot pinpush_1829 (+ vertical_first + reach_min): 3 / 7; joint-4 abort at the runner's start pose; declutter start-reach check (src-pa)
+- 3 cm goals: pushes 1 / 5 / 6 ok (9.3 / 9.7 (5 mm) / 13.0 s); push 7 ABORT joint 4 before C3: pin (0.334, 0.107)
+  0.33 m from the base pushed OUTWARD, the runner's look / start pose 25-30 mm behind it had joint margin 0.08-0.10 rad
+  (watchdog 0.12). reach_min covers sampler points only; declutter.reach_ok checked only the pin target.
+- Fix: declutter.reach_ok also requires the spot behind the pin (outline back + 25 mm access, along the push) to have
+  reach margin >= REACH_START 0.15 (env DECLUTTER_REACH_START, 0 = off). Rejects 2 of the 232 first steps planned today
+  (both 1829: push 7's and the 10 cm push 3).
+- Longer goals failed again: 7 cm push 2 (neighbour 6.1 mm, stop 8.5 s), 10 cm push 3 (neighbour stop 1.9 s), 5 cm
+  push 4 TIMEOUT: pin started TOUCHING a neighbour; the sampler had NO valid candidate for 498 cycles (only 'curr'), so
+  'progress' fired every cycle with nowhere to go and the tip stayed in front (97 %), real-pin reach 2 %.

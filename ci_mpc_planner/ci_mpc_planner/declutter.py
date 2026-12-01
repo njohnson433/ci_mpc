@@ -409,10 +409,27 @@ def reach_margin(x, y):
                  + tx * ty * M[i + 1, j + 1])
 
 
+REACH_START = float(os.environ.get("DECLUTTER_REACH_START", "0.15"))   # 0 = off
+
+
 def reach_ok(p, t):
-    """push target t (from pin pose p) kinematically fine: margin >= REACH_MARGIN or not worse than at p."""
+    """push target t (from pin pose p) kinematically fine: margin >= REACH_MARGIN or not worse than at p.
+    2026-12-01 (pinpush_1829 push 7: a pin 0.33 m from the base pushed outward; the runner's start / look pose 25-30 mm
+    behind it had joint-4 margin 0.08-0.10 rad and the watchdog aborted at 0.12 before C3 started): the tool must also
+    reach the spot BEHIND the pin (its outline's back + the 25 mm access strip, along the push) with >= REACH_START."""
     mt = reach_margin(t[0], t[1])
-    return mt >= REACH_MARGIN or mt >= reach_margin(p[0], p[1]) - 1e-9
+    if not (mt >= REACH_MARGIN or mt >= reach_margin(p[0], p[1]) - 1e-9):
+        return False
+    if REACH_START > 0:
+        d = np.asarray(t[:2], float) - np.asarray(p[:2], float)
+        n = float(np.linalg.norm(d))
+        if n > 1e-6:
+            d = d / n
+            back = float(((np.concatenate(pin_polys(p)) - np.asarray(p[:2], float)) @ (-d)).max())
+            st = np.asarray(p[:2], float) - d * (back + 0.025)
+            if reach_margin(float(st[0]), float(st[1])) < REACH_START:
+                return False
+    return True
 
 
 # a pin left blocked must cost more than the pushes that free it (2026-11-20: at 100 per pin "do nothing" (400) beat a
