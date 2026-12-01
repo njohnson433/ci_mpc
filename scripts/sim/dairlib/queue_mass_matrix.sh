@@ -12,7 +12,7 @@ IDLE_S="${IDLE_S:-600}"
 mkdir -p "$OUT"
 robot_busy() { ps -eo cmd | grep -Eq '[m]pc_free_space_session|[r]os2_control_node|[r]un_impedance_test'; }
 
-# name | sim mass | model mass | scale_lcs ("" = theirs) | geom scale ("" = theirs; S3) | object ("" = t; pin)
+# name | sim mass | model mass | scale_lcs ("" = theirs) | geom scale ("" = theirs; S3) | object ("" = t; pin) | extra run_pa_sim args
 # RUNS_FILE=<file with one spec per line> replaces the default list below.
 RUNS=(
   "light_true|0.0226|0.0226|"
@@ -24,7 +24,7 @@ RUNS=(
 if [ -n "${RUNS_FILE:-}" ]; then mapfile -t RUNS < <(grep -v '^\s*#' "$RUNS_FILE" | grep -v '^\s*$'); fi
 WANT=("$@")
 for spec in "${RUNS[@]}"; do
-  IFS='|' read -r name sm mm sl gs ob <<<"$spec"
+  IFS='|' read -r name sm mm sl gs ob ex <<<"$spec"
   if [ ${#WANT[@]} -gt 0 ] && [[ ! " ${WANT[*]} " =~ " $name " ]]; then continue; fi
   attempt=0
   while true; do
@@ -38,9 +38,9 @@ for spec in "${RUNS[@]}"; do
     done
     if [ -d "$OUT/$name" ]; then mkdir -p "$OUT/aborted"; mv "$OUT/$name" "$OUT/aborted/${name}_$(date +%H%M%S)"; fi
     mkdir -p "$OUT/$name"
-    echo "$(date +%T) START $name sim=$sm model=$mm scale_lcs=${sl:-theirs} geom=${gs:-1} object=${ob:-t} attempt $attempt"
+    echo "$(date +%T) START $name sim=$sm model=$mm scale_lcs=${sl:-theirs} geom=${gs:-1} object=${ob:-t} ${ex} attempt $attempt"
     "$PY" "$HERE/run_pa_sim.py" --docker --demo push_t --duration "$DUR" --lcmlog --out "$OUT/$name" \
-      --sim-mass "$sm" --model-mass "$mm" ${sl:+--scale-lcs "$sl"} ${gs:+--geom-scale "$gs"} ${ob:+--object "$ob"} >"$OUT/$name.out" 2>&1 &
+      --sim-mass "$sm" --model-mass "$mm" ${sl:+--scale-lcs "$sl"} ${gs:+--geom-scale "$gs"} ${ob:+--object "$ob"} ${ex} >"$OUT/$name.out" 2>&1 &
     pid=$!
     while kill -0 "$pid" 2>/dev/null; do
       if robot_busy; then
