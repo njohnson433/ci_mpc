@@ -10787,3 +10787,9 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
 - Fix list for multi: (1) contacts only on objects with a goal (M1P, = PA's logic since every PA object has a goal) or
   real goals for neighbours; (2) neighbour tracking on the robot; (3) landing clearance to every pin; (4) solve time
   (244 ms robot / 562 ms Isaac per cycle).
+- Why the planned tip moves less in multi (scripts/sim/multi_pin/stay_test.py, same 8 states): in these states the tip
+  TOUCHES the neighbour (gap -2..+1 mm; 15-31 mm from the pushed pin). Single-object (neighbour unknown) plans the tip
+  through it (+13..+37 mm at 3 states); multi with stay 1: +7..+11 mm (neighbour 3.5-8 mm), stay 0: +9..+33 mm
+  (neighbour 15-23 mm). So the multi model correctly sees the tip blocked by the neighbour; it stays because table
+  propulsion still "moves" the pushed pin for free. The fault is how the tip got there (neighbour sampling) and the free
+  table motion, not the neighbour model.
