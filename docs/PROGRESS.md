@@ -11356,3 +11356,9 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   with the tip at z 22 mm and moved the setpoint 4-8 mm sideways while descending; the tip stopped at z 14.4 mm ON the
   pin's edge (tip centre 0.3 mm inside the outline). With the 8 mm landing distance (5 mm surface gap) a few mm of
   sideways motion during the descent reaches the pin top; the old 15.5 mm gap hid it. -> cp.c3_vertical_first 0.002.
+
+### 2026-12-01 ~17:58 robot pinpush_1758 (1653 setting + reach_min; c3_vertical_first NOT passed): 6 / 8 pushes, scene 8 / 8 graspable, 0 aborts (src-pa)
+- Pushes 1-4, 6, 8 ok (11.4 / 0.6 / 14.1 / 38.9 s (1 mm) / 39.5 / 9.1 s); 0 force / joint aborts.
+- Neighbour stops: push 5 = 10 cm goal (2nd today after 1752 p1), pin moved 21 mm in 1.5 s, knot-1 jump 8.0 mm, start gap
+  12.0 mm; push 7 = 3 cm goal, neighbour 5.7 mm away at the start, pin moved 5.4 mm and touched it in 1.2 s.
+- 10 cm goals (> switch_dist 5 cm = position phase) failed 2 / 2 today within 1.5 s; 7 cm (push 6) graspable after 39.5 s.
