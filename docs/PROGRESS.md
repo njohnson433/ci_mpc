@@ -10716,3 +10716,16 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   the second half; the propulsion half is the planner.
 - Isaac multi smoke (src-99, s3): FIXM1 0/7, FIXM1S 0/7 (pin 20-44 mm short, neighbour moved 12-19 mm), FIXM1P 1/5 so
   far; 562 ms per step vs FIX 310. Full batch queued (jobs 23222576/78/79).
+
+### 2026-12-01 ~10:50 impedance static error measured; CORRECTION of the ~10:30 stall mechanism (src-pa)
+- rec.npy (200 Hz, sp vs measured tip), runs 1730 / 1739 / 1755 / 1807 / 0941 / 0955 (scratch static_err.py):
+  - tip and set-point both still, |f_ext| < 1.5 N: |sp - tip|_xy p50 0.67 / p90 1.88 mm, z p50 -0.27 mm (n 20k);
+  - C3 mode, set-point creeping 1-10 mm/s, no contact force: lag along the set-point motion p50 +0.35 mm (p10 -1.46,
+    p90 +2.23), sideways 0.85 mm;
+  - C3 mode overall |sp - tip|_xy: |f_xy| < 1 N p50 1.86 mm, >= 1 N p50 2.28 mm (11-25: impedance 2.48, jointpos 0.68).
+  So the static friction offset at rest is ~0.7 mm, not ~2 mm; the ~2 mm is the offset while moving / in contact.
+- CORRECTION: 1739 push 4 (77 s stall) is NOT the impedance offset. In the stall window the tip is IN FRONT of the pin
+  (between pin and goal; hover.py's "side cos +0.60" sign meant front), set-point 1.9 mm behind the tip = toward the pin,
+  f_ext +1.94 N along the goal: the tip presses the pin from the goal side. The plan pulls the pin toward the goal with
+  the tip contact (pusher force -0.017 N = negative, non-physical lambda; the ADMM QP has no lam >= 0) plus table
+  propulsion (+0.037 N), predicts 67 mm/s pin motion, so progress never drops and no reposition is triggered.
