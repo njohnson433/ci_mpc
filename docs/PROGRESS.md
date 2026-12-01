@@ -10690,3 +10690,15 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   the pin; (2) on the robot the neighbours are static scan poses (not tracked): once pin 2 moved, the planner kept its old
   pose and later descended onto it; (3) solve 244 / 266 ms (p50 / p90) per cycle vs the 70 ms period.
 - In Isaac (FIXM1) (2) does not happen (true neighbour states), (1) does. Next robot try: + cp.sample_objects=primary.
+
+### 2026-12-01 09:55 robot pinpush_0955: multi-object + extra_stay 1 -> "stalling" = tip working at NEIGHBOURS, not a backward plan (src-pa)
+- 4 pushes: 111.5 s (not reached), 22.7 s (not reached), 50.9 s (reached), push 4 force abort 12.5 N (f_z -12.4, tip
+  blocked at z 13.2 mm while the set-point descends to 10.5 at the C3 start: landed on a pin again).
+- traj.npz / log.jsonl (scratch stall.py): C3 = 90 % of push time, but the tip is within 3 mm of the PUSHED pin only
+  1.0-3.9 s per push; whenever it is, the pin moves (0 % static) and the set-point leads the tip along the goal by
+  +1.5..+4.4 mm (p50). No backward first-knot command.
+- The rest of C3 time the tip is 17-56 mm (p50) from the pushed pin; the planner's own ee_gap (min over modelled bodies)
+  is 0.6-6.4 mm p50 and the tip is closer to a neighbour centre than to the pushed pin in 81-95 % of C3 cycles -> C3
+  works at the neighbour, as in 0941, despite the stay cost (uniform object sampling kept).
+- Same family as 0941: the planner prefers contacts on the modelled neighbour; neighbours untracked -> landings on pins.
+  Robot multi-object paused until the Isaac multi batch (FIXM1 / M1S / M1P).
