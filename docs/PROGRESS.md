@@ -10749,3 +10749,11 @@ system, so shared biases such as hand-eye stay invisible; contact / gripper widt
   object + 6 cm z (DAIRLab goal_generator), tip velocity weight 15 / 15 / 10 vs pin position 200; the table delivers the
   planned pin motion for free, so any tip motion only adds cost. Each replan starts from the measured (unmoved) pin ->
   same plan, cost keeps "dropping" -> no reposition.
+- CORRECTION (user): the final-QP x1000 lock does tie tip and pin together where the projection chose contact. Stall
+  plans (1739 push 4, 80 plans, dump ser cols 6 / 11-12 / 13-16): EVERY knot has exactly k = 1 tip edge in contact (3 of 4
+  released); pre-projection tip lam (scaled) [-0.37, -0.30, +0.89, -0.48] -> 3 negative (pulling) edges are projected
+  away. The lock enforces eta = 0 on that one Anitescu edge: phi/dt + (n + mu t_j) . v_rel = 0, which the plan meets by
+  SLIDING: knot 0 relative normal velocity +8.0 mm/s (separating) with tangential slip +40.7 mm/s, mu_ee x v_t =
+  0.2 x 40.7 = 8.1 = v_n. So the pin may move away from the tip at mu x (slip speed) while the "contact" stays satisfied:
+  the lock holds, the Anitescu relaxation with a single active edge lets them separate. Planned tip velocity +8.1 mm/s
+  vs pin 67 mm/s.
