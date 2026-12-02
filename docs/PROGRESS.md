@@ -11909,3 +11909,8 @@ real push >= 2 mm with the tip behind the middle, slide share in brackets:
   lowering the table ratio to 1 lets the projection choose sliding. Real pushes from behind the middle double at the
   robot's s 0.043 / ADMM 3 (23 -> 49 %) and with converged ADMM at s 0.13 (24 -> 50 %). It adds nothing where s 0.13 /
   ADMM 3 is already at 90 %. It does not help from the robot's tip spots (pin-end contact).
+
+### 2026-12-02 ~13:30 robot tool calibration tool_1325 (session 132508): 0 reflexes (src-pa)
+- Measured tool length (table touch) 260.4 mm (09:27: 261.7, re-gripped). Errors: SAM two-ray +1.7 mm, wrist depth
+  end +8.2 mm. zedsolve tip 7.37 mm beyond the wrist end (spread 0.97 mm, 6 pairs; 09:27: 3.92). Table z from the
+  wrist cameras 3.5 mm. The runner uses the measured length. Next: robot run with c3.u_lam_ground=0.5 + lam_off_gap.
