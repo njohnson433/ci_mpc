@@ -12017,3 +12017,15 @@ on 223 logged states of pinpush_0937_2 (push 1 / 2 / 4, every 4th plan), 2000 pr
     / s 0.043 the late knots say "tip stays, pin moves" (stall); at s 0.13 they say "tip runs 55 mm" (shove).
   - 1409's 351 ms comes from the dissipative constraint's per-round Python loop (21 -> 49 ms per solve) plus the
     5 parallel candidates.
+
+### 2026-12-02 ~14:45 each new plan starts from the OLD plan's future tip, up to 20 mm ahead of the real tip (predict_x0 clamp grows with solve time) (src-pa)
+- User: "before the push even started we were at a part of the plan that is not timestep 1".
+- controller.predict_x0 (PA ResolvePredictedEEState): a new plan's start tip = the previous plan's tip at t + fst
+  (fst = filtered solve time, set by the runner via push_c3plus.w_cycle -> record_solve_time), clamped to the
+  measured tip +- 2 dt^2 with dt = min(0.1, fst). Knots are timed from t + fst.
+- Measured (C3 plans, plan start tip vs measured tip at the request): 0937_2 p50 2.8 / p90 4.9 / max 13.0 mm;
+  1341 2.4 / 4.7 / 15.4; 1409 2.2 / 4.8 / 24.0 mm.
+- With our 0.25-0.35 s solves, dt = 0.1 (the cap) -> clamp +-20 mm per axis. PA solves in ~25 ms -> dt 0.025 ->
+  clamp +-1.25 mm. So PA's new plans start practically at the real tip; ours start along the previous plan's
+  forecast, chained plan to plan, which is the "pusher at the horizon". Existing knob: cp.predict_clamp_dt (0 = the
+  rule above); 0.025 = PA's effective clamp.
