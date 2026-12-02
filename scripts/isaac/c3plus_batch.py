@@ -530,6 +530,10 @@ for _s in ("0.005", "0.015", "0.13", "0.4", "1.49"):
 # S8 (touching neighbours, robot 0 / 3 on 12-01: 1812 p5, 1829 p4, 1854 p2): T = neighbours tracked (drop --multi-static:
 # the planner / sampler see the clutter's live true poses = perfect neighbour tracking, PA's full object state).
 CONFIGS["PDGc3pR1844T"], CONFIG_ENV["PDGc3pR1844T"] = [x for x in CONFIGS["PDGc3pR1844"] if x != "--multi-static"], R1844_ENV
+# R1844D (src-99 2026-12-02, offline on pinpush_0937_2 stall states): R1844 + s 0.13 + neighbour-only lam cut 10 mm +
+# dissipative table friction (c3.ground_dissipative); closed-loop check next to S1's R1844s013.
+CONFIGS["PDGc3pR1844D"], CONFIG_ENV["PDGc3pR1844D"] = (CONFIGS["PDGc3pR1844"] + [
+    "--set", "c3.scale_fixed=0.13", "--set", "c3.lam_off_gap=0.010", "--set", "c3.ground_dissipative=True"], R1844_ENV)
 # Push Anything's own solver / switching settings + only our corrected LCS scale (src-pa 2026-11-30, user: "exactly like
 # Push Anything but with our s"). DAIRLab anything params (docs/research/dairlib_anything_params): ADMM 3, rho_scale 3,
 # N 7, progress drop 0.5 over 16 loops, hand switching rules (no learned policy_c / policy_r / policy_s), no
