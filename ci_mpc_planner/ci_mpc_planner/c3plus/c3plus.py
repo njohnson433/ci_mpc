@@ -81,6 +81,13 @@ class C3Options:
     # pushed pin back 5 mm in the forecast). Pusher and ground pairs are never cut: C3 starts with the tip > 10 mm from
     # the pin in 17-51 % of robot plans and must be able to plan into contact (user 2026-12-02: neighbour pairs only).
     lam_nonneg: bool = False
+    # u_lam_ground (src-pa 2026-12-02, user; restored after the 16:20 cleanup: its one robot test 1341 was confounded by a
+    # 3.6 mm tool shift and the pre-timing-fix stack): projection weight u_lam of the object-TABLE pairs only; 0 = u_lam.
+    # The projection keeps eta (lam = 0, open / sliding away) iff eta sqrt(u_eta) > lam sqrt(u_lam): PA's 500 : 0.5 needs
+    # eta > 31.6 lam, so every table edge is projected active (= sticking, and a forward edge stays a propelling force).
+    # A smaller table ratio lets a clearly sliding edge open. Scaling s does not change this ratio. Offline (tip behind
+    # the pin's middle): ratio 1 doubles real pushes at s 0.043 (23 -> 49 %) and at s 0.13 / ADMM 8 (24 -> 50 %).
+    u_lam_ground: float = 0.0
     u_lam_oo: float = 0.5            # projection weight u_lam of object-object ("oo") and object-obstacle ("obs", their
                                      # object-wall group) pairs; 0 = u_lam. DAIRLab Push Anything (sampling_c3plus_options
                                      # u_lambda_list): 1 (x w_U 0.5) there vs 1000 on pusher-object / object-ground.
@@ -315,6 +322,9 @@ class C3Plus:
         if o.u_lam_oo > 0 and getattr(lcs, "kinds", None):
             per = nl // len(lcs.kinds)
             ul[np.repeat(np.array([k_ in ("oo", "obs") for k_ in lcs.kinds]), per)[:nl]] = o.u_lam_oo
+        if o.u_lam_ground > 0 and getattr(lcs, "kinds", None):
+            per = nl // len(lcs.kinds)
+            ul[np.repeat(np.array([k_ == "ground" for k_ in lcs.kinds]), per)[:nl]] = o.u_lam_ground
         if o.u_lam_mode == "F":
             ul = o.u_lam_kappa * o.u_eta * np.maximum(np.abs(np.diag(F)), 1e-9) ** 2
         nc = len(cons)

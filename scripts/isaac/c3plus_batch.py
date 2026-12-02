@@ -534,6 +534,12 @@ CONFIGS["PDGc3pR1844T"], CONFIG_ENV["PDGc3pR1844T"] = [x for x in CONFIGS["PDGc3
 # dissipative table friction (c3.ground_dissipative); closed-loop check next to S1's R1844s013.
 CONFIGS["PDGc3pR1844D"], CONFIG_ENV["PDGc3pR1844D"] = (CONFIGS["PDGc3pR1844"] + [
     "--set", "c3.scale_fixed=0.13", "--set", "c3.lam_off_gap=0.010", "--set", "c3.ground_dissipative=True"], R1844_ENV)
+# R1844U (src-pa 2026-12-02, user): R1844 (s 0.043) + table-only projection weight u_lam_ground 0.5 (u_lam / u_eta = 1 on
+# the pin-table pairs, PA 1000): offline the projection then picks sliding instead of sticking (slide share 1 -> 23 %),
+# real pushes from behind the middle 23 -> 49 %. Read out against R1844 / S1's s arms. Its one robot test (1341) was
+# confounded (tool shifted 3.6 mm, pre-timing-fix stack).
+CONFIGS["PDGc3pR1844U"], CONFIG_ENV["PDGc3pR1844U"] = (CONFIGS["PDGc3pR1844"] + ["--set", "c3.u_lam_ground=0.5"],
+                                                       R1844_ENV)
 # Push Anything's own solver / switching settings + only our corrected LCS scale (src-pa 2026-11-30, user: "exactly like
 # Push Anything but with our s"). DAIRLab anything params (docs/research/dairlib_anything_params): ADMM 3, rho_scale 3,
 # N 7, progress drop 0.5 over 16 loops, hand switching rules (no learned policy_c / policy_r / policy_s), no

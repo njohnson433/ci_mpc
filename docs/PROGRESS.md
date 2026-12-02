@@ -12146,3 +12146,11 @@ on 223 logged states of pinpush_0937_2 (push 1 / 2 / 4, every 4th plan), 2000 pr
 - Regression: c3plus.py restored to faa4ae5 minus the two unused options. Plans on 1451 push 6 states are identical to
   faa4ae5's (max difference 0.0).
 - Robot setting = the 1451 command.
+
+### 2026-12-02 ~16:45 c3.u_lam_ground RESTORED (user) + Isaac arm PDGc3pR1844U (src-pa)
+- The 16:20 removal was premature. Its one robot test, 1341 (2 / 4), was confounded: tool tip shifted 3.6 mm by the
+  70 N re-grip (old calibration), pre-timing-fix stack (237 ms replan, 53 % of each plan executed, plan start up to
+  15 mm off the tip), 4 pushes. Offline: helps from behind the pin's middle (s 0.043 ADMM 3: 23 -> 49 %; s 0.13
+  ADMM 8: 24 -> 50 %); no effect from pin-end spots; no gain in the s 0.13 / ADMM 3 best setting (90 -> 91 %).
+- Restored (default 0 = off, same code as 701ba55). New Isaac arm PDGc3pR1844U = R1844 (s 0.043) +
+  c3.u_lam_ground=0.5, read out against R1844 / S1. Robot re-test on the current stack planned (user).
