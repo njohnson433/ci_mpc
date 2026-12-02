@@ -11847,3 +11847,11 @@ contact_bounds_test.py set 6 (user idea). scale_vec: tip pairs s_tip, table and 
 - Also corrected today: the 11-21 "runaway / step response" argument came from a constant held force (0.12 N for
   0.9 s). A moving tip limits the pin to the tip's speed (s 0.4 plans move the pin 4.3 mm in the exact rollout), so it
   does not show that scaling cannot help.
+- Forces in those plans (knot 1, tip behind the middle, 31 plans; C3's Lam is FORCE [N]. A first readout divided it
+  by dt and wrongly reported a table normal "13x the pin weight", retracted):
+  - tip 0.4 / table 0.043, ADMM 8: table normal 0.223 N (= weight), friction limit 0.103 N, tip push 0.005 N (the
+    plan does not try);
+  - uniform 0.4, ADMM 8: tip push 0.112 N > breakaway 0.102 N, table friction 0.109 N at its limit (a correct sliding
+    push).
+  The model's friction is right; the cheap-tip variant fails because sliding also needs the table friction to change
+  mode, which s 0.043 on the table pairs keeps expensive.
