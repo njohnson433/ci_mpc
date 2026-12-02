@@ -11698,3 +11698,27 @@ Model-only change: lateral offsets of the controller model's 3 ground spheres (`
   the wrist cameras 3.5 mm. -> ~/ci_mpc_runs/real/mpc_free/tool_0927/tipcal/tool_tip.yaml.
 - R1844 flag set reconstructed from pinpush_1854/push_1/summary.json args (= Isaac PDGc3pR1844 + the robot's
   repos_height / sample_parts). Command in docs/robot_honest_test.md ("R1844").
+
+### 2026-12-02 ~10:40 robot pinpush_0937_2 (R1844): 1 / 4; the "tip sits behind the pin" stall = fake ground force with 3 ADMM iterations (src-pa)
+- Pushes: 1 timeout (120 s, pin 7 mm from the goal, tolerance 5 mm); 2 ok (graspable); 3 neighbour stop (start gap
+  0 mm); 4 force abort 13.7 N: the tip came down on a pin head (both wrist frames show it on a head). The tracked
+  pushed pin was 9 mm from the landing point (centre to outline), so the pose was off by >= 6 mm. Neighbour 6
+  (touching at the start) moved 9 mm / 26 deg (offline nb replay) but stayed 14 mm from the tip. Not resolved which
+  pin; the pushed pin was turning (yaw -100 deg, goal -128 deg).
+- The user's observation ("sitting right behind the pin, the tracked pin does not move with the C3 horizon"),
+  quantified (real-robot analogue of pa_mechanism, plans with forecast pin travel >= 2 mm):
+  push 1 / 2 / 4: forecast pin 4.0 / 4.6 / 13.0 mm, planned tip 0.5 / 0.7 / 2.6 mm, real pin 0.0 / 0.1 / 0.1 mm;
+  phantom 79 / 79 / 61 %. PA's exact sim on our pin: 7.2 / 1.5 / 0.0 mm, 98 %. Same signature.
+- Offline replay of 20 such states (scripts/sim/multi_pin/support_test.py, R1844 settings, nearest neighbour modelled):
+  - each plan satisfies its own LCS dynamics (residual ~1e-10), but rolling its inputs through the exact LCS (LCP
+    solved every knot) moves the pin 0.0 mm in all 20. The forecast motion comes from non-complementary forces;
+  - attribution (horizon-weighted): the pushed pin's GROUND contact gives +10 to +15 mm of the forecast travel while
+    the tip retreats; the object-object pair carries force at a 22-25 mm gap;
+  - ground support (S3e lead): best / corners / all -> phantom 55 / 45 / 45 %. Minor in our LCS;
+  - ADMM iterations 3 / 8 / 16 -> phantom 55 / 5 / 0 %, |plan - exact| pin 2.5 / 1.0 / 0.8 mm. With 8+ the plans in
+    these states retreat the tip (-9 to -15 mm): no push is found from there, so the planner would switch away
+    instead of sitting. 16 fails (non-finite) in 6 / 20 states.
+- So the stall is the propulsion artefact itself. PA's 3 ADMM iterations leave fake ground friction that "pushes" the
+  forecast pin, and the 1000x tool lock holds the tip at that plan. Isaac agrees: FIX (16 ADMM) 43 / 55 scenes vs the
+  R1844 stack 15 / 55. Decision for the user: ADMM 3 is PA's; raising it is a deviation with a physical reason
+  (complementarity of the light pin's ground contact), not yet tested closed-loop.
