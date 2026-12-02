@@ -18,10 +18,13 @@ GPUS=${GPUS:-1}; NSHARDS=${NSHARDS:-$GPUS}; ARRAY=${ARRAY:-0-$((GPUS - 1))}; GPU
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
 S=$(ssh "$HOST" 'echo $SCRATCH')
 SIF=${SIF:-$S/isaac_build/isaac_euler.sif}
-ssh "$HOST" "mkdir -p $S/isaac_code $S/isaac_runs/$NAME $S/isaac_home"
+# CODE_DIR (opt-in, default ci_mpc): code dir under $S/isaac_code, e.g. a separate tree for an arm that needs newer code
+# while queued batches stay pinned to the shared one (2026-12-02)
+CODE=$S/isaac_code/${CODE_DIR:-ci_mpc}
+ssh "$HOST" "mkdir -p $S/isaac_code $CODE $S/isaac_runs/$NAME $S/isaac_home"
 rsync -az --delete --exclude .git --exclude __pycache__ --exclude 'mujoco_push/runs' \
   --exclude 'mujoco_push/assets' --exclude docs --exclude hardware --exclude '*.mp4' --exclude '*.npz' \
-  "$ROOT/" "$HOST:$S/isaac_code/ci_mpc/"
+  "$ROOT/" "$HOST:$CODE/"
 # scene inputs (pins.json / heldout scenes): straight from the payload / the local runs dir (no in-image seeding)
 DATA=${DATA:-$HOME/ci_mpc_runs/euler_isaac/payload/data/ci_mpc_runs}
 rsync -az "$DATA/" "$HOST:$S/isaac_runs/data/"
@@ -73,7 +76,7 @@ for f in /usr/share/vulkan/icd.d/nvidia_icd.json /etc/vulkan/icd.d/nvidia_icd.js
 done
 # HOME inside = /home/$USER of the workstation (njohnson): scripts and USD files carry absolute /home/njohnson/... paths
 apptainer exec --nv --home \$H:/home/njohnson \$GL_BINDS --bind /scratch \
-  --bind $S/isaac_code/ci_mpc:/opt/franka_ros2_ws/src/ci_mpc \
+  --bind $CODE:/opt/franka_ros2_ws/src/ci_mpc \
   --bind \$H/kit/cache:\$K/cache --bind \$H/kit/data:\$K/data --bind \$H/kit/logs:\$K/logs \
   --bind $S \
   $SIF bash -c "export ROS_LOCALHOST_ONLY=1 && cd /opt/franka_ros2_ws/src/ci_mpc && python3 scripts/isaac/c3plus_batch.py --out $S/isaac_runs/$NAME --parallel $PAR --shard \$SLURM_ARRAY_TASK_ID/$NSHARDS --domain-base \$DOMAIN_BASE$ARGS"
