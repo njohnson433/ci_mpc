@@ -31,8 +31,14 @@ Read this before starting work (and before re-investigating something "new").
   signal 6", 3 x no C3_FINAL_TARGET for 20 s = src-99's check), at 224-690 s, in working and failing cells alike; on
   12-01 it was 1 of 6 (+ src-99's k100_b). No abort text is captured (procman does not log the process stdout). Not
   seen on 11-26. Cause open; results above use only the time before the planner stopped.
-- **Where to resume:** (1) capture the planner's stderr to find the abort (assert? solver failure?) before more
-  repeats: every further cell costs retries otherwise. (2) Paper: mass matrix + threshold row as the closed-loop
+- SIGABRT explained (src-99; confirmed here on heavy_theirs_r2 and the 12-01 heavy_theirs crash): the process stdout
+  is in run.lcmlog on channel PMD_PRINTF. Both 1 kg-control aborts are their own DRAKE_DEMAND in
+  CheckForWorkspaceLimitViolations (sampling_based_c3_controller.cc:1467): the EE xy radius exceeded
+  robot_radius_limits[1] = 0.75 m. m005 hit the inner limit 0.28 m (src-99). A designed stop when the EE leaves the
+  workspace annulus, not a memory fault; it ends the run because nothing restarts the planner. The three "planner
+  silent" endings print nothing (a hang; cause open).
+- **Where to resume:** (1) decide how to score workspace-limit stops (their demo, unchanged, hits them in 2 of 4 runs at
+  ~225-240 s); the silent hangs are still unexplained. (2) Paper: mass matrix + threshold row as the closed-loop
   evidence for the released code (E4 / H4), with src-99's pin-vs-T result (pin 0 goals in 4 runs at the 1 kg model).
 
 ### 2026-12-01 ~21:15 Push Anything's OWN closed loop fails when the planner gets the true light mass; scale_lcs off restores it (mass_matrix)
