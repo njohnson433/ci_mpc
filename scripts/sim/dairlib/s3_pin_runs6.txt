@@ -1,0 +1,4 @@
+# S3e rerun: pin_wide hung at 30 s (planner silent; moved to s3pin/hung). k025_low_narrow: 3 goals vs 18 (k025_low).
+# name | sim mass | model mass | scale_lcs | geom scale | object | extra
+pin_wide|0.0226|1.0|||pin|--model-sphere-y-scale 5
+pin_wide_b|0.0226|1.0|||pin|--model-sphere-y-scale 5

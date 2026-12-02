@@ -1,0 +1,5 @@
+# S3e repeat: k025_low_narrow (T k0.25 with the pin's +-4 mm ground spheres) gave 3 goals vs 18. pin_wide (+-20 mm
+# spheres on the pin) hangs the planner 3 / 3 at 6-10 s (spheres outside the footprint; s3pin/hung) -> untestable.
+# name | sim mass | model mass | scale_lcs | geom scale | object | extra
+k025_low_narrow_b|0.0226|1.0||0.25||--z-height -0.024 --ee-radius 0.00304 --model-sphere-y-scale 0.2
+k025_low_b|0.0226|1.0||0.25||--z-height -0.024 --ee-radius 0.00304

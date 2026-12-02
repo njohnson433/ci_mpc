@@ -11661,3 +11661,24 @@ All 22.6 g sim / 1 kg model, their s, tip r 3.04 mm at z -0.024, 15 min each (`s
   [0,1,3,0]). The pin halves share the long face, so the two-link construction is not expected to matter.
 - Remaining model difference: the 3 ground spheres. Within a 10 mm footprint they are +-4 mm apart laterally (nearly
   collinear); the T k0.25 has +-20 mm. S3e tests both directions (model only): T with +-4 mm, pin with +-20 mm.
+
+### 2026-12-02 ~03:20 S3e: the pin model's narrow ground-contact tripod reproduces the failure on PA's working T (src-pa)
+Model-only change: lateral offsets of the controller model's 3 ground spheres (`--model-sphere-y-scale`,
+`s3_pin_runs5/7.txt`). T k0.25, 22.6 g sim / 1 kg model, their s, tip r 3.04 mm at z -0.024, 15 min each.
+
+| run | ground spheres (y) | goals | phantom plans | planned EE travel > 5 mm | object progress in C3 [m] |
+|---|---|---|---|---|---|
+| k025_low / k025_low_b | +-20 mm (theirs, scaled) | 18 / 17 | 64 / 65 % | 43 / 49 % | +2.55 / +3.06 |
+| k025_low_narrow / _b | +-4 mm (the pin's) | 3 / 1 | 89 / 92 % | 16 / 9 % | +0.66 / -0.00 |
+| pin_nominal (S3c) | +-4 mm | 0 | 98 % | 14 % | -0.008 |
+
+- With the pin's spacing, the working T loses almost all goals: 4 vs 35 over 2 x 2 runs. Its plans take on the pin
+  signature: the forecast object moves without the pusher. The sim T is unchanged, so this is a planner-model effect.
+- The opposite direction cannot be tested. On the pin with +-20 mm spheres (outside its 10 mm footprint), their
+  planner hung 3 / 3 at 6-10 s, no assertion. Likely their rejection-sampling loops (generate_samples.cc
+  `do ... while (!SampleIsAcceptable ...)`) never accept a sample. Runs in s3pin/hung.
+- Why it is our failure: PA's planner models ground support as 3 point contacts (hard-coded for push_t). An object
+  10 mm wide can only carry a near-collinear tripod. That support makes plans with object motion and no pusher motion
+  cheap. Mechanism inside the LCS / ADMM not isolated yet; candidate: little friction moment about the long axis.
+  Yaw inertia (S3d), aspect ratio (S3d), size (S3), tip radius / height (S3c) are ruled out.
+- Next: check how OUR planner models the pin's ground contact (layout, count) against this.
