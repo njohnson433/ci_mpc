@@ -12085,3 +12085,18 @@ on 223 logged states of pinpush_0937_2 (push 1 / 2 / 4, every 4th plan), 2000 pr
 - "Graspable" = grasp_clearance of the finger footprints (finger 15.2 mm, opening <= 80 mm) >= 12 mm (+2 mm to stop),
   not the min gap: push 2's pin started 26.7 mm from its nearest pin but the fingers came 6.9 mm from pin 1.
 - Today: 0937_2 (R1844) 1 / 4 -> 1341 2 / 4 -> 1433 5 / 5 (scene done) -> 1451 6 / 6 (scene done).
+
+### 2026-12-02 ~15:15 robot pinpush_1501 (1451 settings, s 0.13): pushes 1-5 ok, push 6 (389-466 s) 76 s with no progress (src-pa)
+- Push 1 graspable 6.6 s; 2 graspable 8.9 s (70 mm goal); 3 / 4 / 5 goals reached 47.2 / 4.9 / 32.0 s. Push 6: 76 s,
+  pin moved 0.7 mm, 70 % repositioning (7 progress switches, 10 back to C3), C3 knot-1 forecast jumps 10-14 mm. The
+  user stopped it (the rclpy take_message traceback came with the stop; both Geminis re-enumerated at 15:09:19).
+- Push 2 (same signature) offline, R1844 + all of today's options:
+  - in 15 / 18 C3 states the planner's single tip contact (PA: nearest object only) is with the NEIGHBOUR. The plan
+    cannot push the target; its forecast (+45 mm) is 100 % table force;
+  - ground_dissipative is only partly enforced: 42 constraints active, yet in the final plan the table friction does
+    positive work at knot 0 (f . v +0.008). The sliding direction comes from the previous ADMM round and the final QP
+    moves the pin differently. Knot-1 jump 19.1 -> 13.6 mm with the rule, not 0;
+  - pp.ee_contacts "all": planned tip +37.9 mm toward the goal, but real pushes 17 % either way (18 states); 12-01
+    robot 1544 with it: 1 / 5.
+- Next: make ground_dissipative consistent (re-derive the sliding directions from the final QP and re-solve until they
+  stop changing).
