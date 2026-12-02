@@ -5,6 +5,36 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-12-02 ~01:40 PA closed-loop mass matrix pass 2: threshold between 22.6 g and 0.1 kg model mass; zeros replicate; their planner dies in 5 of 8 runs (mass_matrix2)
+- Same setup as the 12-01 ~21:15 entry (their exact docker sim, Push-T, only masses / scale_lcs changed), RUNS_FILE
+  scripts/sim/dairlib/mass_matrix2_runs.txt, out ~/ext/pa_runs/mass_matrix2, 900 s wall asked per run. Rate = goals per
+  minute of sim time until the run ended.
+  | sim mass | model mass | goals / sim s | goals / min | first goal | run ended by |
+  | 22.6 g | 22.6 g | 0 / 865 | 0 | never | duration |
+  | 22.6 g | 0.05 kg | 3 / 343 | 0.52 | 154 s | sampling_c3 SIGABRT |
+  | 22.6 g | 0.1 kg | 8 / 345 | 1.39 | 23 s | planner silent 20 s |
+  | 22.6 g | 0.25 kg | 31 / 893 | 2.08 | 13 s | duration |
+  | 22.6 g | 1 kg | 36 / 895 | 2.41 | 15 s | duration |
+  | 1 kg | 22.6 g | 0 / 245 | 0 | never | planner silent 20 s |
+  | 22.6 g | 22.6 g, scale_lcs off | 9 / 690 | 0.78 | 211 s | planner silent 20 s |
+  | 1 kg | 1 kg | 6 / 224 | 1.61 | 52 s | sampling_c3 SIGABRT |
+- Pooled with pass 1: model 22.6 g on the 22.6 g T: 0 goals in 843 + 865 s full runs (+ 938 s in three interrupted
+  starts); on the 1 kg T 0 in 879 + 245 s. Model 1 kg on the 22.6 g T 35 / 887 and 36 / 895; on the 1 kg T 23 / 898,
+  25 / 892, 7 / 232, 6 / 224 (1.5-1.9 / min). scale_lcs off 23 / 886 and 9 / 690.
+- Reading: the closed-loop goal rate rises monotonically with the model mass on the same 22.6 g object (0 -> 0.5 -> 1.4
+  -> 2.1 -> 2.4 / min at 0.0226 / 0.05 / 0.1 / 0.25 / 1 kg), threshold between 22.6 g and 0.1 kg; same shape as the offline
+  replay grid of 11-26 (pusher-forward share ~0 for m <= 0.05 kg, mass-independent above ~0.25 kg). n = 1 per
+  intermediate mass, two of them cut short at ~345 s: the order is clear, the rates are rough.
+- scale_lcs off is less clean than pass 1 suggested: second run first goal only at 211 s, 0.78 / min (pass 1 1.56).
+  It un-sticks the planner but is erratic (glide regime), not a fix.
+- Their planner process is unreliable in this setup: 5 of these 8 runs ended early (2 x "[sampling_c3] terminated by
+  signal 6", 3 x no C3_FINAL_TARGET for 20 s = src-99's check), at 224-690 s, in working and failing cells alike; on
+  12-01 it was 1 of 6 (+ src-99's k100_b). No abort text is captured (procman does not log the process stdout). Not
+  seen on 11-26. Cause open; results above use only the time before the planner stopped.
+- **Where to resume:** (1) capture the planner's stderr to find the abort (assert? solver failure?) before more
+  repeats: every further cell costs retries otherwise. (2) Paper: mass matrix + threshold row as the closed-loop
+  evidence for the released code (E4 / H4), with src-99's pin-vs-T result (pin 0 goals in 4 runs at the 1 kg model).
+
 ### 2026-12-01 ~21:15 Push Anything's OWN closed loop fails when the planner gets the true light mass; scale_lcs off restores it (mass_matrix)
 - Question (user): show the stall is not our implementation. Until now their solver was only replayed offline (PA_MASS).
   New: closed loop in their exact docker sim (image / commit / launch script as 11-26, Push-T, their parameters), only

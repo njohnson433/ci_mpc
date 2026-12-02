@@ -1,0 +1,10 @@
+# Mass matrix pass 2: model-mass threshold on the 22.6 g T, then one repeat of each cell of pass 1.
+# name | sim mass | model mass | scale_lcs ("" = theirs)
+m005|0.0226|0.05|
+m010|0.0226|0.1|
+m025|0.0226|0.25|
+light_true_r2|0.0226|0.0226|
+light_nominal_r2|0.0226|1.0|
+heavy_lightmodel_r2|1.0|0.0226|
+light_true_noscale_r2|0.0226|0.0226|0
+heavy_theirs_r2|1.0|1.0|
