@@ -26,13 +26,41 @@ sys.path.insert(0, os.path.join(HERE, "..", "..", "real"))
 import phantom_annotate as PA  # noqa: E402
 from ci_mpc_planner.c3plus.lcs import IPE, IPO, IQ, NX, quat_yaw  # noqa: E402
 
-VARIANTS = {
+V1 = {
     "base": dict(),
     "nonneg": dict(lam_nonneg=True),
     "offgap": dict(lam_off_gap=0.010),
     "both": dict(lam_nonneg=True, lam_off_gap=0.010),
     "both_a8": dict(lam_nonneg=True, lam_off_gap=0.010, admm_iter=8),
 }
+# set 2 (user 2026-12-02: keep lam_off_gap, focus on the remaining table propulsion / no planned push)
+OG = dict(lam_off_gap=0.010)
+V2 = {
+    "off": dict(OG),
+    "off_N10": dict(OG, N=10),
+    "off_N14": dict(OG, N=14),
+    "off_touch": dict(OG, touch=True),
+    "off_a8": dict(OG, admm_iter=8),
+    "off_touch_a8": dict(OG, touch=True, admm_iter=8),
+}
+VARIANTS = V2 if os.environ.get("SET", "2") == "2" else V1
+
+
+def touch_tip(e, o):
+    """move the tip centre (in the plane) so its surface is 0.5 mm from the nearest pin face (same side)."""
+    from ci_mpc_planner import declutter as DC
+    best = None
+    for P in DC.pin_polys(tuple(o)):
+        for i in range(len(P)):
+            a_, b_ = np.asarray(P[i]), np.asarray(P[(i + 1) % len(P)])
+            t = np.clip((e - a_) @ (b_ - a_) / ((b_ - a_) @ (b_ - a_)), 0, 1)
+            q = a_ + t * (b_ - a_)
+            dd = np.linalg.norm(e - q)
+            if best is None or dd < best[0]:
+                best = (dd, q)
+    dd, q = best
+    u = (e - q) / max(dd, 1e-9)
+    return q + u * (0.00306 + 0.0005)
 
 
 def main():
@@ -55,15 +83,16 @@ def main():
             nb = oth[np.argmin(np.linalg.norm(oth[:, :2] - o[:2], axis=1))]
             ug = (g[:2] - o[:2]) / np.linalg.norm(g[:2] - o[:2])
             for name, kw in VARIANTS.items():
-                c, geo = PA.make(kw.get("admm_iter", 3))
+                c, geo = PA.make(kw.get("admm_iter", 3), kw.get("N", 7))
                 for k, v in kw.items():
-                    if k != "admm_iter":
+                    if k not in ("admm_iter", "N", "touch"):
                         setattr(c.c3.o, k, v)
                 c.reset_goal(g[:2], g[2])
                 x = np.zeros(NX + 13)
                 x[IQ] = quat_yaw(o[2])
                 x[IPO] = [o[0], o[1], geo.h]
-                x[IPE] = [e[0], e[1], 0.008]
+                et = touch_tip(e, o) if kw.get("touch") else e
+                x[IPE] = [et[0], et[1], 0.008]
                 x[NX:NX + 4] = quat_yaw(nb[2])
                 x[NX + 4:NX + 7] = [nb[0], nb[1], geo.h]
                 c.set_extras([geo])

@@ -75,8 +75,11 @@ class C3Options:
     face_slab_margin: float = 0.0    # shrink the face extent by this [m] at each end
     # multi-object convergence (2026-11-19): the QP has no lam >= 0 (signs come only from the projection), so every
     # contact pair is a free (even pulling / across-a-gap) force until ADMM removes it; a second pin 17 cm away
-    # raised the last-round violation 1.2 -> 388. lam_nonneg: lam >= 0 in the QP; lam_off_gap > 0: pairs whose gap
-    # phi exceeds it get lam = 0 in the QP (cannot become active within the plan)
+    # raised the last-round violation 1.2 -> 388. lam_nonneg: lam >= 0 in the QP; lam_off_gap > 0: OBJECT-OBJECT /
+    # object-obstacle pairs ("oo", "obs") whose gap phi exceeds it get lam = 0 in the QP. Neighbours barely move within
+    # the 0.5 s horizon, so such a pair cannot close during the plan (pinpush_0937_2: a neighbour 15 mm away pulled the
+    # pushed pin back 5 mm in the forecast). Pusher and ground pairs are never cut: C3 starts with the tip > 10 mm from
+    # the pin in 17-51 % of robot plans and must be able to plan into contact (user 2026-12-02: neighbour pairs only).
     lam_nonneg: bool = False
     u_lam_oo: float = 0.5            # projection weight u_lam of object-object ("oo") and object-obstacle ("obs", their
                                      # object-wall group) pairs; 0 = u_lam. DAIRLab Push Anything (sampling_c3plus_options
@@ -198,7 +201,9 @@ class C3Plus:
             off = np.zeros(nl, bool)
             if o.lam_off_gap > 0 and getattr(lcs, "phi", None) is not None and len(lcs.phi) > 0:
                 per = nl // len(lcs.phi)
-                off = np.repeat(np.asarray(lcs.phi) > o.lam_off_gap, per)[:nl]
+                kinds = getattr(lcs, "kinds", None) or [""] * len(lcs.phi)
+                nbr = np.array([k_ in ("oo", "obs") for k_ in kinds])
+                off = np.repeat((np.asarray(lcs.phi) > o.lam_off_gap) & nbr, per)[:nl]
             for k in range(N):
                 ix = np.arange(ls(k).start, ls(k).stop)
                 if o.lam_nonneg:

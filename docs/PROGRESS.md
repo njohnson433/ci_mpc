@@ -11763,3 +11763,20 @@ split by cause. Values are medians in mm toward the goal; real = same pusher pla
 - Conclusion: the fake force moves to whichever contact is least constrained (table, neighbour, tip-at-gap).
   Removing it does not create a push. The open question is why C3 does not plan "close the gap, then push" within
   its 0.5 s horizon from 5-8 mm. Next offline: tip-contact cold start "closed", longer horizon, start in contact.
+
+### 2026-12-02 ~13:00 c3.lam_off_gap now cuts neighbour pairs only; horizon / touching-start offline test (src-pa)
+- Robot C3 plans start with the tip > 10 mm from the pin in 17 / 27 / 51 / 34 % (0937_2 / 1844 / 1758 / 1739_2).
+  An all-pairs lam_off_gap would have removed the tip contact from those plans. User: neighbour pairs only.
+  c3plus.py: lam_off_gap applies to "oo" / "obs" pairs only (neighbours barely move within 0.5 s). Checked on a
+  logged state: the neighbour at 15.2 mm is cut (|lam| 7e-3 -> 8e-9); the tip pair stays free at 6.9 mm and with the
+  tip moved back to 24.7 mm. Only offline scripts used the option.
+- contact_bounds_test.py set 2 (R1844 + lam_off_gap 10 mm, 168 states): phantom / real push >= 2 mm / table forward:
+  - 7 knots: 48 / 8 / 51 %
+  - 10 knots: 74 / 12 / 54 %
+  - 14 knots: 77 / 16 / 52 %
+  - tip touching: 41 / 15 / 42 %
+  - ADMM 8: 5 / 2 / 10 %
+  - touching + ADMM 8: 5 / 1 / 11 %
+  A longer horizon adds fake travel. Even from contact, an honest (8-iteration) plan pushes in 1 % of states. The tip
+  sits near the pin's end in these states (|s| 16-19 of 19.5 mm), where a push mostly turns the pin. Next: same
+  states with the tip behind the pin's middle -> is the stall a sample-selection problem?

@@ -34,7 +34,7 @@ from ci_mpc_planner.c3plus.lcs import IPE, IPO, IQ, IVE, IVO, NX, ObjectGeometry
 from ci_mpc_planner.c3plus.objects import make_object  # noqa: E402
 
 
-def make(admm):
+def make(admm, N=7):
     cp = dict(n_samples_c3=4, g_scale=1.0, radius_lim=(0.28, 0.78), pos_tol=0.005, ang_tol=0.2, repos_speed=0.1,
               yaw_symmetry=2 * math.pi, w_Q=80.0, w_Q_pos=50.0, repos_height=0.1064, progress_loops=16,
               buffer_distance=0.008, sample_clearance=0.0075, obstacle_clearance=-1.0, sample_parts=(), z_push=0.008,
@@ -43,7 +43,7 @@ def make(admm):
     pp.n_obstacle = 0
     pp.mu_oo = 0.3
     geo = ObjectGeometry(make_object("pin", pp.m_obj), pp.n_ground, pp.ground_support)
-    c = SamplingC3(geo, pp, C3Options(N=7, admm_iter=admm, rho_scale=3.0, scale_fixed=0.043, seed_oo=True),
+    c = SamplingC3(geo, pp, C3Options(N=N, admm_iter=admm, rho_scale=3.0, scale_fixed=0.043, seed_oo=True),
                    ControllerParams(**cp))
     return c, geo
 
