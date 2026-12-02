@@ -1,0 +1,7 @@
+# S3e: is the near-collinear ground-sphere tripod of the pin MODEL the cause? (S3d: T yaw inertia and a 2:1 bar did not
+# help, 0 goals each.) Model-only change of the 3 ground spheres' lateral offsets; sim objects unchanged.
+# T k0.25 spheres y +-20 mm -> x0.2 = +-4 mm (the pin's); pin +-4 mm -> x5 = +-20 mm (the T's, outside the 10 mm footprint: diagnostic).
+# Baselines: s3pin/k025_low (18 goals), s3pin/pin_nominal (0 goals).
+# name | sim mass | model mass | scale_lcs | geom scale | object | extra
+k025_low_narrow|0.0226|1.0||0.25||--z-height -0.024 --ee-radius 0.00304 --model-sphere-y-scale 0.2
+pin_wide|0.0226|1.0|||pin|--model-sphere-y-scale 5

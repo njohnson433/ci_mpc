@@ -228,6 +228,15 @@ def apply_overrides(root, args):
         open(path, "w").write(t2)
         if OBJ_FILES["model"] not in touched:
             touched.append(OBJ_FILES["model"])
+    if args.model_sphere_y_scale is not None:  # S3e: lateral spread of the model's 3 ground spheres
+        path = os.path.join(root, OBJ_FILES["model"])
+        t = open(path).read()
+        t2, n = re.subn(r'(<collision name=\s*"[^"]*sphere"\s*>\s*<pose>\s*)(\S+)\s+(\S+)',
+                        lambda m: f"{m.group(1)}{m.group(2)} {float(m.group(3)) * args.model_sphere_y_scale:.6g}", t)
+        assert n == 3, n
+        open(path, "w").write(t2)
+        if OBJ_FILES["model"] not in touched:
+            touched.append(OBJ_FILES["model"])
     if args.ee_radius is not None:  # after --geom-scale / --object pin, so it overrides their radius
         for f in EE_FILES:
             path = os.path.join(root, f)
@@ -294,6 +303,8 @@ def main():
                     "slot, our tip radius, tip 5 mm above the table (see apply_pin)")
     ap.add_argument("--model-izz-scale", type=float, help="push_t: multiply the controller model's yaw inertia "
                     "(every link's izz) by this factor (sim object unchanged)")
+    ap.add_argument("--model-sphere-y-scale", type=float, help="push_t: multiply the lateral (y) offsets of the "
+                    "controller model's 3 ground-contact spheres (sim object unchanged; diagnostic)")
     ap.add_argument("--pin-length", type=float, help="--object pin: bar length [m] (ours 0.039; width stays 0.010)")
     ap.add_argument("--ee-radius", type=float, help="push_t: pusher sphere radius [m] (theirs 0.0195), overrides "
                     "--geom-scale / --object pin")
@@ -312,7 +323,8 @@ def main():
         args.pos_tol = 0.02 * args.geom_scale
     os.makedirs(args.out, exist_ok=True)
     overrides = any(v is not None for v in (args.sim_mass, args.model_mass, args.scale_lcs, args.geom_scale,
-                                         args.ee_radius, args.z_height, args.model_izz_scale)) or args.object != "t"
+                                         args.ee_radius, args.z_height, args.model_izz_scale,
+                                         args.model_sphere_y_scale)) or args.object != "t"
     if overrides and args.demo != "push_t":
         sys.exit("--sim-mass / --model-mass / --scale-lcs / --geom-scale are implemented for push_t only")
 
@@ -438,6 +450,7 @@ def main():
     meta = {"demo": args.demo, "docker": args.docker, "dairlib_rev": rev, "channels": chans,
             "sim_mass": args.sim_mass, "model_mass": args.model_mass, "scale_lcs": args.scale_lcs, "geom_scale": args.geom_scale, "object": args.object, "ee_radius": args.ee_radius,
             "z_height": args.z_height, "model_izz_scale": args.model_izz_scale,
+            "model_sphere_y_scale": args.model_sphere_y_scale,
             "pin_length": args.pin_length,
             "channel_file": chan_file, "lcm": lcm_url, "start": time.strftime("%Y-%m-%d %H:%M:%S")}
     json.dump(meta, open(os.path.join(args.out, "meta.json"), "w"), indent=1)
