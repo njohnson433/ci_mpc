@@ -11855,3 +11855,18 @@ contact_bounds_test.py set 6 (user idea). scale_vec: tip pairs s_tip, table and 
     push).
   The model's friction is right; the cheap-tip variant fails because sliding also needs the table friction to change
   mode, which s 0.043 on the table pairs keeps expensive.
+
+### 2026-12-02 ~17:00 offline grid: s per contact type (c3.scale_kind) - the TABLE s decides, a cheaper tip only overshoots (src-pa)
+New C3Options.scale_kind ({"ee": s_tip, "ground": s_table}; other pair types at scale_fixed). The per-entry vector is
+built from lcs.kinds each solve, so it can be passed on the robot. contact_bounds_test.py set 7: 112 states, ADMM 3,
+lam_off_gap; 32 variants. Real push >= 2 mm with the tip behind the middle (robot's tip spot in brackets):
+- table 0.043: tip 0.043 23 % (10); tip 0.4 41 % (10); tip 1.0 31 % (10). With dissipative: 20 / 35 / 26 %.
+- table 0.13: tip 0.13 90 % (15); tip 0.4 90 % (17); tip 1.0 91 % (18). Dissipative: same.
+- table 0.4: tip 0.4 92 % (21); tip 1.0 92 % (21).
+- A tip s above the table s adds forecast overshoot (behind the middle, table 0.13: forecast +14 / +72 / +167 mm for
+  tip 0.13 / 0.4 / 1.0, real +3.5-3.9) and pusher retreat (planned pusher +7.1 -> -12.1 -> -45.7 mm), no pushes.
+- Dissipative removes the forward table force (table 0.13, behind the middle: 4 -> 0 %) and halves the
+  tip / table forecast terms, at the same real push rate.
+- Best balance: table = tip = 0.13 + dissipative: behind the middle 90 % real push, phantom 7 %, table forward 0 %,
+  forecast +14.2 vs real +3.5 mm, pusher +6.7 mm. From the robot's own tip spots: 18 % (phantom 70 %, tip-driven
+  forecast at the pin's end).

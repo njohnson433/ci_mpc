@@ -60,6 +60,10 @@ class C3Options:
     # INSTEAD of the single scalar s = ||A||/||D||: lam = S lam~, eta~ = S^-1 eta -> D S, S^-1 E, S^-1 F S, S^-1 H,
     # S^-1 c (complementarity is invariant under a positive diagonal scaling). None = the scalar rule (C3 default).
     scale_vec: object = None
+    # scale_kind (src-pa 2026-12-02, user: cheap pusher force / looser table friction as a tuning option): LCS scale per
+    # contact TYPE, e.g. {"ee": 0.4, "ground": 0.13}; types not listed use scale_fixed (or the norm rule). Builds the
+    # per-entry vector from lcs.kinds at each solve (scene-independent, usable via --set c3.scale_kind=...).
+    scale_kind: object = None
     g_lam: float = 0.4               # w_G 0.2 x g_lambda 2
     g_eta: float = 0.2               # w_G 0.2 x g_eta 1
     u_lam: float = 500.0             # w_U 0.5 x u_lambda 1000
@@ -145,8 +149,13 @@ class C3Plus:
         nl = lcs.D.shape[1]
         A, B, D, d, E, F, H, c = (lcs.A, lcs.B, lcs.D, lcs.d, lcs.E, lcs.F, lcs.H, lcs.c)
         s = 1.0
-        if o.scale_vec is not None:
-            s = np.asarray(o.scale_vec, float)
+        sv_ = o.scale_vec
+        if sv_ is None and o.scale_kind and getattr(lcs, "kinds", None):
+            s0 = o.scale_fixed if getattr(o, "scale_fixed", 0.0) > 0 else np.linalg.norm(A) / np.linalg.norm(D)
+            per_ = nl // len(lcs.kinds)
+            sv_ = np.repeat([float(o.scale_kind.get(k_, s0)) for k_ in lcs.kinds], per_)[:nl]
+        if sv_ is not None:
+            s = np.asarray(sv_, float)
             assert s.shape == (nl,) and np.all(s > 0), "scale_vec must be a positive (n_lam,) vector"
             D, E, F, c, H = D * s[None, :], E / s[:, None], F * s[None, :] / s[:, None], c / s, H / s[:, None]
         elif o.scale_lcs:
