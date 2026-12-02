@@ -64,7 +64,7 @@ def build(run):
             for q in pl:
                 r = ph.get(round(q["ts"], 3))
                 if r and "forecast" in r:
-                    q["honest"], q["pcost"], q["a8"] = r["honest"], r["cost"], r.get("admm8")
+                    q["honest"], q["pcost"], q["a8"], q["src"] = r["honest"], r["cost"], r.get("admm8"), r.get("source")
         except (OSError, ValueError):
             pass
         if st:
@@ -153,14 +153,16 @@ button,select{font:inherit}
 <span class="k" style="background:#f80"></span>set-point <span class="k" style="background:#a4e"></span>C3 pin horizon (line = knot centres, outline = last knot) <span class="k" style="background:#0a0"></span>goal + straight line from the push start
 <span class="k" style="background:#e3c"></span>C3 pusher plan
 <span class="k" style="background:#d22"></span>same pusher plan through the exact contact model (phantom_annotate.py)
-<span class="k" style="background:#0bb"></span>8-ADMM plan from the same state (pin / pusher)</div></div>
+<span class="k" style="background:#0bb"></span>8-ADMM plan from the same state (pin / pusher)<br>
+forecast pin motion by cause (arrows from the pin, x3): <span class="k" style="background:#1a1"></span>pushed by the tip
+<span class="k" style="background:#e70"></span>by the table (forward = propulsion artefact: real friction only resists) <span class="k" style="background:#888"></span>by the neighbour</div></div>
 <div id="side"><div id="vids" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px"></div>
 <div id="zoomw" style="display:none;position:relative;overflow:hidden;width:560px;height:300px;border:1px solid #ccc;background:#000">
 <video id="vz" muted playsinline preload="auto" style="position:absolute;left:0;top:0;transform-origin:0 0;max-width:none;border:0"></video>
 <span style="position:absolute;left:6px;top:4px;color:#fff;font-size:12px">ZED, zoomed on the pins</span></div><div id="hud"></div><div id="ev"></div></div></div>
 <div id="bar"><button id="play">Play</button><select id="spd"><option>0.5</option><option selected>1</option><option>2</option>
 <option>4</option><option>8</option></select><input id="tl" type="range" min="0" max="1000" value="0" step="1">
-<span id="tt"></span><label><input type="checkbox" id="cands"> candidates</label> <label><input type="checkbox" id="hz" checked> pin horizon</label> <label><input type="checkbox" id="hon" checked> honest pin</label> <label><input type="checkbox" id="a8"> 8-ADMM plan</label></div>
+<span id="tt"></span><label><input type="checkbox" id="cands"> candidates</label> <label><input type="checkbox" id="hz" checked> pin horizon</label> <label><input type="checkbox" id="hon" checked> honest pin</label> <label><input type="checkbox" id="a8"> 8-ADMM plan</label> <label><input type="checkbox" id="src" checked> forecast by cause</label></div>
 <script>
 const R=__DATA__;
 const cv=document.getElementById('cv'),cx=cv.getContext('2d');
@@ -219,6 +221,12 @@ function draw(){
     hud+=`C3: ${c.mode} ${c.reason||''}\n`;
     if(c.honest&&document.getElementById('hon').checked){line(c.honest,'#d22',2.5,[5,3]);pin(c.honest[c.honest.length-1],'#d22','rgba(220,30,30,.12)',2)}
     if(c.a8&&document.getElementById('a8').checked){line(c.a8.pin,'#0bb',2);pin(c.a8.pin[c.a8.pin.length-1],'#0bb',null,1.5);c.a8.tip.forEach(e=>dot(e,2,'#0bb',true))}
+    if(c.src&&c.obj&&document.getElementById('src').checked){const o=c.obj[0],K=3;   // cause arrows, scaled x3
+     [['tip','#1a1'],['table','#e70'],['neighbour','#888']].forEach(([g,col])=>{const v=c.src[g][c.src[g].length-1];
+      line([o,[o[0]+K*v[0],o[1]+K*v[1]]],col,3);dot([o[0]+K*v[0],o[1]+K*v[1]],3,col,true)})}
+    if(c.src&&c.obj){const f=[c.obj[c.obj.length-1][0]-c.obj[0][0],c.obj[c.obj.length-1][1]-c.obj[0][1]],n=Math.hypot(f[0],f[1]);
+     if(n>1e-4){const a=g=>{const v=c.src[g][c.src[g].length-1];return 1e3*(v[0]*f[0]+v[1]*f[1])/n};
+      const tb=a('table');hud+=`forecast pin ${(1e3*n).toFixed(1)} mm = tip ${a('tip').toFixed(1)} + table ${tb.toFixed(1)} + neighbour ${a('neighbour').toFixed(1)} mm${tb>0.5?'  <- TABLE PROPELS THE PIN':''}\n`}}
     if(c.honest&&c.obj){const d=(a,b)=>1e3*Math.hypot(b[0]-a[0],b[1]-a[1]);
      const f=d(c.obj[0],c.obj[c.obj.length-1]),h=d(c.honest[0],c.honest[c.honest.length-1]),tp=c.ee?d(c.ee[0],c.ee[c.ee.length-1]):0;
      const ph=f>=2&&h<1;

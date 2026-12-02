@@ -30,7 +30,7 @@ R_ = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, os.path.join(R_, "ci_mpc_planner"))
 from ci_mpc_planner.c3plus.c3plus import C3Options, solve_lcp  # noqa: E402
 from ci_mpc_planner.c3plus.controller import ControllerParams, SamplingC3  # noqa: E402
-from ci_mpc_planner.c3plus.lcs import IPE, IPO, IQ, IVE, NX, ObjectGeometry, PlannerParams, quat_yaw  # noqa: E402
+from ci_mpc_planner.c3plus.lcs import IPE, IPO, IQ, IVE, IVO, NX, ObjectGeometry, PlannerParams, quat_yaw  # noqa: E402
 from ci_mpc_planner.c3plus.objects import make_object  # noqa: E402
 
 
@@ -81,6 +81,34 @@ def split_cost(X, U, Q, R, xg):
     return float(pin), float(push)
 
 
+def source_split(c, x, plan):
+    """Split the forecast pin path (QP knots) by cause: with v_{k+1} = (A x_k + B u_k + d)_v + sum_contacts D_c lam_c and
+    p_{k+1} = p_k + dt v_{k+1} (the LCS's own discretisation), each contact group's force moves the pin by
+    dt sum_k (sum_{j <= k} D_c lam_c,j). Groups: 'tip' (pusher-pin), 'table' (pin-ground), 'neighbour' (pin-pin);
+    'rest' = everything else (initial velocity, gravity / A terms) = forecast minus the three."""
+    L = c.fac.build(x)
+    cts = c.fac.contacts(x)
+    X, Lam = np.asarray(plan["X"]), np.asarray(plan["Lam"])
+    N = len(Lam)
+    grp = {"ee": "tip", "ground": "table", "oo": "neighbour"}
+    v = {g: np.zeros(2) for g in ("tip", "table", "neighbour")}
+    path = {g: [np.zeros(2)] for g in v}
+    rows = slice(IVO.start, IVO.start + 2)
+    for k in range(N):
+        for i, ct in enumerate(cts):
+            g = grp.get(ct[4])
+            if g is None:
+                continue
+            v[g] = v[g] + L.D[rows, 4 * i:4 * i + 4] @ Lam[k][4 * i:4 * i + 4]
+        for g in v:
+            path[g].append(path[g][-1] + L.dt * v[g])
+    tot = X[:, IPO][:, :2] - X[0, IPO][:2]
+    out = {g: [[round(float(q[0]), 5), round(float(q[1]), 5)] for q in path[g]] for g in path}
+    rest = tot - sum(np.array(path[g]) for g in path)
+    out["rest"] = [[round(float(q[0]), 5), round(float(q[1]), 5)] for q in rest]
+    return out
+
+
 def pin_xy_yaw(X):
     return [[round(float(x[IPO][0]), 5), round(float(x[IPO][1]), 5),
              round(math.atan2(2 * x[IQ][0] * x[IQ][3], 1 - 2 * x[IQ][3] ** 2), 4)] for x in X]
@@ -125,7 +153,8 @@ def annotate(pd):
                 rec.update(forecast=pin_xy_yaw(X), honest=pin_xy_yaw(H),
                            tip=[[round(float(v), 5) for v in xx[IPE][:2]] for xx in X],
                            cost=dict(pin=round(pin_c, 3), pusher=round(push_c, 3), pin_honest=round(pin_h, 3)),
-                           match_mm=round(1e3 * float(np.linalg.norm(X[-1][IPO][:2] - O[-1, :2])), 1))
+                           match_mm=round(1e3 * float(np.linalg.norm(X[-1][IPO][:2] - O[-1, :2])), 1),
+                           source=source_split(c, x, plan))
             else:
                 rec["admm8"] = dict(pin=pin_xy_yaw(X), tip=[[round(float(v), 5) for v in xx[IPE][:2]] for xx in X],
                                     cost=dict(pin=round(pin_c, 3), pusher=round(push_c, 3)))

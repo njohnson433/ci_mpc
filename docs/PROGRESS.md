@@ -11722,3 +11722,20 @@ Model-only change: lateral offsets of the controller model's 3 ground spheres (`
   forecast pin, and the 1000x tool lock holds the tip at that plan. Isaac agrees: FIX (16 ADMM) 43 / 55 scenes vs the
   R1844 stack 15 / 55. Decision for the user: ADMM 3 is PA's; raising it is a deviation with a physical reason
   (complementarity of the light pin's ground contact), not yet tested closed-loop.
+
+### 2026-12-02 ~11:30 viewer: forecast pin motion split by cause (tip / table / neighbour), pinpush_0937_2 (src-pa)
+- scripts/real/phantom_annotate.py re-solves every logged C3 plan (R1844 settings; match to the logged forecast
+  0.2-0.5 mm at the last knot) and writes push_N/phantom.json. Per plan it stores:
+  - the honest pin path (planned pusher through the exact LCS, PA's traj_eval rollout);
+  - the cost split (pin vs pusher terms);
+  - the 8-ADMM plan;
+  - the forecast pin path split by cause: v_{k+1} = ... + sum_c D_c lam_c, p_{k+1} = p_k + dt v_{k+1}. The split is
+    exact (rest 0.0 mm).
+- run_replay.py draws cause arrows (tip green / table orange / neighbour grey, x3) and HUD lines
+  "forecast pin X = tip + table + neighbour" (flag when the table pushes the pin forward, which real friction cannot)
+  and "same plan with real contact: pin Y".
+- Plans with forecast >= 2 mm: the table pushes the pin forward in 68 / 75 / 40 / 65 % (push 1-4). Medians:
+  - tip +0.0 / +1.0 / +13.0 / +0.0 mm;
+  - table +4.2 / +4.3 / -0.2 / +4.5 mm.
+  - Honest pin travel: table-propelled plans 0.0 / 0.0 / 4.7 / 0.1 mm; tip-driven 1.2 / 0.0 / 12.0 / 5.1 mm.
+  The purple horizon is mostly the propulsion artefact.
