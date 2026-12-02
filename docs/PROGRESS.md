@@ -11827,3 +11827,23 @@ phantom / real push >= 2 mm / forecast vs real median (mm toward the goal).
 - Reading: the rule cuts the table propulsion to ~2/5 (49 -> 19 %) and the phantom plans 42 -> 28 %, but from the
   robot's own tip positions it does not create pushes (10 -> 11 %). Pushes need the tip behind the middle (and s
   0.13). Solve time per C3 solve 21 -> 49 ms (median, 19 states). User: test on the robot.
+
+### 2026-12-02 ~16:00 offline: cheap pusher force / expensive table force (per-pair scale) does not make C3 push (src-pa)
+contact_bounds_test.py set 6 (user idea). scale_vec: tip pairs s_tip, table and neighbour pairs 0.043; 112 states,
++ lam_off_gap. Columns: phantom / real push >= 2 mm / table pushes forward:
+- uniform 0.043: 42 / 10 / 49 %
+- tip 0.13: 54 / 9 / 47 %
+- tip 0.4: 58 / 10 / 45 %
+- tip 0.4 + ADMM 8: 42 / 3 / 17 %
+- tip 1.0 + ADMM 8: 46 / 4 / 10 %
+- tip 0.4, tip behind the middle, ADMM 8: 94 / 2 / 6 % (tip +37.5, table -39.1 mm: presses, pin stays)
+- uniform 0.4, behind the middle, ADMM 8: 10 / 73 / 3 %
+- Reading: the push needs the TABLE forces to be cheap too. To slide, the pin's table friction must change from
+  sticking to sliding; at s 0.043 on the table pairs the plan keeps them sticking, so the tip presses and nothing
+  moves. Cheap table forces also allow propulsion, which is why uniform larger s pushes but glides. The principled
+  way to keep table forces flexible but non-propelling is ground_dissipative. Set 5's best combination: dissipative +
+  tip behind the middle + s 0.13 -> real push 90 %, phantom 7 %, table forward 0 % (forecast +14.2 vs real +3.5 mm).
+  From the robot's own tip spots, the same settings give 18 %.
+- Also corrected today: the 11-21 "runaway / step response" argument came from a constant held force (0.12 N for
+  0.9 s). A moving tip limits the pin to the tip's speed (s 0.4 plans move the pin 4.3 mm in the exact rollout), so it
+  does not show that scaling cannot help.

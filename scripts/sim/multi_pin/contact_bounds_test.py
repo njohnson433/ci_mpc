@@ -63,7 +63,14 @@ V5 = {
     "diss_mid": dict(DS, mid=True),
     "diss_mid_s0.13": dict(DS, mid=True, scale_fixed=0.13),
 }
-VARIANTS = {"1": V1, "2": V2, "3": V3, "4": V4, "5": V5}[os.environ.get("SET", "2")]
+# set 6 (user 2026-12-02): cheap pusher force, expensive table force = per-pair LCS scale (C3Options.scale_vec):
+# tip pair at s_tip, table and neighbour pairs at 0.043 (penalty ~ 1/s^2 per entry)
+V6 = {"uniform_s0.043": dict(OG),
+      "tip0.13": dict(OG, s_tip=0.13), "tip0.4": dict(OG, s_tip=0.4),
+      "tip0.4_a8": dict(OG, s_tip=0.4, admm_iter=8), "tip1.0_a8": dict(OG, s_tip=1.0, admm_iter=8),
+      "tip0.4_mid_a8": dict(OG, s_tip=0.4, admm_iter=8, mid=True),
+      "uniform_s0.4_mid_a8": dict(OG, scale_fixed=0.4, admm_iter=8, mid=True)}
+VARIANTS = {"1": V1, "2": V2, "3": V3, "4": V4, "5": V5, "6": V6}[os.environ.get("SET", "2")]
 
 
 def touch_tip(e, o):
@@ -105,7 +112,7 @@ def main():
             for name, kw in VARIANTS.items():
                 c, geo = PA.make(kw.get("admm_iter", 3), kw.get("N", 7))
                 for k, v in kw.items():
-                    if k not in ("admm_iter", "N", "touch", "mid"):
+                    if k not in ("admm_iter", "N", "touch", "mid", "s_tip"):
                         setattr(c.c3.o, k, v)
                 c.reset_goal(g[:2], g[2])
                 x = np.zeros(NX + 13)
@@ -118,6 +125,10 @@ def main():
                 x[NX:NX + 4] = quat_yaw(nb[2])
                 x[NX + 4:NX + 7] = [nb[0], nb[1], geo.h]
                 c.set_extras([geo])
+                if "s_tip" in kw:                    # per-pair scale: tip ("ee") pairs s_tip, every other pair 0.043
+                    kinds = [ct[4] for ct in c.fac.contacts(x)]
+                    per = c.fac.build(x).D.shape[1] // len(kinds)
+                    c.c3.o.scale_vec = np.repeat([kw["s_tip"] if k_ == "ee" else 0.043 for k_ in kinds], per)
                 xg = c._goal_state(x)
                 Q, Rm = c._costs(x, xg)
                 cost, plan = c._evaluate(x, Q, Rm, xg)

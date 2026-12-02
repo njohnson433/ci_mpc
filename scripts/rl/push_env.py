@@ -141,6 +141,9 @@ def build_controller(theta, planner, seed, others_scan, target, clutter_aware=Tr
     pp = PlannerParams(m_obj=m_plan, inertia=None, mu_ee=0.2, mu_ground=0.46, ee_radius=r_tool)
     pp.n_obstacle = 0
     pp.quasi_dynamic = bool(pl["qd"])
+    for k_, v_ in (pl.get("pp") or {}).items():
+        assert hasattr(pp, k_), f"PlannerParams has no field {k_}"
+        setattr(pp, k_, v_)
     # multi-object planner keys (ci-mpc-e2, 2026-11-23, planar_multi_pin_c3plus criterion 4; all opt-in): ground_model /
     # ls_v_nom (PlannerParams), x_rollout (C3Options.x_from_rollout; SamplingC3 sets relin), multi = K nearest SCAN
     # neighbours appended to the planner state (static scan poses, as the robot runner's --multi)
@@ -151,6 +154,11 @@ def build_controller(theta, planner, seed, others_scan, target, clutter_aware=Tr
     c3o = C3Options(N=int(pl.get("N", pc.DECLUTTER_N)), admm_iter=int(pl["admm"]), rho_scale=float(pl["rho"]))
     if pl.get("x_rollout"):
         c3o.x_from_rollout = True
+    # planner "c3" / "pp": any C3Options / PlannerParams field (src-pa 2026-12-02: G-weight search on the R1844 setup;
+    # e.g. {"c3": {"scale_fixed": 0.043, "seed_oo": True, "g_lam": ..., "u_lam": ...}, "pp": {"mu_oo": 0.3}})
+    for k_, v_ in (pl.get("c3") or {}).items():
+        assert hasattr(c3o, k_), f"C3Options has no field {k_}"
+        setattr(c3o, k_, v_)
     geom = ObjectGeometry(make_object("pin", m_plan), pp.n_ground)
     ctrl = SamplingC3(geom, pp, c3o, ControllerParams(**cp))
     n_multi = int(pl.get("multi", 0))
