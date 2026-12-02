@@ -216,6 +216,10 @@ def parse_args():
                     "the sampler's clearance, the runner's touch-down checks and the declutter neighbour / graspable "
                     "rules (2026-12-01: neighbours frozen at the scan pose; Push Anything assumes every object's state). "
                     "A neighbour without a fit keeps its last pose. 0 = off (scan poses)")
+    ap.add_argument("--neighbour-overlap", type=float, default=0.0, help="declutter: > 0 = stop the push (-> rescan) only "
+                    "when the pushed pin INTERPENETRATES another pin by more than this [m] (tracker swap; real pins cannot "
+                    "overlap); contact and touching starts are allowed (Push Anything pushes objects in contact). Replaces "
+                    "--neighbour-guard's gap rule. 0 = the gap rule (default)")
     ap.add_argument("--neighbour-guard", type=float, default=0.0015, help="declutter: stop the push (-> rescan) when "
                     "the tracked pin's footprint is closer than this to another scanned pin (contact, or the tracker slid "
                     "onto that pin: pinpush_1152) [m]; <= 0 = off")
@@ -1474,7 +1478,8 @@ def main():
             dc_need = DC_.freed_by(pin0_, np.asarray(zinfo["declutter"]["target"], float), dc_others, dc_grip)
             print(f"push_c3plus_real: declutter stop rules: graspable (margin {a.grasp_margin * 1e3:.0f} + "
                   f"{a.stop_buffer * 1e3:.0f} mm){' OFF' if a.no_stop_graspable else ''}; neighbour guard "
-                  f"{a.neighbour_guard * 1e3:.1f} mm (start gap {dc_gap0 * 1e3:.1f} mm); also wait for "
+                  f"{('overlap > %.1f mm only' % (a.neighbour_overlap * 1e3)) if a.neighbour_overlap > 0 else ('%.1f mm' % (a.neighbour_guard * 1e3))}"
+                  f" (start gap {dc_gap0 * 1e3:.1f} mm); also wait for "
                   f"{len(dc_need)} pin(s) this push frees", flush=True)
             if zinfo.get("blocker") and a.blocker_stop == "freed" and dc_need:
                 # --blocker-stop freed (as declutter_e2e): the graspable stop (pin + the pins it frees) instead of the
@@ -1579,7 +1584,8 @@ def main():
                     pstat, pgap = DC_.push_status((x[IPO][0], x[IPO][1], float(yaw_of(x[IQ]))), dc_others, dc_grip,
                                                   start_gap=dc_gap0, stop_buffer=a.stop_buffer,
                                                   guard=a.neighbour_guard if a.neighbour_guard > 0 else -1.0,
-                                                  need=dc_need)
+                                                  need=dc_need,
+                                                  overlap_tol=a.neighbour_overlap if a.neighbour_overlap > 0 else None)
                     if pstat == "graspable" and (a.no_stop_graspable or
                                                  (zinfo.get("loosen") and not zinfo.get("blocker_freed"))):
                         pstat = None

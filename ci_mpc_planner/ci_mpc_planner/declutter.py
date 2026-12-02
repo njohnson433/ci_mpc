@@ -266,7 +266,8 @@ def freed_by(pin_start, target, others, g: Gripper = Gripper()):
     return [k - 1 for k in range(1, len(A)) if not is_graspable(k, A, g) and is_graspable(k, B, g)]
 
 
-def push_status(pin, others, g: Gripper = Gripper(), start_gap=None, stop_buffer=0.002, guard=0.0015, need=()):
+def push_status(pin, others, g: Gripper = Gripper(), start_gap=None, stop_buffer=0.002, guard=0.0015, need=(),
+                overlap_tol=None):
     """Runtime check of a declutter push (pinpush_1152, 2026-11-19): the pushed pin at `pin` (x, y, yaw) against the
     other pins `others` [(x, y, yaw)]. Returns (status, gap):
       "graspable" - the pin AND the pins it is meant to free (`need`, indices into others: freed_by) are graspable
@@ -277,13 +278,22 @@ def push_status(pin, others, g: Gripper = Gripper(), start_gap=None, stop_buffer
                     closer): contact with a neighbour, or the tracker slid onto that neighbour (pinpush_1152 t 106 s:
                     four 7 mm steps from pin 3 onto pin 6) -> stop, rescan. guard < path_clear's 2 mm so a planned
                     path never trips it.
-      None        - keep pushing."""
+      None        - keep pushing.
+    overlap_tol (src-pa 2026-12-02, user: the gap guard stops every push of a pin that touches a neighbour, which Push
+    Anything pushes routinely): if set, "neighbour" only when the pushed pin and another pin INTERPENETRATE by more than
+    overlap_tol (pins_overlap). Real pins cannot overlap, so this is a tracker swap / track on the neighbour, not
+    contact. min_pin_dist is 0 for touching and for overlapping outlines alike, so the gap guard cannot tell them apart."""
     others = [np.asarray(o, float) for o in others]
     pin = np.asarray(pin, float)
     poses = [pin] + others
     gap = min_pin_dist(0, poses)
-    lim = guard if start_gap is None else min(guard, start_gap - 0.001)
-    if GUARD_CLOSE > 0 and start_gap is not None and start_gap < guard + 0.001:
+    if overlap_tol is not None:
+        if any(pins_overlap(pin, o, overlap_tol) for o in others):
+            return "neighbour", gap
+        lim = -np.inf
+    else:
+        lim = guard if start_gap is None else min(guard, start_gap - 0.001)
+    if overlap_tol is None and GUARD_CLOSE > 0 and start_gap is not None and start_gap < guard + 0.001:
         lim = min(lim, GUARD_CLOSE)                  # close start: only LOWER the limit (never above start gap - 1 mm:
         #                                              touching starts stay untripped; 2026-11-20 bug min(guard, ...) set
         #                                              0.3 mm for them -> 61 instant stops in the e2e A/B)
