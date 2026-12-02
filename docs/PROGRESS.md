@@ -11926,3 +11926,21 @@ the tip toward the goal passes within 5 mm of the pin centre and tip -> centre v
   pin, spots in line with the goal through the centre are a small part of it, minus neighbour clearance). Ranking is
   mostly fine. Which samples the clearance rules reject is not logged; next: re-run the sampler offline on the logged
   states and count offered / rejected per perimeter region.
+
+### 2026-12-02 ~14:40 sampler audit offline: only ~10 % of accepted samples are good push spots; 16 % of proposals land on internal faces (src-pa)
+scripts/sim/multi_pin/sampler_audit.py: the R1844 sampler (mesh_normal = PA strategy 7, sample_parts () = all faces,
+sample_objects primary, clearance 7.5 mm, scanned-pin discs, workspace, reach_min 0.15 with the local reach map) rebuilt
+on 223 logged states of pinpush_0937_2 (push 1 / 2 / 4, every 4th plan), 2000 proposals each. "Good" = as cand_audit.
+- Proposals: good 11 % (68 % accepted; rejected by the pushed pin's own clearance 19 %, neighbour 13 %); middle third
+  32 % (42 % accepted, own clearance 55 %); middle-outer 20 % (92 %); outer third 24 % (92 %); end face 12 % (98 %).
+- Accepted samples that are good: 9.8 % (per state p50 10.3 %, p10 / p90 0 / 14.5 %). P(>= 1 good among the 4 new
+  samples of a cycle) p50 35 %. That matches the logs (good offered in 19-27 % of cycles).
+- The "own clearance" rejections are the pin's two INTERNAL faces where head and shaft meet (body x -4 mm: the head's
+  back face and the shaft's front face): 100 % rejected, about 16 % of all proposals wasted. Also the shaft sides
+  within 4 mm of the head step (63-66 %): the head corner is inside the 7.5 mm clearance.
+- Levers (not chosen):
+  - (a) drop the internal faces from the face list: geometry, not a heuristic; good share about 11 -> 13 % of
+    proposals;
+  - (b) more samples per cycle (PA n_samples_c3 4): P(>= 1 good) about 35 / 57 / 72 / 81 % for 4 / 8 / 12 / 16 at
+    q = 10 %, each sample one more C3 solve;
+  - (c) goal-aware sampling = a heuristic (user rejected approach-from-behind).
