@@ -43,7 +43,17 @@ V2 = {
     "off_a8": dict(OG, admm_iter=8),
     "off_touch_a8": dict(OG, touch=True, admm_iter=8),
 }
-VARIANTS = V2 if os.environ.get("SET", "2") == "2" else V1
+# set 3: tip behind the pin's MIDDLE (opposite the goal direction, 0.5 mm gap) vs where it was (end of the pin)
+V3 = {
+    "touch": dict(OG, touch=True),
+    "mid": dict(OG, mid=True),
+    "touch_a8": dict(OG, touch=True, admm_iter=8),
+    "mid_a8": dict(OG, mid=True, admm_iter=8),
+}
+# set 4: s sweep with honest contact (ADMM 8), tip behind the middle (only s may be adjusted: user rule)
+V4 = {f"mid_a8_s{sv}": dict(OG, mid=True, admm_iter=8, scale_fixed=sv) for sv in (0.043, 0.13, 0.4, 1.0)}
+V4.update({f"mid_a3_s{sv}": dict(OG, mid=True, scale_fixed=sv) for sv in (0.13, 0.4)})
+VARIANTS = {"1": V1, "2": V2, "3": V3, "4": V4}[os.environ.get("SET", "2")]
 
 
 def touch_tip(e, o):
@@ -85,13 +95,15 @@ def main():
             for name, kw in VARIANTS.items():
                 c, geo = PA.make(kw.get("admm_iter", 3), kw.get("N", 7))
                 for k, v in kw.items():
-                    if k not in ("admm_iter", "N", "touch"):
+                    if k not in ("admm_iter", "N", "touch", "mid"):
                         setattr(c.c3.o, k, v)
                 c.reset_goal(g[:2], g[2])
                 x = np.zeros(NX + 13)
                 x[IQ] = quat_yaw(o[2])
                 x[IPO] = [o[0], o[1], geo.h]
                 et = touch_tip(e, o) if kw.get("touch") else e
+                if kw.get("mid"):                    # from far behind the centre (against the goal) onto the pin
+                    et = touch_tip(o[:2] - 0.05 * ug, o)
                 x[IPE] = [et[0], et[1], 0.008]
                 x[NX:NX + 4] = quat_yaw(nb[2])
                 x[NX + 4:NX + 7] = [nb[0], nb[1], geo.h]

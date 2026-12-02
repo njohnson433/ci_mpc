@@ -11780,3 +11780,29 @@ split by cause. Values are medians in mm toward the goal; real = same pusher pla
   A longer horizon adds fake travel. Even from contact, an honest (8-iteration) plan pushes in 1 % of states. The tip
   sits near the pin's end in these states (|s| 16-19 of 19.5 mm), where a push mostly turns the pin. Next: same
   states with the tip behind the pin's middle -> is the stall a sample-selection problem?
+
+### 2026-12-02 ~14:00 offline: from behind the pin's middle, C3 pushes for real only with larger s (src-pa)
+contact_bounds_test.py sets 3 / 4. Logged states of pinpush_0937_2, all + lam_off_gap (neighbour pairs). The tip is
+re-placed touching the pin: at its logged spot (the pin's end) or behind the middle, opposite the goal. Columns:
+phantom / real push >= 2 mm / forecast vs real median (mm toward the goal).
+- set 3 (s 0.043), 168 states:
+  - tip at the pin's end: 41 / 15 %, forecast +3.6 vs real 0.0
+  - behind the middle: 11 / 24 %, +3.4 vs +1.4; table pushes forward 42 -> 9 %
+  - both with ADMM 8: 1 % real push. The tip presses (+27 mm) and table friction holds (-29 mm): the plan sticks.
+- set 4, s sweep, behind the middle (push 1: pin 12-20 mm from goal, 64 states / push 4: 27-46 mm, 17 states):
+
+| s, ADMM | real push p1 / p4 | forecast vs real p1 | forecast vs real p4 | phantom p1 / p4 |
+|---|---|---|---|---|
+| 0.043, 8 | 0 / 12 % | -1.5 / +0.1 | +2.2 / 0.0 | 0 / 41 % |
+| 0.13, 8 | 39 / 12 % | +2.1 / +1.7 | +5.3 / 0.0 | 3 / 76 % |
+| 0.4, 8 | 94 / 53 % | +21.9 / +4.3 | +28.1 / +4.5 | 6 / 35 % |
+| 1.0, 8 | 94 / 65 % | +64.6 / +5.3 | +70.5 / +5.6 | 6 / 18 % |
+| 0.13, 3 | 92 / 65 % | +13.8 / +3.5 | +32.4 / +4.8 | 6 / 24 % |
+| 0.4, 3 | 94 / 71 % | +69.1 / +4.9 | +86.3 / +5.4 | 6 / 18 % |
+
+- Reading: at s 0.043 the light pin's friction is too "stiff" in the plan (left side of the s window). The
+  3-iteration solves only appeared to push because the table propulsion carried the forecast. With a good contact
+  spot, larger s gives real pushes (4-5 mm per 0.5 s horizon). But the forecast overshoots 4-15x (the right-side
+  glide, H3 tool-lock stall risk).
+- Single solves with a re-placed tip, not closed loop. Two levers show up: (a) where the tip sits (pin end ->
+  nothing works); (b) s. Isaac S1 (s sweep, queued on Euler) is the closed-loop test of (b).
