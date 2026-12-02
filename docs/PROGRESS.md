@@ -11621,3 +11621,14 @@ pin (single 4:1 bar; much smaller yaw inertia than the T at the same mass, izz 1
 second bar to push against for turning) is not isolated yet. Hypothesis C (size) is replaced by "object shape /
 inertia distribution": next cell = pin with the T's yaw inertia in the model only (izz override), then the
 4:1 bar vs a 2:1 bar.
+
+### 2026-12-02 ~01:50 PA planner stops explained: aborts = their workspace-annulus DRAKE_DEMAND; "silent" = hang (src-pa)
+- Process stdout is NOT lost. libbot's deputy publishes it on LCM channel `PMD_PRINTF`, and `--lcmlog` records it.
+  Decode: iterate `run.lcmlog`, channel `PMD_PRINTF`, `ev.data.decode('latin1')`.
+- SIGABRT (mass_matrix2/m005 at 352 s, s3/k100_b at 221 s): `CheckForWorkspaceLimitViolations`
+  (sampling_based_c3_controller.cc:1464/1467). The EE xy radius left `robot_radius_limits` [0.28, 0.75] m
+  (push_t sampling_c3plus_options.yaml): m005 hit the inner limit, k100_b the outer one. This is their designed safety
+  stop when the arm follows the object out of the workspace annulus, not a solver crash. Runs stopped this way are
+  valid up to the stop (goals / valid sim time).
+- "planner silent 20 s" (k025_low_r49 at 427 s): the last stdout is a normal reposition / C3 switch, then nothing.
+  The planner hangs without an assertion; cause unknown.
