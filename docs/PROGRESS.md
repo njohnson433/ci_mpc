@@ -12029,3 +12029,22 @@ on 223 logged states of pinpush_0937_2 (push 1 / 2 / 4, every 4th plan), 2000 pr
   clamp +-1.25 mm. So PA's new plans start practically at the real tip; ours start along the previous plan's
   forecast, chained plan to plan, which is the "pusher at the horizon". Existing knob: cp.predict_clamp_dt (0 = the
   rule above); 0.025 = PA's effective clamp.
+
+### 2026-12-02 ~15:00 robot pinpush_1425_2 (+ cp.eval_workers 4): 1 / 5; neighbour-guard loop; push 5 = tracker swap onto the neighbour (src-pa)
+- Replanning period with 4 eval workers: 137-160 ms per push (1409: 351 ms, 0937_2: 251 ms); serial vs parallel
+  costs identical offline (5 candidates 256 -> 60 ms).
+- Pushes:
+  - 1: good, graspable in 18.3 s.
+  - 2-4: neighbour-guard stops after 5.6 / 1.1 / 1.1 s (gaps 1.5 / 0.9 / 0.0 mm), the plan -> push -> stop loop.
+    The guard's min_pin_dist is 0 for touching AND for overlapping pins; for a touching start its limit is
+    start_gap - 1 mm, so tracking noise trips it.
+  - 5: force abort 14.1 N. At 2.6-2.7 s, with the tip LIFTED 27-34 mm (repos, no contact possible), the pin track
+    jumped 6.3 + 13.0 + 5.3 mm onto the neighbour (0.517, 0.003), 1 mm from the target at the start. Each step was
+    below the tracker's 15 mm jump gate. For 40 s the planner pushed / landed relative to the neighbour; the tip
+    finally came down at (0.4881, -0.0167), exactly on the real target pin (0.4887, -0.0162), 12 mm "clear" of the
+    tracked (wrong) pin.
+- New: runner --neighbour-overlap (declutter.push_status overlap_tol): neighbour stop only when the pushed pin
+  interpenetrates another pin by > tol (pins_overlap, centreline depth). Contact and touching starts are allowed.
+  With tol 2 mm it trips only when the centres come within ~2 mm side by side, which catches push 5's swap (the
+  tracked centre on the neighbour's) and not contact. Old gap rule stays the default.
+- Open: a tracker plausibility gate (a pin the tip does not touch cannot move: reject jumps while the tip is lifted).
