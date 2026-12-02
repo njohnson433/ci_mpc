@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+"""(2026-12-02) Offline single-solve test on logged robot C3 states (pinpush_0937_2): do physical bounds on the QP's
+contact forces remove the fake forces and let C3 plan a real push?
+
+  base        R1844 (PA weights, ADMM 3, rho 3, s 0.043, seed_oo, nearest neighbour modelled)
+  nonneg      + c3.lam_nonneg  (every friction-cone force >= 0 in the QP: no pulling contact)
+  offgap      + c3.lam_off_gap 0.010  (pairs whose current gap > 10 mm get no force in the plan; tip gaps here < 8 mm,
+              the neighbour is 15 mm away)
+  both        nonneg + offgap
+  both_a8     both + ADMM 8
+
+Per state and variant: forecast pin travel toward the goal, the same planned pusher motion through the exact LCS
+(phantom_annotate.honest_knots = PA traj_eval), the forecast split by cause (tip / table / neighbour), solve failures.
+    contact_bounds_test.py RUN_DIR [--push 1 2 4] [--stride 2]
+"""
+import argparse
+import json
+import math
+import os
+import sys
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "..", "real"))
+import phantom_annotate as PA  # noqa: E402
+from ci_mpc_planner.c3plus.lcs import IPE, IPO, IQ, NX, quat_yaw  # noqa: E402
+
+VARIANTS = {
+    "base": dict(),
+    "nonneg": dict(lam_nonneg=True),
+    "offgap": dict(lam_off_gap=0.010),
+    "both": dict(lam_nonneg=True, lam_off_gap=0.010),
+    "both_a8": dict(lam_nonneg=True, lam_off_gap=0.010, admm_iter=8),
+}
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("run")
+    ap.add_argument("--push", type=int, nargs="*", default=[1, 2, 4])
+    ap.add_argument("--stride", type=int, default=2)
+    a = ap.parse_args()
+    res = {v: [] for v in VARIANTS}
+    for p in a.push:
+        pd = os.path.join(a.run, f"push_{p}")
+        D = [json.loads(l) for l in open(os.path.join(pd, "dash.jsonl"))]
+        s = json.load(open(os.path.join(pd, "summary.json")))
+        g = np.array([float(v) for v in s["args"]["goal"][0].split(",")])
+        g[2] = math.radians(g[2])
+        oth = np.array(s.get("others") or [[9, 9, 0]], float)
+        plans = [m["data"] for m in D if m["type"] == "plan" and m["data"]["mode"] == "c3"][::a.stride]
+        for d in plans:
+            o, e = np.array(d["obj"][0], float), np.array(d["ee"][0], float)
+            nb = oth[np.argmin(np.linalg.norm(oth[:, :2] - o[:2], axis=1))]
+            ug = (g[:2] - o[:2]) / np.linalg.norm(g[:2] - o[:2])
+            for name, kw in VARIANTS.items():
+                c, geo = PA.make(kw.get("admm_iter", 3))
+                for k, v in kw.items():
+                    if k != "admm_iter":
+                        setattr(c.c3.o, k, v)
+                c.reset_goal(g[:2], g[2])
+                x = np.zeros(NX + 13)
+                x[IQ] = quat_yaw(o[2])
+                x[IPO] = [o[0], o[1], geo.h]
+                x[IPE] = [e[0], e[1], 0.008]
+                x[NX:NX + 4] = quat_yaw(nb[2])
+                x[NX + 4:NX + 7] = [nb[0], nb[1], geo.h]
+                c.set_extras([geo])
+                xg = c._goal_state(x)
+                Q, Rm = c._costs(x, xg)
+                cost, plan = c._evaluate(x, Q, Rm, xg)
+                if not plan.get("ok") or not np.isfinite(cost):
+                    res[name].append([np.nan] * 6)
+                    continue
+                X = np.asarray(plan["X_full"])
+                H = PA.honest_knots(c, x, plan)
+                S = PA.source_split(c, x, plan)
+                fc = 1e3 * (X[-1][IPO][:2] - X[0][IPO][:2]) @ ug
+                hn = 1e3 * (H[-1][IPO][:2] - H[0][IPO][:2]) @ ug
+                tip = 1e3 * np.array(S["tip"][-1]) @ ug
+                tab = 1e3 * np.array(S["table"][-1]) @ ug
+                nbr = 1e3 * np.linalg.norm(S["neighbour"][-1])
+                tipm = 1e3 * (X[-1][IPE][:2] - X[0][IPE][:2]) @ ug
+                res[name].append([fc, hn, tip, tab, nbr, tipm])
+        print(f"push_{p}: {len(plans)} states done", flush=True)
+    print("\nper variant (mm toward the goal unless noted; phantom = forecast >= 2 mm with real-contact < 1 mm;"
+          " real push = real-contact pin >= 2 mm toward the goal)")
+    print(f"{'variant':8s} {'n':>4s} {'fail':>5s} {'forecast':>9s} {'real':>6s} {'phantom':>8s} {'real push':>10s} "
+          f"{'tip':>6s} {'table':>6s} {'table fwd':>10s} {'|neigh|':>8s} {'pusher':>7s}")
+    for name, r in res.items():
+        R = np.array(r, float)
+        ok = np.isfinite(R[:, 0])
+        fc, hn, tip, tab, nbr, tipm = R[ok].T
+        print(f"{name:8s} {len(R):4d} {100 * (1 - ok.mean()):4.0f}% {np.median(fc):+9.1f} {np.median(hn):+6.1f} "
+              f"{100 * np.mean((fc >= 2) & (hn < 1)):7.0f}% {100 * np.mean(hn >= 2):9.0f}% {np.median(tip):+6.1f} "
+              f"{np.median(tab):+6.1f} {100 * np.mean(tab > 0.5):9.0f}% {np.median(nbr):8.1f} {np.median(tipm):+7.1f}")
+
+
+if __name__ == "__main__":
+    main()

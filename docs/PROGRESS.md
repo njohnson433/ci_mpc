@@ -11739,3 +11739,27 @@ Model-only change: lateral offsets of the controller model's 3 ground spheres (`
   - table +4.2 / +4.3 / -0.2 / +4.5 mm.
   - Honest pin travel: table-propelled plans 0.0 / 0.0 / 4.7 / 0.1 mm; tip-driven 1.2 / 0.0 / 12.0 / 5.1 mm.
   The purple horizon is mostly the propulsion artefact.
+
+### 2026-12-02 ~12:30 offline: lam_nonneg / lam_off_gap move the fake force to another contact; no variant plans real pushes (src-pa)
+`scripts/sim/multi_pin/contact_bounds_test.py`: 168 logged C3 states of pinpush_0937_2 (push 1 / 2 / 4, every 2nd),
+R1844 settings, one solve per variant. Each plan is re-run through the exact LCS (PA traj_eval), and its forecast is
+split by cause. Values are medians in mm toward the goal; real = same pusher plan under real contact.
+
+| variant | forecast | real | phantom | real push (>= 2 mm) | from tip | from table | table pushes forward | from neighbour (abs) | planned pusher |
+|---|---|---|---|---|---|---|---|---|---|
+| base (ADMM 3) | +3.5 | 0.0 | 48 % | 8 % | +2.7 | +1.3 | 53 % | 2.7 | +0.5 |
+| lam_nonneg | +3.3 | 0.0 | 45 % | 9 % | +7.1 | -8.1 | 24 % | 5.3 | +1.0 |
+| lam_off_gap 10 mm | +3.5 | 0.0 | 48 % | 8 % | +1.9 | +0.7 | 51 % | 0.0 | +0.4 |
+| both | +3.4 | 0.0 | 48 % | 8 % | +4.5 | -1.6 | 39 % | 0.0 | +1.0 |
+| both + ADMM 8 | -0.1 | 0.0 | 5 % | 2 % | +4.4 | -5.8 | 18 % | 0.0 | -0.7 |
+
+- off_gap removes the neighbour force (2.7 -> 0 mm), but the phantom share and forecast are unchanged: the table
+  term takes over.
+- nonneg halves the forward table force (53 -> 24 %). The forecast is then pushed by the TIP contact across its
+  5-8 mm gap (+7.1 mm), with the pusher barely moving (+1.0 mm). The QP bounds only the sign; it does not enforce
+  "no force while open" (that is the projection's job). Phantom 45 %.
+- Only more ADMM iterations make the plans honest (5 % phantom). In no variant does C3 plan a real push from these
+  states: 2-9 % of plans move the pin >= 2 mm under real contact.
+- Conclusion: the fake force moves to whichever contact is least constrained (table, neighbour, tip-at-gap).
+  Removing it does not create a push. The open question is why C3 does not plan "close the gap, then push" within
+  its 0.5 s horizon from 5-8 mm. Next offline: tip-contact cold start "closed", longer horizon, start in contact.
