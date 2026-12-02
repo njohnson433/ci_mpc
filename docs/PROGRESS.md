@@ -11964,3 +11964,13 @@ on 223 logged states of pinpush_0937_2 (push 1 / 2 / 4, every 4th plan), 2000 pr
   u_lam_ground does not stop the propulsion where the tip sits at the pin's end. Remaining levers:
   ground_dissipative (offline: table forward 49 -> 19 % at the robot's spots), plus the sampling (good spots
   offered in ~1/3 of cycles; internal faces waste 16 % of proposals).
+
+### 2026-12-02 ~15:20 sampler: internal faces always dropped (geometry fix, user) - no gain in good spots (src-pa)
+- controller.py _side_faces: faces lying against / inside another part of the object are now dropped also with
+  sample_parts = () (before only with sample_parts set). Pin: 8 -> 6 faces (head back face and shank front face at
+  body x -4 mm removed); sample_parts (0,) unchanged (3 faces). Affects every multi-part object sampled with
+  sample_parts = () (Isaac T / L shapes too).
+- sampler_audit.py rerun (same 223 states x 2000): middle-third proposals accepted 42 -> 76 %, good 68 -> 78 %, but
+  the share of good spots among accepted samples is unchanged (9.8 -> 9.7 %; P(>= 1 good of 4) 35 %). _sample_point
+  already redraws a rejected proposal (up to 100 tries), so the internal faces only cost tries, not candidates. My
+  "11 -> 13 %" estimate ignored the redraw; the fix is correct geometry and saves sampler time, not a push-rate lever.

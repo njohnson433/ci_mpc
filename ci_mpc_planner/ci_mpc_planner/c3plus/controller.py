@@ -494,13 +494,13 @@ class SamplingC3:
 
     # ------------------------------------------------------------------------------------------ sampling
     def _side_faces(self):
-        """Vertical side faces of the primary object (sets face_w). cp.sample_parts: only those parts' faces, minus faces
-        that lie against another part (e.g. the pin head's face towards the shank)."""
+        """Vertical side faces of the primary object (sets face_w): cp.sample_parts' faces (() = all parts), always minus
+        faces that lie against another part (e.g. the pin head's face towards the shank)."""
         faces, self.face_w = self._faces_of(self.geom)
         sel = tuple(self.cp.sample_parts or ())
-        if not sel:
-            return faces
         parts = self.geom.obj.parts
+        if not sel and len(parts) < 2:
+            return faces
         owner = [i for i, p in enumerate(parts) for _ in range(4 if p.kind == "box" else 1)]
 
         def inside_other(pt, i):
@@ -513,7 +513,11 @@ class SamplingC3:
                 if q.kind != "box" and np.linalg.norm(loc) <= q.size[0]:
                     return True
             return False
-        keep = [k for k, f in enumerate(faces) if owner[k] in sel and
+        # internal faces (a part's face lying against / inside another part, e.g. the pin head's back face and the
+        # shank's front face) are never surfaces the pusher can touch: always dropped, also with sample_parts = () (all
+        # parts). Before 2026-12-02 only with sample_parts set; R1844 (all parts) lost 16 % of its proposals to them
+        # (sampler_audit.py, pinpush_0937_2: 100 % rejected by the object's own clearance).
+        keep = [k for k, f in enumerate(faces) if (not sel or owner[k] in sel) and
                 not (f[0] == "plane" and inside_other(f[1] + 0.001 * f[2], owner[k]))]
         assert keep, f"cp.sample_parts {sel}: no sampleable face"
         w = np.array([faces[k][4] for k in keep])
