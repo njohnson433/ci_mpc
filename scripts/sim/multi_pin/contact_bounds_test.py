@@ -70,25 +70,7 @@ V6 = {"uniform_s0.043": dict(OG),
       "tip0.4_a8": dict(OG, s_tip=0.4, admm_iter=8), "tip1.0_a8": dict(OG, s_tip=1.0, admm_iter=8),
       "tip0.4_mid_a8": dict(OG, s_tip=0.4, admm_iter=8, mid=True),
       "uniform_s0.4_mid_a8": dict(OG, scale_fixed=0.4, admm_iter=8, mid=True)}
-# set 7 (user 2026-12-02): s per contact type (c3.scale_kind) - table s x tip s x dissipative x tip placement, ADMM 3
-V7 = {}
-for st in (0.043, 0.13, 0.4):
-    for sk in sorted({st, 0.4, 1.0}):
-        if sk < st:
-            continue
-        for dis in (False, True):
-            for mid in (False, True):
-                V7[f"tab{st}_tip{sk}{'_diss' if dis else ''}{'_mid' if mid else ''}"] = dict(
-                    OG, scale_kind={"ee": sk, "ground": st}, scale_fixed=st, ground_dissipative=dis, mid=mid)
-# set 8 (user 2026-12-02): table-only projection weight c3.u_lam_ground (ratio u_lam / u_eta = 1000 PA, 100, 10, 1)
-V8 = {}
-for ul in (500.0, 50.0, 5.0, 0.5):
-    for sv in (0.043, 0.13):
-        for adm in (3, 8):
-            for mid in (False, True):
-                V8[f"ratio{int(ul / 0.5)}_s{sv}_a{adm}{'_mid' if mid else ''}"] = dict(
-                    OG, u_lam_ground=ul, scale_fixed=sv, admm_iter=adm, mid=mid)
-VARIANTS = {"1": V1, "2": V2, "3": V3, "4": V4, "5": V5, "6": V6, "7": V7, "8": V8}[os.environ.get("SET", "2")]
+VARIANTS = {"1": V1, "2": V2, "3": V3, "4": V4, "5": V5, "6": V6}[os.environ.get("SET", "2")]
 if os.environ.get("ONLY"):            # comma-separated variant indices of this set (split a set over processes)
     _ix = [int(v) for v in os.environ["ONLY"].split(",")]
     VARIANTS = {k: v for i, (k, v) in enumerate(VARIANTS.items()) if i in _ix}

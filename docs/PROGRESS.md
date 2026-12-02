@@ -12125,3 +12125,24 @@ on 223 logged states of pinpush_0937_2 (push 1 / 2 / 4, every 4th plan), 2000 pr
 - Adopted: diss_coulomb True, diss_final_iters 0 (defaults, active only with ground_dissipative). The plans become
   honest (fake table force mostly gone) but not more productive: real pushes unchanged. The progress check should now
   react to real no-progress. Open: push 2's tip contact being with the neighbour (PA nearest-object rule).
+
+### 2026-12-02 ~16:20 user: "we again have been adding patches which are not helping - resume to what worked best"; patches REMOVED (src-pa)
+- Best robot runs: 1433 (5 / 5, scene done) and 1451 (6 / 6, scene done), both on code faa4ae5 (1501 too).
+- REMOVED (code + their offline sets; findings stay in this log):
+  - c3.diss_coulomb + diss_final_iters (8a8f2dc): honest plans offline but no extra real pushes; Coulomb solves 2-4x
+    slower (5-candidate batch 60 -> 226 ms, 4 or 6 workers) -> replanning back to ~300 ms.
+    scripts/sim/multi_pin/diss_test.py deleted.
+  - c3.u_lam_ground (701ba55): robot 1341 2 / 4; at the robot's own tip spots it changed nothing offline.
+  - c3.scale_kind (2ead6aa): offline "the table s decides"; equal tip / table s = scale_fixed.
+  - contact_bounds_test.py sets 7 / 8.
+- Kept (in the best runs):
+  - c3.lam_off_gap (neighbour pairs);
+  - c3.ground_dissipative (direction-only, previous-round slip);
+  - c3.lam_nonneg (existing option);
+  - --neighbour-overlap;
+  - sampler internal-face fix;
+  - cp.eval_workers / cp.predict_clamp_dt (existing);
+  - the analysis tools (phantom_annotate, viewer overlays, cand_audit, sampler_audit).
+- Regression: c3plus.py restored to faa4ae5 minus the two unused options. Plans on 1451 push 6 states are identical to
+  faa4ae5's (max difference 0.0).
+- Robot setting = the 1451 command.
