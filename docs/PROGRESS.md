@@ -5,6 +5,24 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-12-02 PAMR final (pas_p1-3): no PAMR arm beats RSOCL; s peaks at 0.043 (non-monotone)
+- s0-21 x 3, 90 min wall per run, per push (reached/pushes = reached/goals):
+  | arm | runs | truncated | reached / pushes | scenes done |
+  |---|---|---|---|---|
+  | PAMR (s unfixed) | 63 | 22 (>1/3) | 58/478 = 0.12 | 1/63 |
+  | PAMRs043 | 66 | 3 | 164/500 = 0.33 | 9/66 |
+  | PAMRs13 | 65 | 8 | 110/506 = 0.22 | 5/65 |
+  | PAMRs4 | 63 | 3 | 51/491 = 0.10 | 1/63 |
+  | ref RSOCL | 65 | 1 | 204/450 = 0.45 | 16/65 |
+  | ref FIX | 66 | 1 | 259/347 = 0.75 | 52/66 |
+- Splits:
+  - Start gap < 2 mm vs free: s043 0.36 vs 0.30, s13 0.23 vs 0.21.
+  - Neighbour moved > 2 mm vs still: s043 0.30 vs 0.43, s13 0.22 vs 0.22.
+- Unlike RSOCL (0.19 vs 0.54), PAMR has no touching-start penalty; it is uniformly low.
+  - In s043, touching starts mostly time out (57%) and free starts mostly end on the neighbour stop (58%).
+- C3 stall share is 0.12-0.14 for all PAMR arms (RSOCL 0.12), so stalls don't explain the gap.
+- Result: PAMR is dropped as a candidate. RSOCL stays the best PA-exact arm, still well below FIX.
+
 ### 2026-12-02 Isaac 7-arm robot-matched batch (pas_p1-3): PA arms reproduce the robot's touching-start and long-goal failures; FIX does not
 - Arms: FIX vs PA exact + s 0.043 robot-matched (PASR, PASM1R, +policy_s RS, +seed_oo RSO, +sample_clearance 7.5 mm RSOC,
   +buffer_distance 8 mm RSOCL), s0-21 x 3 passes, 90 min wall per run. No reach map on Euler in any of these (see S1 entry).
