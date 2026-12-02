@@ -11638,3 +11638,26 @@ inertia distribution": next cell = pin with the T's yaw inertia in the model onl
   valid up to the stop (goals / valid sim time).
 - "planner silent 20 s" (k025_low_r49 at 427 s): the last stdout is a normal reposition / C3 switch, then nothing.
   The planner hangs without an assertion; cause unknown.
+
+### 2026-12-02 ~02:30 S3d: neither the T's yaw inertia nor a 2:1 bar rescues the pin in PA's exact sim (src-pa)
+All 22.6 g sim / 1 kg model, their s, tip r 3.04 mm at z -0.024, 15 min each (`s3_pin_runs4.txt`, ~/ext/pa_runs/s3pin).
+
+| run | change | goals | phantom plans (planned travel >= 2 mm) | planned EE travel > 5 mm | object progress in C3 [m] |
+|---|---|---|---|---|---|
+| k025_low (T k0.25, reference) | - | 18 | 64 % | 43 % | +2.55 |
+| pin_nominal | - | 0 | 98 % | 14 % | -0.008 |
+| pin_izzT | model izz x5.1 (= T k0.25) | 0 | 98 % | 13 % | -0.006 |
+| pin_izzT_b | repeat | 0 | 99 % | 10 % | -0.005 |
+| pin_L20 | 20 x 10 mm bar, true inertia | 0 | 100 % | 15 % | -0.007 |
+
+- Yaw inertia and aspect ratio are ruled out. Knot-1 jump is 0.7-0.9 mm (0.15 w) on every pin run, so the
+  forecast glide is NOT large here.
+- The pin plans move the object (planned 4-7 mm) while the planned EE barely moves (1.1-1.5 mm). On the T, 43 % of the
+  plans also move the pusher > 5 mm. Spot checks: the forecast pin moves toward the pusher, against the contact
+  normal (e.g. plan 15000: EE 10 mm lateral, the pin is planned 4.5 mm toward it, EE moves 1.8 mm).
+- Ruled out as well: tilt (planned tilt change p50 0.2 deg on the T, 0.6-0.7 deg on the pins). Every plan, T and
+  pin alike, forecasts the object centre +8 mm in z, so that does not separate them.
+- Contact model: their controller keeps 1 EE contact, the nearer of the two links (`resolve_contacts_to_lists`
+  [0,1,3,0]). The pin halves share the long face, so the two-link construction is not expected to matter.
+- Remaining model difference: the 3 ground spheres. Within a 10 mm footprint they are +-4 mm apart laterally (nearly
+  collinear); the T k0.25 has +-20 mm. S3e tests both directions (model only): T with +-4 mm, pin with +-20 mm.
