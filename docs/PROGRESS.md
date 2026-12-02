@@ -11998,3 +11998,22 @@ on 223 logged states of pinpush_0937_2 (push 1 / 2 / 4, every 4th plan), 2000 pr
   - measured length 261.2 mm (13:25: 260.4); SAM two-ray +0.1 mm, wrist depth end +0.6 mm.
   This confirms the re-grip moved the tip; the "3.3 mm x / y tip offset" in the 1358 descent is likely this
   calibration error. Rule: recalibrate (tipcal zedtip tipcheck) after every re-grip.
+
+### 2026-12-02 ~14:30 robot pinpush_1409 (s 0.13 + dissipative + lam_off_gap, tool_1404) + KEY finding: we execute 53-78 % of each plan open loop, PA 4 % (src-pa)
+- 1409:
+  - push 1: 1.2 s, neighbour stop (the pin started touching a neighbour, gap 0.0 mm). Two C3 plans, each with
+    forecast pin 33 mm and planned tip 55 mm per 0.45 s; the tip followed and shoved the real pin 30 mm in 1.2 s
+    into the neighbour.
+  - push 2: the runner crashed at its start: rclpy take_message "RuntimeError: Unable to convert call argument to
+    Python object" (push_c3plus_real.py:1508 spin_once). Separate bug, open.
+- User: "we are placing the pusher at the C3 pin horizon instead of the real pin; coming up all the time".
+- Replanning period vs horizon:
+  - PA exact sim (s3pin/k025_low, pin_nominal): a new plan every 24-28 ms with a 10-knot (0.675 s) horizon. Only
+    the first ~4 % of each plan is executed before the next plan, from the new measured state.
+  - Our robot: a plan every 251 / 237 / 351 ms (0937_2 / 1341 / 1409) with a 7-knot (0.45 s) horizon. 53-78 % of
+    every plan is executed open loop: the tip follows the planned path deep into the horizon.
+  - So the late knots (where the propulsion forecast and the glide live) are what our tip executes, and PA never
+    executes them. This is the most direct answer yet to "why the artefacts hurt us but PA handles them". At ADMM 3
+    / s 0.043 the late knots say "tip stays, pin moves" (stall); at s 0.13 they say "tip runs 55 mm" (shove).
+  - 1409's 351 ms comes from the dissipative constraint's per-round Python loop (21 -> 49 ms per solve) plus the
+    5 parallel candidates.
