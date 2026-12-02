@@ -12073,3 +12073,15 @@ on 223 logged states of pinpush_0937_2 (push 1 / 2 / 4, every 4th plan), 2000 pr
   dragged the forecast pin, is the hover the user saw at 341.9 s. The travel to the target starts at 342.83 s.
 - So: the target choice works; the time is lost in (a) C3 plans that pull the pin to the tip instead of moving the
   tip (fake pull; lam_nonneg halves the knot-1 jump offline) and (b) each reposition's ~4 s vertical lift / descent.
+
+### 2026-12-02 ~15:15 robot pinpush_1451 (+ c3.lam_nonneg): 6 / 6 pushes, scene 8 / 8 graspable (src-pa)
+- Settings: R1844 + s 0.13 + ground_dissipative + lam_off_gap + lam_nonneg + eval_workers 4 + predict_clamp_dt 0.025 +
+  --neighbour-overlap 0.002, tool_1404.
+- Pushes 1-6: all graspable stops after 1.6 / 14.8 / 10.0 / 8.3 / 7.5 / 15.3 s (pin moved 24 / 10 / 20 / 32 / 7 / 20 mm);
+  push 7: nothing to push. 0 aborts, 0 guard loops, 0 stalls >= 1 s. Replan period 160-196 ms.
+- One full rescan (scan 2) after push 3: the tip was low inside pins 4 / 7's scan outlines -> sigma 4 / 7 mm -> pin 5's
+  graspable flag 0.20 -> 0.56 > 0.25. pin_update proposed VERIFY (risk 0.05 with pins 0 / 4 / 7 verified), but
+  PIN_VERIFY (declutter_loop.sh, opt-in since 11-23) was not set -> full 4-view scan. Next: PIN_VERIFY=1.
+- "Graspable" = grasp_clearance of the finger footprints (finger 15.2 mm, opening <= 80 mm) >= 12 mm (+2 mm to stop),
+  not the min gap: push 2's pin started 26.7 mm from its nearest pin but the fingers came 6.9 mm from pin 1.
+- Today: 0937_2 (R1844) 1 / 4 -> 1341 2 / 4 -> 1433 5 / 5 (scene done) -> 1451 6 / 6 (scene done).
