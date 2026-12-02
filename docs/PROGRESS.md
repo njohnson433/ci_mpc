@@ -12173,3 +12173,28 @@ on 223 logged states of pinpush_0937_2 (push 1 / 2 / 4, every 4th plan), 2000 pr
   - Lead: a systematic ~8 mm (+x) offset between the kinematic tip and the wrist-camera pin track (calibration;
     tracker latency would bias the other way). Not confirmed: the overlay check used the wrong time base. Next: overlay
     the tip and the tracked pin at each onset.
+
+### 2026-12-02 ~17:30 DEEP DIVE (user: "we are just fucking around, find analytical solutions"): the robot spends 55-77 % of every push repositioning in the air (src-pa)
+Data: all runs today (0937_2 ... 1607_2), dash.jsonl state / plan logs.
+- Time budget per run: tip in the air (repos, z >= 15 mm) 55-77 %; C3 with the tip low 17-40 %. Also in the best runs
+  (1433: 68 / 24 %, 1451: 56 / 30 %). 1607_2 push 1: 51 of 67 s in the air.
+- Per push: 2.2-11 repositions, each 3.7-5.4 s (p50), peak 101-108 mm (cp.repos_height 0.1064 = PA default,
+  pwl_waypoint_height 0.0774 + 0.029). Vertical travel alone = 2 x (106 - 8) mm / --max-speed-z 0.05 m/s = 3.9 s per
+  reposition. A retarget during the descent re-plans [ee, (ee.xy, max(h, z)), (target, h), target] -> climbs back
+  to h (0.5-1.25 lifts per reposition).
+- Model: T_air / push ~= N_repos x (2 (h - z_push) / v_z + transfer). Fits (1451: 2.2 x 3.9 s ~ 5-9 s; measured
+  5.3 s; 1607_2: 8 x (3.9 + re-lifts) ~ 43-51 s; measured 51 s).
+- Why so many repositions: retargets 1.8-2 / min at s 0.043, 3.8-5.1 / min at s 0.13, 13.5 / min in 1607_2;
+  C3 episodes last 0.7-1.8 s (p50) before "cheaper sample" / progress / at-target switches.
+  - Not cost noise: the same target's cost changes 1.1x (p50) / 1.8-2.7x (p90) cycle to cycle, below the 3.3x switch
+    threshold.
+  - Not a winner's curse: a new target's next-cycle cost / its cost when chosen is 0.9-1.1x (p50).
+  - A sample-limited search: 3-4 new samples per cycle, ~10 % good spots (sampler_audit) -> each cycle has a fair
+    chance of a spot genuinely > 3x cheaper than the current target, so the target keeps improving while the tip
+    flies.
+- Analytical lever (geometry, not tuning): the transfer height only has to clear the pins. Tip-centre height >=
+  table + pin height 10 mm + tip radius 3 mm + 3 sigma pose / height error 4.4 mm ~= 20 mm (the fingers / Geminis sit
+  >= 100 mm above the tip). PA's 0.1064 m was set for its letters and EE geometry. With h = 0.03 the vertical part
+  drops from 3.9 to 0.9 s per reposition -> predicted air time per push 1607_2 ~51 -> ~20 s, 1451 5.3 -> ~2 s.
+  cp.repos_height 0.04 was the pin default before the PA-exact setting (PIN_DEFAULTS), with vertical descent
+  (c3_vertical_first) since 12-01.
