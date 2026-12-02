@@ -141,3 +141,16 @@ Same as the 2026-11-27 FIX command, but with DAIRLab's solver / switching settin
       --set c3.rho_scale=3.0 --set cp.progress_drop=0.5 --set cp.progress_loops=16 \
       --set cp.c3_vertical_first=0.002 --set cp.repos_vertical_descent=True --ff-adapt off \
       --set c3.scale_fixed=0.043
+
+## R1844 (robot setting of 2026-12-01, 33 / 46 pushes over 8 runs; reconstructed from pinpush_1854 args)
+
+Push Anything's parameters + s 0.043, multi-object, object-pair seeding, "prefer behind", our clearances, reach and
+descent guards. The session adds the pin defaults (mass, z_push, max force, ...) itself.
+
+    ~/franka_ros2_ws/src/ci_mpc/scripts/real/mpc_free_space_session.sh pinpush --tool <tool_tip.yaml> --pin-hint auto \
+      --admm 3 --g-scale 1.0 --multi 1 --table-tilt-max 1.5 --table-z 0.0025 --ff-adapt off \
+      --set cp.extra_stay=1.0 --set pp.mu_oo=0.3 --set cp.sample_objects=primary \
+      --set c3.rho_scale=3.0 --set cp.w_Q=80.0 --set cp.w_Q_pos=50.0 --set cp.progress_drop=0.5 --set cp.progress_loops=16 \
+      --set cp.buffer_distance=0.008 --set cp.sample_clearance=0.0075 --set cp.repos_height=0.1064 \
+      --set "cp.sample_parts=()" --set cp.obstacle_clearance=-1.0 --set c3.scale_fixed=0.043 --set c3.seed_oo=True \
+      --set "cp.policy_s=(1.26,0.0,0.0)" --set cp.reach_min=0.15 --set cp.c3_vertical_first=0.002

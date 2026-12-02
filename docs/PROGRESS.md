@@ -11682,3 +11682,19 @@ Model-only change: lateral offsets of the controller model's 3 ground spheres (`
   cheap. Mechanism inside the LCS / ADMM not isolated yet; candidate: little friction moment about the long axis.
   Yaw inertia (S3d), aspect ratio (S3d), size (S3), tip radius / height (S3c) are ruled out.
 - Next: check how OUR planner models the pin's ground contact (layout, count) against this.
+
+### 2026-12-02 ~09:30 robot tool calibration tool_0927 (session 092732): clean; two failed starts before it (src-pa)
+- 092100: stopped by the user at the load warning (load 10). The cause was a Brave tab at 100 % CPU for 15 h and the
+  Chrome GPU process (1 core). No simulation was running locally (PA sim idle since 03:15; Isaac on Euler).
+- 092245: camera_1 (CV2R46P0003Y) had enumerated at USB 2.0 (480 Mb/s): no 848x530@30 colour profile -> driver
+  shut down -> "no camera_info after 30 s". Reseating the cable -> USB3.2. Check:
+  `cat /sys/bus/usb/devices/*/speed` for idVendor 2bc5.
+- 092506: `communication_constraints_violation` reflex 0.14 s after move_to_start activated (first motion). Both
+  Geminis on colour + SW align, load ~8. The runner did not notice; it failed later at zedtip (controller switch).
+  Recovery succeeded. 1 of 40 sessions on 12-01 had this reflex with the same cameras, so the browser load is the
+  likely extra factor.
+- 092732 (Brave tab closed): 0 reflexes. Tool length: measured by table touch 261.7 mm; SAM two-ray 263.6 (+1.9);
+  wrist depth end 266.2 (+4.5); zedsolve tip 3.92 mm beyond the wrist end (spread 1.52 mm, 6 pairs); table z from
+  the wrist cameras 3.5 mm. -> ~/ci_mpc_runs/real/mpc_free/tool_0927/tipcal/tool_tip.yaml.
+- R1844 flag set reconstructed from pinpush_1854/push_1/summary.json args (= Isaac PDGc3pR1844 + the robot's
+  repos_height / sample_parts). Command in docs/robot_honest_test.md ("R1844").
