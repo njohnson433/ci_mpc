@@ -11944,3 +11944,23 @@ on 223 logged states of pinpush_0937_2 (push 1 / 2 / 4, every 4th plan), 2000 pr
   - (b) more samples per cycle (PA n_samples_c3 4): P(>= 1 good) about 35 / 57 / 72 / 81 % for 4 / 8 / 12 / 16 at
     q = 10 %, each sample one more C3 solve;
   - (c) goal-aware sampling = a heuristic (user rejected approach-from-behind).
+
+### 2026-12-02 ~15:00 robot pinpush_1341 (R1844 + lam_off_gap + u_lam_ground 0.5): 2 / 4; the stall at the pin's end persists (src-pa)
+- Pushes:
+  - 1: timeout 120 s, 12.3 mm from the goal;
+  - 2: reached, 14.8 s;
+  - 3: graspable stop, 53.7 s;
+  - 4: abort, the wrist track was 22 mm from the chosen pin (locked on another pin, no contact).
+- User: "at 143.8 s again pushing at the horizon, not at the tracked pin". phantom_annotate.py (now applies the
+  run's own --set c3.* options) at 141.7-145.8 s: tip 14-20 mm along the pin axis from the centre (the end). Every
+  plan forecasts the pin +5.6-7.2 mm toward the goal: table +4.0-6.3, tip +0.3-2.0, neighbour 0.0 (lam_off_gap
+  works). Planned tip +0.6-1.7 mm (one at +3.7); the same plans under real contact move the pin 0.0 mm.
+- Push 1, 1341 vs 0937_2 (R1844):
+  - plans forecasting >= 2 mm: 100 vs 30 %;
+  - of those, the table pushes forward in 67 vs 61 % (table +4.5 vs +3.0 mm, tip +1.7 vs +1.6 mm);
+  - plans really moving the pin >= 2 mm: 12 vs 2 %;
+  - tip position along the axis p50: 13.5 vs 16.3 mm.
+- As predicted offline (set 8: at the robot's tip spots u_lam_ground leaves the forward table force at 34-49 %):
+  u_lam_ground does not stop the propulsion where the tip sits at the pin's end. Remaining levers:
+  ground_dissipative (offline: table forward 49 -> 19 % at the robot's spots), plus the sampling (good spots
+  offered in ~1/3 of cycles; internal faces waste 16 % of proposals).

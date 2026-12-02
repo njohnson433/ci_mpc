@@ -131,6 +131,15 @@ def annotate(pd):
         rec = dict(ts=m["ts"])
         for admm in (3, 8):
             c, geo = make(admm)
+            for kv in (s.get("args") or {}).get("set") or []:     # the run's own C3Options overrides (--set c3.*)
+                k_, v_ = kv.split("=", 1)
+                if k_.startswith("c3.") and k_[3:] != "admm_iter":
+                    import ast
+                    try:
+                        v_ = ast.literal_eval(v_)
+                    except (ValueError, SyntaxError):
+                        pass
+                    setattr(c.c3.o, k_[3:], v_)
             c.reset_goal(g[:2], g[2])
             x = np.zeros(NX + 13)
             x[IQ] = quat_yaw(o[2])
@@ -175,6 +184,8 @@ def main():
     if a.push:
         dirs = [p for p in dirs if int(re.findall(r"\d+$", p)[0]) in a.push]
     for pd in dirs:
+        if not os.path.exists(os.path.join(pd, "dash.jsonl")):
+            continue
         out = annotate(pd)
         ok = [r for r in out if "forecast" in r]
         if ok:
