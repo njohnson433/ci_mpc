@@ -11914,3 +11914,15 @@ real push >= 2 mm with the tip behind the middle, slide share in brackets:
 - Measured tool length (table touch) 260.4 mm (09:27: 261.7, re-gripped). Errors: SAM two-ray +1.7 mm, wrist depth
   end +8.2 mm. zedsolve tip 7.37 mm beyond the wrist end (spread 0.97 mm, 6 pairs; 09:27: 3.92). Table z from the
   wrist cameras 3.5 mm. The runner uses the measured length. Next: robot run with c3.u_lam_ground=0.5 + lam_off_gap.
+
+### 2026-12-02 ~14:00 candidate audit: the sampler rarely OFFERS a good push spot; when it does, the ranking takes it (src-pa)
+scripts/real/cand_audit.py, logged plan candidates (current spot + 4 new samples per cycle). A "good" spot: the line from
+the tip toward the goal passes within 5 mm of the pin centre and tip -> centre vs goal cos > 0.7.
+- 0937_2 (922 cycles): a good candidate is offered in 19 % of cycles (0.26 per cycle); when offered it is the
+  cheapest in 64 %. The current spot is good in 12 % of cycles; current spot |along| p50 15.9 mm of 19.5.
+- R1844 family (7 runs, 4156 cycles): offered 27 % (0.40 per cycle), cheapest when offered 72 %, current good 15 %,
+  |along| p50 11.6 mm.
+- => The stall-at-the-pin-end is mainly a SAMPLING problem (PA: 4 samples per cycle over the whole perimeter; on a 4:1
+  pin, spots in line with the goal through the centre are a small part of it, minus neighbour clearance). Ranking is
+  mostly fine. Which samples the clearance rules reject is not logged; next: re-run the sampler offline on the logged
+  states and count offered / rejected per perimeter region.
