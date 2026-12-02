@@ -12060,3 +12060,16 @@ on 223 logged states of pinpush_0937_2 (push 1 / 2 / 4, every 4th plan), 2000 pr
   - Pushes 2 / 3 (pin moved 28 / 17 mm): tip at the real pin (gap p50 1.0-1.3 mm), plans touching the real pin 100 %.
   - Pushes 1 / 4 / 5 (pin moved 13 / 5 / 3 mm, graspable mostly by small moves): gap p50 9-14 mm; plans touching the
     forecast pin 30 / 98 / 25 % vs the REAL pin 9 / 22 / 15 %; push 4 tip in front of the pin in 78 % of C3 plans.
+
+### 2026-12-02 ~15:45 trace of 1433 push 4 (338-344 s, "pusher hovers at the C3 horizon"): spot choice fine, C3 drifts the tip off, reposition lifts in place (src-pa)
+- Sampler: every new candidate is 4.7-4.9 mm (surface) from the pin (8 mm landing buffer), as intended.
+- 338.19 s C3 starts ("at target") with the tip 6.3 mm from the pin, on its side. Over ~3 s the C3 plans keep the
+  tip still while the forecast pin jumps 8-10 mm onto it in knot 1 (fake pull) and slides toward the goal. The tip
+  drifts out to a 10.9 mm gap; the real pin does not move.
+- 341.25 s the progress check switches to reposition. The new target is a good one: (0.4945, 0.1025), behind the
+  pin (goal direction (0.81, 0.59)), 4.9 mm gap, cost 181 (cheapest).
+- 341.25-342.8 s the reposition path stays at the old spot: the vertical lift to repos_height 0.1064 m (PA default)
+  at the runner's --max-speed-z 0.05 m/s (~1.9 s up, ~1.9 s down). That lift in place, next to where the plans had
+  dragged the forecast pin, is the hover the user saw at 341.9 s. The travel to the target starts at 342.83 s.
+- So: the target choice works; the time is lost in (a) C3 plans that pull the pin to the tip instead of moving the
+  tip (fake pull; lam_nonneg halves the knot-1 jump offline) and (b) each reposition's ~4 s vertical lift / descent.
