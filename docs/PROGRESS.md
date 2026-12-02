@@ -11974,3 +11974,17 @@ on 223 logged states of pinpush_0937_2 (push 1 / 2 / 4, every 4th plan), 2000 pr
   the share of good spots among accepted samples is unchanged (9.8 -> 9.7 %; P(>= 1 good of 4) 35 %). _sample_point
   already redraws a rejected proposal (up to 100 tries), so the internal faces only cost tries, not candidates. My
   "11 -> 13 %" estimate ignored the redraw; the fix is correct geometry and saves sampler time, not a push-rate lever.
+
+### 2026-12-02 ~15:50 robot pinpush_1358 (R1844 + s 0.13 + ground_dissipative + lam_off_gap): push 1 force abort 13.3 N, landed on the pushed pin (src-pa)
+- CORRECTION to 0937_2 push 4 (~10:40): traj.npz obj[:, 2] is the pin z, not its yaw (yaw = traj["yaw"]). With the
+  tracked yaw, the tip came down 1.2-2.3 mm (tip centre to outline, tip radius 3.2) from the PUSHED pin, i.e. on it,
+  not ">= 6 mm away". 1358 push 1: 3.4-4.6 mm (tip surface 0.2-1.4 mm from the pin).
+- Mechanism, both: the repos landing target is fixed when the sample is chosen (buffer 8 mm centre = 4.8 mm surface),
+  but by the descent it was only 6.0-6.7 mm (1358) / 3.7-4.9 mm (0937_2) from the tracked pin's outline: the pin
+  estimate moved / turned toward it. 1358: the tip also sat 2.6-3.7 mm off its set-point in x / y during the vertical
+  descent (mostly sideways). The remaining 0-3 mm surface gap is inside the tracking error (cam-vs-cam p50 1.5 / p90
+  4.6 mm), so the tip lands on the head.
+- cp.repos_target_check (re-validates the target against the current pin, debounced: invalid if <= sample_clearance -
+  repos_check_margin (3 mm) for 3 cycles) is not in R1844. With R1844's 7.5 mm clearance it fires below 4.5 mm: it
+  would have re-targeted 0937_2 p4 (3.7-3.9 mm for >= 3 cycles), but not 1358 (6.0-6.7 mm). History: thrashed on
+  tracker jitter before the debounce (pinpush_1826, 11-23).
