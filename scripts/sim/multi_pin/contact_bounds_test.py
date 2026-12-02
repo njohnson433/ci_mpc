@@ -80,7 +80,15 @@ for st in (0.043, 0.13, 0.4):
             for mid in (False, True):
                 V7[f"tab{st}_tip{sk}{'_diss' if dis else ''}{'_mid' if mid else ''}"] = dict(
                     OG, scale_kind={"ee": sk, "ground": st}, scale_fixed=st, ground_dissipative=dis, mid=mid)
-VARIANTS = {"1": V1, "2": V2, "3": V3, "4": V4, "5": V5, "6": V6, "7": V7}[os.environ.get("SET", "2")]
+# set 8 (user 2026-12-02): table-only projection weight c3.u_lam_ground (ratio u_lam / u_eta = 1000 PA, 100, 10, 1)
+V8 = {}
+for ul in (500.0, 50.0, 5.0, 0.5):
+    for sv in (0.043, 0.13):
+        for adm in (3, 8):
+            for mid in (False, True):
+                V8[f"ratio{int(ul / 0.5)}_s{sv}_a{adm}{'_mid' if mid else ''}"] = dict(
+                    OG, u_lam_ground=ul, scale_fixed=sv, admm_iter=adm, mid=mid)
+VARIANTS = {"1": V1, "2": V2, "3": V3, "4": V4, "5": V5, "6": V6, "7": V7, "8": V8}[os.environ.get("SET", "2")]
 if os.environ.get("ONLY"):            # comma-separated variant indices of this set (split a set over processes)
     _ix = [int(v) for v in os.environ["ONLY"].split(",")]
     VARIANTS = {k: v for i, (k, v) in enumerate(VARIANTS.items()) if i in _ix}
@@ -146,7 +154,7 @@ def main():
                 Q, Rm = c._costs(x, xg)
                 cost, plan = c._evaluate(x, Q, Rm, xg)
                 if not plan.get("ok") or not np.isfinite(cost):
-                    res[name].append([np.nan] * 6)
+                    res[name].append([np.nan] * 7)
                     continue
                 X = np.asarray(plan["X_full"])
                 H = PA.honest_knots(c, x, plan)
@@ -157,19 +165,28 @@ def main():
                 tab = 1e3 * np.array(S["table"][-1]) @ ug
                 nbr = 1e3 * np.linalg.norm(S["neighbour"][-1])
                 tipm = 1e3 * (X[-1][IPE][:2] - X[0][IPE][:2]) @ ug
-                res[name].append([fc, hn, tip, tab, nbr, tipm])
+                LF = np.asarray(plan.get("Lam_full", plan["Lam"]))
+                kinds = [ct[4] for ct in c.fac.contacts(x)]
+                pb = [ct[6] if len(ct) > 6 else None for ct in c.fac.contacts(x)]
+                pat = []
+                for k in range(1, len(LF)):
+                    for i, k_ in enumerate(kinds):
+                        if k_ == "ground" and pb[i] == 0:
+                            on = LF[k, 4 * i:4 * i + 4] > 1e-9
+                            pat.append(1.0 if 0 < on.sum() < 4 else 0.0)
+                res[name].append([fc, hn, tip, tab, nbr, tipm, 100 * np.mean(pat) if pat else np.nan])
         print(f"push_{p}: {len(plans)} states done", flush=True)
     print("\nper variant (mm toward the goal unless noted; phantom = forecast >= 2 mm with real-contact < 1 mm;"
           " real push = real-contact pin >= 2 mm toward the goal)")
     print(f"{'variant':8s} {'n':>4s} {'fail':>5s} {'forecast':>9s} {'real':>6s} {'phantom':>8s} {'real push':>10s} "
-          f"{'tip':>6s} {'table':>6s} {'table fwd':>10s} {'|neigh|':>8s} {'pusher':>7s}")
+          f"{'tip':>6s} {'table':>6s} {'table fwd':>10s} {'|neigh|':>8s} {'pusher':>7s} {'slide':>6s}")
     for name, r in res.items():
         R = np.array(r, float)
         ok = np.isfinite(R[:, 0])
-        fc, hn, tip, tab, nbr, tipm = R[ok].T
+        fc, hn, tip, tab, nbr, tipm, slide = R[ok].T
         print(f"{name:8s} {len(R):4d} {100 * (1 - ok.mean()):4.0f}% {np.median(fc):+9.1f} {np.median(hn):+6.1f} "
               f"{100 * np.mean((fc >= 2) & (hn < 1)):7.0f}% {100 * np.mean(hn >= 2):9.0f}% {np.median(tip):+6.1f} "
-              f"{np.median(tab):+6.1f} {100 * np.mean(tab > 0.5):9.0f}% {np.median(nbr):8.1f} {np.median(tipm):+7.1f}")
+              f"{np.median(tab):+6.1f} {100 * np.mean(tab > 0.5):9.0f}% {np.median(nbr):8.1f} {np.median(tipm):+7.1f} {np.nanmean(slide):5.0f}%")
 
 
 if __name__ == "__main__":

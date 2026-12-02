@@ -11894,3 +11894,18 @@ lam_off_gap; 32 variants. Real push >= 2 mm with the tip behind the middle (robo
 - Best balance: table = tip = 0.13 + dissipative: behind the middle 90 % real push, phantom 7 %, table forward 0 %,
   forecast +14.2 vs real +3.5 mm, pusher +6.7 mm. From the robot's own tip spots: 18 % (phantom 70 %, tip-driven
   forecast at the pin's end).
+
+### 2026-12-02 ~18:00 offline: table-only projection weight c3.u_lam_ground - a lower ratio lets the projection pick sliding (src-pa)
+New C3Options.u_lam_ground (projection weight of the object-table pairs only; 0 = u_lam). contact_bounds_test.py
+set 8, 112 states, + lam_off_gap, no dissipative. Table ratio u_lam / u_eta = 1000 (PA) / 100 / 10 / 1. "slide" =
+share of table contact-knots projected as sliding (some edges open, some active; sticking = all active). Values:
+real push >= 2 mm with the tip behind the middle, slide share in brackets:
+- s 0.043, ADMM 3 (robot): 23 % (1) / 23 % (1) / 25 % (5) / 49 % (23)
+- s 0.043, ADMM 8: 2 % (0) / 2 % (0) / 2 % (5) / 9 % (19)
+- s 0.13, ADMM 3: 90 % (22) / 90 % (24) / 90 % (27) / 91 % (35)
+- s 0.13, ADMM 8: 24 % (24) / 25 % (25) / 31 % (28) / 50 % (35)
+- From the robot's own tip spots, every cell gives 4-17 %; the forward table force is unchanged there (34-49 %).
+- Reading: confirmed mechanism. PA's 1000:1 projects every table edge as sticking (slide 0-1 % at s 0.043), and
+  lowering the table ratio to 1 lets the projection choose sliding. Real pushes from behind the middle double at the
+  robot's s 0.043 / ADMM 3 (23 -> 49 %) and with converged ADMM at s 0.13 (24 -> 50 %). It adds nothing where s 0.13 /
+  ADMM 3 is already at 90 %. It does not help from the robot's tip spots (pin-end contact).
