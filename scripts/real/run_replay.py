@@ -214,11 +214,13 @@ function draw(){
    line(tr.map(q=>q.box),'#36c',1.5);line(tr.map(q=>q.ee),'#1b1',1.5);
    const j=lastBefore(pu.plans,t);if(j>=0){const c=pu.plans[j];
     if(c.obj&&document.getElementById('hz').checked){   // C3 pin horizon: centre line over all knots + outline at the last knot
-     line(c.obj,'#a4e',2.5);c.obj.forEach((o,i)=>{dot(o,2,'#a4e',true);if(i%3==0)pin(o,'rgba(160,70,230,.45)',null,1)});
-     pin(c.obj[c.obj.length-1],'#a4e','rgba(160,70,230,.15)',2)}
+     if(c.mode==='repos'){   // repositioning: C3 is only scored from the lifted tip (honest rollout ranks it); never executed
+      line(c.obj,'rgba(160,70,230,.25)',1,[3,4]);pin(c.obj[c.obj.length-1],'rgba(160,70,230,.25)',null,1)}
+     else{line(c.obj,'#a4e',2.5);c.obj.forEach((o,i)=>{dot(o,2,'#a4e',true);if(i%3==0)pin(o,'rgba(160,70,230,.45)',null,1)});
+     pin(c.obj[c.obj.length-1],'#a4e','rgba(160,70,230,.15)',2)}}
     if(c.path)line(c.path,'#f80',2);if(c.ee)c.ee.forEach(e=>dot(e,2,'#e3c',true));
     if(document.getElementById('cands').checked&&c.cands)c.cands.forEach(q=>{dot(q,4,q[2]=='curr'?'#36c':'#999',false);text(Math.round(q[3]),q,'#888',5,-4)});
-    hud+=`C3: ${c.mode} ${c.reason||''}\n`;
+    hud+=`C3: ${c.mode} ${c.reason||''}${c.mode==='repos'?'  (horizon = plan scored from the lifted tip, NOT executed)':''}\n`;
     if(c.honest&&document.getElementById('hon').checked){line(c.honest,'#d22',2.5,[5,3]);pin(c.honest[c.honest.length-1],'#d22','rgba(220,30,30,.12)',2)}
     if(c.a8&&document.getElementById('a8').checked){line(c.a8.pin,'#0bb',2);pin(c.a8.pin[c.a8.pin.length-1],'#0bb',null,1.5);c.a8.tip.forEach(e=>dot(e,2,'#0bb',true))}
     if(c.src&&c.obj&&document.getElementById('src').checked){const o=c.obj[0],K=3;   // cause arrows, scaled x3
