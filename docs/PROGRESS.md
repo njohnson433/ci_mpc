@@ -12198,3 +12198,25 @@ Data: all runs today (0937_2 ... 1607_2), dash.jsonl state / plan logs.
   drops from 3.9 to 0.9 s per reposition -> predicted air time per push 1607_2 ~51 -> ~20 s, 1451 5.3 -> ~2 s.
   cp.repos_height 0.04 was the pin default before the PA-exact setting (PIN_DEFAULTS), with vertical descent
   (c3_vertical_first) since 12-01.
+
+### 2026-12-02 ~18:00 DEEP DIVE 2: the controller's spot cost does not predict real pushing; most C3 phases start 3-8 mm away and end before contact (src-pa)
+Robot pinpush_1619_2 (best setting + cp.repos_height 0.03).
+- Run: 6 of 7 pushes ok (push 7 force abort 10.6 N). Peak z 33 mm; repositions faster. Push 5: 69.6 s, 20 C3 phases,
+  20 x "cheaper sample", median C3 phase < 1 s.
+- policy_s x switching: in push 5's 19 C3 -> repos switches, the current contact was beside the pin (cos +0.05), the
+  chosen sample behind (+0.88). Weights 1 vs 0.28 < the 0.3 hysteresis; raw cost ratio p50 0.53 (58 % would not have
+  fired). A raw-cost switch option (policy_s_select_only) was tried and DISCARDED: the weight also protects behind
+  contacts (smoke test: left C3 at once). Landing behind does not help either: behind landings (cos +0.72 ... +0.99)
+  also left within 0.2-0.5 s.
+- 186 C3 phases today (0937_2 ... 1619_2):
+  - the C3 cost of the spot at landing vs real pin progress toward the goal: Spearman -0.20 (runs -0.54 ... +0.88);
+    quartiles cheapest -> most expensive: >= 2 mm progress in 15 / 15 / 28 / 13 %. The ranking the planner uses for
+    every decision (go, stay, leave, retarget) is barely informative: it hops between spots;
+  - phases with the tip in contact (<= 3 mm), behind (cos > 0.7) and the push line within 5 mm of the COM: 7 phases,
+    progress p50 +3.1 mm, >= 2 mm in 57 %;
+  - phases starting 3-8 mm away (the 8 mm landing buffer): 142 of 186, p50 0.0 mm, 15 %. C3 does not close the gap
+    before the switching rules end the phase.
+- Conclusion: the remaining failures are a prediction problem, not a tuning one. The planner's 0.5 s rollout of a
+  22 g pin in its own LCS does not predict real pushing, so the sampling-and-switching layer built on it chases
+  noise. Quasi-static pushing mechanics (contact, behind, push line through the COM) does predict it.
+  Options for the user (open): see the chat 12-02 ~18:00.
