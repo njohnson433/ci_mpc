@@ -11988,3 +11988,13 @@ on 223 logged states of pinpush_0937_2 (push 1 / 2 / 4, every 4th plan), 2000 pr
   repos_check_margin (3 mm) for 3 cycles) is not in R1844. With R1844's 7.5 mm clearance it fires below 4.5 mm: it
   would have re-targeted 0937_2 p4 (3.7-3.9 mm for >= 3 cycles), but not 1358 (6.0-6.7 mm). History: thrashed on
   tracker jitter before the debounce (pinpush_1826, 11-23).
+
+### 2026-12-02 ~14:10 the 1358 landing on the pin = tool shifted by the 70 N re-grip after tool_1325; recalibrated tool_1404 (src-pa)
+- 1358 overlay (tracked pin outline + kinematic tip projected into both wrist frames at the abort): the pin track
+  matches the image; the kinematic tip sits beside the pin while the real tip is on its head. The user re-gripped at
+  70 N after the 13:25 calibration (no recalibration); runs 1341 / 1358 used tool_1325.
+- tool_1404 (session 140433, 0 reflexes):
+  - tip offset in the flange frame (-1.73, 0.74) mm vs tool_1325 (1.02, 3.08): 3.6 mm lateral shift;
+  - measured length 261.2 mm (13:25: 260.4); SAM two-ray +0.1 mm, wrist depth end +0.6 mm.
+  This confirms the re-grip moved the tip; the "3.3 mm x / y tip offset" in the 1358 descent is likely this
+  calibration error. Rule: recalibrate (tipcal zedtip tipcheck) after every re-grip.
