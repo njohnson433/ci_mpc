@@ -766,6 +766,7 @@ class LCSFactory:
                     c[4 * i + k] = muN
         L_ = LCS(A, B, D, d, E, F, H, c, dt, phi, pts, normals)
         L_.kinds = [ct[4] for ct in cts] if "cts" in locals() else None    # contact type per pair (C3 per-type weights)
+        L_.pair_b = [ct[6] if len(ct) > 6 else None for ct in cts] if "cts" in locals() else None   # body b per pair
         return L_
 
 

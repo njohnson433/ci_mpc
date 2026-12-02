@@ -11806,3 +11806,24 @@ phantom / real push >= 2 mm / forecast vs real median (mm toward the goal).
   glide, H3 tool-lock stall risk).
 - Single solves with a re-placed tip, not closed loop. Two levers show up: (a) where the tip sits (pin end ->
   nothing works); (b) s. Isaac S1 (s sweep, queued on Euler) is the closed-loop test of (b).
+
+### 2026-12-02 ~15:00 c3.ground_dissipative (table friction may only resist): offline on pinpush_0937_2 (src-pa)
+- New C3Options.ground_dissipative (c3plus.py; lcs.py stores pair_b). Implementation:
+  - table-friction edges >= 0 in the QP;
+  - after each ADMM round, per (knot, table contact): sum_j lam_j (t_j . s_hat) <= 0, where t_j are the LCS edge
+    tangents (+-t1, +-t2) and s_hat is the planned sliding direction of that contact point in the round's plan;
+  - normal support stays free. The constraint rows' coefficients are updated in OSQP (Ax).
+  Two failed versions first: banning single edges let a negative opposite edge propel (table forward 81 %, 57 % failed
+  QPs); with edges >= 0 the bans removed the support (79-99 % failed); with the velocity-change direction instead of
+  the edge tangent, every edge looked forward (98 % failed).
+- contact_bounds_test.py set 5, 112 states (stride 3), all + lam_off_gap 10 mm. Columns: failed / phantom / real
+  push >= 2 mm / table pushes forward:
+  - off: 0 / 42 / 10 / 49 %
+  - diss: 0 / 28 / 11 / 19 % (forecast +3.4 -> +1.2 mm, pusher +0.5 -> -0.2 mm)
+  - diss + ADMM 8: 0 / 5 / 4 / 38 %
+  - diss + s 0.13: 0 / 70 / 18 / 37 %
+  - diss, tip behind the middle: 0 / 16 / 20 / 5 %
+  - diss, behind the middle, s 0.13: 0 / 7 / 90 / 0 %
+- Reading: the rule cuts the table propulsion to ~2/5 (49 -> 19 %) and the phantom plans 42 -> 28 %, but from the
+  robot's own tip positions it does not create pushes (10 -> 11 %). Pushes need the tip behind the middle (and s
+  0.13). Solve time per C3 solve 21 -> 49 ms (median, 19 states). User: test on the robot.

@@ -53,7 +53,17 @@ V3 = {
 # set 4: s sweep with honest contact (ADMM 8), tip behind the middle (only s may be adjusted: user rule)
 V4 = {f"mid_a8_s{sv}": dict(OG, mid=True, admm_iter=8, scale_fixed=sv) for sv in (0.043, 0.13, 0.4, 1.0)}
 V4.update({f"mid_a3_s{sv}": dict(OG, mid=True, scale_fixed=sv) for sv in (0.13, 0.4)})
-VARIANTS = {"1": V1, "2": V2, "3": V3, "4": V4}[os.environ.get("SET", "2")]
+# set 5: c3.ground_dissipative (table friction may not do positive work on the pin), user 2026-12-02
+DS = dict(OG, ground_dissipative=True)
+V5 = {
+    "off": dict(OG),
+    "diss": dict(DS),
+    "diss_a8": dict(DS, admm_iter=8),
+    "diss_s0.13": dict(DS, scale_fixed=0.13),
+    "diss_mid": dict(DS, mid=True),
+    "diss_mid_s0.13": dict(DS, mid=True, scale_fixed=0.13),
+}
+VARIANTS = {"1": V1, "2": V2, "3": V3, "4": V4, "5": V5}[os.environ.get("SET", "2")]
 
 
 def touch_tip(e, o):

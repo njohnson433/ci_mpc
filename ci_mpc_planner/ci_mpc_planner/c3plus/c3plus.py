@@ -86,6 +86,15 @@ class C3Options:
                                      # u_lambda_list): 1 (x w_U 0.5) there vs 1000 on pusher-object / object-ground.
                                      # Default 0.5 since 2026-11-27 (was 0 = 1000:1 everywhere); inert without such pairs
     lam_off_gap: float = 0.0
+    # ground_dissipative (src-pa 2026-12-02, user: "the pin should only move in the plan because the tip pushes it"):
+    # maximum dissipation for the object-table friction, linearized. Table-friction edges >= 0 in the QP, and after each
+    # ADMM round, per (knot, table contact): the total friction force may not point along that contact's planned
+    # sliding direction (sum_j lam_j dv_j . s_hat <= 0, s_hat from the round's plan; normal support stays free). Kept for
+    # the remaining rounds and the final QP. First version (ban single edges) removed the support -> 80-99 % failed QPs.
+    # Real friction only resists sliding; pinpush_0937_2: the forecast pin was
+    # carried / swung onto the tip by forward table friction (forecast 4-17 mm, real 0 mm).
+    ground_dissipative: bool = False
+    diss_v_min: float = 1e-4         # [m/s] contact-point speeds below this are not judged (sign undefined)
     # per-index projection weight from the LCS (2026-11-23, planar_multi_pin_c3plus follow-up): "const" = u_lam for every
     # index (DAIRLab); "F" = u_lam_i = u_lam_kappa * u_eta * F_ii^2, so the projection's switching line
     # eta sqrt(u_eta) = lam sqrt(u_lam_i) is eta = sqrt(kappa) F_ii lam (the pair's own response: units consistent). With
@@ -235,8 +244,50 @@ class C3Plus:
             Fr[0, xs(N).start + np.flatnonzero(a_f)] = a_f[np.flatnonzero(a_f)]
             rows.append(sp.csc_matrix(Fr))
             lo.append(np.array([-np.inf])); hi.append(np.array([np.inf]))
+        diss = None
+        if (o.ground_dissipative and getattr(lcs, "kinds", None) and getattr(lcs, "pair_b", None)
+                and getattr(lcs, "pts", None) is not None):
+            from .lcs import body_slices
+            per_ = nl // len(lcs.kinds)
+            gpairs = [i for i, k_ in enumerate(lcs.kinds) if k_ == "ground" and lcs.pair_b[i] is not None]
+            if gpairs:
+                # (1) every table-friction edge >= 0 (a negative edge force = the opposite edge's force)
+                ent = [ls(k).start + 4 * i + j for k in range(N) for i in gpairs for j in range(per_)]
+                r_nn = sum(r.shape[0] for r in rows)
+                rows.append(sp.csc_matrix((np.ones(len(ent)), (np.arange(len(ent)), ent)), shape=(len(ent), n)))
+                lo.append(np.zeros(len(ent))); hi.append(np.full(len(ent), np.inf))
+                # (2) per (knot, pair): sum_j lam_j (dv_cp,j . s_hat) <= 0, s_hat = planned sliding direction at the
+                # contact (previous ADMM round), dv_j = edge j's friction direction. Inactive (upper bound +inf) until judged.
+                # edge j's friction direction on the object = the LCS's tangent t1, -t1, t2, -t2 (lcs.py: edge = n + mu t,
+                # force on body b of a table pair). Not the velocity change at the contact: the normal part of every
+                # edge also tips the body, which made every edge look "forward" (98 % infeasible QPs, 12-02)
+                dv = {}
+                for i in gpairs:
+                    nrm = np.asarray(lcs.normals[i], float)
+                    t1 = np.cross(nrm, [0, 0, 1.0])
+                    t1 = np.array([1.0, 0, 0]) if np.linalg.norm(t1) < 1e-6 else t1 / np.linalg.norm(t1)
+                    t2 = np.cross(nrm, t1)
+                    dv[i] = np.array([t1[:2], -t1[:2], t2[:2], -t2[:2]])[:per_]
+                rws = [(k, i) for k in range(N) for i in gpairs]
+                r_dis = r_nn + len(ent)
+                ri, ci = [], []
+                for r_, (k, i) in enumerate(rws):
+                    for j in range(per_):
+                        ri.append(r_); ci.append(ls(k).start + 4 * i + j)
+                rows.append(sp.csc_matrix((np.full(len(ri), 1e-9), (ri, ci)), shape=(len(rws), n)))
+                lo.append(np.full(len(rws), -np.inf)); hi.append(np.full(len(rws), np.inf))
+                diss = dict(rws=rws, r0=r_dis, dv=dv, per=per_, active=0)
         Acon = sp.vstack(rows, format="csc")
         l_, u_ = np.concatenate(lo), np.concatenate(hi)
+        if diss is not None:
+            Acon.sort_indices()
+            idx = {}
+            for col in range(n):
+                for p_ in range(Acon.indptr[col], Acon.indptr[col + 1]):
+                    r_ = Acon.indices[p_] - diss["r0"]
+                    if 0 <= r_ < len(diss["rws"]):
+                        idx[(r_, col)] = p_
+            diss["idx"] = idx
 
         solver = osqp.OSQP()
         state = {"setup": False}
@@ -298,6 +349,25 @@ class C3Plus:
             if getattr(self, "debug", False):            # diagnostics: pre-projection (w + z) per round, scaled units
                 self.dbg_pre = self.dbg_pre + [a.copy()] if it else [a.copy()]
                 self.dbg_ul = ul
+            if diss is not None:
+                from .lcs import body_slices
+                ax_i, ax_v = [], []
+                for r_, (k, i) in enumerate(diss["rws"]):
+                    _, sp_, sw_, sv_ = body_slices(lcs.pair_b[i])
+                    xk = z[xs(k + 1)]
+                    rr = np.asarray(lcs.pts[i], float) - x0[sp_]
+                    vcp = (xk[sv_] + np.cross(xk[sw_], rr))[:2]
+                    sn = np.linalg.norm(vcp)
+                    if sn < o.diss_v_min:
+                        continue
+                    coef = diss["dv"][i] @ (vcp / sn)
+                    for j in range(diss["per"]):
+                        ax_i.append(diss["idx"][(r_, ls(k).start + 4 * i + j)]); ax_v.append(float(coef[j]) or 1e-12)
+                    u_[diss["r0"] + r_] = 0.0
+                if ax_i and state["setup"]:
+                    Acon.data[np.array(ax_i)] = np.array(ax_v)
+                    solver.update(Ax=Acon.data, l=l_, u=u_)
+                self.diss_active = int(np.sum(np.isfinite(u_[diss["r0"]:diss["r0"] + len(diss["rws"])])))
             on = (lam_p[:, pidx] > 0).any(axis=1)
             dec_contact.append(float(on.mean()))
             dec_k0.append(bool(on[0]))
