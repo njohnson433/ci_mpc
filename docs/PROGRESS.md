@@ -12154,3 +12154,22 @@ on 223 logged states of pinpush_0937_2 (push 1 / 2 / 4, every 4th plan), 2000 pr
   ADMM 8: 24 -> 50 %); no effect from pin-end spots; no gain in the s 0.13 / ADMM 3 best setting (90 -> 91 %).
 - Restored (default 0 = off, same code as 701ba55). New Isaac arm PDGc3pR1844U = R1844 (s 0.043) +
   c3.u_lam_ground=0.5, read out against R1844 / S1. Robot re-test on the current stack planned (user).
+
+### 2026-12-02 ~16:50 robot pinpush_1536 (1451 setting + PIN_VERIFY): 6 / 6 ok, but phantom pushes (user); two kinds (src-pa)
+- Results:
+  - push 1: graspable 1.0 s; 2: 31.8 s; 3: 15.7 s; 5: 8.4 s;
+  - push 4: goal reached 54.7 s; push 6: 31.5 s;
+  - push 7: nothing to push.
+- (A) the first C3 episode of pushes 3-6 (and push 2 at 11-19 s): C3 starts at the runner's scripted push start
+  (start_head 0.025 = 25 mm from the head face) with the tip 19-23 mm from the pin. It never approaches (ends 22-31 mm
+  off), and after ~3.2 s the progress check repositions. ~3-4 s lost per push. --start-head 0.008 (the 8 mm landing
+  buffer) is an existing option; untested.
+- (B) C3 episodes with the tip 0.5-4.7 mm INSIDE the tracked outline and the pin not moving (push 2 6.1 s, push 4
+  15.7 / 32.4 s, push 6 24.8 s).
+  - Tip-to-outline gap at pin-motion onsets (should be ~0): p50 +6.0 / +6.6 / +7.0 / +7.2 mm in 1536 / 1451 / 1433 /
+    1501 (13-32 onsets each).
+  - A constant tip shift fitted per run: (+8, +2) / (+8, -8) / (+10, -11) / (+7, -5) mm in the base frame -> median
+    |gap| 0.6-2.4 mm.
+  - Lead: a systematic ~8 mm (+x) offset between the kinematic tip and the wrist-camera pin track (calibration;
+    tracker latency would bias the other way). Not confirmed: the overlay check used the wrong time base. Next: overlay
+    the tip and the tracked pin at each onset.
