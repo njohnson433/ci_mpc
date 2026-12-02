@@ -59,6 +59,14 @@ def build(run):
                         aborted=s.get("aborted"))
         except (OSError, ValueError):
             pass
+        try:   # phantom_annotate.py: honest pin path + cost split per C3 plan
+            ph = {round(r["ts"], 3): r for r in json.load(open(os.path.join(d, "phantom.json")))}
+            for q in pl:
+                r = ph.get(round(q["ts"], 3))
+                if r and "forecast" in r:
+                    q["honest"], q["pcost"], q["a8"] = r["honest"], r["cost"], r.get("admm8")
+        except (OSError, ValueError):
+            pass
         if st:
             data["pushes"].append(dict(name=os.path.basename(d), t0=st[0]["ts"], t1=st[-1]["ts"], states=st, plans=pl,
                                        events=ev, summary=summ))
@@ -143,14 +151,16 @@ button,select{font:inherit}
 <span class="k" style="background:#c80"></span>planned push <span class="k" style="background:#36c"></span>tracked pin
 <span class="k" style="background:#0a0"></span>goal <span class="k" style="background:#1b1"></span>pusher
 <span class="k" style="background:#f80"></span>set-point <span class="k" style="background:#a4e"></span>C3 pin horizon (line = knot centres, outline = last knot) <span class="k" style="background:#0a0"></span>goal + straight line from the push start
-<span class="k" style="background:#e3c"></span>C3 pusher plan</div></div>
+<span class="k" style="background:#e3c"></span>C3 pusher plan
+<span class="k" style="background:#d22"></span>same pusher plan through the exact contact model (phantom_annotate.py)
+<span class="k" style="background:#0bb"></span>8-ADMM plan from the same state (pin / pusher)</div></div>
 <div id="side"><div id="vids" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px"></div>
 <div id="zoomw" style="display:none;position:relative;overflow:hidden;width:560px;height:300px;border:1px solid #ccc;background:#000">
 <video id="vz" muted playsinline preload="auto" style="position:absolute;left:0;top:0;transform-origin:0 0;max-width:none;border:0"></video>
 <span style="position:absolute;left:6px;top:4px;color:#fff;font-size:12px">ZED, zoomed on the pins</span></div><div id="hud"></div><div id="ev"></div></div></div>
 <div id="bar"><button id="play">Play</button><select id="spd"><option>0.5</option><option selected>1</option><option>2</option>
 <option>4</option><option>8</option></select><input id="tl" type="range" min="0" max="1000" value="0" step="1">
-<span id="tt"></span><label><input type="checkbox" id="cands"> candidates</label> <label><input type="checkbox" id="hz" checked> pin horizon</label></div>
+<span id="tt"></span><label><input type="checkbox" id="cands"> candidates</label> <label><input type="checkbox" id="hz" checked> pin horizon</label> <label><input type="checkbox" id="hon" checked> honest pin</label> <label><input type="checkbox" id="a8"> 8-ADMM plan</label></div>
 <script>
 const R=__DATA__;
 const cv=document.getElementById('cv'),cx=cv.getContext('2d');
@@ -206,7 +216,14 @@ function draw(){
      pin(c.obj[c.obj.length-1],'#a4e','rgba(160,70,230,.15)',2)}
     if(c.path)line(c.path,'#f80',2);if(c.ee)c.ee.forEach(e=>dot(e,2,'#e3c',true));
     if(document.getElementById('cands').checked&&c.cands)c.cands.forEach(q=>{dot(q,4,q[2]=='curr'?'#36c':'#999',false);text(Math.round(q[3]),q,'#888',5,-4)});
-    hud+=`C3: ${c.mode} ${c.reason||''}\n`}
+    hud+=`C3: ${c.mode} ${c.reason||''}\n`;
+    if(c.honest&&document.getElementById('hon').checked){line(c.honest,'#d22',2.5,[5,3]);pin(c.honest[c.honest.length-1],'#d22','rgba(220,30,30,.12)',2)}
+    if(c.a8&&document.getElementById('a8').checked){line(c.a8.pin,'#0bb',2);pin(c.a8.pin[c.a8.pin.length-1],'#0bb',null,1.5);c.a8.tip.forEach(e=>dot(e,2,'#0bb',true))}
+    if(c.honest&&c.obj){const d=(a,b)=>1e3*Math.hypot(b[0]-a[0],b[1]-a[1]);
+     const f=d(c.obj[0],c.obj[c.obj.length-1]),h=d(c.honest[0],c.honest[c.honest.length-1]),tp=c.ee?d(c.ee[0],c.ee[c.ee.length-1]):0;
+     const ph=f>=2&&h<1;
+     hud+=`${ph?'PHANTOM: ':''}forecast pin ${f.toFixed(1)} mm, planned pusher ${tp.toFixed(1)} mm, same plan with real contact: pin ${h.toFixed(1)} mm\n`;
+     if(c.pcost)hud+=`C3 cost: pin ${c.pcost.pin.toFixed(1)} (forecast) vs ${c.pcost.pin_honest.toFixed(1)} (real contact), pusher ${c.pcost.pusher.toFixed(1)}`+(c.a8?`  | 8-ADMM: pin ${c.a8.cost.pin.toFixed(1)}, pusher ${c.a8.cost.pusher.toFixed(1)}`:'')+`\n`}}
    pin(s.box,'#36c','rgba(50,100,220,.35)',2);dot(s.ee,Math.max(3,0.0031*SC),'#1b1',true);if(s.sp)dot(s.sp,3,'#f80',false);
    hud+=`${pu.name}: mode ${s.cmd_mode}  pos err ${(1e3*s.pos_err).toFixed(1)} mm  |F| ${s.fn!=null?s.fn.toFixed(1):'-'} N  track age ${s.track_age!=null?s.track_age.toFixed(2):'-'} s${s.held?'  HELD':''}\n`;
    const sm=pu.summary||{};if(sm.stop)hud+=`push end: stop (${sm.stop.reason}) after ${sm.stop.t.toFixed(1)} s\n`}}
