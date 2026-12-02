@@ -5,6 +5,30 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-12-02 Isaac 7-arm robot-matched batch (pas_p1-3): PA arms reproduce the robot's touching-start and long-goal failures; FIX does not
+- Arms: FIX vs PA exact + s 0.043 robot-matched (PASR, PASM1R, +policy_s RS, +seed_oo RSO, +sample_clearance 7.5 mm RSOC,
+  +buffer_distance 8 mm RSOCL), s0-21 x 3 passes, 90 min wall per run. No reach map on Euler in any of these (see S1 entry).
+  Per push (results[] = declutter.pushes, so reached/goals is the same number):
+  | arm | runs | truncated 90 min | reached / pushes | scenes done |
+  | FIX | 65 | 1 | 256 / 344 = 0.74 | 51 / 65 |
+  | PASR | 63 | 39 | 8 / 496 = 0.02 | 1 / 63 |
+  | PASM1R | 61 | 18 | 33 / 465 = 0.07 | 3 / 61 |
+  | RS | 64 | 13 | 81 / 483 = 0.17 | 4 / 64 |
+  | RSO | 60 | 8 | 84 / 446 = 0.19 | 8 / 60 |
+  | RSOC | 61 | 8 | 111 / 460 = 0.24 | 7 / 61 |
+  | RSOCL | 65 | 1 | 204 / 450 = 0.45 | 16 / 65 |
+- Neighbour splits (start gap = min_pin_dist at declutter.states[k]; "neighbour moved" = max results[k].clutter d > 2 mm):
+  RSOCL touching start (< 2 mm) 22 / 116 = 0.19 (69 % timeouts) vs free 182 / 334 = 0.54; neighbour moved 50 / 156 = 0.32
+  vs still 154 / 294 = 0.52. RSOC 0.12 vs 0.29 and 0.11 vs 0.33. FIX touching 15 / 24 = 0.62 vs free 0.75, moved 0.74 vs
+  still 0.75 (barely affected, and starts touching far less often: 24 / 344 vs 116 / 450).
+- Goal length (pin start -> target): RSOCL <= 3 cm 0.65, > 3 cm 0.38; FIX 0.76 / 0.74. Robot R1844 family: 0.86 / 0.27.
+- Reading: the robot's two failure modes (touching starts 0 / 3, goals > 3 cm 3 / 11) reproduce in Isaac for the PA
+  arms (n = 116 / 258 pushes), so they are not robot-only; FIX is insensitive to both. Overall PA level in Isaac (0.45) is
+  below the robot R1844 (0.71); the sim arm lacks reach map / reach_min / vertical descent and has ~2x the long goals.
+  PASR / PASM1R: truncated runs, pins move 5-15 mm but almost never reach (not "static"). 4 startup failures rerun
+  (RSOC/s18 done; 23400319 / 23400344 pending, not in the table).
+- Next: S1 (R1844 + s window, with reach map) and S8 (R1844T, live neighbour poses = direct test of hypothesis G) queued.
+
 ### 2026-12-02 ~01:40 PA closed-loop mass matrix pass 2: threshold between 22.6 g and 0.1 kg model mass; zeros replicate; their planner dies in 5 of 8 runs (mass_matrix2)
 - Same setup as the 12-01 ~21:15 entry (their exact docker sim, Push-T, only masses / scale_lcs changed), RUNS_FILE
   scripts/sim/dairlib/mass_matrix2_runs.txt, out ~/ext/pa_runs/mass_matrix2, 900 s wall asked per run. Rate = goals per
