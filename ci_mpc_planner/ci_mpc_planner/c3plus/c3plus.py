@@ -103,6 +103,8 @@ class C3Options:
     # Real friction only resists sliding; pinpush_0937_2: the forecast pin was
     # carried / swung onto the tip by forward table friction (forecast 4-17 mm, real 0 mm).
     ground_dissipative: bool = False
+    diss_coulomb: bool = True        # ground_dissipative: also friction perpendicular to the slip = 0 (Coulomb direction)
+    diss_final_iters: int = 0        # final-QP re-solves until the sliding directions agree with the final plan (0 = off)
     diss_v_min: float = 1e-4         # [m/s] contact-point speeds below this are not judged (sign undefined)
     # per-index projection weight from the LCS (2026-11-23, planar_multi_pin_c3plus follow-up): "const" = u_lam for every
     # index (DAIRLab); "F" = u_lam_i = u_lam_kappa * u_eta * F_ii^2, so the projection's switching line
@@ -290,7 +292,13 @@ class C3Plus:
                         ri.append(r_); ci.append(ls(k).start + 4 * i + j)
                 rows.append(sp.csc_matrix((np.full(len(ri), 1e-9), (ri, ci)), shape=(len(rws), n)))
                 lo.append(np.full(len(rws), -np.inf)); hi.append(np.full(len(rws), np.inf))
-                diss = dict(rws=rws, r0=r_dis, dv=dv, per=per_, active=0)
+                # Coulomb: while a contact slides its friction is ANTI-parallel to the slip -> also the component
+                # perpendicular to s_hat is 0 (diss_coulomb; the <= 0 row alone left it free, 2026-12-02 offline: the
+                # sideways friction re-steered the pin each re-solve and the directions never converged)
+                r_perp = r_dis + len(rws)
+                rows.append(sp.csc_matrix((np.full(len(ri), 1e-9), (ri, ci)), shape=(len(rws), n)))
+                lo.append(np.full(len(rws), -np.inf)); hi.append(np.full(len(rws), np.inf))
+                diss = dict(rws=rws, r0=r_dis, r_perp=r_perp, dv=dv, per=per_, active=0, coef={})
         Acon = sp.vstack(rows, format="csc")
         l_, u_ = np.concatenate(lo), np.concatenate(hi)
         if diss is not None:
@@ -301,6 +309,9 @@ class C3Plus:
                     r_ = Acon.indices[p_] - diss["r0"]
                     if 0 <= r_ < len(diss["rws"]):
                         idx[(r_, col)] = p_
+                    r2 = Acon.indices[p_] - diss["r_perp"]
+                    if 0 <= r2 < len(diss["rws"]):
+                        idx[("perp", r2, col)] = p_
             diss["idx"] = idx
 
         solver = osqp.OSQP()
@@ -346,6 +357,43 @@ class C3Plus:
             dl0 = delta.reshape(N, 2, nl)
             dl0[:, 1, :] = np.where((eta0 > 0) & sel, eta0, 0.0)[None, :]
             delta = dl0.reshape(-1)
+        def diss_update(zz):
+            """ground_dissipative: per (knot, table contact) the planned sliding direction of the contact point in plan zz
+            -> constraint sum_j lam_j (t_j . s_hat) <= 0. Returns True if any row was newly activated or its direction
+            changed (|delta coef| > 0.05, ~3 deg)."""
+            from .lcs import body_slices
+            ax_i, ax_v = [], []
+            changed = False
+            for r_, (k, i) in enumerate(diss["rws"]):
+                _, sp_, sw_, sv_ = body_slices(lcs.pair_b[i])
+                xk = zz[xs(k + 1)]
+                rr = np.asarray(lcs.pts[i], float) - x0[sp_]
+                vcp = (xk[sv_] + np.cross(xk[sw_], rr))[:2]
+                sn = np.linalg.norm(vcp)
+                if sn < o.diss_v_min:
+                    continue
+                sh = vcp / sn
+                coef = diss["dv"][i] @ sh
+                prev = diss["coef"].get(r_)
+                if prev is None or np.abs(coef - prev).max() > 0.05:
+                    changed = True
+                    diss["coef"][r_] = coef
+                    cperp = diss["dv"][i] @ np.array([-sh[1], sh[0]])
+                    for j in range(diss["per"]):
+                        col = ls(k).start + 4 * i + j
+                        ax_i.append(diss["idx"][(r_, col)]); ax_v.append(float(coef[j]) or 1e-12)
+                        if o.diss_coulomb:
+                            ax_i.append(diss["idx"][("perp", r_, col)]); ax_v.append(float(cperp[j]) or 1e-12)
+                    u_[diss["r0"] + r_] = 0.0
+                    if o.diss_coulomb:
+                        l_[diss["r_perp"] + r_] = 0.0
+                        u_[diss["r_perp"] + r_] = 0.0
+            if ax_i and state["setup"]:
+                Acon.data[np.array(ax_i)] = np.array(ax_v)
+                solver.update(Ax=Acon.data, l=l_, u=u_)
+            self.diss_active = int(np.sum(np.isfinite(u_[diss["r0"]:diss["r0"] + len(diss["rws"])])))
+            return changed
+
         viol = []
         dec_contact, dec_k0 = [], []      # per round: share of knots / knot 0 projected to pusher contact (lam > 0)
         pidx = list(o.final_idx)
@@ -367,24 +415,7 @@ class C3Plus:
                 self.dbg_pre = self.dbg_pre + [a.copy()] if it else [a.copy()]
                 self.dbg_ul = ul
             if diss is not None:
-                from .lcs import body_slices
-                ax_i, ax_v = [], []
-                for r_, (k, i) in enumerate(diss["rws"]):
-                    _, sp_, sw_, sv_ = body_slices(lcs.pair_b[i])
-                    xk = z[xs(k + 1)]
-                    rr = np.asarray(lcs.pts[i], float) - x0[sp_]
-                    vcp = (xk[sv_] + np.cross(xk[sw_], rr))[:2]
-                    sn = np.linalg.norm(vcp)
-                    if sn < o.diss_v_min:
-                        continue
-                    coef = diss["dv"][i] @ (vcp / sn)
-                    for j in range(diss["per"]):
-                        ax_i.append(diss["idx"][(r_, ls(k).start + 4 * i + j)]); ax_v.append(float(coef[j]) or 1e-12)
-                    u_[diss["r0"] + r_] = 0.0
-                if ax_i and state["setup"]:
-                    Acon.data[np.array(ax_i)] = np.array(ax_v)
-                    solver.update(Ax=Acon.data, l=l_, u=u_)
-                self.diss_active = int(np.sum(np.isfinite(u_[diss["r0"]:diss["r0"] + len(diss["rws"])])))
+                diss_update(z)
             on = (lam_p[:, pidx] > 0).any(axis=1)
             dec_contact.append(float(on.mean()))
             dec_k0.append(bool(on[0]))
@@ -416,6 +447,19 @@ class C3Plus:
             l2[-1] = u2[-1] = float(final_eq[1])
             solver.update(l=l2, u=u2)
         z = qp(Gf.reshape(-1), delta)
+        # ground_dissipative consistency (2026-12-02, pinpush_1501 push 2: the rule used the previous round's sliding
+        # directions, the final QP moved the pin differently and its table friction did positive work): re-derive the
+        # directions from the final plan and re-solve the final QP until they stop changing
+        self.diss_final_resolves = 0
+        if diss is not None and z is not None and final_eq is None:     # (final_eq rows are not in l_ / u_)
+            for _ in range(o.diss_final_iters):
+                if not diss_update(z):
+                    break
+                z2 = qp(Gf.reshape(-1), delta)
+                if z2 is None:
+                    break
+                z = z2
+                self.diss_final_resolves += 1
         t = time.perf_counter() - t0
         if z is None:
             ok = False

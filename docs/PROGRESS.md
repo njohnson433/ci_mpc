@@ -12100,3 +12100,28 @@ on 223 logged states of pinpush_0937_2 (push 1 / 2 / 4, every 4th plan), 2000 pr
     robot 1544 with it: 1 / 5.
 - Next: make ground_dissipative consistent (re-derive the sliding directions from the final QP and re-solve until they
   stop changing).
+
+### 2026-12-02 ~16:00 ground_dissipative: Coulomb direction (friction anti-parallel to the slip) - fake table force mostly gone; final-QP re-solves rejected (src-pa)
+- Two additions in c3plus.py:
+  - final-QP re-solves until the sliding directions agree (diss_final_iters);
+  - diss_coulomb: a second row per sliding table contact forcing the friction PERPENDICULAR to the slip to 0, so with
+    the <= 0 row the friction is anti-parallel to the slip (Coulomb).
+- scripts/sim/multi_pin/diss_test.py, failing pushes (re-solve of logged C3 states, today's full option set, s 0.13).
+  Values: knot-1 jump / share of knot-contacts where table friction does positive work / real push >= 2 mm / solve +
+  rollout per candidate.
+  - 1501 p2:
+    - direction-only (as run): 13.3 mm / 38 % / 17 % / 72 ms
+    - + Coulomb: 9.3 / 15 / 17 / 93
+    - + Coulomb + re-solves: 0.0 / 0 / 17 / 159
+  - 1501 p6:
+    - direction-only: 10.8 / 18 / 0 / 62
+    - + Coulomb: 2.3 / 4 / 5 / 126
+    - + Coulomb + re-solves: 4.6 / 8 / 5 / 202
+  - 1433 p4:
+    - direction-only: 2.5 / 66 / 24 / 67
+    - + Coulomb: 0.4 / 7 / 24 / 116
+    - + Coulomb + re-solves: 3.7 / 15 / 19 / 183
+- Re-solves alone (direction-only): never converge (3 / 3 every solve); the sideways friction re-steers the pin.
+- Adopted: diss_coulomb True, diss_final_iters 0 (defaults, active only with ground_dissipative). The plans become
+  honest (fake table force mostly gone) but not more productive: real pushes unchanged. The progress check should now
+  react to real no-progress. Open: push 2's tip contact being with the neighbour (PA nearest-object rule).
