@@ -12048,3 +12048,15 @@ on 223 logged states of pinpush_0937_2 (push 1 / 2 / 4, every 4th plan), 2000 pr
   With tol 2 mm it trips only when the centres come within ~2 mm side by side, which catches push 5's swap (the
   tracked centre on the neighbour's) and not contact. Old gap rule stays the default.
 - Open: a tracker plausibility gate (a pin the tip does not touch cannot move: reject jumps while the tip is lifted).
+
+### 2026-12-02 ~15:20 robot pinpush_1433 (+ predict_clamp_dt 0.025 + --neighbour-overlap 0.002): 5 / 5 pushes, scene 8 / 8 graspable (src-pa)
+- Settings: R1844 + s 0.13 + ground_dissipative + lam_off_gap + eval_workers 4 + predict_clamp_dt 0.025 +
+  --neighbour-overlap 0.002, tool_1404.
+- Pushes 1-5: all graspable stops (30.1 / 10.8 / 10.9 / 31.2 / 13.3 s); push 6: nothing left to push. No
+  neighbour-guard loop, no aborts, no stalls >= 1 s.
+- Timing: replan period 152-164 ms (about 35 % of each plan executed). C3 plan start tip vs measured tip p50 1.3-1.8,
+  p90 1.6-2.7, max 5.9 mm (1409: p90 4.8, max 24 mm): plans now start at the real tip.
+- Remaining horizon effect: knot-1 forecast jump p50 2.6-6.0 mm (s 0.13 glide).
+  - Pushes 2 / 3 (pin moved 28 / 17 mm): tip at the real pin (gap p50 1.0-1.3 mm), plans touching the real pin 100 %.
+  - Pushes 1 / 4 / 5 (pin moved 13 / 5 / 3 mm, graspable mostly by small moves): gap p50 9-14 mm; plans touching the
+    forecast pin 30 / 98 / 25 % vs the REAL pin 9 / 22 / 15 %; push 4 tip in front of the pin in 78 % of C3 plans.
