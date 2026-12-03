@@ -53,18 +53,18 @@ this, because it finds the contact sequence online from a model. We ask what it 
 minimal setup: object dimensions and mass from a data sheet instead of scanned meshes, three cameras with a
 geometric tracker, and one computer. For consensus complementarity control (C3, C3+), a real-time ADMM method of
 this kind, success then depends on the object. With the true mass in the model in place of a nominal one, the
-planner can stop pushing, both in our implementation and in the released one. We identify four issues behind this
-failure and give the evidence, a hypothesis, a remedy and preliminary results for each. The central issue is
-\emph{phantom propulsion}. For an object resting on a support, the method alternates a quadratic program that
-ignores complementarity with a projection that restores it, and the resulting plan can move the object with
-support forces that violate Coulomb friction while the pusher stays idle. We derive this in closed form on a
-one-step pusher--box problem. Of 17{,}778 plans logged on a real manipulator, 74\,\% predict object motion that
-does not occur. A scaling heuristic weights the penalty on this motion by $1/s^{2}$, where $s$ is proportional to
-the mass in the model. In the released implementation, on its own task, the mass in the model alone changes the
-result from 0 goals to 35 and 36, and setting $s$ directly reverses the outcome at either mass. The other issues
-are plans that are inconsistent with their own contact model, the trade-off between ADMM convergence and
-replanning rate on one computer, and hand-tuned rules sized for other objects, which we propose to learn in
-simulation. We lay out the experiments that test each remedy on further objects.
+planner can stop pushing, both in our implementation and in the released one. The cause is \emph{phantom
+propulsion}: the plan moves the object with support forces that violate Coulomb friction while the pusher stays
+idle. We derive it in closed form on a one-step pusher--box problem, and of 17{,}778 plans logged on a real
+manipulator, 74\,\% predict object motion that does not occur. A scaling heuristic weights the penalty on this
+motion by $1/s^{2}$, where $s$ is proportional to the mass in the model. In the released implementation, on its
+own task, the mass in the model alone changes the result from 0 goals to 35 and 36, and setting $s$ directly
+reverses the outcome at either mass. We identify four issues behind the failure: the scale, plans that are
+inconsistent with their contact model, ADMM convergence against replanning rate on one computer, and hand-tuned
+rules sized for other objects. For each we state a hypothesis and a remedy: a fixed scale, candidates scored on a
+rollout of their inputs, a planner without support-force variables, and a learned policy. In simulation the fixed
+scale raises the goals reached per push from 5\,\% to 70\,\%, and the consistent planner reaches 83\,\%. We lay
+out the experiments that test each remedy on further objects and what a negative result would mean.
 \end{abstract}
 
 \IEEEpeerreviewmaketitle
