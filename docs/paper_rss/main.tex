@@ -360,12 +360,13 @@ of the part and the part moves less than 1\,mm/s.
 
 % ---------------------------------------------------------------------------------------------------------------------
 \section{Preliminary Results}\label{sec:prelim}
-\textbf{Setup.} Hardware (HW): a Franka FR3 with Cartesian impedance control (2500\,N/m) and a thin pusher, steel
-parts of 22.6\,g on a table, one external and two wrist cameras. Simulation: (S1) our implementation in a physics
+\textbf{Setup.} Hardware (HW): a Franka FR3 with a Cartesian impedance controller as low-level controller and a
+thin pusher; steel parts of 22.6\,g on a table. Cameras: one external stereo camera (Stereolabs ZED~2i) and two
+wrist cameras (Orbbec Gemini~305). Computing: one workstation (Intel Core i9-13900K, 32 threads; NVIDIA RTX~4090;
+real-time kernel) runs tracking, planner and robot control. Simulation: (S1) our implementation in a physics
 simulator on 22 clutter scenes of the same parts; (S2) the released implementation~\cite{bui2026pushanything} with
-its own simulator and launch script on its Push-T task, in which we change one setting per run. S2 has one or two
+its own simulator and launch script on its Push-T task, in which we change one setting per run. S2 has one to three
 15\,min runs per setting, so we report every run and no intervals.
-
 
 \textbf{Plans are inconsistent.} On 51 logged robot states, both friction edges are active on 100\,\% of
 sliding pair-knots, the release ratio $\eta/(\kappa\lam)$ has median 0.004 (none above 1), and the friction opposing
