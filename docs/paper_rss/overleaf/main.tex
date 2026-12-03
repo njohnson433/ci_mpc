@@ -201,10 +201,9 @@ terms that pull forces and gaps to a target (here zero, the cold start $\delta=w
 \min\; Q(q-q^\star)^2+Q(v_p^2+v^2)+Ru^2+\alpha_p\lam^2+\alpha_t(\lp^2+\lm^2)\\
 +\beta_p\eta^2+\beta_t(\eta_+^2+\eta_-^2)\quad\text{s.t. }\eqref{eq:toydyn}.\label{eq:toyqp}
 \end{multline}
-Problem~\eqref{eq:toyqp} is a strictly convex equality-constrained QP for positive weights, and its KKT system can be
-solved symbolically. With the normal load $N=\lp+\lm$ and $\Delta=\lp-\lm$ the cost separates, because
+Here $q=\Delta t\,v$ is the box position after the step. For positive weights, \eqref{eq:toyqp} is a strictly convex
+QP. With the normal load $N=\lp+\lm$ and $\Delta=\lp-\lm$ the cost separates, because
 $\eta_+^2+\eta_-^2=2v_z^2+2\mu^2v^2$, $v_z$ depends only on $N$ and $v$ only on $(\lam,\Delta)$.
-
 
 The relaxed plan moves the box without the pusher.
 \begin{proposition}[One-step relaxed plan]\label{prop:toy}
@@ -213,19 +212,23 @@ the support friction $f^\star=\mu\Delta^\star$ acts along the desired motion. (i
 $\alpha_p,\alpha_t\to0$,
 \begin{equation}
 u^\star=0,\qquad
-v^\star=\frac{Q\,\Delta t\,q^\star}{Q(1+\Delta t^2)+2\mu^2\beta_t}\quad(\beta_p=0),\label{eq:vstar}
-\end{equation}
-\begin{equation}
-\lam^\star=-\frac{m_p\beta_p}{\Delta t\,Q}\,\eta^\star\le0,\qquad
-f^\star=\frac{m v^\star-\Delta t\,\lam^\star}{\Delta t}>0 .\label{eq:lamstar}
+v^\star=\frac{Q\,\Delta t\,q^\star}{Q(1+\Delta t^2)+2\mu^2\beta_t}\quad(\beta_p=0).\label{eq:vstar}
 \end{equation}
 \end{proposition}
-\emph{Proof sketch.} Eliminating~\eqref{eq:toydyn} leaves a strictly convex quadratic in $(u,\lam,N,\Delta)$; the
-coefficient of $q^\star$ in $\Delta^\star$ is a sum of positive monomials (i); the limit gives (ii). \hfill$\square$
+\emph{Proof.} Let $g_v$ and $g_p$ be the derivatives of the cost with respect to $v$ and $v_p$. Stationarity in
+$u$, $\lam$ and $\Delta$ reads
+\begin{equation}
+2Ru=-\Delta t\,g_p,\;\; 2\alpha_p\lam=\Delta t\Big(\frac{g_p}{m_p}-\frac{g_v}{m}\Big),\;\;
+\alpha_t\Delta=-\frac{\mu\Delta t}{m}\,g_v .\label{eq:stat}
+\end{equation}
+The cost is a positive definite quadratic form minus $2Q\Delta t\,q^\star v$, so at the minimizer the form equals
+$Q\Delta t\,q^\star v^\star$ and $v^\star>0$. Suppose $g_v\ge0$. Then $\Delta^\star\le0$ by~\eqref{eq:stat}, so
+$v^\star>0$ needs $\lam^\star>0$, which needs $g_p>0$ and hence $u^\star<0$ and $v_p^\star<0$. But
+$g_p=2Qv_p-2\beta_p(v-v_p)$ is then negative, a contradiction. Hence $g_v<0$ and $\Delta^\star>0$ (i). For
+$\alpha_p,\alpha_t\to0$, \eqref{eq:stat} gives $g_v=g_p=0$ and $u^\star=0$, which yields (ii). \hfill$\square$
 
 The planned box speed is set by the tracking weight against the slip penalty $2\beta_t\mu^2v^2$, with zero input.
-The force that moves the box is support friction \emph{along} the motion: $\Delta$ enters~\eqref{eq:toyqp} only
-through even terms, so the support acts as a weakly penalized actuator rather than as Coulomb friction.
+The support acts as a weakly penalized actuator rather than as Coulomb friction.
 
 \emph{Exact contact.} With $0\le\lam\perp\eta\ge0$ on all pairs and the pusher at the box, one step gives
 \begin{equation}
@@ -242,8 +245,7 @@ $s\propto m$ the planned speed changes with the mass in the model, and with a co
 Proposition~\ref{prop:toy}(i) holds for every positive weight, so $\Delta^\star>0$ remains.
 
 \emph{H2.} Scoring the rollout removes the false forecast. If a plan is scored on~\eqref{eq:exact} applied to its
-inputs, a plan with $u\le u_f$ has zero progress and the cost of standing still, whatever the QP states predict. It
-cannot be preferred over a candidate that pushes. This does not make the QP produce $u>u_f$.
+inputs, a plan with $u\le u_f$ has zero progress and the cost of standing still, whatever the QP states predict. This does not make the QP produce $u>u_f$.
 
 \emph{H3.} Without support variables the QP has to push. Replacing $\lam_\pm$ by the friction law, i.e.\ planning
 with~\eqref{eq:exact}, leaves no $\Delta$ for the QP to use, and every plan with $v>0$ has $u>u_f$. The price is a
@@ -293,8 +295,7 @@ would require~\eqref{eq:vrel}.
 \emph{The scale $s$ sets the slip penalty.} $G$ is specified in scaled units, so the physical consensus weight
 is $G/s^2$. $\|D\|_F$ is dominated by the object's inverse inertia, so $s\propto m$: $s=9.7\cdot10^{-4}$ for a
 22.6\,g part and $4.3\cdot10^{-2}$ for a 1\,kg model of the same geometry. By~\eqref{eq:cslip} the slip penalty then
-differs by a factor of about 1950. With the true (light) mass the penalty is large and the planned pusher does not
-advance; with the $s$ of a 1\,kg model the planned object glides far and the planned pusher follows it.
+differs by a factor of about 1950.
 
 \emph{Execution.} The planned pusher positions are tracked by an impedance controller. In a phantom plan the
 object moves by itself, so the set-point stops at its surface, the real object stays, and the next solve starts
@@ -347,9 +348,7 @@ decision. Together with the weight ratio and the filter gains it is trained by p
 \begin{equation}
 \theta^\star=\arg\max_\theta\;\mathbb{E}_{\text{scene}}\big[\text{goals reached per push}\mid\pi_\theta\big]
 \end{equation}
-in a simulator calibrated on robot logs, because the outcome is not differentiable in $\theta$. So far, a search
-over the parameters of the hand-written rules yielded one useful ranking weight (prefer candidates behind the
-object; 29 to 51 of 66 scenes solved in S1) and no gain on the switching thresholds.
+in a simulator calibrated on robot logs, because the outcome is not differentiable in $\theta$.
 
 \emph{Metrics.} Per plan we report the rollout gap and whether the plan is a \emph{phantom plan} (planned object
 travel above 2\,mm over the horizon while the tracked object moves less than 1\,mm). In closed loop we report goals
@@ -427,16 +426,14 @@ passes per point.}
 \subsection{Scale (I1)}
 Closed-loop success varies with the scale. In S1, with our tuned settings and 16 ADMM rounds, $s$ computed from
 the 22.6\,g model gives 9 goals in 166 pushes (5\,\%, 6 of 22 scenes solved). Fixing $s$ at the value of a 1\,kg
-model gives 80 of 114 (70\,\%, 14 scenes; paired sign test on scenes, $p=0.021$), and switching the scaling off 70 of
-115 (61\,\%). In S2, with a 22.6\,g simulated T, the released code reaches 0 goals in both
+model gives 80 of 114 (70\,\%, 14 scenes; paired sign test on scenes, $p=0.021$). In S2, with a 22.6\,g simulated T, the released code reaches 0 goals in both
 runs with 22.6\,g in the model and 35 and 36 goals with 1\,kg. To separate $s$ from the mass we set $s$ directly in
 the released code (Fig.~\ref{fig:pasim}a). With 22.6\,g in the model and the $s$ of the 1\,kg model it reaches 15, 16
 and 6 goals in runs that ended after 8.4, 8.7 and 6.2\,min (two planner stops, one interruption). With 1\,kg in
 the model and the $s$ of the 22.6\,g model it reaches 1 goal in each of two runs (11.9 and 13.5\,min).
 
 The best scale is an interior value. A sweep over 2.5 decades in S1 with the released settings
-(Fig.~\ref{fig:pasim}c) gives 0.27 to 0.71 goals per push, with the best value at $s=0.4$. Paired by scene against $s=0.043$, $s=0.4$ solves 40 instead of 24 scenes (sign test $p<0.001$, uncorrected);
-we have no paired test between 0.4 and 1.49. The sweep ran on the evaluation scenes, so 0.4 is a selected value. A
+(Fig.~\ref{fig:pasim}c) gives 0.27 to 0.71 goals per push, with the best value at $s=0.4$. Paired by scene against $s=0.043$, $s=0.4$ solves 40 instead of 24 scenes (sign test $p<0.001$, uncorrected). The sweep ran on the evaluation scenes, so 0.4 is a selected value. A
 fixed $s$ removes the dependence on the mass in the model but remains a parameter that has to be chosen.
 
 \subsection{Consistent planner and compute (I2, I3)}
@@ -447,7 +444,7 @@ closed-loop run, 32\,\% are phantom plans.
 
 In a contact simulation initialized from 41 real push starts, the
 consistent planner reaches the goal in 62\,\% of pushes and the baseline in 33\,\% ($+29$ points, 95\,\% CI
-$[+17,+40]$). In S1 it reaches 90 goals in 109 pushes (83\,\%, 18 of 22 scenes; same settings as for I1). On
+$[+17,+40]$). In S1 it reaches 90 goals in 109 pushes (83\,\%, 18 of 22 scenes). On
 hardware, 1\,\% of its plans are phantom plans (3 runs). With 8 ADMM rounds, however, the rest share is 29--36\,\%
 (4 runs). With 16 rounds the rest share is 7\,\% in both of two runs and 11 of 14 pushes leave the part graspable. The
 fixed-scale planner with the released settings and $s=0.043$ completed 33 of 46 pushes in 8 unpaired hardware runs.
@@ -462,7 +459,7 @@ budget.
 
 \subsection{Object-specific settings (I4)}
 In S1, the released settings with $s=0.043$ reach 0.02 goals per push; our
-sampling and ranking changes raise this stepwise to 0.17, 0.19, 0.24 and 0.45, and our tuned settings reach 0.74 (256 goals in 344 pushes).
+sampling and ranking changes raise this to 0.45, and our tuned settings reach 0.74 (256 goals in 344 pushes).
 On hardware, 55--77\,\% of the push time is spent repositioning, and the cost that ranks candidates does not
 predict real progress (Spearman $-0.20$, 186 contact phases). With the default projection weights at most 1\,\%
 of support contacts are projected as sliding; a lower ratio for support pairs raises the share of plans that push
@@ -485,8 +482,7 @@ objects of E2 and on hardware. If it is no better than the rules, the limit is t
 push position. If it does not transfer to unseen objects, it must be trained per object class.
 
 \emph{Limitations.} The analysis covers C3 and C3+ only. Hardware results are for one part and are not paired. The
-minimal setup still needs camera, tool and table calibration. H4 relies on a simulator calibrated on robot logs;
-our calibration attempts so far did not succeed.
+minimal setup still needs camera, tool and table calibration. H4 needs a simulator calibrated on robot logs; our attempts so far did not succeed.
 
 \section*{Use of AI Tools}
 A large language model was used to support the writing and editing of this manuscript and to write
