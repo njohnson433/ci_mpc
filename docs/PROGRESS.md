@@ -13175,3 +13175,10 @@ pin progress.
   looks good: qs de-penetrates the start, i.e. predicts the pin pushed out = progress.
 - controller: buffered spots are re-checked with _acceptable against the current state every cycle (same rule as new
   samples). Check on the logged decision state: the fatal spot is now rejected (see the commit).
+
+### 2026-12-03 ~15:25 robot pinpush_1508 (final setting + buffer re-validation, PIN_LOOP 12): 8 / 8 graspable CONFIRMED by scan, 7 pushes, no aborts (src-pa)
+- Pushes 0.8 / 8.3 / 4.7 / 23.6 / 3.6 / 15.4 / 12.1 s (68.5 s pushing), raw pin travel 8-41 mm; 3 graspable stops + 4
+  goals; 0 aborts, 0 neighbour stops, filtered vs raw at the ends <= 2.6 mm; 3 scans; after push 7 the tracked list said
+  8 / 8 and scan 3 confirmed it (no push limit reached).
+- Final setting over today's last runs: 1429 8 / 8 (tracked, 8 pushes, 114 s), 1440 8 / 8 tracked at the 8-push limit
+  (93 s), 1457 abort (buffer spot on the pin; fixed ac9531e), 1508 8 / 8 scan-confirmed (7 pushes, 69 s).
