@@ -224,11 +224,6 @@ def parse_args():
                     "tip-pin gap [m]")
     ap.add_argument("--gated-b-learn", choices=("off", "on"), default="off", help="--gated-tracker: learn the tip-to-pin "
                     "offset online (off = keep --gated-b0; pinpush_1114_2: it drifted to 4.6 mm, unvalidated)")
-    ap.add_argument("--planner-depen", choices=("off", "on"), default="off", help="--object pin: the PLANNER's copy of "
-                    "the state gets the pin moved out of the measured tip when the tip (at push height) is inside the pin "
-                    "outline (planner_depen.py, src-88 2026-12-03: the LCS ejects a penetrated pin, offline false motion "
-                    "on still windows 3.02 -> 0.60 mm^2). Stop rules, logged obj, tracker / filter state and the tip are "
-                    "unchanged; the shift per solve is logged (traj depen_shift, depen_gap)")
     ap.add_argument("--gated-b0", default="0,0", help="--gated-tracker: initial tip-to-pin offset x,y [m] (true tip = "
                     "measured tip + b)")
     ap.add_argument("--neighbour-overlap", type=float, default=0.0, help="declutter: > 0 = stop the push (-> rescan) only "
@@ -1185,8 +1180,7 @@ def main():
     t_start = time.monotonic()
     log_fh = open(os.path.join(a.out, "log.jsonl"), "w")
     tj = {kk: [] for kk in ("t", "goal", "t_goal", "obj", "yaw", "ee", "sp", "pd", "mode", "pos_err", "ang_err", "psi",
-                            "q", "track_age", "f_ext", "f_plan", "ff", "obj_raw", "gpf_contact", "gpf_b", "gpf_gap",
-                            "depen_shift", "depen_gap")}
+                            "q", "track_age", "f_ext", "f_plan", "ff", "obj_raw", "gpf_contact", "gpf_b", "gpf_gap")}
     obs = None
     if a.gripper_max_width >= 0:
         gw = {}
@@ -1455,12 +1449,7 @@ def main():
         obs.reset(None, box_xy, box_yaw)
         obs.sel = sel
 
-        gpf, gst = None, dict(last=None, raw=None, depen=np.zeros(2), depen_gap=float("nan"), n_depen=0, n_solve=0)
-        if a.planner_depen == "on":
-            if a.object != "pin":
-                raise SystemExit("--planner-depen on needs --object pin (pin outline)")
-            import planner_depen as PDN_
-            print(f"push_c3plus_real: planner de-penetration ON (r_tip {a.ee_radius * 1e3:.2f} mm)", flush=True)
+        gpf, gst = None, dict(last=None, raw=None)
         if a.gated_tracker == "on":
             import gated_pin_filter as GPF_
             gpf = GPF_.GatedPinFilter(gate=a.gated_gate, b0=[float(v_) for v_ in a.gated_b0.split(",")],
@@ -1711,12 +1700,7 @@ def main():
             # a held (stale-track) run must still reach its goal timeout: the timeout is evaluated on a solve result, and
             # with no solves while held a run hung until the batch job limit (ovn_b1 ON/s0, src-eb 2026-11-16)
             if fut is None and t >= next_solve and (not held or t - t_goal0 > t_lim_):
-                x_pl = x
-                if a.planner_depen == "on":         # planner input only: the tip cannot start inside the pin
-                    x_pl, gst["depen"], gst["depen_gap"] = PDN_.depenetrate(x, float(a.ee_radius))
-                    gst["n_solve"] += 1
-                    gst["n_depen"] += int(np.any(gst["depen"]))
-                fut, fut_t = pool.submit(w_cycle, x_pl, t, last_solve, None, clutter), t
+                fut, fut_t = pool.submit(w_cycle, x, t, last_solve, None, clutter), t
                 next_solve = t + a.period
             if t >= next_pub:
                 p, v = interp(cmd, t)
@@ -1769,17 +1753,12 @@ def main():
                                     ("obj_raw", np.array(gst["raw"] if gst["raw"] is not None else [np.nan] * 3, float)),
                                     ("gpf_contact", bool(gpf.contact) if gpf is not None else False),
                                     ("gpf_b", gpf.b.copy() if gpf is not None else np.zeros(2)),
-                                    ("gpf_gap", float(gpf.g) if gpf is not None else float("nan")),
-                                    ("depen_shift", np.array(gst["depen"], float)),
-                                    ("depen_gap", float(gst["depen_gap"]))):
+                                    ("gpf_gap", float(gpf.g) if gpf is not None else float("nan"))):
                         tj[kk].append(val)
                     next_tj = t + 0.05
                     if viz is not None:
                         viz.state(x[IPO], x[IQ], x[IPE], s["sp"], g, gyaw, gi, len(goals), tj["pos_err"][-1],
                                   tj["ang_err"][-1], min(age, 99.0), st["f_ext"], held, t - t_start, cmd["mode"])
-        if a.planner_depen == "on":
-            print(f"push_c3plus_real: planner de-penetration moved the pin in {gst['n_depen']} / {gst['n_solve']} solves",
-                  flush=True)
         lift_and_hold("end")
         if a.clear_pose:                     # out of the ZED view for the next detection (pinpush loop)
             s["aborting"] = False

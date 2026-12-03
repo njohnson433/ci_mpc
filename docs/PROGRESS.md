@@ -12745,3 +12745,11 @@ with src-99 (owner of the runner / gated filter A/B).
   forecast C3 needs. Recommendation: do NOT robot-test --planner-depen alone; test --gated-tracker on (already in the
   runner). --planner-depen is a candidate for removal (rule: delete failed patches, keep the finding); decision with
   the user.
+
+### 2026-12-03 (clock 13:00 CET) --planner-depen removed (user decision) (src-88)
+User: remove it (harmful alone in the fake, never acts with --gated-tracker on). Removed: the runner flag and its
+logging (reverse of 5ef48a0), scripts/real/planner_depen.py, scripts/real/depen_fake_check.py. What stays: the
+findings (steps 2, 3b, 3c): LCS penetration ejection on still pins; during pushes the penetration is mostly track latency,
+and C3's stay / switch decision relies on the LCS push forecast; the gated filter (latency compensation +
+no-penetration) is the form to robot-test. (src-99 found the same sensitivity for its close_gap handover: 19 / 21
+contacts bounced by "cheaper sample" after p50 0.3 s, and is fixing it in controller.py.)
