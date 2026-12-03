@@ -47,10 +47,18 @@ def wrap(a):
 class GatedPinFilter:
     def __init__(self, gate=0.004, b0=(0.0, 0.0), r_tip=R_TIP, z_low=0.015, q_c=(0.002, 0.002, 0.10),
                  q_f=(0.0001, 0.0001, 0.003), r_z=(0.0008, 0.0008, 0.05), maha=4.0, k_reacq=4, k_b=0.15, b_max=0.008,
-                 age_fresh=0.15):
+                 age_fresh=0.15, follow_tip=False, far_gap=0.010, reacq_dist=0.003, reacq_time=1.0, project=False):
         self.gate, self.r_tip, self.z_low = gate, r_tip, z_low
         self.Q_C, self.Q_F, self.R_Z = np.square(q_c), np.square(q_f), np.square(r_z)
         self.maha, self.k_reacq, self.k_b, self.b_max, self.age_fresh = maha, k_reacq, k_b, b_max, age_fresh
+        # pinpush_1414 (2026-12-03): (1) follow_tip (the estimate moved with the tip in contact) ran 4-6 mm ahead of the
+        # real pin -> premature 'graspable' stop (push 3, 0.9 s); off by default: in contact the camera moves the pin.
+        # (2) with the tip > far_gap away the track drifted ~5 mm and the small-gain update followed 3.7 mm -> false
+        # neighbour stop (push 5): no update at all when the tip is that far; re-acquire only if the track stays
+        # > reacq_dist off for reacq_time (the pin really moved, e.g. shoved by another pin)
+        self.follow_tip, self.far_gap, self.reacq_dist, self.reacq_time = follow_tip, far_gap, reacq_dist, reacq_time
+        self.t_off = None
+        self.project = project
         self.b = np.array(b0, float)
         self.p = None
         self.P = None
@@ -72,7 +80,7 @@ class GatedPinFilter:
             return
         tip_xy = np.asarray(tip_xyz[:2], float)
         low = tip_xyz[2] < self.z_low
-        if self.tip_last is not None and low:
+        if self.follow_tip and self.tip_last is not None and low:
             g, n = self._gap(tip_xy)
             if g <= self.gate:
                 dn = -(tip_xy - self.tip_last) @ n
@@ -99,6 +107,18 @@ class GatedPinFilter:
         inn = z - self.p
         S = self.P + self.R_Z
         fresh = age < self.age_fresh
+        far = (not low) or g > self.far_gap
+        if far and fresh:                             # nobody can be touching the pin: hold it
+            if np.linalg.norm(inn[:2]) > self.reacq_dist:
+                self.t_off = t if self.t_off is None else self.t_off
+                if t - self.t_off >= self.reacq_time:  # persistently elsewhere: the pin really moved
+                    self.p, self.P, self.t_off = z.copy(), self.R_Z.copy(), None
+                    self.reacq += 1
+            else:
+                self.t_off = None
+            fresh = False                             # no measurement update this step
+        else:
+            self.t_off = None
         if fresh and np.all(np.abs(inn) <= self.maha * np.sqrt(S)):
             K = self.P / S
             self.p = self.p + K * inn
@@ -126,8 +146,8 @@ class GatedPinFilter:
             if nb > self.b_max:
                 self.b *= self.b_max / nb
             g, n = self._gap(tip_xy)
-        if low and g < 0:
-            self.p[:2] += g * n
+        if self.project and low and g < 0:            # off by default (1414 push 3: with the tip measured inside the
+            self.p[:2] += g * n                       # outline this projection dragged the estimate along with the tip)
         self.g = float(g)
         self.t = t
         return self.p.copy()

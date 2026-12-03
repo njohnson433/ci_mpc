@@ -13083,3 +13083,20 @@ pin progress.
 - The user's "the plan looks really bad" picture = push_3/plan.png: planned on the tracked list after the neighbour
   stop, where pin 7's track had slid 12 mm onto pin 6 (overlap). The overlap guard then forced scan 2 before anything
   was executed; the plan was drawn but never run.
+
+### 2026-12-03 ~14:55 robot pinpush_1414 (1402 setting): phantom stops from the gated filter itself -> fixed (src-pa)
+- Pushes 6.2 / 7.0 / 0.8 / 2.9 / 1.1 / 120.1 s. User: "a lot of phantom pushes; we get caught although the pin is still
+  graspable".
+- Push 3 ('graspable' after 0.8 s): in contact the filter's estimate ran 4-6 mm AHEAD of the raw track (filtered moved
+  22.2 mm, raw 16.6 mm). Two mechanisms dragged it along with the tip: follow_tip (the quasi-static prediction) and the
+  no-penetration projection (with the tip measured inside the outline it moved the pin every step).
+- Push 5 (neighbour stop after 1.1 s, contact flag 0 % of the push): the raw track drifted ~5 mm while the tip was
+  10-26 mm away; the small-gain update followed 3.7 mm until the pin "overlapped" a neighbour.
+- gated_pin_filter: follow_tip and project now off by default; with the tip > far_gap (10 mm) away or lifted, no
+  measurement update at all, re-acquire only if the track stays > 3 mm off for 1 s. Replay of the two pushes: push 3
+  filtered 15.9 vs raw 16.6 mm (end diff 0.6 mm); push 5 held (drift not followed). Offline on the 8 runs of 12-02
+  (gated_tracker --estimator online): fake motion 10.8 -> 1.6 % (before the fix 2.1 %), lag p50 / p90 0.1 / 0.4 mm
+  (before 0.2 / 1.5), strong pushes followed 0.99, re-acquisitions 43 (59), push events not recognised 16 % (14 %),
+  prediction MSE 4.30 -> 3.70 (unchanged), recall 0.49 (0.54), precision 0.83 (0.82).
+- Push 6 (120 s timeout, pin 30 -> 12 mm from its goal): 17 C3 phases, 6 (35 %) at good spots (1242: 22 %); raw
+  progress >= 2 mm at good spots 67 %, other 45 %.
