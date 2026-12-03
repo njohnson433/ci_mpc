@@ -12307,3 +12307,31 @@ scripts/real/contact_bias.py: at moments where the tracked pin is clearly being 
   not suffice. Residual scatter after correction ~1.7-2.8 mm median per event.
 - Next: online per-push offset state in the tracker (prior = session estimate) + motion gate (no pin motion without
   contact) + no-penetration constraint, evaluated causally on the same logs.
+
+### 2026-12-03 ~11:45 physics-gated pin tracker (offline) + robust gap learner ablation (src-pa)
+**Gated tracker** (scripts/real/gated_tracker.py; gated Kalman filter on the runner's tracked pose, 20 Hz; per-push
+tip-to-pin offset b starting at the session estimate from the run's earlier pushes; contact = corrected gap <= GATE_C;
+in contact the pin centre follows the tip's displacement into it, else it may not move; innovation gate 4 sigma,
+re-acquire after 4 rejections; b updated at push events and on penetration; no-penetration projection). 8 runs of
+12-02, 19 min of push data:
+| GATE_C | fake motion (tip >= 10 mm, pin >= 1 mm / 0.3 s) | push events held back | lag p50 / p90 | prediction MSE / recall / precision |
+|---|---|---|---|---|
+| raw track | 10.3 % | - | - | 4.2 / 0.44 / 0.75 |
+| 2 mm | 2.1 % | 25.3 % | 0.2 / 2.1 mm | 3.8 / 0.54 / 0.80 |
+| 3 mm | 2.1 % | 18.8 % | 0.2 / 1.9 mm | 3.7 / 0.53 / 0.80 |
+| 4 mm (default now) | 2.1 % | 12.1 % | 0.2 / 1.9 mm | 3.7 / 0.54 / 0.80 |
+- Prediction: planner LCS with prescribed tip from the window start, raw tip + raw pose vs corrected tip + filtered
+  pose, both scored against the RAW end pose, on the 2068 windows where the corrected tip comes within 10 mm (other
+  windows excluded: raw motion there cannot be real). MSE -12 %, recall AND precision up together (0.44 -> 0.54,
+  0.75 -> 0.80): the first change today that improves both.
+- "Held back" = push events (pin clearly pushed in the raw track) where the filter's corrected gap is > GATE_C; the
+  measurement update still follows (lag p50 0.2 mm), so held back costs little. 61-66 re-acquisitions in 19 min
+  (~3 / min): real motion the gate rejected or track jumps; not separated yet.
+- GATE_C 4 mm is ~2 sigma of the per-event scatter after the offset correction (1.7-2.8 mm median), and was picked
+  on these logs (no held-out set).
+**Robust gap learner** (residual_replay.py, gap-only, buffer 100, lr 3e-4; same 2729 windows, fixed model 7.0):
+plain 6.6 (12-03 ~10:30) | + contact gate 6 mm 6.7 | + dead zone 0.4 mm 6.8 | + gate, dead zone, leak 1e-3, +-8 mm
+projection 6.9. None beats the plain gap learner; with the table residual removed the remaining drift is small and
+the robustifications only slow the learning. 1341 with the gate: learns -3.3 mm, 5.8 -> 4.8.
+- Next: tracker + gap learner together; then the online version in the runner (tracker in front of the planner,
+  offset state logged), robot test.

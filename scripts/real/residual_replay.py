@@ -43,6 +43,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "..", "ci_mpc_planner"))
 import model_fit as MF  # noqa: E402
+from ci_mpc_planner import declutter as MF_DC  # noqa: E402
 from ci_mpc_planner.c3plus.c3plus import solve_lcp  # noqa: E402
 from ci_mpc_planner.c3plus.lcs import (G, IPE, IPO, IQ, IVE, IVO, IW, NX, LCSFactory, ObjectGeometry,  # noqa: E402
                                        PlannerParams, quat_yaw, yaw_of)
@@ -203,6 +204,10 @@ def run_stream(args):
             o = Ps[k]
             if np.linalg.norm(E[k, :2] - o[:2]) > 0.03:          # tip far from the pin: no information
                 continue
+            if a.contact_gate > 0:                               # robust: learn only near contact (measured gap)
+                gk = MF_DC.point_outline_dist(E[k, :2].astype(float), (float(o[0]), float(o[1]), float(o[2]))) - MF.R0
+                if gk > a.contact_gate:
+                    continue
             nb = others[np.argmin(np.linalg.norm(others[:, :2] - o[:2], axis=1))]
             if np.linalg.norm(nb[:2] - o[:2]) < 0.004:
                 nb = np.array([9.0, 9.0, 0.0])
@@ -212,6 +217,10 @@ def run_stream(args):
             x = state(o, ov, E[k], tv, nb, geo)
             xn = state(Ps[k + 1], ovn, E[k + 1], tvn, nb, geo)
             L = fac.build(x)
+            if a.dead_zone > 0:                                  # robust: skip samples the model already explains
+                xp = step(L, x, u_for(pp, tv, tvn), r_map(L) @ theta)     # to within the tracker noise
+                if np.linalg.norm(xp[IPO][:2] - xn[IPO][:2]) < a.dead_zone:
+                    continue
             buf.append((L, x, u_for(pp, tv, tvn), xn, r_map(L)))
             buf = buf[-a.nb:]
             g, lsum = np.zeros(NTH), 0.0
@@ -223,6 +232,10 @@ def run_stream(args):
             if a.params == "gap":                              # one shared offset on the 4 tip rows
                 g[:4] = g[:4].mean()
             theta = opt.step(theta, g / len(buf))
+            if a.leak > 0:                                       # robust: sigma-modification, leak to the prior 0
+                theta = (1 - a.leak) * theta
+            if a.proj > 0:                                       # robust: projection, |gap offset| <= proj
+                theta = np.clip(theta, -a.proj / DT, a.proj / DT)
             hist.append(dict(pd=pd, i=i, loss=lsum / len(buf), theta=theta.tolist()))
     return run, out, hist
 
@@ -269,6 +282,10 @@ def main():
     ap.add_argument("--W", type=float, default=0.3)
     ap.add_argument("--every", type=int, default=2)
     ap.add_argument("--workers", type=int, default=9)
+    ap.add_argument("--contact-gate", type=float, default=0.0, help="learn only with the measured tip gap <= this [m]")
+    ap.add_argument("--dead-zone", type=float, default=0.0, help="skip samples whose 1-step pin error < this [m]")
+    ap.add_argument("--leak", type=float, default=0.0, help="theta *= 1 - leak per update (sigma-modification)")
+    ap.add_argument("--proj", type=float, default=0.0, help="clip theta to +-proj / DT (gap offset bound [m])")
     ap.add_argument("--params", default="all", choices=list(MASK))
     ap.add_argument("--selftest", action="store_true")
     a = ap.parse_args()
