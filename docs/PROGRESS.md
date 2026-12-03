@@ -12249,3 +12249,44 @@ Robot pinpush_1619_2 (best setting + cp.repos_height 0.03).
   22 g pin in its own LCS does not predict real pushing, so the sampling-and-switching layer built on it chases
   noise. Quasi-static pushing mechanics (contact, behind, push line through the COM) does predict it.
   Options for the user (open): see the chat 12-02 ~18:00.
+
+### 2026-12-03 ~10:30 model fit to robot data (user decision: fix the prediction, not the cost): offline fit + causal online-residual replay (src-pa)
+Data: 2729 windows of 0.3 s in C3 mode (tip at push height, fresh track, no jump) from 8 robot runs of 12-02
+(0937_2 ... 1619_2). The measured tip path is replayed through the planner's LCS (22.6 g pin, nearest neighbour) and
+the predicted pin motion is compared with the tracked one (MSE in mm^2, yaw as arc at 19.5 mm). Tools:
+scripts/real/model_fit.py (grid fit), scripts/real/residual_replay.py (causal online residual a la Huang, Aydinoglu,
+Jin, Posa, ICRA 2024, arXiv 2310.09893; implicit loss, Adam, buffer, theta reset per run, learned only from earlier
+samples). Reference: "pin never moves" MSE 9.5; the real pin moves >= 2 mm in 17 % of windows.
+- Constant physical parameters (model_fit.py, 180-point grid; tip PD-tracked as in the planner's rollout):
+  planner values (gap offset 0, mu_table 0.46, mu_tip 0.2) MSE 9.1, recall of real >= 2 mm moves 0.39, precision 0.77;
+  best (gap -2 mm, 0.46, 0.4) 8.2. Gap offsets >= +3 mm are much worse (29-270): they predict pushes from the many
+  windows with the tip 3-8 mm away and no motion. Table friction is not identifiable (best per push 0.15-0.8).
+- Constant world-frame tip offset (dx, dy) +-8 mm: one offset for all runs 9.1 -> 8.9; per run best offsets differ
+  (-6..+2, -2..+6 mm) and help in some runs (1341 7.7 -> 2.6, 1451 15.3 -> 8.1, 1536 7.4 -> 4.6): the bias changes
+  between sessions.
+- Online residual, causal replay (residual_replay.py; tip prescribed along the measured path, which alone gives the
+  fixed model MSE 7.0 / recall 0.42 / precision 0.75; selftest: a +3.0 mm synthetic gap offset is learned as +3.00 mm
+  within ~5 pushes once the pin's v_z / tilt rates are in Qd):
+  | residual | buffer, lr | MSE | recall | precision |
+  |---|---|---|---|---|
+  | none (fixed) | - | 7.0 | 0.42 | 0.75 |
+  | 8 rows (tip 4 + table 4), paper | 10, 1e-3 | 11.7 | 0.69 | 0.38 |
+  | 8 rows | 100, 3e-4 | 8.1 | 0.45 | 0.47 |
+  | tip rows only | 100, 3e-4 | 6.7 | 0.37 | 0.82 |
+  | one shared gap offset | 100, 3e-4 | **6.6** | 0.36 | 0.85 |
+  - Why the full residual loses: the table rows learn opposite signs on opposite friction edges (e.g. -0.007 / +0.007),
+    a one-sided table force = learned propulsion. It fits the tracker's drift: with the tip >= 10 mm away (no contact
+    possible) the tracked pin still moves >= 1 mm in 11 % of windows (>= 2 mm 4 %); noise floor p50 0.36 mm / 0.3 s.
+  - The gap-only residual in 1341 (run with the stale tool calibration after the 70 N re-grip) learns -3.6 mm and
+    cuts its MSE 5.8 -> 4.2; the re-grip moved the tip by 3.6 mm (tool_1325 vs tool_1404). Other runs settle at
+    -1 to -2 mm with small gains.
+- Tip vs tracked pin: in 567 windows the measured tip is INSIDE the pin outline (where most real motion happens),
+  while motion also starts at +3-6 mm gaps elsewhere (onsets +6-7 mm, 12-02 ~16:50): a directional tip-to-pin
+  offset, not a uniform gap error.
+- Literature (abstracts / summaries read, not full papers): Bianchini, Halm, Posa CoRL 2023 (contact through physical
+  parameters, residual only smooth and regularized); robust adaptive control (dead zone, projection, sigma
+  modification, update only when informative); Yu & Rodriguez ICRA 2018, Vysics RSS 2025, Koval IJRR 2015 (contact
+  constraints in the STATE ESTIMATOR to correct noisy vision).
+- Next: (1) physics-gated pin tracker (no motion without contact, no tip penetration, per-session tip-to-pin offset
+  vector as a state), offline on the same logs; (2) gap-only adaptation with dead zone at the noise floor,
+  projection +-8 mm, leak to prior, contact-only updates.
