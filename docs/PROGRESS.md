@@ -5,6 +5,25 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-12-04 ~01:00 Paper: review round 7 (official form 3/3, panel "major revision", review skill "weak accept") fixes
+- Shared finding: C3-R was defined three ways. Now one definition: C3-R = task planner + rule-based sampling/switching
+  + candidate ranking around an ADMM core; configurations C3-R/model s, C3-R/fixed s (C3+ core, rank by planner cost
+  unless the path rollout is stated) and C3-R/consistent (rollout states + limit-surface support, ranks by its
+  rollout). Log check: the 83 % run is the LS stack PDGlsRCsideN7A16 (both components); the 5 % / 70 % runs are plain
+  C3+ with the task planner (11-26 entry). Fig. 1 core box "ADMM core (C3+ or consistent)"; Fig. 3b relabelled.
+- Panel blocking item: the falsifier would fire 46-66 % of the time under no true effect (winner's curse on the best
+  s, noisy 3-pass range, many objects; panel's simulation). New falsifier: best fixed s chosen on two passes, compared
+  on a third, paired over scenes, sign test, Holm-corrected over objects, preset margin 10 points of goals per push
+  (MARGIN IS MY CHOICE, to be confirmed by the user).
+- E3: added C3-R/fixed s with rollout states but support pairs kept (separates H3 from rollout states); six runs per
+  cell (five cannot reach p < 0.05: min two-sided p 0.0625); failed solves counted separately; H3 tested on rest share.
+- Table II: I2 result now rest share 29-36 / 7 % (8 / 16 rounds) instead of "1 % phantom" (near zero by construction
+  for rollout states and for stick plans; Metrics says so); I4 result "proposed" (45 % is hand-retuned, moved to
+  Evidence). H1 restated in its testable form. Contribution 1 now "the mechanism behind the inconsistency noted in
+  Yang & Posa". "65 completed scene runs" restored. E2 states the 5 g prediction (v_rel at the speed limit).
+- Cuts: 25 s vs 26.9 s caption anchor, Fig. 3a legend (now in the caption), I4 intro sentence, S2 run counts, "We use
+  two simulators", shorter Fig. 1 caption, Fig. 2 at 0.62 width, Fig. 3 height 2.55 cm.
+
 ### 2026-12-04 ~00:15 Paper: our planner named C3-R; task planner in Fig. 1, Table I and Setup (user)
 - User: "we made a lot of changes and not only changed the s"; the task planner was not in the paper. Name chosen by the
   user: C3-R (rollout: path-rollout ranking on the robot, rollout states in the consistent variant).

@@ -47,7 +47,7 @@
 \node[anchor=west,align=left,inner sep=1pt] at (121,6.5) {policy $\pi_\theta$, learned in\\simulation (proposed)};
 \draw[->,line width=0.7pt,cplan,densely dashed] (119,11.5) -- (rul.south);
 % ---------------- planner: ADMM
-\node[blk,text width=19mm] (qp) at (141.5,38.5) {C3+ QP, two boxes,\\slip penalty $G/s^{2}$};
+\node[blk,text width=19mm] (qp) at (141.5,38.5) {ADMM core (C3+ or\\consistent), $G/s^{2}$};
 \node[blk,text width=19mm] (pr) at (141.5,22) {projection onto\\$0\le\lambda\perp\eta\ge0$};
 \draw[flow] ([xshift=-3mm]qp.south) -- ([xshift=-3mm]pr.north);
 \draw[flow] ([xshift=3mm]pr.north) -- ([xshift=3mm]qp.south);
