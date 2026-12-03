@@ -12783,3 +12783,15 @@ contacts bounced by "cheaper sample" after p50 0.3 s, and is fixing it in contro
   same time as this robot session (load 19): stopped by PID; rerun only with the robot idle.
 - src-88: --planner-depen removed by the user (ea8bff0); fake: harmful alone (6 / 6 slower: the C3 stay / switch rule
   relies on the penetration forecast during lagged pushes), redundant with --gated-tracker.
+
+### 2026-12-03 ~13:05 robot pinpush_1242 (+ --stop-buffer 0.006): 8 pushes (cap), 2 scans, 5 / 8 graspable; close_gap phases push 2.4x more often (src-pa)
+- Pushes 5.8 / 19.0 / 4.8 / 23.1 / 5.9 / 49.1 / 101.2 / 22.0 s; pin moved 13 / 27 / 5 / 24 / 16 / 38 / 32 / 25 mm (1224:
+  3 / 8 / 4 mm per push); 6 graspable stops, 2 neighbour stops (the same pin at (0.444, 0.049), start gaps 2.1-2.4 mm,
+  pushes 3 and 5); only 2 scans in the run (1224: a rescan / verify after every push). End: push cap 8 reached,
+  5 / 8 graspable, 2 blocked.
+- close_gap: 35 approaches, 27 ended at measured contact, 7 at the travel limit ('contact (travel)'). C3 phases that
+  started from a close_gap contact (n 27): start gap p50 0.0 mm, duration p50 3.3 s (the hold), pin progress >= 2 mm in
+  33 % (p50 +0.3 mm); 1159's C3 phases (no close_gap, n 51): start gap p50 +5.6 mm, 1.0 s, >= 2 mm in 14 %
+  (p50 +0.1 mm). Contact is reached now; two thirds of the contact phases still do not push (push 7: 101 s,
+  11 progress repositions).
+- Open: (1) C3 in contact that does not push (which spots / what the plans do); (2) the touching pin -> neighbour stops.
