@@ -5,6 +5,17 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-12-03 ~20:30 Paper: review round 4 with the official RSS 2027 form -> Value 3/4, Feasibility 3/4, nothing blocking
+- Maths re-derived (Prop. 1 in exact rationals, exact law vs LCP mode enumeration, H1 force penalty, beta_p remark), all
+  numbers consistent, format/anonymity fine; 3 references checked online.
+- Applied non-blocking items: main hypothesis now names the two causes and a falsifier (goals per push differ between
+  E2 objects by more than run-to-run spread); E3 defines equal compute and what each outcome rejects; H4 reason now
+  "even the path-rollout score predicts progress only moderately (AUC 0.76)"; E4 baseline = path-rollout ranking +
+  hand rules; Table II I2 adds "7 % at rest"; Glide observation says accelerated by the support, then glides.
+- Not applied: numeric margin for H1/E2 (needs a choice from S1 run-to-run spread), Paper-ID.
+- User question open: abstract "success depends on the mass in the object model" overstates a single cause; projection
+  weights appear only in Sec. IV, P2 (v_rel) and H4.
+
 ### 2026-12-03 ~19:30 Paper: review rounds 2 and 3 (fresh reviewer each), official RSS reviewer form read, references verified
 - Round 2 (invite to rebuttal; maths correct): fixed the missing execution interface (robot tracks planned pusher
   POSITIONS, so the large-s regime pushes although inconsistent; "path rollout" defined), Table II rows per planner,

@@ -91,9 +91,10 @@ code~\cite{aydinoglu2024c3} on 60 Push-T problems (plans agree within 0.03\,mm).
 frequently \emph{stalls}: the pusher comes to rest next to the part while the plan continues to predict object
 motion. 
 
-Our main hypothesis is that this dependence on the object comes from settings tied to the mass in the model and
-from plans the robot cannot realise, not from the minimal setup itself, and that it can be removed without
-object-specific data.
+Our main hypothesis is that this dependence on the object has two causes, a scale tied to the mass in the model and
+plans the robot cannot realise, and that both can be removed without object-specific data; the single computer then
+limits only the number of ADMM rounds (I3). It is refuted if, with the remedies and one setting, goals per push still
+differ between the objects of E2 by more than their run-to-run spread.
 
 We trace the failure to four issues (Table~\ref{tab:issues}, Fig.~\ref{fig:pipeline}). Our contributions are:
 \begin{itemize}
@@ -203,7 +204,6 @@ Here $q=\Delta t\,v$ is the box position after the step. For positive weights, \
 QP. With the normal load $N=\lp+\lm$ and $\Delta=\lp-\lm$ the cost separates, because
 $\eta_+^2+\eta_-^2=2v_z^2+2\mu^2v^2$, $v_z$ depends only on $N$ and $v$ only on $(\lam,\Delta)$.
 
-In the relaxed plan the support moves the box.
 \begin{proposition}[One-step relaxed plan]\label{prop:toy}
 Let $\phi_0=0$ and $q^\star>0$. (i) For all positive weights, the minimizer of~\eqref{eq:toyqp} has $\Delta^\star>0$:
 the support friction $f^\star=\mu\Delta^\star$ acts along the desired motion. (ii) In the limit
@@ -277,14 +277,14 @@ c_{\mathrm{slip}}=\frac{2G_\eta\mu^{2}}{s^{2}},\label{eq:cslip}
 which is the term $2\beta_t\mu^2v^2$ of Sec.~\ref{sec:toy} with $\beta_t=G_\eta/s^2$.
 
 \begin{observation}[Glide]\label{prop:glide}
-At finite $G$, under P1--P3, the planned object slides with near-zero net support friction, and its speed follows
+At finite $G$, under P1--P3, the planned object is accelerated by the support (Prop.~\ref{prop:toy}) and then slides with near-zero opposing friction, and its speed follows
 from the tracking cost against $c_{\mathrm{slip}}v^2$ as in~\eqref{eq:vstar} rather than from the pusher force.
 \end{observation}
 \begin{proposition}[Stick]\label{prop:stick}
 If the $\eta$-targets are zero on both edges of every support pair and $G_\eta\to\infty$, then $v=0$ at
 every support point, the object position is independent of $u$, and the tracking cost gives no incentive to push.
 \end{proposition}
-\emph{Proof.} $\eta_+=\eta_-=0$ in~\eqref{eq:etapm} gives $a=0$ and $v=0$ at each support point; the tracking cost then has zero gradient
+\emph{Proof.} $\eta_+=\eta_-=0$ in~\eqref{eq:etapm} gives $a=0$ and $v=0$ at each support point; the object tracking cost then has zero gradient
 with respect to $u$, and $\|u\|_R^2$ selects the input without contact. \hfill$\square$
 Additional ADMM rounds therefore move the plan from glide to stick without passing through Coulomb sliding, which
 would require~\eqref{eq:vrel}.
@@ -315,7 +315,7 @@ in its own simulator; HW: hardware. S1 results are goals per push in percent.}
  & Issue & Evidence & Remedy & Result so far \\
 \midrule
 I1 & scale $s$ follows the model mass & S2: 0 goals at 22.6\,g, 35--36 at 1\,kg & fixed $s$ & S1: 5\,$\to$\,70\,\%; S2: Fig.~\ref{fig:pasim}a \\
-I2 & plans violate the contact model & HW: 74\,\% phantom plans & rollout states, no support variables & S1: 83\,\%; HW: 1\,\% phantom \\
+I2 & plans violate the contact model & HW: 74\,\% phantom plans & rollout states, no support variables & S1: 83\,\%; HW: 1\,\% phantom, 7\,\% at rest \\
 I3 & convergence against compute & HW: 55\,\% phantom at 3 rounds & path-rollout ranking & HW: 8 of 8 parts graspable (1 run) \\
 I4 & hand-tuned rules and weights & S1: 2\,\% & from geometry; learned policy & S1: 45\,\% (geometry) \\
 \bottomrule
@@ -339,9 +339,8 @@ pusher--object pairs remain complementarity constraints, so no support variables
 \emph{Learned policy (I4, H4).} Sampling clearances follow from the pusher radius and the measured pose error.
 The switching and ranking rules, the projection weight ratio $U_\lam{:}U_\eta$ and the filter on the camera poses
 are set by hand for one object. \emph{H4.} A policy trained on the closed-loop outcome chooses push positions better than the
-planner's cost, and transfers across objects when it is given their size and mass. The reason is that the
-planner's cost is computed on plans that contain phantom motion, and on hardware it predicts real progress poorly
-(Sec.~\ref{sec:prelim}). We propose a small network $\pi_\theta$ that maps the candidate's position relative to
+planner's cost, and transfers across objects when it is given their size and mass. The reason is that even the path-rollout score predicts real progress only moderately (AUC 0.76,
+Sec.~\ref{sec:prelim}). We propose a small network $\pi_\theta$ that maps the candidate's position relative to
 object, goal and neighbours, the object's size and mass, and the recent progress to a ranking score and a switch
 decision. It is trained once, on half of the objects of E2, and tested on the other half, so a
 new part still needs no data. Together with the weight ratio and the filter gains it is trained by evolutionary
@@ -380,8 +379,7 @@ the slip is $0.009\,\mu N$. The median planned travel at 8 rounds is 5.5\,mm per
 part 0.0\,mm in every plan. With 3, 8, 16 and 32 ADMM rounds the planned travel is 23.3, 5.5,
 0.09 and 0.00\,mm: glide turns into stick as predicted by Observation~\ref{prop:glide} and Proposition~\ref{prop:stick}.
 
-Phantom plans dominate the logged runs. Over 17{,}778 plans from 152 pushes with $s$ from the model, 74\,\% predict more than 2\,mm
-of motion while the tracked part moves less than 1\,mm (median planned 4.9\,mm, measured 0.11\,mm).
+Over 17{,}778 plans from 152 pushes with $s$ from the model, 74\,\% are phantom plans (median planned 4.9\,mm, measured 0.11\,mm).
 
 \begin{figure*}[t]
 \centering
@@ -421,7 +419,7 @@ passes per point.}
 \end{figure*}
 
 \subsection{Scale (I1)}
-Closed-loop success varies with the scale. In S1, with our tuned settings and 16 ADMM rounds (one pass over the 22 scenes), $s$ computed from
+In S1, with our tuned settings and 16 ADMM rounds (one pass over the 22 scenes), $s$ computed from
 the 22.6\,g model gives 9 goals in 166 pushes (5\,\%, 6 of 22 scenes solved). Fixing $s$ at the value of a 1\,kg
 model gives 80 of 114 (70\,\%, 14 scenes; paired sign test on scenes, $p=0.021$). In S2, with a 22.6\,g simulated T, the released code reaches 0 goals in both
 runs with 22.6\,g in the model and 35 and 36 goals with 1\,kg. To separate $s$ from the mass we set $s$ directly in
@@ -434,7 +432,7 @@ The best scale is an interior value. A sweep over 2.5 decades in S1 with the rel
 above it rests on one point ($s=1.49$) and is not explained by the one-step model. Paired by scene against $s=0.043$, $s=0.4$ solves 40 instead of 24 of 65 completed scene runs (17 scene runs better, 1 worse; sign test $p<0.001$, uncorrected). The sweep ran on the evaluation scenes, so 0.4 is a selected value.
 
 \subsection{Consistent planner and compute (I2, I3)}
-The released planner's plans on Push-T are inconsistent as well. On 200 logged plans of S2, the support supplies about 87\,\% of the planned forward force at the first knot, and
+On 200 logged plans of S2 (released planner, Push-T), the support supplies about 87\,\% of the planned forward force at the first knot, and
 the exact rollout of the planned inputs moves the object 0.00\,mm in all of them.
 
 In S1 the consistent planner (both components) reaches 90 goals in 109 pushes (83\,\%; 16 rounds, one pass). On hardware, 1\,\% of its
@@ -466,9 +464,10 @@ one setting per planner for all objects. If the best fixed $s$ differs between o
 mass-independent formulation, for which our candidate is the consistent planner. If the consistent planner is no
 better than one well-chosen $s$, the simpler change suffices.
 \emph{E3: paired hardware comparison (H2, H3, I3).} We compare the fixed-scale and the consistent planner on
-identical layouts at equal compute, with 3 and 16 rounds and with and without rollout ranking. If the consistent planner is no better in rest share and goals per push, convergence and not the support model is
-the limit; if path-rollout ranking does not raise the goals per push, the ranking is not.
-\emph{E4: learned policy (H4).} We compare $\pi_\theta$ with the hand-tuned rules on held-out scenes, on the
+identical layouts at equal compute, with 3 and 16 rounds and with and without rollout ranking. Equal compute means the same solve time per replan on the same machine. If the consistent planner is better only
+at 16 rounds, convergence is the limit; if it is better at neither, the support variables are not the cause of
+resting and H3 is rejected; if path-rollout ranking does not raise the goals per push, H2 is rejected.
+\emph{E4: learned policy (H4).} We compare $\pi_\theta$ with path-rollout ranking and the hand-tuned switching rules on held-out scenes, on the
 objects of E2 and on hardware. If it is no better than the rules, the limit is the planner and not the choice of
 push position. If it does not transfer to unseen objects, it must be trained per object class.
 
