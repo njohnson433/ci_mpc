@@ -19,36 +19,49 @@
 \node[lab,anchor=west] (lp) at (30,18.9) {pusher}; \draw[white,line width=0.7pt] (lp.west) -- (23.2,18.9);
 \node[lab,anchor=west] (lo) at (31,7.5) {parts}; \draw[white,line width=0.7pt] (lo.west) -- (26,8.5);
 % ---------------- perception
-\node[anchor=north,inner sep=0,draw=cplan,line width=0.8pt] (fit) at (83,45) {\includegraphics[width=21mm]{figs/pipe_fit.jpg}};
+\node[anchor=north west,inner sep=0,draw=cplan,line width=0.8pt] (msk) at (67.6,44.6) {\includegraphics[width=14.6mm,height=13.4mm]{figs/pipe_mask.png}};
+\node[anchor=north east,inner sep=0,draw=cplan,line width=0.8pt] (fit) at (98.4,44.6) {\includegraphics[width=14.6mm,height=13.4mm]{figs/pipe_fit.jpg}};
+\draw[flow] (msk.east) -- (fit.west);
+\node[anchor=north,inner sep=1pt] at (msk.south) {mask};
+\node[anchor=north,inner sep=1pt] at (fit.south) {outline fit};
 \node[anchor=south,inner sep=0,draw=creal,line width=0.8pt] (zed) at (83,1.5) {\includegraphics[width=29mm]{figs/pipe_zed.jpg}};
-\node[anchor=north,inner sep=1pt] at (83,25.3) {outline fit $\to$ part poses};
+\node[anchor=north,inner sep=1pt] at (83,26.3) {$\to$ part poses $(x,y,\psi)$};
 \draw[cplan,line width=0.8pt] (17,26.5) circle (2.2); \draw[cplan,line width=0.8pt] (26.6,26.9) circle (2.2);
-\draw[cplan,line width=0.8pt,->] (28.8,26.9) -- (63,26.9) |- (fit.west);
+\draw[cplan,line width=0.8pt,->] (28.8,26.9) -- (63,26.9) |- (msk.west);
 \node[lab,anchor=south west,text=cplan] at (32,27.6) {2 wrist cameras};
 \draw[creal,line width=0.8pt] (53.6,22.6) circle (3);
 \draw[creal,line width=0.8pt,->] (56.6,22.6) -- (63,22.6) |- (zed.west);
 \node[lab,anchor=north,text=creal] at (48,18.6) {external camera};
 \draw[flow] (100,23) -- (106,23);
 % ---------------- planner: model
-\begin{scope}[shift={(119,36)},rotate=12]
+\begin{scope}[shift={(119,38.5)},rotate=12]
   \fill[black!14] (-8,-2.2) rectangle (0,2.2); \draw[black!60,line width=0.4pt] (-8,-2.2) rectangle (0,2.2);
   \fill[black!14] (0,-1.6) rectangle (7.6,1.6); \draw[black!60,line width=0.4pt] (0,-1.6) rectangle (7.6,1.6);
   \fill[creal] (-3.5,5.0) circle (1.3);
 \end{scope}
-\node[anchor=north,align=center] at (119,31) {model: two boxes,\\true mass};
-\node[tag] at (130,41.5) {I1};
-\node[lrn,text width=19mm] (rul) at (119,12) {sampling and\\switching rules};
-\node[tag] at (130.5,16.5) {I4};
-\node[cplan,anchor=south west,inner sep=1pt] at (107.5,1.2) {learned in simulation (proposed)};
+\node[anchor=north,align=center] at (119,34) {model: two boxes,\\true mass $m$};
+\node[tag] at (131,43.2) {I1};
+\node[lrn,text width=19mm] (rul) at (119,19.5) {sampling and\\switching rules};
+\node[tag] at (111.5,24.6) {I4};
+\draw[lrn] (108,1.5) rectangle (150,11.5);
+\begin{scope}[shift={(111,6.5)}]
+  \foreach \a in {-2.6,0,2.6} \foreach \b in {-3.2,-1.1,1.1,3.2} \draw[cplan!70,line width=0.25pt] (0,\a) -- (4,\b);
+  \foreach \b in {-3.2,-1.1,1.1,3.2} \foreach \c in {-1.5,1.5} \draw[cplan!70,line width=0.25pt] (4,\b) -- (8,\c);
+  \foreach \a in {-2.6,0,2.6} \fill[cplan] (0,\a) circle (0.6);
+  \foreach \b in {-3.2,-1.1,1.1,3.2} \fill[cplan] (4,\b) circle (0.6);
+  \foreach \c in {-1.5,1.5} \fill[cplan] (8,\c) circle (0.6);
+\end{scope}
+\node[anchor=west,align=left,inner sep=1pt] at (121,6.5) {policy $\pi_\theta$, learned in\\simulation (proposed)};
+\draw[->,line width=0.7pt,cplan,densely dashed] (119,11.5) -- (rul.south);
 % ---------------- planner: ADMM
-\node[blk,text width=15mm] (qp) at (142,37) {QP};
-\node[blk,text width=15mm] (pr) at (142,22) {projection};
+\node[blk,text width=19mm] (qp) at (141.5,38.5) {QP, slip penalty\\$G/s^{2}$,\ \ $s\propto m$};
+\node[blk,text width=19mm] (pr) at (141.5,22) {projection onto\\$0\le\lambda\perp\eta\ge0$};
 \draw[flow] ([xshift=-3mm]qp.south) -- ([xshift=-3mm]pr.north);
 \draw[flow] ([xshift=3mm]pr.north) -- ([xshift=3mm]qp.south);
-\node[anchor=west] at (145.3,31.5) {$r\times$};
-\node[tag] at (149,26) {I3};
-\draw[flow] (128,37) -- (qp.west);
-\draw[flow] (rul.east) -- (142,12) -- (142,19.3);
+\node[anchor=west] at (144.8,30.3) {$r\times$};
+\node[tag] at (151,30.3) {I3};
+\draw[flow] (128,38.5) -- (qp.west);
+\draw[flow] (rul.east) -- ++(1.2,0) |- (pr.west);
 % ---------------- planner: plan inset
 \draw[black!70,line width=0.4pt,fill=white] (154,8) rectangle (176.5,43.5);
 \begin{scope}[shift={(165,30)},x=0.46mm,y=0.46mm]
@@ -58,7 +71,7 @@
 \node[cplan,anchor=south,inner sep=1pt] at (165.2,14) {plan: $+4.3$\,mm};
 \node[anchor=south,inner sep=1pt] at (165.2,9.3) {real: $-0.2$\,mm};
 \node[tag] at (174.3,40.8) {I2};
-\draw[flow] (qp.east) -- (154,37);
+\draw[flow] (qp.east) -- (154,38.5);
 % ---------------- back to the robot
 \draw[flow] (165.2,8) -- (165.2,-3.5) -| (30,0);
 \node[anchor=south,inner sep=1pt] at (120,-3.3) {pusher set-points, impedance control};
