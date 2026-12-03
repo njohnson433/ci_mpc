@@ -278,7 +278,7 @@ Evidence levels:
 | P5 | 4 samples per cycle over the whole perimeter | 9.8 % of accepted samples are good push spots; good spot offered in 19-27 % of cycles, taken in 64-72 % when offered | `sampler_audit.py` (223 states), `cand_audit.py` | open. Internal faces (16 % of proposals) were our port's issue: fixed b4cd0b7, no gain |
 | P6 | repos_height 0.1064 m | 3.9 s vertical travel per reposition at 0.05 m/s | robot 12-02 | 0.03 m (1619_2: peak 33 mm) |
 | P7 | workspace annulus [0.28, 0.75] m as a DRAKE_DEMAND abort | ends the run: 2 of 4 unchanged 1 kg Push-T runs (224-240 s), m005 (inner), k100_b (outer) | PA-sim, `PMD_PRINTF` | robot: reach map on samples and start spot, reach_min 0.15 |
-| P8 | PA planner hangs | pin with ±20 mm spheres 3/3 at 6-10 s; 3 mid-run "silent" stops; no assertion printed | PA-sim | cause not established (§7) |
+| P8 | PA planner hangs | pin with ±20 mm spheres 3/3 at 6-10 s; 5 mid-run "silent" stops (mass_matrix2 m010 / heavy_lightmodel_r2 / light_true_noscale_r2, S3 k050 / k025_low_r49); no assertion printed | PA-sim | cause not established (§7) |
 | P9 | `travel_cost_per_meter` 0 in every shipped config | tip effort R 10⁻³-10⁻¹, 3-6 orders below the other cost terms | PA-replay 11-27 | not changed |
 | P10 | push_t controller hard-codes the T's two links | a single-link object aborts the controller at start (3/3) | PA-sim `s3pin/crashed_single_link` | pin modelled as two joined halves |
 
