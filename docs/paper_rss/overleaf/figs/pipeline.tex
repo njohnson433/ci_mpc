@@ -24,14 +24,15 @@
 \node[anchor=north,inner sep=1pt] at (msk.south) {mask};
 \node[anchor=north,inner sep=1pt] at (fit.south) {outline fit};
 \node[anchor=south,inner sep=0,draw=creal,line width=0.8pt] (zed) at (83,1.5) {\includegraphics[width=29mm]{figs/pipe_zed.jpg}};
-\node[anchor=north,inner sep=1pt] at (83,26.3) {$\to$ part poses $(x,y,\psi)$};
+\node[blk,anchor=center] (pose) at (83,24.6) {part poses $(x,y,\psi)$};
+\draw[flow] (fit.south) ++(0,-3.2) -- (pose.north -| fit.south);
+\draw[flow] (zed.north) -- (pose.south);
 \draw[cplan,line width=0.8pt] (17,26.5) circle (2.2); \draw[cplan,line width=0.8pt] (26.6,26.9) circle (2.2);
 \draw[cplan,line width=0.8pt,->] (28.8,26.9) -- (63,26.9) |- (msk.west);
 \node[lab,anchor=south west,text=cplan] at (32,27.6) {2 wrist cameras};
 \draw[creal,line width=0.8pt] (53.6,22.6) circle (3);
 \draw[creal,line width=0.8pt,->] (56.6,22.6) -- (63,22.6) |- (zed.west);
 \node[lab,anchor=north,text=creal] at (48,18.6) {external camera};
-\draw[flow] (100,23) -- (106,23);
 % ---------------- planner: task planner
 \node[blk,text width=19mm] (tsk) at (119,38.5) {task planner:\\next part, target pose};
 \node[blk,text width=19mm] (rul) at (119,21) {sampling, switching,\\ranking};
@@ -55,6 +56,7 @@
 \node[tag] at (151,30.3) {I3};
 \draw[flow] (tsk.east) -- (qp.west);
 \draw[flow] (tsk.south) -- (rul.north);
+\draw[flow] (pose.east) -- (103,24.6) |- (tsk.west);
 \node[tag] at (151.5,43.2) {I1};
 \draw[flow] (rul.east) -- ++(1.2,0) |- (pr.west);
 % ---------------- planner: plan inset

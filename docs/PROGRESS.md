@@ -5,6 +5,12 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-12-04 ~04:00 Paper: figure fixes (user)
+- Fig. 1: perception output is now a "part poses (x, y, psi)" block fed by the outline fit (wrist cameras) and the
+  external camera image, with one arrow into the task planner (before, the arrow ended between the planner blocks).
+  Backup figs/pipeline_before_flow.tex.
+- Fig. 2 (S1 scenes) at full column width (was 0.55). Still 5 + 1 pages.
+
 ### 2026-12-04 ~03:40 Paper: user decisions on round-9 open items
 - Sample size (user: more scenes is ok): main rule now on passes 3-5 of 44 scenes per object (panel: ~0.7-0.9 power
   to "support" at true difference 0, K = 8, their noise model). Margin 10 points and contender C3-R/consistent kept.
