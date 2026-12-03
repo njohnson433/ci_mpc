@@ -13280,3 +13280,18 @@ pin progress.
   pile); outside it is still skipped. Offline re-solve of that scan: coverage 8 / 8 views (max 7.04 pin areas) -> SAM ->
   8 pins, all in 7-8 / 8 views, 7 also ZED-confirmed. No false alarms on 5 earlier good scans (1508 / 1429 / 1402 / 1242 /
   1159: 0-2 / 8 views, all stayed classic with 8 pins).
+
+### 2026-12-03 ~16:15 neighbour-stop loop in a pile (pinpush_1544_2) -> --neighbour-contact continue (opt-in) (src-pa)
+- 1544_2: a pile of crossing / stacked pins; pushes 1-3 (pins 5, 2, 2) each ended in a neighbour stop after 5.4 / 5.6 /
+  0.9 s, pins moved 32 / 7 / 23 mm, each followed by a ~70 s scan; plans stayed at 1 / 8 graspable. None of the pins
+  overlapped a neighbour at the push start; the overlaps appeared during the pushes.
+- All neighbour stops in the logs (49, 12-01 ... 12-03) at the stop: tip-pin gap <= 5 mm (the tip was pushing) in most;
+  tip far (> 10 mm: nothing can have moved the pin = pose error) in 1147_2 push 7 / 8, 1359 push 5, 1414 push 5, 1425_2
+  push 3 / 4, 1438 push 2, 1524 push 5 / 8, 1549 push 7 / 10. Pose steps before the stops (up to 16 mm per 50 ms)
+  also occur in real fast pushes, so a jump test alone cannot separate them; the tip gap can.
+- push_c3plus_real --neighbour-contact {stop,continue} (default stop) + --neighbour-contact-gap (5 mm): with continue,
+  an overlap that appears while the tip is within the gap of the pushed pin (at push height) does not stop the push;
+  with the tip away it stops + rescans as before. Today's stops that would continue: 1138/2, 1147_2/4, 1242/5, 1402/3,
+  1544_2/1, 1544_2/2; still stop: 1147_2/5-8, 1242/3, 1414/5, 1544_2/3 (tip 5.1 mm).
+- User also asked whether perception needs tuning: yes (tracker jumps without contact, piles, the 1.5-3 mm tip-pin
+  offset); audit proposed.

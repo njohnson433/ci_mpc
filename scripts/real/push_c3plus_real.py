@@ -230,6 +230,8 @@ def parse_args():
                     "when the pushed pin INTERPENETRATES another pin by more than this [m] (tracker swap; real pins cannot "
                     "overlap); contact and touching starts are allowed (Push Anything pushes objects in contact). Replaces "
                     "--neighbour-guard's gap rule. 0 = the gap rule (default)")
+    ap.add_argument("--neighbour-contact", choices=("stop", "continue"), default="stop", help="declutter, with --neighbour-overlap: 'continue' = an overlap that appears while the tip is in contact with the pushed pin (tip gap <= --neighbour-contact-gap) does not stop the push (pile contact); with the tip away it stops as before")
+    ap.add_argument("--neighbour-contact-gap", type=float, default=0.005, help="[m] tip-pin gap that counts as pushing for --neighbour-contact continue (measured contact shows 0-3 mm)")
     ap.add_argument("--neighbour-guard", type=float, default=0.0015, help="declutter: stop the push (-> rescan) when "
                     "the tracked pin's footprint is closer than this to another scanned pin (contact, or the tracker slid "
                     "onto that pin: pinpush_1152) [m]; <= 0 = off")
@@ -1628,6 +1630,19 @@ def main():
                     if pstat == "graspable" and zinfo.get("blocker_freed") and \
                             np.linalg.norm(x[IPO][:2] - pin0_[:2]) < 0.005:
                         pstat = None                 # a blocker must have moved >= 5 mm (no instant stop)
+                    if pstat == "neighbour" and a.neighbour_contact == "continue":
+                        # user 2026-12-03 (pinpush_1544_2, a pile of crossing pins: 3 pushes in a row stopped on
+                        # 'neighbour', each followed by a 70 s scan): an overlap that appears WHILE the tip pushes the
+                        # pin is real pile contact (Push Anything pushes objects in contact) -> keep pushing; with the
+                        # tip away from the pin the pin cannot have moved -> a pose error -> stop + rescan as before
+                        g_t_ = DC_.point_outline_dist(x[IPE][:2], (x[IPO][0], x[IPO][1], float(yaw_of(x[IQ])))) \
+                            - float(a.ee_radius)
+                        if x[IPE][2] < 0.015 and g_t_ <= a.neighbour_contact_gap:
+                            if not s.get("nb_contact_logged"):
+                                s["nb_contact_logged"] = True
+                                print(f"push_c3plus_real: pin overlaps a neighbour while pushed (tip gap "
+                                      f"{g_t_ * 1e3:.1f} mm): pile contact, continuing", flush=True)
+                            pstat = None
                     if pstat is not None:
                         out["stop"] = dict(reason=pstat, gap_mm=float(1e3 * pgap), t=float(t - t_goal0))
                         print(f"push_c3plus_real: STOP push: pin {'graspable' if pstat == 'graspable' else 'within '}"
