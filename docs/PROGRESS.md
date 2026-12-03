@@ -12290,3 +12290,20 @@ samples). Reference: "pin never moves" MSE 9.5; the real pin moves >= 2 mm in 17
 - Next: (1) physics-gated pin tracker (no motion without contact, no tip penetration, per-session tip-to-pin offset
   vector as a state), offline on the same logs; (2) gap-only adaptation with dead zone at the noise floor,
   projection +-8 mm, leak to prior, contact-only updates.
+
+### 2026-12-03 ~11:00 tip-to-pin offset vector from contact events (physics-gated tracker, step 1) (src-pa)
+scripts/real/contact_bias.py: at moments where the tracked pin is clearly being pushed (pin >= 10 mm/s and tip
+>= 5 mm/s within 60 deg, C3, fresh track) the true gap is 0, so each event gives g_i + n_i . b = 0 for the offset b
+(true tip = measured tip + b). Ridge LS per run; causal held-out = each event corrected with b from earlier events.
+- Measured gap at push events, p50 per run: +0.6 ... +3.5 mm (p90 +2.8 ... +7.3): the tip is usually still "gapped"
+  when the pin is being pushed.
+- **1341 (stale tool_1325 after the 70 N re-grip):** flange-frame b = (-2.6, -2.3) mm. The recalibration measured the
+  tip moving from (1.02, 3.08) to (-1.73, 0.74) mm = (-2.75, -2.34) mm in the flange frame: agreement within 0.2 mm,
+  from push data alone. (World frame (-3.0, -1.8); the gap-only residual learned -3.6 mm in the same run.)
+- Other runs: |b| 0.4-3.0 mm; held-out |gap| at events 2.9 -> 1.7 (0937_2), 2.4 -> 1.8 (1501), 2.2 -> 1.7 (1536,
+  1619_2), worse in 1433 (2.0 -> 2.5) and 1549_2 (1.9 -> 2.9). World vs flange frame indistinguishable outside 1341.
+- b per push (>= 6 events) varies by up to +-5 mm within a run, with sign changes: besides the session's tool offset
+  there is a per-pin / per-pose part (tracker bias depending on the pin's pose), so a constant session offset does
+  not suffice. Residual scatter after correction ~1.7-2.8 mm median per event.
+- Next: online per-push offset state in the tracker (prior = session estimate) + motion gate (no pin motion without
+  contact) + no-penetration constraint, evaluated causally on the same logs.
