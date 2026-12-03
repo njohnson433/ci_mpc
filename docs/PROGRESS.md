@@ -12510,3 +12510,29 @@ planner LCS. (P>=0 = share of resamples where the variant is not better.)
   model says. Remaining error ~21 mm^2 = ~4.6 mm RMS per 0.3 s on 6.6 mm moves.
 - Caveats: 103 windows / 28 pushes; the ridge residual is linear and fitted on the same 8 runs (LORO, but one day);
   no Isaac / robot check.
+
+### 2026-12-03 ~15:45 gated pin filter in the runner (--gated-tracker on) + fake-robot dry run (src-pa)
+- scripts/real/gated_pin_filter.py: GatedPinFilter, the online / causal version of gated_tracker.run_filter (update on
+  each new tracker measurement, process noise scaled with dt, quasi-static motion with the tip between frames, causal
+  push events from the last ~0.2 s). Offline on the 8 runs of 12-02 (gated_tracker.py --estimator online): fake motion
+  10.2 -> 2.1 %, push events not recognised as contact 14.2 %, lag p50 / p90 0.2 / 1.5 mm, strong pushes followed 0.99,
+  59 re-acquisitions in 19 min, prediction MSE 4.24 -> 3.69 mm^2, recall 0.54, precision 0.82 (= the offline KF).
+- push_c3plus_real.py: --gated-tracker {off,on} (default off), --gated-gate (4 mm), --gated-b0 (x,y). With on, state()
+  passes the tracked pose through the filter: planner, stop rules and logs (traj obj / yaw) get the filtered pose,
+  object velocity 0 when the tip is not in contact; traj.npz adds obj_raw, gpf_contact, gpf_b, gpf_gap.
+- Dry run (scripts/real/gated_fake_check.py; real runner vs fake_push_robot --pin, REAL_FAKE track noise 0.7 mm / 9 Hz /
+  50 ms; robot setting of 1619_2; pin (0.45, 0) yaw 0 / 60 deg, 3 cm goals +x / -y; ~/ci_mpc_runs/gated_fake):
+  | | off | on |
+  |---|---|---|
+  | reached | 4 / 4 | 4 / 4 |
+  | aborts / runner errors | 0 / 0 | 0 / 0 |
+  | time per goal [s] | 79.1, 40.2, 11.9, 10.4 | 36.1, 10.3, 6.5, 7.8 |
+  | true final error med | 3.8 mm | 5.1 mm |
+  | filtered - raw pose p50 | - | 0.6-0.8 mm |
+  | contact share | - | 13-41 % |
+  | learned offset b at the end | - | up to 2.0 mm (the fake has none) |
+  | pusher min z | 7.9 mm | 7.9 mm |
+  Code path works. Faster in all 4 scenes, but n = 4 on a kinematic fake pin with white track noise: not evidence.
+  Two things to watch on the robot: the final error rides on the filtered pose (the at-goal check uses it), and b drifts
+  up to 2 mm in the fake where the true offset is 0 (contact model mismatch between the fake and the filter, or the
+  update rule); logged per sample (gpf_b) for checking.

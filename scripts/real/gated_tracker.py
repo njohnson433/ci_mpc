@@ -126,11 +126,29 @@ def run_filter(pd, b0):
                 gap=np.array([np.nan] + G), b=np.array(BH), reacq=reacq, dur=float(t[-1] - t[0]))
 
 
+def run_filter_online(pd, b0):
+    """The runner's online filter (gated_pin_filter.GatedPinFilter, causal push events) on a logged push."""
+    import gated_pin_filter as GPF
+    z = np.load(os.path.join(pd, "traj.npz"), allow_pickle=True)
+    t, O, Y, E, M, A = z["t"], z["obj"], np.unwrap(z["yaw"]), z["ee"], z["mode"], z["track_age"]
+    if O.ndim < 2 or len(t) < 10:
+        return None
+    f = GPF.GatedPinFilter(gate=GATE_C, b0=b0)
+    F, C, G, BH = [], [], [], []
+    for k in range(len(t)):
+        F.append(f.step(float(t[k]), (O[k, 0], O[k, 1], Y[k]), E[k], age=float(A[k]), push_mode=bool(M[k] == 0)))
+        C.append(f.contact)
+        G.append(f.g)
+        BH.append(f.b.copy())
+    return dict(t=t, raw=np.c_[O[:, :2], Y], filt=np.array(F), tip=E, mode=M, age=A, contact=np.array(C),
+                gap=np.array(G), b=np.array(BH), reacq=f.reacq, dur=float(t[-1] - t[0]))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("runs", nargs="+")
     ap.add_argument("--predict", action="store_true")
-    ap.add_argument("--estimator", default="kf", choices=["kf", "fg", "raw"])
+    ap.add_argument("--estimator", default="kf", choices=["kf", "online", "fg"])
     ap.add_argument("--out")
     a = ap.parse_args()
     if a.predict:
@@ -144,7 +162,8 @@ def main():
         per = dict(fake_raw=[], fake_f=[], held=[], lag=[], follow=[])
         for pd in pds:
             b0 = CB.solve(ev_prev, "world") if len(ev_prev) >= 6 else np.zeros(2)
-            f = run_filter(pd, b0) if a.estimator == "kf" else FG.run_smoother(pd, b0)
+            f = (run_filter(pd, b0) if a.estimator == "kf" else run_filter_online(pd, b0) if a.estimator == "online"
+                 else FG.run_smoother(pd, b0))
             evs = CB.events_of(pd)
             ev_prev += evs
             if f is None:

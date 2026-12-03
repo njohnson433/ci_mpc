@@ -216,6 +216,14 @@ def parse_args():
                     "the sampler's clearance, the runner's touch-down checks and the declutter neighbour / graspable "
                     "rules (2026-12-01: neighbours frozen at the scan pose; Push Anything assumes every object's state). "
                     "A neighbour without a fit keeps its last pose. 0 = off (scan poses)")
+    ap.add_argument("--gated-tracker", choices=("off", "on"), default="off", help="physics-gated pin filter between the "
+                    "tracker and the planner (gated_pin_filter.py, src-pa 2026-12-03): a pin the tip does not touch cannot "
+                    "move, the tip cannot be inside the pin, track jumps rejected, tip-to-pin offset estimated. The raw "
+                    "track is logged (traj obj_raw); stop rules and planner use the filtered pose")
+    ap.add_argument("--gated-gate", type=float, default=0.004, help="--gated-tracker: contact margin on the corrected "
+                    "tip-pin gap [m]")
+    ap.add_argument("--gated-b0", default="0,0", help="--gated-tracker: initial tip-to-pin offset x,y [m] (true tip = "
+                    "measured tip + b)")
     ap.add_argument("--neighbour-overlap", type=float, default=0.0, help="declutter: > 0 = stop the push (-> rescan) only "
                     "when the pushed pin INTERPENETRATES another pin by more than this [m] (tracker swap; real pins cannot "
                     "overlap); contact and touching starts are allowed (Push Anything pushes objects in contact). Replaces "
@@ -1170,7 +1178,7 @@ def main():
     t_start = time.monotonic()
     log_fh = open(os.path.join(a.out, "log.jsonl"), "w")
     tj = {kk: [] for kk in ("t", "goal", "t_goal", "obj", "yaw", "ee", "sp", "pd", "mode", "pos_err", "ang_err", "psi",
-                            "q", "track_age", "f_ext", "f_plan", "ff")}
+                            "q", "track_age", "f_ext", "f_plan", "ff", "obj_raw", "gpf_contact", "gpf_b", "gpf_gap")}
     obs = None
     if a.gripper_max_width >= 0:
         gw = {}
@@ -1439,9 +1447,31 @@ def main():
         obs.reset(None, box_xy, box_yaw)
         obs.sel = sel
 
+        gpf, gst = None, dict(last=None, raw=None)
+        if a.gated_tracker == "on":
+            import gated_pin_filter as GPF_
+            gpf = GPF_.GatedPinFilter(gate=a.gated_gate, b0=[float(v_) for v_ in a.gated_b0.split(",")],
+                                      r_tip=float(a.ee_radius))
+            print(f"push_c3plus_real: gated pin filter ON (gate {a.gated_gate * 1e3:.1f} mm, b0 {a.gated_b0})", flush=True)
+
         def state():
             p, v, _, _, _ = ee()
             po, qo, lo_, ao = obs.update()
+            if gpf is not None:                  # physics-gated pin filter (--gated-tracker on)
+                po = np.asarray(po, float).copy()
+                zraw = (float(po[0]), float(po[1]), float(yaw_of(np.asarray(qo, float))))
+                tip_r = np.asarray(p, float) - [0, 0, table_z]
+                key_ = (round(zraw[0], 7), round(zraw[1], 7), round(zraw[2], 6))
+                if key_ != gst["last"]:          # a new tracker measurement
+                    gst["last"], gst["raw"] = key_, zraw
+                    fp = gpf.step(time.monotonic(), zraw, tip_r, age=obs.age(), push_mode=bool(s.get("mode_c3")))
+                else:
+                    gpf.predict(tip_r)
+                    fp = gpf.p.copy()
+                po[0], po[1] = fp[0], fp[1]
+                qo = np.array([math.cos(fp[2] / 2), 0.0, 0.0, math.sin(fp[2] / 2)])
+                if not gpf.contact:              # untouched: no velocity
+                    lo_, ao = np.zeros(3), np.zeros(3)
             x = np.zeros(19)
             x[0:3] = p - [0, 0, table_z]
             x[3:7] = qo
@@ -1513,6 +1543,7 @@ def main():
             rclpy.spin_once(node, timeout_sec=0.0005)
             t = time.monotonic()
             check()
+            s["mode_c3"] = cmd["mode"] == "c3"
             x = state()
             if a.track_neighbours > 0 and zinfo.get("others"):
                 # live neighbour poses (pin_tracker nb<j>, j = index in zinfo["others"]): planner clutter (multi state +
@@ -1715,7 +1746,11 @@ def main():
                                     ("pos_err", float(np.linalg.norm(x[IPO][:2] - g))),
                                     ("ang_err", float(abs(wrap(yaw_of(x[IQ]) - gyaw)))), ("psi", psi),
                                     ("q", st["q"].copy()), ("track_age", min(age, 99.0)), ("f_ext", st["f_ext"].copy()),
-                                    ("f_plan", f_plan.copy()), ("ff", ff.copy())):
+                                    ("f_plan", f_plan.copy()), ("ff", ff.copy()),
+                                    ("obj_raw", np.array(gst["raw"] if gst["raw"] is not None else [np.nan] * 3, float)),
+                                    ("gpf_contact", bool(gpf.contact) if gpf is not None else False),
+                                    ("gpf_b", gpf.b.copy() if gpf is not None else np.zeros(2)),
+                                    ("gpf_gap", float(gpf.g) if gpf is not None else float("nan"))):
                         tj[kk].append(val)
                     next_tj = t + 0.05
                     if viz is not None:
