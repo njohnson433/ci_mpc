@@ -12651,3 +12651,9 @@ with src-99 (owner of the runner / gated filter A/B).
   cheaper sample 7 / 19; C3 53-62 % of the time, the filter's contact flag on in only 22 / 26 % of the C3 time: the
   4.8 mm landing gap that C3 does not close (12-03 ~11:45 trace of 1121 push 5) dominates the time.
 - Next single change proposed: close the gap after landing before C3 takes over (cp.approach_designed exists).
+- 1159 push 5 trace (replay 241-326 s; pin 30 mm from its goal): 17 C3 phases. At 249-273 s the SAME good spot four
+  times in a row (behind cos 0.81-0.92, contact 5-6 mm from the pin origin toward the head = through the COM), landing
+  gap 7.1-7.4 mm, and the gap never shrank in 3.5-4.3 s per phase (min gap = landing gap), pin progress 0.0-0.5 mm,
+  each ended by the 'progress' check -> reposition -> same spot. C3 plans there: forecast pin travel 7-11 mm with the
+  planned tip moving 1-5 mm, later plans with the tip end drifting away (tip end to pin 18 -> 32 mm). Spot choice was
+  right; the controller never approached. Remaining phases: side / end contacts (cos -0.06 ... +0.42 at the ends).
