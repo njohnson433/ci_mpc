@@ -5,6 +5,26 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-12-03 ~22:00 Paper: review round 5 (official form + academic-paper-reviewer panel + academic-paper-review) fixes
+- Scores: official form Value 3/4, Feasibility 3/4; panel "minor revision"; review skill "weak accept". Maths
+  re-derived by all three, no errors. Shared blocking item: the main-hypothesis falsifier compared goals per push
+  ACROSS objects (confounded with object difficulty).
+- Fixed: falsifier = one shared setting vs each E2 object's own best fixed s (gap > spread over three passes);
+  I4 named as third cause, I3 as compute limit. E3: rounds 3/16 with a replanning period no solve overruns, three
+  rankings (planner cost / planner states scored on position / path rollout); H2 rejected if path rollout is no
+  better than position scoring (AUC 0.70 vs 0.76 shows most of the gain is position scoring). E1 renamed "scale or
+  model mass (mechanism of I1)"; E2 setting chosen on 22.6 g scenes + per-object s sweep; H4 simulator calibrated on
+  training objects' logs only; E4 on held-out objects.
+- Push Anything wording checked against its PDF: "unseen" was wrong (title "From First Sight", one video scan per
+  object) -> "new objects after a one-time scan"; 1 kg is from the released code (now said so).
+- Reference check: our C3+ port was verified against DAIRLab's released C++ c3 (C3+) on 60 Push-T problems
+  (PROGRESS 2026-11-03), not "the C3 reference code" -> corrected.
+- lambda in v_rel is a force (our LCS: v+ = v + dt M^-1 (... + J^T lam)); stated in P2.
+- Also: Prop. 1(ii) states beta_p = 0 up front; "position-controlled pusher" -> tracks planned positions under
+  impedance control; stick-regime sentence; Table II I3 "(1 run, confounded)", I4 "(our sampling, ranking)"; 45 %
+  vs 58 % (reachability, Fig. 3c) stated. Cuts: four-issues sentence in the abstract, duplicate 5.5 mm, sampling-
+  clearance sentence, per-scene counts of the s = 0.4 sign test.
+
 ### 2026-12-03 ~21:00 Paper: mass framing corrected (user): Push Anything uses one nominal mass on purpose
 - User pointed out that "success depends on the mass in the object model" overstates one cause and that PA uses
   one mass for every object. PA paper: Sec. III "assuming the same mass and inertia"; Limitations: identical mass and
