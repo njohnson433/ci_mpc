@@ -12587,3 +12587,22 @@ with src-99 (owner of the runner / gated filter A/B).
   (run A filter off, run B --gated-tracker on, tool_1040) is done, as a separate lever; then a fake-robot dry run.
   src-99 watch items for the filter: b drifted to 2.0 mm in the fake robot (true 0), at-goal checks now use the
   filtered pose, ~3 re-acquisitions / min.
+
+### 2026-12-03 ~11:40 robot A/B: run A pinpush_1048 (filter off) 6/6, run B pinpush_1114_2 (--gated-tracker on) landing at push 1; push order outside-in (user) (src-pa)
+- Run A (tool_1040, 1619_2 setting): 6 / 6 pushes graspable, scene 8 / 8; 65 s pushing (10.8 s per push), 46 mode
+  switches / min, tip in the air 32 %, max |f_xy| 3.8-4.5 N, 201 impossible pin moves / min.
+- Run B, after two failed starts (11:01 reflex: probably the run-A replay open in the browser; 11:04: camera_2
+  CV2R46P000M6 dropped from USB3 to USB2 through a two-hub chain: re-dropped 46 s after a reseat; fixed by plugging it
+  straight into the PC, 11:13): push 1 moved the pin 20 mm in 0.5 s, then ~10 s of C3 phases with the pin still
+  (+-2 mm), then a repositioning descent came down on a NEIGHBOUR: 10.8 N abort. Landing point 2.9 mm from that
+  neighbour's scanned outline, 4.4 mm from the pushed pin, 6.2 mm from a third pin. The filter did not cause it
+  (filtered vs raw p50 0.7 mm, < 2 mm nearly always), but its offset b drifted to (-2.1, +4.1) mm.
+  -> push_c3plus_real --gated-b-learn {off,on}, default OFF (b stays --gated-b0).
+- User: "why push pin 7 through there - it is in the middle of the clutter; work on the outside pins first". Both runs'
+  plans (pin_plan.py, DECLUTTER_SELECT=score = greedy) started with the INNERMOST pin and the longest push:
+  1114_2 pin 7, 9 mm from the centroid, 7 pins further out, 70 mm push; 1048 pin 6, 23 mm, 7 further out, 70 mm.
+  Planner-only on the two scans: centroid (outside-in) 6 / 5 pushes of 30 mm, inner pin last (70 / 30 mm), all
+  graspable; score 4 / 3 pushes; hybrid 4 / 3 (starts outside in 1114_2, inside in 1048). Outside-in was the user's
+  original design (11-17) and was asked for again on 11-23 (pinpush_1749); DECLUTTER_SELECT=centroid exists since then
+  but the default stayed "score" (planner-only model: 1-3 more pushes, dead-ends in 2 of 5 dense scans; it has no
+  execution difficulty). Next robot runs: DECLUTTER_SELECT=centroid.

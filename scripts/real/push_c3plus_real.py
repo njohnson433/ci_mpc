@@ -222,6 +222,8 @@ def parse_args():
                     "track is logged (traj obj_raw); stop rules and planner use the filtered pose")
     ap.add_argument("--gated-gate", type=float, default=0.004, help="--gated-tracker: contact margin on the corrected "
                     "tip-pin gap [m]")
+    ap.add_argument("--gated-b-learn", choices=("off", "on"), default="off", help="--gated-tracker: learn the tip-to-pin "
+                    "offset online (off = keep --gated-b0; pinpush_1114_2: it drifted to 4.6 mm, unvalidated)")
     ap.add_argument("--gated-b0", default="0,0", help="--gated-tracker: initial tip-to-pin offset x,y [m] (true tip = "
                     "measured tip + b)")
     ap.add_argument("--neighbour-overlap", type=float, default=0.0, help="declutter: > 0 = stop the push (-> rescan) only "
@@ -1451,8 +1453,9 @@ def main():
         if a.gated_tracker == "on":
             import gated_pin_filter as GPF_
             gpf = GPF_.GatedPinFilter(gate=a.gated_gate, b0=[float(v_) for v_ in a.gated_b0.split(",")],
-                                      r_tip=float(a.ee_radius))
-            print(f"push_c3plus_real: gated pin filter ON (gate {a.gated_gate * 1e3:.1f} mm, b0 {a.gated_b0})", flush=True)
+                                      r_tip=float(a.ee_radius), k_b=0.15 if a.gated_b_learn == "on" else 0.0)
+            print(f"push_c3plus_real: gated pin filter ON (gate {a.gated_gate * 1e3:.1f} mm, b0 {a.gated_b0}, b learning "
+                  f"{a.gated_b_learn})", flush=True)
 
         def state():
             p, v, _, _, _ = ee()
