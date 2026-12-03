@@ -33,32 +33,33 @@
 \draw[creal,line width=0.8pt] (53.6,22.6) circle (3);
 \draw[creal,line width=0.8pt,->] (56.6,22.6) -- (63,22.6) |- (zed.west);
 \node[lab,anchor=north,text=creal] at (48,18.6) {external camera};
-% ---------------- planner: task planner
-\node[blk,text width=19mm] (tsk) at (119,38.5) {task planner:\\next part, target pose};
-\node[blk,text width=19mm] (rul) at (119,21) {sampling, switching,\\ranking};
-\node[tag] at (111.5,26.1) {I4};
-\draw[lrn] (108,1.5) rectangle (150,11.5);
-\begin{scope}[shift={(111,6.5)}]
+% ---------------- planner: per push (task planner), per control step (sample -> ADMM per candidate -> rank/switch)
+\node[blk,text width=19mm] (tsk) at (119,39) {task planner:\\next part, target pose};
+\node[blk,text width=19mm] (smp) at (119,26) {sample pusher\\candidates};
+\draw[flow] (tsk.south) -- node[right,inner sep=1pt,font=\tiny]{goal} (smp.north);
+\node[blk,text width=19mm] (qp) at (141.5,39) {ADMM core (C3+ or\\consistent), $G/s^{2}$};
+\node[blk,text width=19mm] (pr) at (141.5,27.5) {projection onto\\$0\le\lambda\perp\eta\ge0$};
+\draw[flow] ([xshift=-3mm]qp.south) -- ([xshift=-3mm]pr.north);
+\draw[flow] ([xshift=3mm]pr.north) -- ([xshift=3mm]qp.south);
+\node[anchor=west] at (144.8,33.4) {$r\times$};
+\node[tag] at (151,33.4) {I3};
+\node[tag] at (151.5,43.7) {I1};
+\draw[flow] (smp.east) -- ++(1.8,0) |- (qp.west);
+\node[blk,text width=30mm] (rnk) at (130.5,16.6) {rank by rollout, switch:\\push or reposition};
+\draw[flow] (pr.south) -- (pr.south |- rnk.north);
+\node[tag] at (113.2,20.6) {I4};
+\draw[lrn] (108,1.5) rectangle (150,11.2);
+\begin{scope}[shift={(111,6.4)}]
   \foreach \a in {-2.6,0,2.6} \foreach \b in {-3.2,-1.1,1.1,3.2} \draw[cplan!70,line width=0.25pt] (0,\a) -- (4,\b);
   \foreach \b in {-3.2,-1.1,1.1,3.2} \foreach \c in {-1.5,1.5} \draw[cplan!70,line width=0.25pt] (4,\b) -- (8,\c);
   \foreach \a in {-2.6,0,2.6} \fill[cplan] (0,\a) circle (0.6);
   \foreach \b in {-3.2,-1.1,1.1,3.2} \fill[cplan] (4,\b) circle (0.6);
   \foreach \c in {-1.5,1.5} \fill[cplan] (8,\c) circle (0.6);
 \end{scope}
-\node[anchor=west,align=left,inner sep=1pt] at (121,6.5) {policy $\pi_\theta$, learned in\\simulation (proposed)};
-\draw[->,line width=0.7pt,cplan,densely dashed] (119,11.5) -- (rul.south);
-% ---------------- planner: ADMM
-\node[blk,text width=19mm] (qp) at (141.5,38.5) {ADMM core (C3+ or\\consistent), $G/s^{2}$};
-\node[blk,text width=19mm] (pr) at (141.5,22) {projection onto\\$0\le\lambda\perp\eta\ge0$};
-\draw[flow] ([xshift=-3mm]qp.south) -- ([xshift=-3mm]pr.north);
-\draw[flow] ([xshift=3mm]pr.north) -- ([xshift=3mm]qp.south);
-\node[anchor=west] at (144.8,30.3) {$r\times$};
-\node[tag] at (151,30.3) {I3};
-\draw[flow] (tsk.east) -- (qp.west);
-\draw[flow] (tsk.south) -- (rul.north);
+\node[anchor=west,align=left,inner sep=1pt] at (121,6.4) {policy $\pi_\theta$, learned in\\simulation (proposed)};
+\draw[->,line width=0.7pt,cplan,densely dashed] (130.5,11.2) -- (rnk.south);
 \draw[flow] (pose.east) -- (103,24.6) |- (tsk.west);
-\node[tag] at (151.5,43.2) {I1};
-\draw[flow] (rul.east) -- ++(1.2,0) |- (pr.west);
+\draw[flow] (rnk.east) -- (154,16.6);
 % ---------------- planner: plan inset
 \draw[black!70,line width=0.4pt,fill=white] (154,8) rectangle (176.5,43.5);
 \begin{scope}[shift={(165,30)},x=0.46mm,y=0.46mm]
@@ -68,7 +69,6 @@
 \node[cplan,anchor=south,inner sep=1pt] at (165.2,14) {plan: $+4.3$\,mm};
 \node[anchor=south,inner sep=1pt] at (165.2,9.3) {real: $-0.2$\,mm};
 \node[tag] at (174.3,40.8) {I2};
-\draw[flow] (qp.east) -- (154,38.5);
 % ---------------- back to the robot
 \draw[flow] (165.2,8) -- (165.2,-3.5) -| (30,0);
 \node[anchor=south,inner sep=1pt] at (120,-3.3) {pusher set-points, impedance control};

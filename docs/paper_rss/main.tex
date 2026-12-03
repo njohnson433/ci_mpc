@@ -110,9 +110,8 @@ objects with the conclusion drawn from each negative outcome.
 \begin{figure*}[t]
 \centering
 \input{figs/pipeline.tex}
-\caption{Setup and pipeline. Three cameras track 22.6\,g parts by an outline fit; the model is two boxes with the true mass. C3-R: a task planner picks the next part and its target pose; candidates are sampled, switched and ranked; an
-ADMM core (C3+ or consistent) plans the push in $r$ rounds. Tags I1--I4: issues of Table~\ref{tab:issues}. Plan inset (logged,
-top view): the part now (grey), planned (blue) and real (dashed), the pusher (orange). The plan moves the part
+\caption{Setup and pipeline. Three cameras track 22.6\,g parts by an outline fit; the model is two boxes with the true mass. C3-R: per push, a task planner picks the next part and its target pose; per control step, pusher candidates are
+sampled, an ADMM core (C3+ or consistent) plans each in $r$ rounds, and the best plan is pushed or the pusher repositions. I1--I4: Table~\ref{tab:issues}. Inset, a logged plan from above: part now (grey), planned (blue), real (dashed), pusher (orange). The plan moves the part
 without the pusher behind it.}
 \label{fig:pipeline}
 \end{figure*}
@@ -240,7 +239,7 @@ as $m^2$ for a fixed $s$, so H1 can fail for heavy objects.
 
 \emph{H2.} Scoring the rollout removes the false forecast from the ranking and raises the goals per push at equal
 compute. Scored on~\eqref{eq:exact} applied to its inputs, a plan with $u\le u_f$ has zero progress; scored on its pusher path,
-it progresses only as far as the path advances behind the object, whatever the QP states predict.
+it progresses only as far as the path advances behind the object.
 
 \emph{H3.} Without support variables the QP has to push, which lowers the rest share at equal ADMM rounds. Replacing $\lam_\pm$ by the friction law, e.g.\ with~\eqref{eq:exact}, leaves no $\Delta$ for the QP to use, and every plan with $v>0$ has $u>u_f$. The price is a
 threshold: inputs below $u_f$ change nothing, and a push pays the fixed cost $Ru_f^2\propto m^2$ before it gains tracking, a mass dependence that E2 tests.

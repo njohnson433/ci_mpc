@@ -5,6 +5,14 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-12-04 ~04:20 Paper: Fig. 1 planner flow corrected to the controller loop (user: "does the task planner go directly into ADMM core?")
+- It does not. c3plus/controller.py (after PA's sampling_based_c3_controller): per push the task planner sets the goal;
+  per control step: sample pusher candidates (current + 4) -> per candidate LCS + ADMM plan (QP <-> projection, r
+  rounds) -> rollout cost -> rank + switch (push with the best plan, or reposition along a lift-move-lower path) ->
+  impedance controller. Fig. 1 now: task planner -> sample candidates -> ADMM core <-> projection -> rank by rollout,
+  switch -> plan inset -> robot; policy pi feeds rank/switch; I4 on rank/switch. Caption says per push / per step.
+- Cuts to stay at 5 + 1 pages: "whatever the QP states predict" (H2), shorter tag and inset sentences in the caption.
+
 ### 2026-12-04 ~04:00 Paper: figure fixes (user)
 - Fig. 1: perception output is now a "part poses (x, y, psi)" block fed by the outline fit (wrist cameras) and the
   external camera image, with one arrow into the task planner (before, the arrow ended between the planner blocks).
