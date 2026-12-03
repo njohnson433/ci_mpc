@@ -127,6 +127,9 @@ Evidence levels:
   - By construction: without support complementarity pairs (I1a) there is no support slip penalty G/s². The tool
     pairs are still scaled.
 
+- **Direct test (12-03, s set in PA's code, model mass unchanged):** 22.6 g model + s 0.278 → 15, 16 goals in 8.4 /
+  8.7 min (truncated runs); 1 kg model + s 0.0064 → 1 goal in 15 min. Details: PROGRESS 2026-12-03 ~13:40.
+
 ### I3. More ADMM rounds remove the fake force but converge to "no push"
 - **Where:** PA ships ADMM 3, rho 3.
 - **Evidence (Derivation + Replay; our robot states, not PA-sim):**

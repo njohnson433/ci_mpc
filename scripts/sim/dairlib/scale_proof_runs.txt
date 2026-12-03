@@ -1,0 +1,8 @@
+# Scale proof (2026-12-03): model mass x LCS scale s decoupled in PA's own code (patched LCS::ScaleComplementarityDynamics
+# reads /tmp/c3_scale_fixed). 22.6 g simulated T throughout. s values from pa_scale.py: 0.278 (1 kg model), 0.0064 (22.6 g).
+# Existing diagonal: light model + s 0.0064 (heuristic): 0, 0 goals; 1 kg model + s 0.278 (heuristic): 35, 36 goals.
+# name | sim mass | model mass | scale_lcs | geom | object | extra
+light_s1kg|0.0226|0.0226||||--scale-fixed 0.278
+heavy_slight|0.0226|1.0||||--scale-fixed 0.0064
+light_s1kg_b|0.0226|0.0226||||--scale-fixed 0.278
+heavy_slight_b|0.0226|1.0||||--scale-fixed 0.0064

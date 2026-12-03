@@ -5,6 +5,38 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-12-03 ~13:40 paper reframed as "CI-MPC with a minimal setup" + s proof in PA's own code (ci-mpc-6d)
+- User: the paper leaned on s alone and implied PA did it wrong; wanted proof that their scaling is the issue, and the
+  frame "minimal setup -> issues -> seen because x -> remedy y -> result z". RSS Stage 1 = experiments may be preliminary.
+- **s proof (PA-sim, pa-exact, 22.6 g simulated T, 15 min runs, ~/ext/pa_runs/scale_proof):** s set directly, model mass
+  unchanged.
+  | model mass | s 0.0064 | s 0.278 |
+  |---|---|---|
+  | 22.6 g | 0, 0 (their heuristic, earlier runs) | 15 (planner abort signal 6 at 8.4 min), 16 (interrupted at 8.7 min by a robot session) |
+  | 1 kg | 1 (one run) | 35, 36 (their heuristic, earlier runs) |
+  - Won: s alone flips the outcome in both directions at fixed model mass. Why: slip penalty G/s^2 (pa_issues I2).
+  - Open: second 1 kg / s 0.0064 run (queue waits for the robot); no full-length light run yet.
+  - How: external/c3+/core/lcs.cc in the container patched (LCS::ScaleComplementarityDynamics reads
+    /tmp/c3_scale_fixed; absent = their heuristic; original at /home/pushanything/lcs.cc.orig), controller rebuilt.
+    `run_pa_sim.py --scale-fixed <s>` (docker only) writes / removes the file; runs in scale_proof_runs.txt.
+- **Paper (docs/paper_rss/main.tex; previous version main_before_minimal_setup.tex):**
+  - Title "Contact-Implicit MPC with a Minimal Setup: Hidden Object Dependencies and How to Remove Them".
+  - Setup table (PA paper: scanned mesh, FoundationPose on a 4090 PC, 3 computers, 1 kg for every object; ours: boxes
+    from dimensions, outline fit on 3 cameras, 1 workstation, true mass). Setup facts checked in the code.
+  - Issue table I1-I8 (observation / hypothesis / remedy / preliminary). I5, I6, I8 have no closed-loop result and say so.
+  - Compute (user): PA 3 ADMM rounds, 5-6 samples, 3-10 ms per quadratic step on a dedicated 32-thread CPU; ours 45-49 ms
+    (ADMM 8) / 61 ms, p90 74 (ADMM 16), 20-24 % of solves over the 70 ms period. Convergence and replan rate compete.
+  - Sec. V: exact one-step law v = dt max(0, m_p u - mu m g)/(m + m_p) and hypotheses H1 (fixed s: mass dependence gone,
+    phantom motion stays), H2 (rollout scoring), H3 (no support variables: push needs u > u_f, fixed cost R u_f^2).
+    Checked numerically: v* of the relaxed plan identical for 22.6 g and 1 kg at equal slip weight. A closed-form
+    threshold for H3 failed the check (problem is non-convex) and was not used.
+  - "Proposed Experiments" E1-E4 incl. other objects (5-500 g, several footprints; object list = proposal).
+  - Figures: new full-width pipeline figure (figs/pipeline.tex, images from pinpush_0947) with issue tags; removed
+    teaser, one-step schematic, slip-law plot, plan scatter and the closed-loop table (numbers kept in the text).
+    Simulator panel is a placeholder until the Isaac scene renders exist (pending, waits for the robot).
+  - Corrected while checking against the log: solve time 61 ms (not 61-65), tuned FIX 0.74, I8 own-model effect 45-55 %.
+  - Content ends on p. 5; overleaf/ synced and builds.
+
 ### 2026-12-03 S1 final (s window on R1844, with reach map): s 0.4 is best, +0.14 reach rate vs 0.043, and it halves the touching-start penalty
 - Arms: R1844 = PASM1RSOCL + reach map + reach_min 0.15 + vertical-first 2 mm; R1844sX changes only c3.scale_fixed.
   Runs: s0-21 x 3 passes, out ~/ci_mpc_runs/isaac_euler/s1_p{1,2,3}.

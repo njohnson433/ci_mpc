@@ -310,7 +310,11 @@ def main():
                     "--geom-scale / --object pin")
     ap.add_argument("--z-height", type=float, help="push_t: sample (pusher centre) height [m] (theirs -0.004; table "
                     "top -0.029)")
+    ap.add_argument("--scale-fixed", type=float, help="docker only: replace C3's LCS scale s = |A|/|D| by this constant "
+                    "(needs the patched external/c3+/core/lcs.cc in pa-exact, which reads /tmp/c3_scale_fixed)")
     args = ap.parse_args()
+    if args.scale_fixed is not None and not args.docker:
+        sys.exit("--scale-fixed is implemented for --docker only")
     if args.pin_length is not None:
         if args.object != "pin":
             sys.exit("--pin-length needs --object pin")
@@ -364,6 +368,12 @@ def main():
     if args.docker:
         if dexec(f"pgrep -f {CTRL_PATTERN}").stdout.split() or dexec("pgrep -f bot-procman-deputy").stdout.split():
             sys.exit("pa-exact already runs a sheriff / sampling_c3 processes; stop them first")
+        dexec("rm -f /tmp/c3_scale_fixed")
+        if args.scale_fixed is not None:
+            dexec(f'sh -c "echo {args.scale_fixed!r} > /tmp/c3_scale_fixed"')
+            got = dexec("cat /tmp/c3_scale_fixed").stdout.strip()
+            if not got or abs(float(got) - args.scale_fixed) > 1e-12:
+                sys.exit(f"could not write /tmp/c3_scale_fixed in pa-exact (got {got!r})")
         rev = subprocess.run(["git", "-C", root, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
     else:
         if args.demo == "anything" and not args.no_rewrite:
@@ -448,7 +458,7 @@ def main():
         t_start[0] = time.time()
     state["last_obj"] = time.time() + 30  # grace for startup
     meta = {"demo": args.demo, "docker": args.docker, "dairlib_rev": rev, "channels": chans,
-            "sim_mass": args.sim_mass, "model_mass": args.model_mass, "scale_lcs": args.scale_lcs, "geom_scale": args.geom_scale, "object": args.object, "ee_radius": args.ee_radius,
+            "sim_mass": args.sim_mass, "model_mass": args.model_mass, "scale_lcs": args.scale_lcs, "scale_fixed": args.scale_fixed, "geom_scale": args.geom_scale, "object": args.object, "ee_radius": args.ee_radius,
             "z_height": args.z_height, "model_izz_scale": args.model_izz_scale,
             "model_sphere_y_scale": args.model_sphere_y_scale,
             "pin_length": args.pin_length,
@@ -509,6 +519,8 @@ def main():
     finally:
         stop_all()
         restore_overrides(root, touched)
+        if args.docker:
+            dexec("rm -f /tmp/c3_scale_fixed")
         n_ctrl = None
         try:
             n_ctrl = open(os.path.join(args.out, "sheriff.log" if args.docker else "sampling_c3.log")).read().count("Detected goal change!") - 1
