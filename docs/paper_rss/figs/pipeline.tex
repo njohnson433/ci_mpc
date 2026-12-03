@@ -3,7 +3,7 @@
   stage/.style={draw=black!60,densely dashed,rounded corners=1.5pt,line width=0.5pt},
   blk/.style={draw=black!70,fill=black!5,rounded corners=1pt,line width=0.4pt,align=center,inner sep=2pt},
   lrn/.style={draw=cplan,fill=cplan!10,rounded corners=1pt,line width=0.6pt,align=center,inner sep=2pt},
-  tag/.style={circle,fill=creal,text=white,inner sep=0.4pt,font=\tiny\bfseries,minimum size=3.4mm},
+  tag/.style={circle,fill=creal,text=white,inner sep=0.4pt,font=\tiny\sffamily\bfseries,minimum size=3.4mm},
   lab/.style={fill=white,fill opacity=0.85,text opacity=1,inner sep=1pt,rounded corners=0.6pt},
   flow/.style={->,line width=0.7pt},
   ttl/.style={font=\footnotesize\bfseries}]
@@ -45,7 +45,7 @@
 \node[tag] at (151,33.4) {I3};
 \node[tag] at (151.5,43.7) {I1};
 \draw[flow] (smp.east) -- ++(1.8,0) |- (qp.west);
-\node[blk,text width=30mm] (rnk) at (130.5,16.6) {rank by rollout, switch:\\push or reposition};
+\node[blk,text width=30mm] (rnk) at (130.5,16.6) {rank (cost or rollout),\\switch: push or reposition};
 \draw[flow] (pr.south) -- (pr.south |- rnk.north);
 \node[tag] at (113.2,20.6) {I4};
 \draw[lrn] (108,1.5) rectangle (150,11.2);

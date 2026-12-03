@@ -5,6 +5,27 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-12-04 ~05:30 Paper: main hypothesis reframed to a two-scale rule (user: "isn't what we have to show that we know how to adjust this scaling so it works for different objects?") + round-10 fixes
+- Rule (from the one-step analysis, untested): physical weights alpha_t = G_lam/s^2 (support force) and beta_t =
+  G_eta/s^2 (slip). (5) depends on m only via beta_t; the support-force penalty is alpha_t m^2 v^2/(2 mu^2 dt^2). Both
+  are mass-independent iff beta_t const and alpha_t ~ 1/m^2: s = ||A||/||D|| (~ m) for lambda, a constant s for eta.
+  One single s cannot do both (heuristic: beta_t ~ 1/m^2, I1; constant s: support penalty ~ m^2). Prediction for
+  E2: the best single s is flat for light objects and rises for heavy ones. New configuration C3-R/rule.
+- Main test: C3-R/rule (constant set on 22.6 g scenes before E2) vs each object's best fixed s (passes 1-2 choose,
+  3-5 of 44 scenes evaluate), floor 20 % goals per push for the best fixed s, intersection-union support / Bonferroni
+  refute, margin 10 points. 22.6 g part excluded. Consistent core uses the rule for its pusher pairs (83 % run:
+  model s, stated). Second cause (unrealisable plans) = H2/H3.
+- Round 10 (official 3/3 with 1 blocking, panel major revision 4 blocking, review skill weak accept 2 blocking):
+  E3 exploratory, one-sided superiority bounds (rest share: lower is better), 20 layouts ~15-point detectable effect,
+  failed solve = candidate leaves the ranking (controller.py: cost inf); E4 superiority with Bonferroni over K; E1
+  goals per minute until the run ends, planner stops separate, HL interval within +-0.7 goals/min; abstract S2 result
+  stated precisely (1 goal at 1 kg / s 0.0064; 6-16 goals at 22.6 g / s 0.278 in runs that ended early); "Two
+  regimes" contradiction fixed ("at 8 rounds"; both are phantom plans, robot stalls only in the first); Fig. 1 "rank
+  (cost or rollout)", tags in sans serif, inset = C3-R/model s 8 rounds (pinpush_1216, 11-20), magenta = planned
+  pusher path, green = goal direction; HW task planner: part outside-in, target pose by the greedy rule.
+- Cuts: S1 sweep p-value (s = 0.4 selected on the same scenes), VIII-E merged into one sentence, duplicate exact-
+  rollout sentence, p90, contribution 3 list, Table II caption note. Backup main_before_rule.tex.
+
 ### 2026-12-04 ~04:20 Paper: Fig. 1 planner flow corrected to the controller loop (user: "does the task planner go directly into ADMM core?")
 - It does not. c3plus/controller.py (after PA's sampling_based_c3_controller): per push the task planner sets the goal;
   per control step: sample pusher candidates (current + 4) -> per candidate LCS + ADMM plan (QP <-> projection, r
