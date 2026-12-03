@@ -12753,3 +12753,16 @@ findings (steps 2, 3b, 3c): LCS penetration ejection on still pins; during pushe
 and C3's stay / switch decision relies on the LCS push forecast; the gated filter (latency compensation +
 no-penetration) is the form to robot-test. (src-99 found the same sensitivity for its close_gap handover: 19 / 21
 contacts bounced by "cheaper sample" after p50 0.3 s, and is fixing it in controller.py.)
+
+### 2026-12-03 ~12:45 robot pinpush_1224 (1159 setting + cp.close_gap with the post-contact hold): 3 pushes of the same pin, each a premature 'graspable' stop + rescan (src-pa)
+- The same pin ((0.431, 0.012), list index 5 / 3 / 4) pushed three times: 5.1 / 4.7 / 4.3 s, moved 3 / 8 / 4 mm, each
+  stopped by the runner's graspable rule; after each, pin_update put P(graspable) at 0.02 / 0.11 / 0.09 (pin touching
+  pin 6, sigma up to 6 mm) -> full rescan (~70 s) or a quick verify that failed. Wall time dominated by scans.
+- Mechanism: two graspable tests. The runner stops when the tracked pin clears the finger footprints by stop_buffer
+  (2 mm); the loop checks the same with the pose uncertainty (learned touch sigma 3.7 mm, up to 6 mm after contact).
+  A stop at +2 mm is near-certain to fail the loop's check. Filter not involved (filtered vs raw <= 1 mm at the ends).
+- close_gap fired in pushes 1 and 3 (the uncommitted post-contact hold was in the working tree: committed now).
+- Next: --stop-buffer 0.006 (~1.6 x the learned 3.7 mm sigma), existing option. My gap_fake2 dry run had started at the
+  same time as this robot session (load 19): stopped by PID; rerun only with the robot idle.
+- src-88: --planner-depen removed by the user (ea8bff0); fake: harmful alone (6 / 6 slower: the C3 stay / switch rule
+  relies on the penetration forecast during lagged pushes), redundant with --gated-tracker.
