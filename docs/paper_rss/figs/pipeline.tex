@@ -27,8 +27,9 @@
 \end{scope}
 \node[anchor=north,align=center] at (86,25) {model: two boxes,\\true mass};
 \node[tag] at (97,35.5) {I1};
-\node[lrn,text width=19mm] (rul) at (86,7.5) {sampling and\\switching rules};
-\node[tag] at (97.5,12) {I4};
+\node[lrn,text width=19mm] (rul) at (86,10.5) {sampling and\\switching rules};
+\node[cplan,anchor=south west,inner sep=1pt] at (75.5,1) {learned in simulation (proposed)};
+\node[tag] at (97.5,15) {I4};
 % planner: ADMM
 \node[blk,text width=17mm] (qp) at (110,31) {QP};
 \node[blk,text width=17mm] (pr) at (110,17) {projection};
@@ -37,7 +38,7 @@
 \node[anchor=west] at (113.3,25.5) {$r\times$};
 \node[tag] at (117.3,20.5) {I3};
 \draw[flow] (95,31) -- (qp.west);
-\draw[flow] (rul.east) -| (110,14.3);
+\draw[flow] (rul.east) -- (110,10.5) -- (110,14.3);
 % planner: plan inset
 \draw[black!70,line width=0.4pt,fill=white] (120,3) rectangle (140.5,37);
 \begin{scope}[shift={(130,23)},x=0.4mm,y=0.4mm]
@@ -57,6 +58,4 @@
 % feedback and learning
 \draw[flow] (163,0) -- (163,-4) -| (54,0);
 \node[anchor=south,inner sep=1pt] at (150,-3.8) {measured state};
-\node[lrn,anchor=north,text width=62mm] (lr) at (108,-7) {proposed: rules, weights and pose filter learned in simulation};
-\draw[->,line width=0.7pt,cplan,densely dashed] (86,-7) -- (rul.south);
 \end{tikzpicture}
