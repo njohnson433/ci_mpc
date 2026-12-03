@@ -12617,3 +12617,17 @@ with src-99 (owner of the runner / gated filter A/B).
   201 / min), filtered (what the planner used) 24 / min. Filtered vs raw p50 0.4-0.8 mm, contact flag 13-44 %.
 - Push 5 (54 s, 27 switches) is the slow one, push 2 hit no graspable stop (goal). Run A (score order, filter off) was
   65 s for 6 pushes on a different layout: no attributable comparison (n = 1 per arm, different layouts and orders).
+
+### 2026-12-03 ~12:05 robot pinpush_1138 (outside-in + gated, repeat of 1121): 2 graspable, 1 neighbour stop, abort on a 100 mm push; DECLUTTER_MAX_PUSH (src-pa)
+- Pushes: 1 pin 5 (102 mm from the centroid, outermost) graspable 6.1 s; 2 pin 6 (21 mm, touching pin 7: scanned gap
+  0.0 mm) neighbour stop after 0.7 s; replanned (pin 7 "no tool access"); 3 pin 0 graspable 5.5 s; 4 pin 7 (15 mm from
+  the centroid, last ungraspable) with a 100 mm planned push -> abort "wrist track 20 mm from the chosen pin" before
+  contact. User: "again the high level planner bullshit".
+- Two planner problems: (1) the centre pair 6 / 7 lies in contact; outside-in still ends there, and a 30 mm push of one
+  of a touching pair drags / overlaps the other at once (neighbour stop); (2) long pushes: 70 mm (1114_2, 1048) and
+  100 mm (1138) planned through the cluster, while the robot fit says a pin covers a median 42 % of the planned distance.
+- New opt-in DECLUTTER_MAX_PUSH [m] (declutter.plan_push + plan_search skip radii above it; default unchanged).
+  Planner-only, centroid order: 1138 4 -> 5 pushes (70 mm push gone), 1121 7 -> 7, 1114_2 6 -> 6 (two 70 mm -> one
+  50 mm), all scenes still fully graspable by the planner's model.
+- Open: touching pairs (push direction that separates them first / along their common axis), and the planner's model
+  of which pins a push frees (1138: pin 0 stayed ungraspable after pin 5, contrary to the plan).

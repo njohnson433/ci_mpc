@@ -490,6 +490,12 @@ def inner_cost(poses, i, w_in=W_IN, target=None):
     return w_in * d
 
 
+# DECLUTTER_MAX_PUSH [m] (src-pa 2026-12-03, opt-in): longest planned push. Robot fit (pin_plan REALISTIC note): a pin
+# covers a median 42 % of the planned distance; the 70-100 mm pushes through the cluster (pinpush_1114_2, 1138) are
+# the ones that ended in neighbour contact / landings. Default: no cap (unchanged).
+MAX_PUSH = float(os.environ.get("DECLUTTER_MAX_PUSH", "inf"))
+
+
 def plan_push(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35)), radii=(0.03, 0.05, 0.07, 0.10),
               n_dir=24, yaw_opts=(0.0, math.radians(30), -math.radians(30)), w_yaw=10.0, why=None, avoid=(),
               movable=None, tool_r=0.004, select="score", keep_free=False, w_out=0.5, w_dir=20.0, w_sep=0.0,
@@ -555,6 +561,8 @@ def plan_push(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35))
                 continue
         c_in = inner_cost(poses, i, w_in)
         for r in radii:
+            if r > MAX_PUSH + 1e-9:
+                continue
             for th in np.linspace(0, 2 * math.pi, n_dir, endpoint=False):
                 for dy in yaw_opts:
                     t = np.array([p[0] + r * math.cos(th), p[1] + r * math.sin(th), p[2] + dy])
@@ -703,6 +711,8 @@ def plan_search(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35
             for i in cand_pins:
                 gap0 = min_pin_dist(i, P)
                 for r in radii:
+                    if r > MAX_PUSH + 1e-9:
+                        continue
                     for th in np.linspace(0, 2 * math.pi, n_dir, endpoint=False):
                         for dy in yaw_opts:
                             t = np.array([P[i][0] + r * math.cos(th), P[i][1] + r * math.sin(th), P[i][2] + dy])
