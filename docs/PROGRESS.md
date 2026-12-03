@@ -12643,3 +12643,11 @@ with src-99 (owner of the runner / gated filter A/B).
   push_3 -> no scan).
 - Still open: why pushes 4-6 of the last pin each ended against the same neighbour (push direction / landing choice
   with an untracked neighbour's scan pose), and touching pairs.
+
+### 2026-12-03 ~12:25 robot pinpush_1159 (outside-in + gated + max push 0.05 + overlap guard): 8 / 8 pushes graspable, no aborts; 7 / 8 at the end; two 85 s pushes (src-pa)
+- Pushes 15.6 / 7.7 / 3.7 / 12.4 / 84.7 / 84.4 / 6.7 / 1.7 s, all graspable stops, all 30 mm planned pushes, no aborts,
+  no landings, no neighbour stops; end: 7 / 8 graspable, 1 blocked (planner: no valid push).
+- Pushes 5 / 6 (85 s each, pin moved 12 / 16 mm): 37 / 51 mode switches; reasons at target 18 / 25, progress 11 / 6,
+  cheaper sample 7 / 19; C3 53-62 % of the time, the filter's contact flag on in only 22 / 26 % of the C3 time: the
+  4.8 mm landing gap that C3 does not close (12-03 ~11:45 trace of 1121 push 5) dominates the time.
+- Next single change proposed: close the gap after landing before C3 takes over (cp.approach_designed exists).
