@@ -13429,3 +13429,21 @@ pin progress.
   is valid at the start (purpose not captured, e.g. 1618/4) still run to their target. Cost 5-14 ms per check, every 0.3 s.
 - push_c3plus_real --room-stop {off,on} (default off): stop reason "room" (counts as success) once the rest is valid and
   the pin moved >= 3 mm. Not dry-run (fake robot has one pin); first test on the robot.
+
+### 2026-12-03 ~17:40 robot pinpush_1647_2 (+ room stop): the wrist track slid onto a touching neighbour at the look pose -> pin_tracker --hold-gate (src-pa)
+- Pushes 1-3 (three different list pins, all the same physical pin at ~(0.415, 0.025)): each ended with a neighbour stop
+  after 0.2 s, then a ~70 s scan; push 5 aborted "wrist track 22 mm from the chosen pin" (now rescanned, b1ed63b works).
+  Cause in pin_tracks.jsonl: ~10.4 s into each acquisition, tip at the look pose (far, high), the refine slid from the
+  target (414, 25 mm, 12-18 deg) onto the touching neighbour (420, 11 mm, 46 deg) in two frames (7.4 + 6 mm, each under
+  --max-jump 15 mm, yaw steps under 45 deg); the total 14.4-14.9 mm passed the runner's 15 mm wrong-pin check. The runner's
+  gated filter (hold when the tip is far) starts only with the push, after this.
+- Untouched-track noise (all 12-03 pushes, raw track while the tip is > 10 mm from the outline or > 15 mm high): > 3 mm
+  from the pose held since the tip left in 8.4 % of samples, > 4 mm in 2.8 % -> a pure reject gate would starve the track
+  and trigger the 30 mm relocation (which can lock the neighbour too).
+- pin_tracker --hold-gate G (runner --tracker-hold G, default 0 = off), --hold-yaw 20 deg, --hold-far 10 mm, --hold-z 15
+  mm: while the tip is far, a fit or relocation farther than G / hold-yaw from the held pose is REPLACED by the held pose
+  (published as the measurement); a relocation that finds nothing also publishes the held pose; the hold is released as
+  soon as the tip is near the pin. Offline replay (robot_state FK, clock aligned via push 4, 5.8 mm flange-tip offset)
+  with G = 5 mm: pushes 1 / 2 / 3 / 5 stay on the right pin (max 2.5-4.3 mm from the first fit), push 4 (real 27 mm push in
+  contact) unaffected (0 held). The tracker node itself not run (fake robot has one pin); first test on the robot.
+- Push 4: pile contact continued once (tip 4.7 mm), stopped at 8.9 s (tip > 5 mm, pin moved 27 mm).

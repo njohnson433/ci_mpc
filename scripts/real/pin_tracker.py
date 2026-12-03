@@ -50,6 +50,15 @@ def main():
     ap.add_argument("--lock-radius", type=float, default=0.012, help="[m] first lock: only a fit this close to --hint")
     ap.add_argument("--relocate-radius", type=float, default=0.03, help="[m] relocation: only detections this close to "
                     "the last estimate (and closer to it than to any other pin)")
+    ap.add_argument("--hold-gate", type=float, default=0.0, help="[m] (src-pa 2026-12-03) while the tool tip is far "
+                    "from the pin (> --hold-far from its outline, or > --hold-z above the table) a pin nobody touches cannot "
+                    "move: a fit / relocation farther than this (or > --hold-yaw) from the pose held since the tip left is "
+                    "replaced by the held pose. pinpush_1647_2: at the look pose the fit slid 15 mm / 35 deg onto a "
+                    "touching neighbour in two frames (each under --max-jump) -> 3 neighbour stops + a wrong-pin abort. "
+                    "0 = off")
+    ap.add_argument("--hold-yaw", type=float, default=20.0, help="[deg] see --hold-gate")
+    ap.add_argument("--hold-far", type=float, default=0.010, help="[m] see --hold-gate")
+    ap.add_argument("--hold-z", type=float, default=0.015, help="[m] see --hold-gate")
     ap.add_argument("--log", default="")
     ap.add_argument("--track-others", type=float, default=0.0, help="[m] ALSO track every --others pin whose outline is "
                     "within this of the target's (2026-12-01: neighbours were frozen at their scan pose during a push; "
@@ -210,6 +219,27 @@ def main():
         T_bf[:3, :3], T_bf[:3, 3] = Rf, pf
         return PD.Cam.from_KT(cams[k]["K"], T_bf @ he[k]), T_bf
 
+    sys.path.insert(0, os.path.join(HERE, "..", "..", "ci_mpc_planner"))
+    from ci_mpc_planner import declutter as DC_                # noqa: E402
+
+    def tip_far(T_bf):
+        tip = T_bf[:3, :3] @ tip_f + T_bf[:3, 3]
+        if tip[2] - a.table_z > a.hold_z:
+            return True
+        p_ = est["pose"]
+        return DC_.point_outline_dist(tip[:2], (float(p_[0]), float(p_[1]), float(p_[2]))) - rad > a.hold_far
+
+    def held(pose_):
+        """--hold-gate: None = accept the fit; else the held pose that replaces it"""
+        if a.hold_gate <= 0 or est.get("anchor") is None:
+            return None
+        an = est["anchor"]
+        dy_ = abs((pose_[2] - an[2] + math.pi) % (2 * math.pi) - math.pi)
+        if np.linalg.norm(np.asarray(pose_[:2]) - an[:2]) > a.hold_gate or dy_ > math.radians(a.hold_yaw):
+            stats["held"] = stats.get("held", 0) + 1
+            return an.copy()
+        return None
+
     t_rep = time.time() + 5
     last_fit = {}                                              # camera -> (pose, image stamp) of its newest accepted fit
     while rclpy.ok():
@@ -224,6 +254,12 @@ def main():
             if cam is None:
                 continue
             ign = PD.robot_ignore_mask(cam, img.shape[:2], T_bf, tip_f, ax_f, rad)
+            if a.hold_gate > 0 and est["locked"]:
+                if tip_far(T_bf):
+                    if est.get("anchor") is None:
+                        est["anchor"] = est["pose"].copy()
+                else:
+                    est["anchor"] = None
             if nbs:
                 track_neighbours(k, img, cam, ign, stamp)
             lost = time.time() - est["t_ok"] > a.relocate
@@ -261,10 +297,17 @@ def main():
                         if not inf_["ok"]:
                             continue
                         d_ = np.asarray(d2_, float)
-                    fits.append((k, d_, stamp))
+                    h_ = held(d_)
+                    fits.append((k, d_ if h_ is None else h_, stamp))
+                elif est.get("anchor") is not None:        # nothing near the held pin: it cannot have left -> hold
+                    fits.append((k, est["anchor"].copy(), stamp))
                 continue
             pose, info = PD.refine(img, cam, est["pose"], a.table_z, ignore=ign)
             if not info["ok"]:
+                continue
+            h_ = held(pose)
+            if h_ is not None:
+                fits.append((k, h_, stamp))
                 continue
             dyaw = abs((pose[2] - est["pose"][2] + math.pi) % (2 * math.pi) - math.pi)
             jump = a.max_jump if est["locked"] else a.lock_radius

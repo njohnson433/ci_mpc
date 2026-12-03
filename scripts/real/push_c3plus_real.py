@@ -230,6 +230,7 @@ def parse_args():
                     "when the pushed pin INTERPENETRATES another pin by more than this [m] (tracker swap; real pins cannot "
                     "overlap); contact and touching starts are allowed (Push Anything pushes objects in contact). Replaces "
                     "--neighbour-guard's gap rule. 0 = the gap rule (default)")
+    ap.add_argument("--tracker-hold", type=float, default=0.0, help="[m] pin_tracker --hold-gate: while the tip is far from the pin, fits farther than this from the held pose are replaced by it (pinpush_1647_2: the track slid onto a touching neighbour at the look pose); 0 = off")
     ap.add_argument("--room-stop", choices=("off", "on"), default="off", help="declutter make-room steps (blocker / loosening, pin already graspable): stop as soon as the rest of the plan is valid (pin_plan.rest_valid) with the pin where it is "
                     "(instead of running to the exact target)")
     ap.add_argument("--neighbour-contact", choices=("stop", "continue"), default="stop", help="declutter, with --neighbour-overlap: 'continue' = an overlap that appears while the tip is in contact with the pushed pin (tip gap <= --neighbour-contact-gap) does not stop the push (pile contact); with the tip away it stops as before")
@@ -817,6 +818,7 @@ def main():
         oth = ";".join(f"{o[0]:.4f},{o[1]:.4f},{np.degrees(o[2]):.1f}" for o in zinfo.get("others", []))
         tracker = subprocess.Popen([sys.executable, "-u", os.path.join(HERE, "pin_tracker.py"), "--hint", a.pin_hint,
                                     *(["--others", oth] if oth else []),
+                                    *(["--hold-gate", str(a.tracker_hold)] if a.tracker_hold > 0 else []),
                                     *(["--track-others", str(a.track_neighbours),
                                        "--log-nb", os.path.join(a.out, "nb_tracks.jsonl")] if (oth and a.track_neighbours > 0) else []),
                                     "--table-z", str(table_z), "--tool", a.tool,
