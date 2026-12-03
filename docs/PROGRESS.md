@@ -12448,3 +12448,20 @@ prior; Gauss-Newton with re-linearised gaps, numpy). Evaluated with gated_tracke
 - Decision basis: the gated KF stays the candidate for the robot (its prediction gain is borderline, CI just touching 0).
   The smoother needs (a) its lagged output evaluated (e.g. 0.25 s back) and (b) tuning on some runs and testing on the
   others before it can replace the KF.
+
+### 2026-12-03 (clock 10:40 CET) model-error track, step 1: CLEAN evaluation set of real pushes (src-mel)
+scripts/real/clean_pushes.py on model_fit's 2729 windows of 0.3 s (8 runs of 12-02). Target = displacement of the
+3-sample-smoothed raw track (non-causal, measurement only: no motion model inside the ground truth). Labels:
+push = net >= 4 mm, straight (net / path) >= 0.8, tip advancing >= 2 mm with it (<= 60 deg), measured gap <= 10 mm;
+still = net < 1 mm, path < 3 mm, tip within 3 mm of the outline; jitter = straight < 0.5 and net >= 1 mm; neighbour =
+strong straight move without the tip; other = rest.
+- 2729 windows: push 103 (28 pushes, every run: 3-21 windows), still 481, jitter 253, neighbour 11, other 1881.
+  Overlapping windows (every 2nd sample): ~3.7 windows per push, so the bootstrap must cluster by push.
+- Measured min gap in push windows p10 / p50 / p90 -3.4 / -0.8 / +2.8 mm; > 3 mm in only 6 % (12:40 said 22 % for
+  ">= 2 mm" windows: the jitter windows are gone). Pin travel / tip advance p50 0.87.
+- Labels on the factor-graph track (fg_smoother.run_smoother, imported, not edited) instead: 91 / 103 pushes stay
+  pushes, 452 / 481 stills stay stills. (The fg track has a quasi-static motion prior, so it is used only as a label
+  check, not as the target.)
+- Wrist frames (camera_1 / camera_2 at window start / end, 8 push windows, one per push): the pin visibly moves with the
+  tool in 7, 1 ambiguous (1549_2 push_5, net 4.1 mm). The projected tracked outline is itself off by a few mm in the
+  image, so this check is qualitative.
