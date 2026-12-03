@@ -119,7 +119,7 @@ Evidence levels:
   - Above the window (robot): PA model, s 1.49, gives knot-1 forecast jumps of 12-20 mm and 2/6 pushes (2 runs).
   - Isaac sweeps, reached per push or share of goals:
     - plain C3+ FIX stack: s 0.02 / 0.043 / 0.09 → 39 / 69 / 66 % of goals;
-    - PAMR stack: s 0.043 / 0.13 / 0.4 → 0.33 / 0.22 / 0.10;
+    - PAMR stack: per-mass s 0.12 (22/63 runs hit the 90 min limit); fixed s 0.043 / 0.13 / 0.4 → 0.33 / 0.22 / 0.10;
     - S1 on R1844 (interim, ~75 % of runs in): s 0.005 / 0.015 / 0.043 / 0.13 / 0.4 / 1.49 → 0.26 / 0.33 / 0.57 /
       0.67 / 0.71 / 0.56.
   - Not shown on the right side: PA-sim's 40 mm T still reached 23 goals at s = 1 (2.6 w jump).
