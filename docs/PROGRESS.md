@@ -5,6 +5,17 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-12-03 ~22:45 Paper: review round 6 (official RSS form) -> Value 3/4, Feasibility 3/4, nothing blocking
+- Maths re-verified (20,000 random QPs, LCP enumeration), all references exist, format/anonymity fine.
+- Fixed: falsifier made exact (simulation, any E2 object, better of the two shared-setting planners vs that object's
+  best fixed s, max-min range of three passes) and E2 rule aligned with it; H2 sentence was WRONG for the path
+  rollout (a glide plan's pusher path does advance) -> inputs give zero progress, path progresses only as far as it
+  advances behind the object; E3 reading guards against the fixed-s planner's predicted stick collapse at 16 rounds
+  (five runs per cell, paired sign test); Fig. 3b "fixed s (tuned)", Fig. 3c caption names its settings; Table II
+  I4 remedy "learned policy" (the "from geometry" sentence had been cut); unverified "about 15 cm" PA object size
+  removed; stray space and proof-box paragraph fixed.
+- Loop status: rounds 4, 6 nothing blocking; round 5 blocking item fixed. Open: Paper-ID, numeric margins.
+
 ### 2026-12-03 ~22:00 Paper: review round 5 (official form + academic-paper-reviewer panel + academic-paper-review) fixes
 - Scores: official form Value 3/4, Feasibility 3/4; panel "minor revision"; review skill "weak accept". Maths
   re-derived by all three, no errors. Shared blocking item: the main-hypothesis falsifier compared goals per push

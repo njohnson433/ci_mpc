@@ -86,10 +86,9 @@ frequently \emph{stalls}: the pusher comes to rest next to the part while the pl
 motion. 
 
 Our main hypothesis is that C3+ depends on the object through a scale tied to the mass in the model and through
-plans the robot cannot realise, and that both causes can be removed without object-specific data. Hand-tuned rules
-(I4) are a third cause, and the single computer limits the ADMM rounds (I3). The hypothesis is refuted if, on the
-objects of E2, one shared setting falls short of each object's own best fixed $s$ by more than the spread over three
-passes.
+plans the robot cannot realise, and that both causes can be removed without object-specific data. Hand-tuned rules (I4) are a third cause. The hypothesis is refuted if, in simulation on any object of E2, the better of the two
+shared-setting planners (fixed $s$, consistent) falls short of that object's best fixed $s$ by more than the
+max--min range of three passes.
 
 We trace the failure to four issues (Table~\ref{tab:issues}, Fig.~\ref{fig:pipeline}). Our contributions are:
 \begin{itemize}
@@ -122,8 +121,7 @@ parameter~\cite{posa2014direct,lecleach2024fast} or use a smooth surrogate~\cite
 Within the C3 family, Venkatesh et al.~\cite{venkatesh2025sampling} add end-effector sampling,
 Bui et al.~\cite{bui2026pushanything} a slack formulation with a closed-form projection (C3+), and
 Huang et al.~\cite{huang2024adaptive} online model adaptation. Yang and Posa~\cite{yang2024onpalm} note that early-terminated C3 solutions need not
-satisfy the LCS dynamics but are good enough in practice. To our knowledge no work quantifies this inconsistency or
-reports a task that it stops.
+satisfy the LCS dynamics but are good enough in practice. 
 
 % ---------------------------------------------------------------------------------------------------------------------
 \section{Problem Statement}\label{sec:problem}
@@ -237,7 +235,8 @@ as $m^2$ for a fixed $s$, so H1 can fail for heavy objects. Proposition~\ref{pro
 weight, so the phantom motion remains.
 
 \emph{H2.} Scoring the rollout removes the false forecast from the ranking and raises the goals per push at equal
-compute. If a plan is scored on~\eqref{eq:exact} applied to its inputs or to its pusher path, a plan with $u\le u_f$ has zero progress and the cost of standing still, whatever the QP states predict.
+compute. Scored on~\eqref{eq:exact} applied to its inputs, a plan with $u\le u_f$ has zero progress; scored on its pusher path,
+it progresses only as far as the path advances behind the object, whatever the QP states predict.
 
 \emph{H3.} Without support variables the QP has to push, which lowers the rest share at equal compute. Replacing $\lam_\pm$ by the friction law, i.e.\ planning
 with~\eqref{eq:exact}, leaves no $\Delta$ for the QP to use, and every plan with $v>0$ has $u>u_f$. The price is a
@@ -280,6 +279,7 @@ every support point, the object position is independent of $u$, and the tracking
 \end{proposition}
 \emph{Proof.} $\eta_+=\eta_-=0$ in~\eqref{eq:etapm} gives $a=0$ and $v=0$ at each support point; the object tracking cost then has zero gradient
 with respect to $u$, and $\|u\|_R^2$ selects the input without contact. \hfill$\square$
+
 Additional ADMM rounds therefore move the plan from glide to stick without passing through Coulomb sliding, which
 would require~\eqref{eq:vrel}.
 
@@ -307,14 +307,14 @@ in its own simulator; HW: hardware. S1 results are goals per push in percent.}
  & Issue & Evidence & Remedy & Result so far \\
 \midrule
 I1 & scale $s$ follows the model mass & S2: 0 goals at 22.6\,g, 35--36 at 1\,kg & fixed $s$ & S1: 5\,$\to$\,70\,\%; S2: Fig.~\ref{fig:pasim}a \\
-I2 & plans violate the contact model & HW: 74\,\% phantom plans & rollout states, no support variables & S1: 83\,\%; HW: 1\,\% phantom, 7\,\% at rest \\
+I2 & plans violate the contact model & HW: 74\,\% phantom plans & rollout states, no support var. & S1: 83\,\%; HW: 1\,\% phantom, rest 7\,\% (16 r.) \\
 I3 & convergence against compute & HW: 55\,\% phantom at 3 rounds & path-rollout ranking & HW: 8 of 8 graspable (1 run, confounded) \\
-I4 & hand-tuned rules and weights & S1: 2\,\% & from geometry; learned policy & S1: 45\,\% (our sampling, ranking) \\
+I4 & hand-tuned rules and weights & S1: 2\,\% & learned policy & S1: 45\,\% (our sampling, ranking) \\
 \bottomrule
 \end{tabular*}
 \end{table*}
 I4 collects
-settings that fit the published objects (about 15\,cm, modelled with 1\,kg) and not ours (39\,mm, 22.6\,g). The
+settings that fit the published objects and not our 39\,mm, 22.6\,g part. The
 remedies are:
 
 \emph{Fixed scale (I1, H1).} We replace $s=\|A\|_F/\|D\|_F$ by a constant, so that $c_{\mathrm{slip}}$ is a
@@ -387,7 +387,7 @@ Over 17{,}778 plans from 152 pushes with $s$ from the model, 74\,\% are phantom 
 \end{tikzpicture}\hfill
 \begin{tikzpicture}
 \begin{axis}[res, width=0.31\textwidth, ybar, bar width=13pt, ymin=0, ymax=100, ytick={0,50,100},
-  symbolic x coords={B,F,C}, xtick=data, xticklabels={$s$ from model, fixed $s$, consistent},
+  symbolic x coords={B,F,C}, xtick=data, xticklabels={$s$ from model, fixed $s$ (tuned), consistent},
   x tick label style={font=\footnotesize, align=center, text width=1.2cm}, enlarge x limits=0.35,
   ylabel={goals per push [\%]}, title={(b) Our simulator: planners},
   nodes near coords, nodes near coords style={font=\footnotesize}]
@@ -401,7 +401,7 @@ Over 17{,}778 plans from 152 pushes with $s$ from the model, 74\,\% are phantom 
   \addplot[cplan, mark=*, mark size=1.8pt, line width=1.2pt] table[x=s,y expr=\thisrow{reach}*100] {figs/data/s_sweep.dat};
 \end{semilogxaxis}
 \end{tikzpicture}
-\caption{Preliminary results in simulation. (a) Released implementation in its own simulator, 22.6\,g T, goals per simulated minute: mass in the model and scale $s$ set independently (mean of 2--3 runs; 0.0064 and 0.278 are the heuristic's values for 22.6\,g and 1\,kg). (b) Our implementation, 22 clutter scenes, goals reached per push. (c) Fixed-scale planner, 22 scenes $\times$ 3
+\caption{Preliminary results in simulation. (a) Released implementation in its own simulator, 22.6\,g T, goals per simulated minute: mass in the model and scale $s$ set independently (2--3 runs; 0.0064 and 0.278 are the heuristic's values for 22.6\,g and 1\,kg). (b) Our implementation, 22 clutter scenes, goals reached per push. (c) Fixed $s$, released settings with our sampling changes, 22 scenes $\times$ 3
 passes per point.}
 \label{fig:pasim}
 \end{figure*}
@@ -412,7 +412,7 @@ the 22.6\,g model gives 9 goals in 166 pushes (5\,\%, 6 of 22 scenes solved). Fi
 model gives 80 of 114 (70\,\%, 14 scenes; paired sign test on scenes, $p=0.021$). In S2, with a 22.6\,g simulated T, the released code reaches 0 goals in both
 runs with 22.6\,g in the model and 35 and 36 goals with 1\,kg. To separate $s$ from the mass we set $s$ directly in
 the released code (Fig.~\ref{fig:pasim}a). With 22.6\,g in the model and the $s$ of the 1\,kg model it reaches 15, 16
-and 6 goals in runs that ended after 8.4, 8.7 and 6.2\,min . With 1\,kg in
+and 6 goals in runs that ended after 8.4, 8.7 and 6.2\,min. With 1\,kg in
 the model and the $s$ of the 22.6\,g model it reaches 1 goal in each of two runs (11.9 and 13.5\,min).
 
 A sweep over 2.5 decades in S1 with the released planner settings and our sampling, ranking and reachability changes
@@ -441,14 +441,14 @@ In S1, the released settings with $s=0.043$ reach 2\,\% goals per push; our samp
 with the reachability changes of Fig.~\ref{fig:pasim}c to 58\,\%.
 
 \section{Proposed Experiments}\label{sec:plan}
-\emph{E1: scale or model mass (mechanism of I1).} We repeat Fig.~\ref{fig:pasim}a with five full runs per cell and the phantom share. If the model mass matters at fixed $s$, the dynamics model contributes and a fixed $s$ is not sufficient.
+\emph{E1: scale or model mass (mechanism of I1).} We repeat Fig.~\ref{fig:pasim}a with five full runs per cell and the phantom share. If the model mass matters at fixed $s$, a fixed $s$ is not sufficient.
 \emph{E2: other objects (H1--H3).} We test six to eight objects over two decades of mass (5\,g to 500\,g) and
-different footprints in simulation, and four of them on hardware, with one setting per planner, chosen on the 22.6\,g scenes, and a sweep of $s$ per object. If the best fixed $s$ differs between objects, $s$ must be replaced by a
+different footprints in simulation, and four of them on hardware, with one setting per planner, chosen on the 22.6\,g scenes, and a sweep of $s$ per object. If the shared $s$ falls short of an object's best $s$ by more than that range, $s$ must be replaced by a
 mass-independent formulation, for which our candidate is the consistent planner. If it is no better than one well-chosen $s$, the simpler change suffices.
 \emph{E3: paired hardware comparison (H2, H3, I3).} We compare the fixed-scale and the consistent planner on
 identical layouts with 3 and 16 rounds, a replanning period that no solve overruns, and three rankings: planner
-cost, planner states scored on position, and path rollout. If the consistent planner is better only at 16 rounds,
-convergence is the limit; if it is better at neither, the support variables are not the cause of resting and H3 is
+cost, planner states scored on position, and path rollout. If the consistent planner is better only at 16 rounds, convergence is the limit, unless the fixed-scale planner
+loses at 16 rounds as Proposition~\ref{prop:stick} predicts; so we compare each planner across round counts (five runs per cell, paired sign test); if it is better at neither, the support variables are not the cause of resting and H3 is
 rejected; if the path rollout is no better than position scoring of the planner's states, H2 is rejected.
 \emph{E4: learned policy (H4).} We compare $\pi_\theta$ with path-rollout ranking and the hand-tuned switching rules on held-out scenes, on the held-out objects of E2 and on hardware. If it is no better than the rules, the limit is the planner and not the choice of
 push position. If it does not transfer, it must be trained per object class.
