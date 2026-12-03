@@ -5,6 +5,18 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-12-03 ~14:00 paper: four issues, short title, learned parameters as proposed work (user)
+- User: Table II too wordy, keep only the high-lever problems, title too long, add learning (switching rules,
+  projection weights, camera filtering are hand-tuned today) to Fig. 1 and to the proposed work.
+- Title "Contact-Implicit MPC with a Minimal Setup". Issues cut from 8 to 4: I1 scale follows the model mass, I2 plans
+  violate the contact model, I3 convergence against compute (incl. replan rate), I4 hand-tuned rules and weights
+  (sampling, switching, projection weights, support layout). Table II is now 4 short rows.
+- New "Learned parameters (I4)" paragraph + E4: switching / ranking policy, projection weights, pose filter learned in
+  simulation, tested on held-out scenes, other objects and hardware. Stated as proposed; the only existing result quoted
+  is policy_s (29 -> 51 of 66 scenes).
+- Fig. 1: blue "learning in simulation (proposed)" block feeding pose filter, candidates / switching and projection.
+- Still open: Isaac render for the simulator panel and scene strip (waits for the PA queue / robot).
+
 ### 2026-12-03 ~13:40 paper reframed as "CI-MPC with a minimal setup" + s proof in PA's own code (ci-mpc-6d)
 - User: the paper leaned on s alone and implied PA did it wrong; wanted proof that their scaling is the issue, and the
   frame "minimal setup -> issues -> seen because x -> remedy y -> result z". RSS Stage 1 = experiments may be preliminary.

@@ -5,6 +5,8 @@
   blk/.style={draw=black!70,fill=black!5,rounded corners=1pt,line width=0.4pt,align=center,inner sep=1.6pt},
   tag/.style={circle,fill=creal,text=white,inner sep=0.4pt,font=\tiny\bfseries,minimum size=3.3mm},
   flow/.style={->,line width=0.6pt},
+  lrn/.style={draw=cplan,fill=cplan!10,rounded corners=1pt,line width=0.6pt,align=center,inner sep=1.6pt},
+  lflow/.style={->,line width=0.6pt,cplan,densely dashed},
   ttl/.style={font=\footnotesize\bfseries}]
 % ---------------- stages
 \draw[stage] (0,0) rectangle (35,52);      \node[ttl] at (17.5,54.3) {Input};
@@ -23,7 +25,7 @@
 \node[anchor=north,align=center] at (mask.south) {colour mask};
 \node[anchor=north,align=center] at (fit.south) {outline fit};
 \node[blk,text width=31mm] (pose) at (56.5,22.5) {pose $(x,y,\psi)$ of every part\\two-box outline, 3 views};
-\node[blk,text width=31mm] (trk) at (56.5,9.5) {live tracking at the wrist\\one workstation};
+\node[lrn,text width=31mm] (trk) at (56.5,9.5) {pose filter,\\live tracking at the wrist};
 \draw[flow] (zed.east) -- (mask.west |- zed.east);
 \draw[flow] (wr.east) -- ++(4.5,0) |- (pose.west);
 \draw[flow] (56.5,31) -- (pose.north);
@@ -36,26 +38,24 @@
   \fill[creal] (-3.5,5.0) circle (1.3);
 \end{scope}
 \node[anchor=north,align=center] at (91,38.3) {2 boxes, sphere tip,\\3 support points};
-\node[tag] at (102,48.5) {I8};
+\node[tag] at (102,48.5) {I4};
 \node[blk,text width=17mm] (lcs) at (90,24.5) {LCS, scaled\\by $s=\frac{\|A\|}{\|D\|}$};
 \node[tag] at (100.5,28.5) {I1};
-\node[blk,text width=17mm] (smp) at (90,9.5) {candidate tip\\positions};
-\node[tag] at (100.5,13) {I4};
+\node[lrn,text width=18.5mm] (smp) at (90,9.5) {candidates,\\push / reposition};
+\node[tag] at (101.5,13.5) {I4};
 \draw[flow] (90,31.8) -- (lcs.north);
 \draw[flow] (ds.east) -- (36.5,0 |- ds.east) |- (60,-2.2) -| (80.3,45) -- (83.5,45);
 \draw[flow] (trk.east) -- (smp.west |- trk.east);
 % ---------------- planner: ADMM
 \node[blk,text width=19mm] (qp) at (124,44.5) {QP without\\complementarity};
-\node[blk,text width=19mm] (pr) at (124,29.5) {projection onto\\complementarity};
+\node[lrn,text width=19mm] (pr) at (124,29.5) {projection onto\\complementarity};
 \draw[flow] ([xshift=-3mm]qp.south) -- ([xshift=-3mm]pr.north);
 \draw[flow] ([xshift=3mm]pr.north) -- ([xshift=3mm]qp.south);
 \node[anchor=west] at (127.5,37) {$r$ rounds};
 \node[tag] at (140.5,37) {I3};
-\node[tag] at (136.5,33) {I6};
-\node[anchor=east] at (120.5,37) {cold start};
-\node[tag] at (107.3,40.6) {I5};
+\node[tag] at (136.5,33) {I4};
 \draw[flow] (lcs.east) -- ++(5,0) |- (qp.west);
-\draw[flow] (smp.east) -- ++(8,0) |- (pr.west);
+\draw[flow] (smp.east) -- ++(3,0) |- ([yshift=-1.6mm]pr.west);
 % ---------------- planner: plan inset
 \draw[black!70,line width=0.4pt,fill=white] (110,1.5) rectangle (145.5,22);
 \begin{scope}[shift={(128,12.5)},x=0.6mm,y=0.6mm]
@@ -76,6 +76,22 @@
 % ---------------- feedback
 \draw[flow] (164,6.2) -- (164,-5) -| (56.5,0);
 \node[anchor=south,fill=white,inner sep=1pt] at (118,-6.6) {measured state; replanning period 70--350\,ms on the shared computer};
-\node[tag] at (156.5,-5) {I7};
+\node[tag] at (156.5,-5) {I3};
 \node[tag] at (4,-5) {I$k$}; \node[anchor=west] at (6,-5) {issue $k$ of Table~\ref{tab:issues}};
+% ---------------- learning (proposed)
+\draw[lrn] (72,-19.5) rectangle (141,-9.5);
+\begin{scope}[shift={(77,-14.5)}]
+  \foreach \a in {-2.6,0,2.6} \foreach \b in {-3.2,-1.1,1.1,3.2} \draw[cplan!70,line width=0.25pt] (0,\a) -- (4,\b);
+  \foreach \b in {-3.2,-1.1,1.1,3.2} \foreach \c in {-1.5,1.5} \draw[cplan!70,line width=0.25pt] (4,\b) -- (8,\c);
+  \foreach \a in {-2.6,0,2.6} \fill[cplan] (0,\a) circle (0.6);
+  \foreach \b in {-3.2,-1.1,1.1,3.2} \fill[cplan] (4,\b) circle (0.6);
+  \foreach \c in {-1.5,1.5} \fill[cplan] (8,\c) circle (0.6);
+\end{scope}
+\node[anchor=west,align=left] at (87,-14.5) {\textbf{Learning in simulation} (proposed): switching\\and ranking policy, projection weights, filter gains};
+\draw[lflow] (170,6.2) |- (141,-14.5);
+\node[cplan,anchor=south west,inner sep=1pt] at (144,-14.3) {simulated pushes};
+\draw[lflow] (74,-9.5) -- (74,-7.5) -| (66,5.9);
+\draw[lflow] (90,-9.5) -- (90,5.9);
+\draw[lflow] (107.5,-9.5) |- ([yshift=1.2mm]pr.west);
+\node[lrn,minimum width=4mm,minimum height=2.4mm,inner sep=0] at (4.2,-10.5) {}; \node[anchor=west] at (6.6,-10.5) {learned parameters (proposed)};
 \end{tikzpicture}
