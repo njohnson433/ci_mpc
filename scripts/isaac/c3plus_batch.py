@@ -548,6 +548,10 @@ CONFIGS["PDGc3pR1844DS04"], CONFIG_ENV["PDGc3pR1844DS04"] = (CONFIGS["PDGc3pR184
                                                              + _D, R1844_ENV)
 CONFIGS["PDGc3pR1844DCG"], CONFIG_ENV["PDGc3pR1844DCG"] = (CONFIGS["PDGc3pR1844D"] + ["--set", "cp.close_gap=True"],
                                                            R1844_ENV)
+# R1844DCGC (src-99 12-03, user rule Isaac = robot setup): R1844DCG + the robot's 5 cm push cap (DECLUTTER_MAX_PUSH, acts
+# in DC.plan_push, which --declutter uses). Read out against R1844DCG.
+CONFIGS["PDGc3pR1844DCGC"], CONFIG_ENV["PDGc3pR1844DCGC"] = (CONFIGS["PDGc3pR1844DCG"],
+                                                             dict(R1844_ENV, DECLUTTER_MAX_PUSH="0.05"))
 # Push Anything's own solver / switching settings + only our corrected LCS scale (src-pa 2026-11-30, user: "exactly like
 # Push Anything but with our s"). DAIRLab anything params (docs/research/dairlib_anything_params): ADMM 3, rho_scale 3,
 # N 7, progress drop 0.5 over 16 loops, hand switching rules (no learned policy_c / policy_r / policy_s), no
