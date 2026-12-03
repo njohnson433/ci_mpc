@@ -890,3 +890,4 @@ def plan_sequence(poses, g: Gripper = Gripper(), max_pushes=20, **kw):
         seq.append(pu)
         poses[pu.pin] = pu.target
     return seq, poses, all(graspable(poses, g))
+

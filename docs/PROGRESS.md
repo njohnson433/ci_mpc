@@ -13407,3 +13407,17 @@ pin progress.
 - declutter_loop.sh: (1) after a neighbour stop the tracked list is never trusted (another pin may have moved): full scan;
   (2) the "wrist track ... no contact made" abort is recoverable (nothing touched): full scan + replan, at most 2 in a
   row. Both via FORCE_SCAN (pin_update's rc replaced by 4: neither trust nor quick verify).
+
+### 2026-12-03 ~17:00 make-room pushes ran ~60 s to exact targets (pinpush_1618) -> --room-stop on (opt-in) (src-pa)
+- 1618: pushes 4 / 5 moved pins that were already graspable (clearance 22 / 45 mm) for a later plan step ("blocker" /
+  loosening steps run to their target +- loosen_tol): 59.7 / 61.8 s each; the graspable stop never applies to them.
+  The graspable stop itself was fine (push 1 stopped 5 s after reaching the 18 mm level, push 3 within 0.1 s).
+- Stop signal = the planner's own check: pin_plan.rest_valid(rest of the plan, final_left) on the list with the pushed
+  pin at its current pose. First "next step legal" (step 2 only) was tried offline: on 1618 the next step was already
+  legal at the start of both pushes -> not what make-room pushes are for; dropped (helper removed).
+- Offline replay over 41 make-room pushes (12-03): rest invalid at the start and valid during the push in 21, often
+  early: 1618/5 at 1.0 s (ran 61.8 s), 1626/3 0.6 s (117 s), 1216/5 1.3 s (120 s), 1257/4 1.6 s (120 s), 1414/6 13 s
+  (120 s); in 1335/6 and 1359/4 the rest was valid mid-push and INVALID at the end (pushed too far). Pushes whose rest
+  is valid at the start (purpose not captured, e.g. 1618/4) still run to their target. Cost 5-14 ms per check, every 0.3 s.
+- push_c3plus_real --room-stop {off,on} (default off): stop reason "room" (counts as success) once the rest is valid and
+  the pin moved >= 3 mm. Not dry-run (fake robot has one pin); first test on the robot.

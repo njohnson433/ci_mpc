@@ -230,6 +230,8 @@ def parse_args():
                     "when the pushed pin INTERPENETRATES another pin by more than this [m] (tracker swap; real pins cannot "
                     "overlap); contact and touching starts are allowed (Push Anything pushes objects in contact). Replaces "
                     "--neighbour-guard's gap rule. 0 = the gap rule (default)")
+    ap.add_argument("--room-stop", choices=("off", "on"), default="off", help="declutter make-room steps (blocker / loosening, pin already graspable): stop as soon as the rest of the plan is valid (pin_plan.rest_valid) with the pin where it is "
+                    "(instead of running to the exact target)")
     ap.add_argument("--neighbour-contact", choices=("stop", "continue"), default="stop", help="declutter, with --neighbour-overlap: 'continue' = an overlap that appears while the tip is in contact with the pushed pin (tip gap <= --neighbour-contact-gap) does not stop the push (pile contact); with the tip away it stops as before")
     ap.add_argument("--neighbour-contact-gap", type=float, default=0.005, help="[m] tip-pin gap that counts as pushing for --neighbour-contact continue (measured contact shows 0-3 mm)")
     ap.add_argument("--neighbour-guard", type=float, default=0.0015, help="declutter: stop the push (-> rescan) when "
@@ -756,6 +758,14 @@ def main():
                         print(f"push_c3plus_real: plan step 1 of {len(pp_['steps'])}: pin #{st_['id']} (list index "
                               f"{st_['pin']}) "
                               f"({pp_['replanned']})", flush=True)
+                        if zinfo.get("loosen") and len(pp_["steps"]) > 1 and a.room_stop == "on":
+                            # make-room step (user 2026-12-03, pinpush_1618 push 5: a graspable pin ran 62 s to its
+                            # exact target; the rest of the plan was valid after 1.0 s): stop once the REST of the plan
+                            # is valid with this pin where it is now (pin_plan.rest_valid, the planner's own check)
+                            import pin_plan  # noqa: F401  (imported here, not mid-push)
+                            zinfo["room"] = dict(i0=int(st_["pin"]), rest=pp_["steps"][1:],
+                                                 fl=int(pp_.get("final_left") or 0),
+                                                 zp=[[float(v) for v in q] for q in zp])
                     else:
                         why = {"plan": "no steps"}
                 # near misses last (pinpush_1254: a pin 0.2 mm short of the 12 mm margin got a 3 cm push while 5
@@ -1630,6 +1640,18 @@ def main():
                     if pstat == "graspable" and zinfo.get("blocker_freed") and \
                             np.linalg.norm(x[IPO][:2] - pin0_[:2]) < 0.005:
                         pstat = None                 # a blocker must have moved >= 5 mm (no instant stop)
+                    if pstat is None and zinfo.get("room") and t - s.get("room_t", -1.0) > 0.3:
+                        s["room_t"] = t
+                        import pin_plan as PP_
+                        rm_ = zinfo["room"]
+                        Q_ = [np.asarray(q, float) for q in rm_["zp"]]
+                        q0_ = Q_[rm_["i0"]].copy()
+                        if "room0" not in s:          # rest already valid at the start: the push is for something
+                            s["room0"] = PP_.rest_valid(Q_, rm_["rest"], dc_grip, a.ee_radius, rm_["fl"])[0]  # else
+                        Q_[rm_["i0"]] = np.array([x[IPO][0], x[IPO][1], float(yaw_of(x[IQ]))])
+                        if not s["room0"] and np.linalg.norm(Q_[rm_["i0"]][:2] - q0_[:2]) >= 0.003 and \
+                                PP_.rest_valid(Q_, rm_["rest"], dc_grip, a.ee_radius, rm_["fl"])[0]:
+                            pstat, pgap = "room", float("nan")
                     if pstat == "neighbour" and a.neighbour_contact == "continue":
                         # user 2026-12-03 (pinpush_1544_2, a pile of crossing pins: 3 pushes in a row stopped on
                         # 'neighbour', each followed by a 70 s scan): an overlap that appears WHILE the tip pushes the
@@ -1645,7 +1667,11 @@ def main():
                             pstat = None
                     if pstat is not None:
                         out["stop"] = dict(reason=pstat, gap_mm=float(1e3 * pgap), t=float(t - t_goal0))
-                        print(f"push_c3plus_real: STOP push: pin {'graspable' if pstat == 'graspable' else 'within '}"
+                        if pstat == "room":
+                            print(f"push_c3plus_real: STOP push: the rest of the plan is now valid (room made) after "
+                                  f"{t - t_goal0:.1f} s", flush=True)
+                        else:
+                          print(f"push_c3plus_real: STOP push: pin {'graspable' if pstat == 'graspable' else 'within '}"
                               f"{'' if pstat == 'graspable' else f'{pgap * 1e3:.1f} mm of another pin (contact or track swap)'} "
                               f"after {t - t_goal0:.1f} s", flush=True)
                 if a.away_stop > 0 and pstat is None and not r["at_goal"]:
@@ -1656,7 +1682,7 @@ def main():
                         print(f"push_c3plus_real: STOP push: object moved away from its goal ({r['pos_err'] * 1e3:.0f} mm, "
                               f"best {s['err_min'] * 1e3:.0f} mm) after {t - t_goal0:.1f} s", flush=True)
                 if r["at_goal"] or pstat is not None or t - t_goal0 > t_lim_:
-                    okg = bool(r["at_goal"]) or pstat == "graspable"
+                    okg = bool(r["at_goal"]) or pstat in ("graspable", "room")
                     out["results"].append(dict(goal=gi, success=okg, time=t - t_goal0, pos_err=r["pos_err"],
                                                ang_err=r["ang_err"], target=[*goals[gi][0].tolist(), goals[gi][1]]))
                     print(f"push_c3plus_real: goal {gi} {'reached' if okg else 'TIMEOUT'} in {t - t_goal0:.1f} s, err "
