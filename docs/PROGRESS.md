@@ -12839,3 +12839,18 @@ phase's plans, real progress.
 - close_gap with the post-contact hold, fake rerun (gap_fake2): contacts bounced within 1 s 0 % (86 % without the
   hold), next switch after p50 2.0 s (4 progress, 1 cheaper sample); times G 14.5 / 20.3 / 3.6 / 6.9 s vs GC 8.4 / 16.7 /
   4.9 / 7.6 s, all 4 / 4, no aborts.
+
+### 2026-12-03 ~14:20 planning modes on 131 real first scans (plan_mode_eval.py; all with DECLUTTER_MAX_PUSH 0.05) (src-pa)
+| mode | pushes | pins left (planner model) | all graspable | risk sum (exp. failures) | tight steps (< 4 mm) | inner steps |
+|---|---|---|---|---|---|---|
+| score (greedy) | 4.71 | 0.57 | 81 % | 1.40 | 31 (5 %) | 163 (26 %) |
+| centroid (outside-in, used today) | 4.83 | 0.95 | 67 % | 1.36 | 26 (4 %) | 186 (29 %) |
+| centroid + blockers | 4.83 | 0.90 | 68 % | 1.35 | 25 (4 %) | 177 (28 %) |
+| score + risk 100 | 4.76 | 0.58 | 80 % | 1.37 | 28 (4 %) | 179 (29 %) |
+| centroid + blockers + risk 100 | 4.98 | 0.85 | 73 % | 1.35 | 22 (3 %) | 198 (30 %) |
+| hybrid + risk 100 | 4.34 | 0.86 | 69 % | 1.24 | 23 (4 %) | 155 (27 %) |
+- Small differences: every mode expects ~1.2-1.4 failed pushes per scene by the robot-fitted model; outside-in leaves
+  more pins blocked by the planner's own model (0.85-0.95 vs 0.57) and does not reduce tight / inner steps; risk at
+  weight 100 shifts few choices (a pin left costs 100). Note the risk-sum column is scored by the same model the risk
+  modes plan with (optimistic for them). Second set running: risk 300, hard path clearance 4.4 mm (new opt-in
+  DECLUTTER_PATH_CLEAR), centroid+blockers+risk 300, lookahead + realistic outcomes + risk.

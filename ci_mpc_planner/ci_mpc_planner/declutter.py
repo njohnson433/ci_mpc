@@ -243,11 +243,13 @@ def close_start_ok(i, p, t, poses, close=None):
     return min_pin_dist(i, poses[:i] + [q] + poses[i + 1:]) > g0 + 1e-4
 
 
-def path_clear(i, p, t, poses, clear=0.002, step=0.005):
+def path_clear(i, p, t, poses, clear=None, step=0.005):
     """The pushed pin's footprint swept along the straight path p -> t (yaw interpolated) keeps `clear` from every other
     pin: an end-pose-only check sent pin 3 through pin 4 on zed_snap_1055 (the push would shove / jam it)."""
     # pins that already touch must still be separable: the path may not come closer than min(clear, the start gap)
     # (minus 0.5 mm). A fixed 2 mm from the start blocked every push of two touching pins (blind declutter dead end).
+    if clear is None:            # DECLUTTER_PATH_CLEAR [m] (opt-in, src-pa 2026-12-03; default 2 mm as before)
+        clear = float(os.environ.get("DECLUTTER_PATH_CLEAR", "0.002"))
     need = min(clear, min_pin_dist(i, poses)) - 0.0005
     n = max(2, int(np.linalg.norm(np.asarray(t[:2]) - np.asarray(p[:2])) / step) + 1)
     for a in np.linspace(0, 1, n)[1:]:
