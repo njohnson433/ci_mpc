@@ -5,6 +5,13 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-12-03 ~16:00 Paper: official RSS template + H4 limitation
+- IEEEtran.cls replaced by the one from the official RSS template (roboticsconference.org paper-template-latex.tar.gz,
+  V1.7a; ours was V1.8b, kept as IEEEtran_v1.8b.cls.bak). Preamble matched (natbib numbers, hyperref bookmarks), author
+  line as in the template ("Author Names Omitted for Anonymous Review. Paper-ID [...]"; ID still to be filled in).
+  6 pages, content ends on page 5, Type-1 fonts only, no page numbers. microtype and T1 fontenc are still loaded.
+- Limitations now state that the simulator calibration H4 relies on has not succeeded so far.
+
 ### 2026-12-03 ~15:30 Paper: industrial motivation, title, citation check and style pass (academic-paper skill)
 - Title "Phantom Pushes: Contact-Implicit MPC with a Minimal Setup". Motivation in abstract + introduction with two
   references from the last three years, both verified by web search (Bogue, Industrial Robot 50(6) 2023; Wang et al.,

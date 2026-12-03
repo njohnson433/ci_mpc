@@ -1,5 +1,5 @@
 % RSS Stage 1 extended abstract: 5 pages of content + 1 page of references.
-% Build: latexmk -pdf main.tex   (IEEEtran.cls is vendored here; swap for the official RSS template before submission)
+% Build: latexmk -pdf main.tex   (IEEEtran.cls V1.7a and preamble from the official RSS template, paper-template-latex.tar.gz)
 \documentclass[conference]{IEEEtran}
 \usepackage{times}
 \usepackage[T1]{fontenc}
@@ -8,8 +8,8 @@
 \usepackage{booktabs}
 \usepackage{array}
 \usepackage{microtype}
-\usepackage[numbers,sort&compress]{natbib}
-\usepackage[hidelinks]{hyperref}
+\usepackage[numbers]{natbib}
+\usepackage[bookmarks=true,hidelinks]{hyperref}
 \usepackage{xcolor}
 \usepackage{tikz}
 \usetikzlibrary{arrows.meta,patterns,positioning,calc}
@@ -42,7 +42,7 @@
 
 \title{Phantom Pushes: Contact-Implicit MPC\\with a Minimal Setup}
 
-\author{\IEEEauthorblockN{Anonymous Authors}}
+\author{Author Names Omitted for Anonymous Review. Paper-ID [add your ID here]}
 
 \maketitle
 
@@ -485,7 +485,8 @@ objects of E2 and on hardware. If it is no better than the rules, the limit is t
 push position. If it does not transfer to unseen objects, it must be trained per object class.
 
 \emph{Limitations.} The analysis covers C3 and C3+ only. Hardware results are for one part and are not paired. The
-minimal setup still needs camera, tool and table calibration.
+minimal setup still needs camera, tool and table calibration. H4 relies on a simulator calibrated on robot logs;
+our calibration attempts so far did not succeed.
 
 \section*{Use of AI Tools}
 A large language model was used to support the writing and editing of this manuscript and to write
