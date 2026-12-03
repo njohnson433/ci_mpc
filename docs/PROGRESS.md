@@ -5,6 +5,28 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-12-03 ~18:00 Paper: independent review (academic-paper-review skill, separate agent) and fixes
+- Verdict of the review: weak accept / invite to rebuttal. Maths re-derived and confirmed (Prop. 1 on 20,000 weight
+  sets, Stick, P1, eq. c_slip) except the exact one-step law.
+- Fixed from the review:
+  - W1 (direction of s): new "Two regimes" paragraph with the 213-plan comparison at the true mass (per-mass s: planned
+    travel 5.4 mm, first-knot pusher velocity -7.6 mm/s; s 0.043: 28.5 mm, +43.8 mm/s; exact rollouts 0.00 / 0.02 mm).
+    Abstract no longer says "the cause is"; E1 now also reports the phantom share per s.
+  - Exact one-step law corrected to the convex (Anitescu) model: denominator m (1 + mu^2) + m_p (derived by hand; the
+    threshold u_f is unchanged).
+  - Configuration tags: 17,778 plans = our stack with per-mass s (+ medians 4.9 vs 0.11 mm); 51 states = per-mass s, 8
+    rounds; sweep = released planner settings + our sampling changes (R1844), which resolves 0.02 (PASR) vs 0.58.
+  - "40 instead of 24 scenes" -> 40 vs 24 of 65 scene runs (17 better / 1 worse). "% of goals" -> goals per push.
+  - mu = 0.42 and the 0.14 m/s limit stated in P2; 1 kg and kappa attributed to the released code.
+  - H2 / H3 stated as closed-loop claims; E3 has a negative reading; H4: trained once, evolutionary policy search.
+  - Related work: Yang and Posa (arXiv:2405.08731) cited; wording verified in the arXiv HTML ("suboptimal solutions
+    from terminating early do not necessarily satisfy the full LCS dynamics, but in practice are good enough").
+  - Source comments with local paths / run ids removed; unused \todo macro removed.
+- Cut for space: Q1-Q3, the Execution paragraph, S2 support-spacing result, 55-77 % repositioning time, 24-28 ms replan
+  period in S2, "table" calibration limitation, P1 cold-start sentence. Backup: main_before_review_fixes.tex.
+- Not done: H4 fallback if the simulator cannot be calibrated (user decision); AUC confidence intervals; ICRA 2026 venue
+  of the Push Anything entry not re-checked; Paper-ID placeholder.
+
 ### 2026-12-03 ~16:40 Paper: proof of Prop. 1; results updated to the robot's current 3-round setting (user)
 - Prop. 1: the proof sketch is replaced by a full proof (stationarity conditions; v* > 0 from the quadratic form;
   contradiction gives Delta* > 0). Part (i) checked numerically on 20,000 random positive weight sets, 0 violations.
