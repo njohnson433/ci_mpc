@@ -90,14 +90,14 @@ Sec.~\ref{sec:method} and ranks by its rollout. With the minimal setup the arm f
 motion. 
 
 Our main hypothesis is that C3+ depends on the object through a scale tied to the mass in the model and through
-plans the robot cannot realise, and that both causes can be removed without object-specific data. Hand-tuned rules (I4) are a third cause, addressed by H4. In simulation, per object of E2, we compare C3-R/consistent, set before E2, with that object's best fixed $s$, chosen on
+plans the robot cannot realise, and that both causes can be removed without object-specific data. In simulation, per object of E2, we compare C3-R/consistent, set before E2, with that object's best fixed $s$ (same rounds and settings), chosen on
 passes 1--2, on passes 3--5 (66 scene runs): the difference in goals per push gets a scene-clustered bootstrap
-95\,\% interval, Holm over objects. The hypothesis is supported if every lower bound exceeds $-10$ points, refuted if any
-upper bound is below $-10$, otherwise undecided. The second cause is tested by H3 in E3.
+95\,\% interval. The hypothesis is supported if every lower bound exceeds $-10$ points (intersection--union test),
+refuted if any upper bound at level $0.05/K$ ($K$ objects) is below $-10$, otherwise undecided. The second cause is tested by H3 in E3.
 
 We trace the failure to four issues (Table~\ref{tab:issues}, Fig.~\ref{fig:pipeline}). Our contributions are:
 \begin{itemize}
-\item We identify \emph{phantom propulsion}, the mechanism behind the inconsistency noted in~\cite{yang2024onpalm}:
+\item We identify \emph{phantom propulsion}, a mechanism behind the inconsistency noted in~\cite{yang2024onpalm}:
 the plan moves a supported object by support forces that violate Coulomb friction. We derive it in closed form
 (Proposition~\ref{prop:toy}).
 \item We show that the complementarity scale $s$ weights the slip penalty by $1/s^{2}$ and is proportional to the
@@ -241,8 +241,7 @@ as $m^2$ for a fixed $s$, so H1 can fail for heavy objects.
 compute. Scored on~\eqref{eq:exact} applied to its inputs, a plan with $u\le u_f$ has zero progress; scored on its pusher path,
 it progresses only as far as the path advances behind the object, whatever the QP states predict.
 
-\emph{H3.} Without support variables the QP has to push, which lowers the rest share at equal compute. Replacing $\lam_\pm$ by the friction law, i.e.\ planning
-with~\eqref{eq:exact}, leaves no $\Delta$ for the QP to use, and every plan with $v>0$ has $u>u_f$. The price is a
+\emph{H3.} Without support variables the QP has to push, which lowers the rest share at equal ADMM rounds. Replacing $\lam_\pm$ by the friction law, e.g.\ with~\eqref{eq:exact}, leaves no $\Delta$ for the QP to use, and every plan with $v>0$ has $u>u_f$. The price is a
 threshold: inputs below $u_f$ change nothing, and a push pays the fixed cost $Ru_f^2$ before it gains tracking.
 In the iterative solver the plan pushes only once the contact mode is resolved, which ties this remedy to the
 ADMM rounds (I3).
@@ -311,7 +310,7 @@ in its own simulator; HW: hardware. S1 results are goals per push in percent.}
 \midrule
 I1 & scale $s$ follows the model mass & S2: 0 goals at 22.6\,g, 35--36 at 1\,kg & fixed $s$ & S1: 5\,$\to$\,70\,\%; S2: Fig.~\ref{fig:pasim}a \\
 I2 & plans violate the contact model & HW: 74\,\% phantom plans & rollout states, no support var. & S1: 83\,\%; HW: rest 29--36 / 7\,\% (8 / 16 r.) \\
-I3 & convergence against compute & HW: 55\,\% phantom at 3 rounds & path-rollout ranking & HW: 8 of 8 graspable (1 run, confounded) \\
+I3 & convergence against compute & HW: 55\,\% part-only re-solves (3 r.) & path-rollout ranking & HW: 8 of 8 graspable (1 run, confounded) \\
 I4 & hand-tuned rules and weights & S1: 2\,\%; new rules 45\,\% & learned policy & proposed \\
 \bottomrule
 \end{tabular*}
@@ -323,16 +322,15 @@ stated design parameter.
 
 \emph{Path-rollout ranking (I3; H2).} For C3+ plans, whose input rollout does not move the object, candidates are
 ranked by the rollout of the pusher path. \emph{Consistent core (I2; H3).} C3-R/consistent has two components: (i) \emph{Rollout states:} after the final QP we discard its states
-and roll the planned inputs through the exact linear complementarity problem (LCP) of~\eqref{eq:lcs}; the sample
+and roll the planned inputs through the model of (ii); the sample
 selection~\cite{venkatesh2025sampling} then scores this rollout.  (ii) \emph{Support friction without
 complementarity:} we replace the support pairs by a planar limit-surface
 mobility~\cite{goyal1991planar,lynch1996stable} in a quasi-dynamic model~\cite{pang2023global}. Only the
-pusher--object pairs remain complementarity constraints, so no support variables are left for the QP to use or for $s$ to scale.
+pusher--object pairs remain complementarity constraints, so no support variables are left for the QP to use; the pusher pairs keep $s$ from the model.
 
 \emph{Learned policy (I4, H4).} The switching and ranking rules, the projection weight ratio $U_\lam{:}U_\eta$ and the filter on the camera poses
 are set by hand for one object. \emph{H4.} A policy trained on the closed-loop outcome chooses push positions better than the
-planner's cost, and transfers across objects when it is given their size and mass. The motivation is that even the path-rollout score predicts real progress only moderately (AUC 0.76,
-Sec.~\ref{sec:prelim}). A small network $\pi_\theta$ maps the candidate's position relative to object, goal and neighbours, the object's size
+planner's cost, and transfers across objects when it is given their size and mass. A small network $\pi_\theta$ maps the candidate's position relative to object, goal and neighbours, the object's size
 and mass, and the recent progress to a ranking score and a switch decision. It is trained once, on half of the objects of E2, and tested on the other half, so a
 new part still needs no data. It is trained by evolutionary policy search on
 \begin{equation}
@@ -403,7 +401,7 @@ Of 17{,}778 logged plans with $s$ from the model, 74\,\% are phantom plans.
   \node[creal, font=\scriptsize, align=right, anchor=north east] at (rel axis cs:0.98,0.97) {exact rollout: 0.0\,mm};
 \end{axis}
 \end{tikzpicture}
-\caption{Preliminary results. (a) Released implementation in its own simulator, 22.6\,g T, goals per run of up to 15\,min, one dot per run; grey $s=0.0064$, blue $s=0.278$ (the heuristic's values for 22.6\,g and 1\,kg); open: run ended after 6.2--8.7\,min (two planner stops, one interruption). (b) C3-R in S1, tuned settings, 16 rounds, 22 scenes, one pass. (c) C3-R/model $s$ on 51 logged robot states: median planned part travel per horizon; the exact rollout of the inputs at 8 rounds moves the part 0.0\,mm.}
+\caption{Preliminary results. (a) Released implementation in its own simulator, 22.6\,g T, goals per run of up to 15\,min, one dot per run; grey $s=0.0064$, blue $s=0.278$ (the heuristic's values for the T at 22.6\,g and 1\,kg; our part gives $9.7\cdot10^{-4}$ and 0.043); open: run ended after 6.2--8.7\,min (two planner stops, one interruption). (b) C3-R in S1, tuned settings, 16 rounds, 22 scenes, one pass. (c) C3-R/model $s$ on 51 logged robot states: median planned part travel per horizon; the exact rollout of the inputs at 8 rounds moves the part 0.0\,mm.}
 \label{fig:pasim}
 \end{figure*}
 
@@ -423,8 +421,7 @@ the exact rollout of the planned inputs moves the object 0.00\,mm in all of them
 In S1 C3-R/consistent reaches 90 goals in 109 pushes (83\,\%; 16 rounds, one pass). On hardware, 1\,\% of
 its plans are phantom plans (3 runs); its rest share is 29--36\,\% with 8 rounds (4 runs) and 7\,\% with 16 (2 runs).
 
-The published system runs 3 ADMM rounds at 3--10\,ms per QP~\cite{bui2026pushanything}; ours shares one workstation
-with tracking and robot control; on hardware the median C3-R/consistent solve takes
+The published system runs 3 ADMM rounds at 3--10\,ms per QP step (1--4 objects)~\cite{bui2026pushanything}; on hardware the median C3-R/consistent solve takes
 45--49\,ms with 8 rounds and 61\,ms with 16 (p90 74\,ms), and 20--24\,\% of the solves with 16 rounds exceed
 the 70\,ms period.
 
@@ -438,17 +435,19 @@ In S1, the released settings with $s=0.043$ reach 2\,\% goals per push; our samp
 with the reachability changes of the sweep to 58\,\%.
 
 \section{Proposed Experiments}\label{sec:plan}
-\emph{E1: scale or model mass (mechanism of I1).} We repeat Fig.~\ref{fig:pasim}a with five full runs per cell. At fixed $s$ we expect equal goals per run for
-22.6\,g and 1\,kg models; a difference above 10 goals per run (Mann--Whitney, $p<0.05$) means a fixed $s$ is not sufficient.
+\emph{E1: scale or model mass (mechanism of I1).} We repeat Fig.~\ref{fig:pasim}a with five full runs per cell. At $s=0.278$ (decisive; $s=0.0064$ is at the floor) we expect equal goals per run for 22.6\,g and 1\,kg models, runs ended by a planner stop scored as run; a difference above 10 goals per run (Mann--Whitney, $p<0.05$) means a fixed $s$ is not sufficient.
 \emph{E2: other objects (H1--H3).} We test six to eight objects over two decades of mass (5\,g to 500\,g) and
 different footprints in simulation, and four of them on hardware, with one setting per configuration, chosen on the 22.6\,g scenes, and a sweep of $s$ per object. If C3-R/fixed $s$ fails
 the test of Sec.~\ref{sec:intro}, $s$ must be replaced; if C3-R/consistent is no better than
-C3-R/fixed $s$, the simpler change suffices. By~\eqref{eq:vrel}, $v_{\mathrm{rel}}$ reaches the speed limit near 5\,g.
-\emph{E3: paired hardware comparison (H2, H3, I3).} At 3 and 16 rounds and one replanning period that no solve overruns, on ten layouts per comparison, paired over
-layouts (Wilcoxon signed-rank on goals per push and rest share), failed solves counted separately: H2 is rejected if
-C3-R/fixed $s$ ranked by the path rollout is not better than ranked by its own states scored on position; H3 is
-rejected if C3-R/consistent has no lower rest share than C3-R/fixed $s$ ranked by the path rollout at either round count.
-\emph{E4: learned policy (H4).} We compare $\pi_\theta$ with path-rollout ranking and the hand-tuned rules on held-out scenes and objects of E2 and, if calibration succeeds, on hardware. If it is no better than the rules, the limit is the planner; if it does not transfer, it must be trained per object class.
+C3-R/fixed $s$, the simpler change suffices. By~\eqref{eq:vrel}, $v_{\mathrm{rel}}$ reaches the speed limit near 5\,g. C3-R/consistent is run with model and with fixed $s$ for its pusher pairs.
+\emph{E3: paired hardware comparison (H2, H3, I3).} With one replanning period that no solve overruns, 20 layouts per
+comparison, paired, failed solves counted separately, each decided as in Sec.~\ref{sec:intro} (Hodges--Lehmann 95\,\%
+interval, 10-point margin): H2 at 3 rounds, C3-R/fixed $s$ ranked by the path rollout vs.\ by the planner's cost, on goals
+per push; H3 at 16 rounds, C3-R/consistent vs.\ C3-R/fixed $s$ ranked by the path rollout, on rest share. At 3 rounds
+the H3 difference is the remedy's compute cost.
+\emph{E4: learned policy (H4).} In C3-R/consistent, $\pi_\theta$ against the hand-tuned rules on held-out objects of E2, decided as in
+Sec.~\ref{sec:intro}, and, if calibration succeeds, on hardware. An oracle ranker on simulated outcomes separates a
+planner limit (oracle also no better) from a policy limit.
 
 \emph{Limitations.} The analysis covers C3 and C3+ only, and the hardware results are for one part and unpaired.
 If calibration fails, H4 is tested offline only.

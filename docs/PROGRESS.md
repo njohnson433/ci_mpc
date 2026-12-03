@@ -5,6 +5,26 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-12-04 ~03:00 Paper: review round 9 (official 3/3 no blocking; review skill weak accept, 2 blocking; panel major revision, 3 blocking) fixes
+- Main rule: supported if every one-sided 95 % lower bound > -10 points (intersection-union, no correction); refuted
+  if any upper bound at level 0.05/K < -10 (Bonferroni); fixed-s comparator uses the same rounds and settings.
+  Panel simulation: with 22 scenes x 3 passes "supported" at true difference 0 is only 0.10-0.42 (noise model theirs);
+  it suggests ~44 layouts per object. NOT adopted yet (sample size is a user decision).
+- E3: H2 decided at 3 rounds (path rollout vs planner's cost, goals per push); H3 at 16 rounds (C3-R/consistent vs
+  C3-R/fixed s with path rollout, rest share); 20 paired layouts, Hodges-Lehmann 95 % interval, 10-point margin,
+  three-way outcome as the main rule. The old "own states scored on position" comparator removed (undefined; ~0 mm
+  planned travel at 16 rounds).
+- E1: s = 0.278 decisive (0.0064 cell is at the floor), planner stops scored as run. E4: in C3-R/consistent, pi vs
+  rules on held-out E2 objects + oracle ranker to separate planner limit from policy limit.
+- FACT CHECK (code): the 83 % run PDGlsRCsideN7A16 has scale_lcs on and no scale_fixed, i.e. C3-R/consistent's pusher
+  pairs keep s from the model. Paper now says so; E2 runs C3-R/consistent with model and fixed s. The configured
+  PDGlsRCsideN7A16FIX (scale_ab, 11-26) has no logged result.
+- Other: "a mechanism behind" (not "the"); H3 "at equal ADMM rounds"; core (i) rolls through the model of (ii); Table
+  II I3 relabelled as part-only re-solves; PA timing "per QP step (1-4 objects)"; Fig. 3a caption gives both s sets.
+- Open: round count of the 17,778-plan sweep not stated (40 runs, mixed dates; not verified); Hogan & Rodriguez /
+  limit-surface pusher-slider citation; panel's R*u_f^2 ~ m^2 point (fixed R makes a push cost scale with mass in the
+  consistent core, inferred); stall cap in the goals-per-push metric.
+
 ### 2026-12-04 ~02:00 Paper: review round 8 (official 3/3 with 3 blocking; panel major revision; review skill weak accept) fixes
 - All three: the round-7 falsifier (sign test + 10-point margin) has ~5-20 % power for a true 10-point deficit
   (reviewers' own simulations, their noise models) and can never support. New test: C3-R/consistent set before E2 vs
