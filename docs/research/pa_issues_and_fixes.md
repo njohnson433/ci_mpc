@@ -314,6 +314,13 @@ Diagnostics to log on every run:
 
 ## 6. Consequence for the paper (`docs/paper_rss/main.tex`)
 
+Done 2026-12-03 (main.tex, still 5 pages + refs): abstract + intro + contribution "What generalization requires";
+H2 restated as "collapses when s is set by a light model mass" (right side of the window only in Limitations, as open);
+new Sec. VII paragraphs "The released planner in closed loop" (mass matrix inline, pin 0/7 vs T 8-20, support
+spacing 8-20 → 3/1), "Other demo-object choices" (I6 cold start, I6b labelled offline, I8 as not isolated),
+"Requirements"; E4 now = ADMM rounds / replan rate in PA-sim (not done). Cut for space: Table I (first-knot table;
+released velocities kept in text), the single-state 16-round fixed-s example, wording.
+
 - E4/H4 in closed loop on the released code: the mass matrix (I2) and the pin-vs-T / support-spacing result (I5).
   This answers "is it your implementation?" with PA's own code and sim.
 - H2 needs both sides: per-mass s puts the light object below the window (PA-sim 0 goals; Isaac 5 %). Isaac and robot

@@ -5,6 +5,13 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-12-03 paper updated with the PA issues list (docs/paper_rss/main.tex)
+- Added only rows of `docs/research/pa_issues_and_fixes.md` that carry evidence: PA-sim mass matrix (0 → 2.41
+  goals/min with model mass only), pin 0/7 vs same-size T 8-20, support spacing alone T 8-20 → 3/1, cold start
+  (75-79 % of the gap closed by the part, seed_oo cos +1.00 → +0.75..+0.94), I6b labelled offline, I8 labelled not
+  isolated, requirements + diagnostics. H2 restated (collapse at light model mass); upper s limit listed as open.
+- Page budget kept (content ends on p. 5) by cutting Table I and wording; overleaf/main.tex synced.
+
 ### 2026-12-03 joint list of Push Anything issues + fixes: docs/research/pa_issues_and_fixes.md (ci-mpc-6d, with src-99 / src-4881)
 - User asked for all issues found in the original PA code, why they matter, and what we did, to steer the paper. Merged
   this session's mass matrix with src-99's (S3-S3e, robot 12-02) and src-4881's (Isaac pas / S1) lists.
