@@ -39,6 +39,23 @@ Read this before starting work (and before re-investigating something "new").
 - Reruns of the 4 rc=2 startup failures (s0005/s12, s013/s19, s04/s19 in pass 1; s149/s10 in pass 2) are queued as
   jobs 23545097 / 23545102 from the existing job.sbatch, without a sync. They are not in the table.
 
+### 2026-12-03 paper: revision pass (academic-paper skill, revision mode: independent review -> fixes -> citation check)
+- Skill installed in .agents/skills/academic-paper (untracked); its patch scripts are not part of the skill copy, so the
+  round was run by hand: independent reviewer agent (5 dimensions), fixes in main.tex, citations checked on arXiv.
+- Review verdict: major revision. Fixed: (1) causal headline "push because of the artifact" removed (not isolated; ledger
+  §7), now "closed-loop success varies with s"; (2) S2 "through s" dropped (s never set directly in PA-sim; scaling off
+  gives 23 / 9); (3) F named as two configurations (tuned, 16 rounds = Table I; released settings + our sampler =
+  sweep and hardware); (4) lam >= 0 result attributed to F tuned, 66 pairs; (5) Fig. 2a 75/25 stated as default weights
+  (limit case = Prop. 1); (6) "suppressed" at light mass -> "small but not zero"; (7) non-monotone -> "interior best
+  value", no paired 0.4 vs 1.49 test stated; (8) "any number of ADMM rounds" -> 3-32 tested; (9) port check stated as
+  what it was (C3 reference code, 60 Push-T problems, 0.03 mm); (10) rest share defined (tip within 25 mm, part < 1 mm/s,
+  share of push time); (11) P1 four-edge / mg/12 stated, Prop. 2 "every support point"; (12) n and run counts added.
+- Verified, no change needed: Table I C row differs from B only by the LS sets (PROGRESS 11-26 22:45).
+- Cut for space: projection-weights item (offline only), robot s 1.49 sentence (confounded with the 1 kg model).
+- refs.bib: Push Anything -> ICRA 2026, sampling C3 -> RA-L 10(11) 2025, complementarity-free -> RSS 2025, title hyphen
+  (Le Cleac'h). All 7 arXiv IDs resolve to the cited papers.
+- Not addressed (needs data): no intervals on hardware numbers; glide/stick and S1/S2/B/F/C labels kept but defined.
+
 ### 2026-12-03 paper restructured as an analysis paper (user: "are we even using what we state?")
 - Audit: the paper proposed M1+M2 (consistent planner) as the remedy, but since the 11-27 decision the robot and Isaac
   run plain C3+ with fixed s. "A consistent plan removes stalls" left out the robot data: consistent planner at ADMM 8
