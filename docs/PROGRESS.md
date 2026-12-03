@@ -12536,3 +12536,23 @@ planner LCS. (P>=0 = share of resamples where the variant is not better.)
   Two things to watch on the robot: the final error rides on the filtered pose (the at-goal check uses it), and b drifts
   up to 2 mm in the fake where the true offset is 0 (contact model mismatch between the fake and the filter, or the
   update rule); logged per sample (gpf_b) for checking.
+
+### 2026-12-03 (clock 10:55 CET) model-error track, step 3a: no fixed table friction (user); support distribution does not explain the residual (src-mel)
+- User: a fixed table-friction value is not acceptable (unknown in advance per object / table). The step-2 gain of
+  LCS + mu_table 0.25 is therefore NOT a candidate (memory generalizable-control-fixes updated). Likely an LCS artefact
+  anyway: the quasi-static model has no table-friction magnitude at all and is better without it.
+- Friction-magnitude-free alternative tested (scripts/real/cof_support_test.py, single process during src-99's robot
+  session): the pushed pin's pressure distribution = centre of friction x_c on the pin axis (-6 ... +9 mm) and
+  limit-surface radius c (0.4-2.5 x the uniform-footprint 10.5 mm), de-penetrated qs, clean set:
+  | variant | push | still | vs qs de-pen., push [95 % CI] |
+  |---|---|---|---|
+  | qs de-pen. (x_c 0, c0) | 24.8 | 0.55 | - |
+  | best in-sample (x_c +3 mm, c x1.6) | 23.3 | 0.60 | -1.6 [-4.5, +0.8] |
+  | LORO (picks x_c +3 / +6 mm, c x1.6) | 23.9 | 0.60 | -0.9 [-4.2, +2.1] |
+  | causal online per run (earlier pushes) | 28.0 | 0.57 | +3.2 [-0.1, +9.0] |
+  NEGATIVE: the support distribution changes the prediction by < 2 mm^2 (not significant), and estimating it online
+  from a run's few earlier pushes adds noise (+3.2). So the ridge residual's "pin follows the tip along its own axis by
+  ~0.3 x" (step 2) is not a pressure-distribution effect. Remaining candidates (untested): tip-pin coupling along the
+  side (tool shaft pressing on the head edge, higher effective tip-pin friction; mu_tip 0.8 was the LORO pick in 6 / 8
+  folds at 12-03 step 2 but gained only -0.2), or tracker error along the pin axis (an elongated object's axial position
+  is the least observable, the tool occludes an end).
