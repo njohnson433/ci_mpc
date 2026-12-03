@@ -494,6 +494,46 @@ def inner_cost(poses, i, w_in=W_IN, target=None):
 # covers a median 42 % of the planned distance; the 70-100 mm pushes through the cluster (pinpush_1114_2, 1138) are
 # the ones that ended in neighbour contact / landings. Default: no cap (unchanged).
 MAX_PUSH = float(os.environ.get("DECLUTTER_MAX_PUSH", "inf"))
+# PUSH RISK (src-pa 2026-12-03, opt-in DECLUTTER_W_RISK > 0): P(the robot push fails: neighbour stop / abort / no
+# graspable stop) from a logistic model fitted on 508 robot pushes (scripts/real/push_risk_fit.py -> push_risk.json;
+# held-out 12-03 AUC 0.93; the strongest single feature is the min gap to other pins ALONG the push path, AUC 0.99;
+# fail 54-79 % below 4 mm vs 20 % above 15 mm; depth in the cluster alone AUC 0.59). score += W_RISK * P(fail).
+W_RISK = float(os.environ.get("DECLUTTER_W_RISK", "0"))
+_RISK = None
+
+
+def push_risk_features(poses, i, t, step=0.004):
+    """[gap mm, n10, depth, path mm, length mm, outward] as push_risk_fit.features."""
+    p = np.asarray(poses[i], float)
+    t = np.asarray(t, float)
+    others = [j for j in range(len(poses)) if j != i]
+    gaps = [min_pin_dist(0, [p, poses[j]]) for j in others] or [1.0]
+    cen = np.mean([np.asarray(q, float)[:2] for q in poses], 0)
+    r = [float(np.linalg.norm(np.asarray(q, float)[:2] - cen)) for q in poses]
+    depth = 1.0 - r[i] / max(max(r), 1e-6)
+    L = float(np.linalg.norm(t[:2] - p[:2]))
+    path = 1.0
+    for a in np.linspace(0, 1, max(2, int(L / step) + 1))[1:]:
+        q = (1 - a) * p + a * t
+        if others:
+            path = min(path, min(min_pin_dist(0, [q, poses[j]]) for j in others))
+    rad, d = p[:2] - cen, t[:2] - p[:2]
+    outward = float(rad @ d / max(np.linalg.norm(rad) * np.linalg.norm(d), 1e-9))
+    return np.array([min(40.0, 1e3 * min(gaps)), float(sum(1 for x in gaps if x < 0.010)), depth, min(40.0, 1e3 * path),
+                     1e3 * L, outward])
+
+
+def push_risk(poses, i, t):
+    global _RISK
+    if _RISK is None:
+        import json as _json
+        m = _json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "push_risk.json")))
+        _RISK = (np.array(m["mu"]), np.array(m["sd"]), np.array(m["w"]), list(m.get("use", range(6))))
+    mu, sd, w, use = _RISK
+    z = (push_risk_features(poses, i, t)[use] - mu) / sd
+    return float(1.0 / (1.0 + np.exp(-(w[0] + z @ w[1:]))))
+
+
 # centroid select: also move graspable pins that block an inner pin (opt-in env, user 2026-12-03; default off)
 CENTROID_BLOCKERS = os.environ.get("DECLUTTER_BLOCKERS", "0") == "1"
 
@@ -628,6 +668,8 @@ def plan_push(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35))
                             acc += ok_l.count(False)
                         n_left_s = acc / len(land)
                     score = 100.0 * n_left_s + 1e3 * r + w_yaw * abs(dy) + inner_cost(poses, i, w_in, target=t)
+                    if W_RISK > 0:
+                        score += W_RISK * push_risk(poses, i, t)
                     if select == "hybrid":
                         rad = p[:2] - cen
                         rn = float(np.linalg.norm(rad))

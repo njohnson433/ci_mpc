@@ -12824,3 +12824,18 @@ phase's plans, real progress.
   (cos -0.78 ... -0.99), each forecasting 15-20 mm toward the goal; real progress -1.5 ... +1.1 mm.
 - So with close_gap, contact is no longer the limit; the spot choice (C3+'s sampler + rollout ranking on phantom
   forecasts) is. Consistent with 12-02 deep dive 2 (cost vs real progress Spearman -0.20; 57 % vs 15 %).
+
+### 2026-12-03 ~13:55 push-risk model from 508 robot pushes; close_gap hold verified in the fake; planning-mode comparison started (src-pa)
+- scripts/real/push_risk_fit.py: every logged declutter push (pinpush_*/push_N with a plan step, 11 days, fail rate 0.37;
+  FAIL = neighbour stop / abort / no graspable stop). Features from the plan's own pin list. Held-out = newest day
+  (12-03, n 44): single-feature AUC path clearance (min gap to other pins along the swept push path) 0.99, start gap
+  0.96, pins within 10 mm 0.82, length 0.74, outward 0.70, depth in the cluster 0.59. Fail rate by path clearance:
+  < 2 mm 54 % (12-03: 8 / 8), 2-4 mm 79 %, 4-6 mm 65 %, 6-8 mm 41 %, 8-10 mm 29 %, 10-15 mm 39 %, >= 15 mm 20 %.
+  Model (path clipped at 40 mm, n10, length; gap dropped: collinear with path, its sign flipped in the joint fit):
+  held-out AUC 0.97, Brier 0.133 vs 0.206 (mean). -> ci_mpc_planner/push_risk.json; declutter.push_risk();
+  opt-in DECLUTTER_W_RISK (score += W * P(fail)).
+- "Inner" is not the risk, a tight PATH is: the planner allows a path at 2 mm from other pins (and down to the start gap
+  for touching pins), exactly the range where 54-79 % of robot pushes failed.
+- close_gap with the post-contact hold, fake rerun (gap_fake2): contacts bounced within 1 s 0 % (86 % without the
+  hold), next switch after p50 2.0 s (4 progress, 1 cheaper sample); times G 14.5 / 20.3 / 3.6 / 6.9 s vs GC 8.4 / 16.7 /
+  4.9 / 7.6 s, all 4 / 4, no aborts.
