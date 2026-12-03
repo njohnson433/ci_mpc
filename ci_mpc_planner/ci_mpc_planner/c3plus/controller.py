@@ -121,6 +121,16 @@ class ControllerParams:
     approach_gap: float = 0.001
     approach_cone: float = 0.5
     standoff_clear: float = 0.005     # tip surface -> every OTHER pin outline at the standoff (3 sigma tracker + tool)
+    # CLOSE THE GAP (src-pa 2026-12-03, pinpush_1159 push 5: C3+ chose a good spot behind the pin four times in a row, but
+    # its plans never moved the tip across the 5-7 mm landing gap: forecast pin travel 7-11 mm with the tip still,
+    # 'progress' -> reposition -> same spot). WHERE stays C3+'s (its sampled repos target); only HOW it gets into contact
+    # changes: when a repos ends (repos -> C3 'at target') with a MEASURED tip-pin gap above close_gap_target, the tip
+    # first moves straight toward the nearest pin surface point at approach_speed (direction re-aimed every step at the
+    # measured pin) until the measured gap <= close_gap_target or it travelled the landing gap + close_gap_extra; then C3.
+    # Real contact shows a measured gap of 0-3 mm (12-03 wrist frames; offline clean set p50 -0.8 mm). Off = unchanged.
+    close_gap: bool = False
+    close_gap_target: float = 0.0
+    close_gap_extra: float = 0.004
     policy_c: tuple = ()
     policy_r: tuple = ()   # short repos moves: over at the current height, then vertically down
     # learned candidate SELECTION (src-f1 2026-11-24, opt-in, CMA target): out of contact the honest C3+ costs are flat
@@ -979,6 +989,8 @@ class SamplingC3:
                     self.progress.clear()
         if cp.approach_designed:
             reason = self._approach_step(x, x_meas, t, z_meas) or reason
+        elif cp.close_gap:
+            reason = self._close_gap_step(x_meas, prev_mode) or reason
         self.first_decision = False
         if self.mode != prev_mode or self.t_mode0 is None:
             self.t_mode0 = t
@@ -1172,6 +1184,32 @@ class SamplingC3:
     def _clear_of_others(self, pw, clear):
         """tip surface at pw keeps `clear` from every obstacle disc (the other pins)."""
         return all(np.linalg.norm(pw[:2] - np.asarray(c)) - r - self.pp.ee_radius >= clear for c, r in self.obstacles)
+
+    def _close_gap_step(self, x_meas, prev_mode):
+        """cp.close_gap: after a repos (C3+'s own target), approach the measured pin until contact, then C3."""
+        cp = self.cp
+        if self.mode not in ("approach",) and not (self.mode == "c3" and prev_mode == "repos"):
+            return ""
+        dist, _pt, n = self.geom.nearest_to_sphere(x_meas[IPE], quat_to_mat(x_meas[IQ] / np.linalg.norm(x_meas[IQ])),
+                                                   x_meas[IPO])
+        gap = float(dist - self.pp.ee_radius)
+        tip = np.asarray(x_meas[IPE][:2], float)
+        d = np.asarray(n, float)[:2]
+        nd = float(np.linalg.norm(d))
+        if self.mode == "c3":                         # a repos just ended: start the approach if not in contact
+            if gap <= cp.close_gap_target + 0.0005 or nd < 1e-9:
+                return ""
+            self.mode = "approach"
+            self.app_dir = d / nd
+            self.app_p0, self.app_gap0 = tip.copy(), gap
+            return "close gap"
+        if nd > 1e-9:                                 # re-aim at the measured pin every step
+            self.app_dir = d / nd
+        if gap <= cp.close_gap_target or float(np.linalg.norm(tip - self.app_p0)) >= self.app_gap0 + cp.close_gap_extra:
+            self.mode = "c3"
+            self.progress.clear()
+            return "contact"
+        return ""
 
     def _approach_step(self, x, x_meas, t, z_meas):
         """Update the designed approach; returns a reason string on a phase change.

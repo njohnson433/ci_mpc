@@ -30,12 +30,14 @@ SETS = ["cp.w_Q=80.0", "cp.w_Q_pos=50.0", "cp.progress_drop=0.5", "cp.progress_l
 R1619 = list(PS.V6) + ["--admm", "3", "--N", "7", "--ee-radius", "0.003164"] + [x for s_ in SETS for x in ("--set", s_)]
 PS.CONFIGS["R1619"] = R1619
 PS.CONFIGS["R1619G"] = R1619 + ["--gated-tracker", "on"]
+PS.CONFIGS["R1619GC"] = PS.CONFIGS["R1619G"] + ["--set", "cp.close_gap=True"]   # + gap closing (12-03)
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=os.path.expanduser("~/ci_mpc_runs/gated_fake"))
     ap.add_argument("--domains", type=int, nargs=2, default=[87, 88])
+    ap.add_argument("--configs", nargs=2, default=["R1619", "R1619G"])
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     scenes = [dict(pin=(0.45, 0.0, yaw), goal=g, seed=0) for yaw in (0.0, 60.0) for g in ((0.03, 0.0), (0.0, -0.03))]
@@ -62,12 +64,12 @@ def main():
         return res
 
     with ThreadPoolExecutor(2) as ex:
-        out = list(ex.map(run, ("R1619", "R1619G"), a.domains))
+        out = list(ex.map(run, a.configs, a.domains))
     with open(os.path.join(a.out, "jobs.jsonl"), "w") as f:
         for rs in out:
             for r in rs:
                 f.write(json.dumps(r, default=float) + "\n")
-    for c, rs in zip(("R1619", "R1619G"), out):
+    for c, rs in zip(a.configs, out):
         print(f"{c:7s}: reached {sum(bool(r.get('reached')) for r in rs)}/{len(rs)}, aborts "
               f"{[r.get('aborted') for r in rs if r.get('aborted')]}, rc {[r['rc'] for r in rs]}, true err med "
               f"{np.median([r.get('true_err_mm', np.nan) for r in rs]):.1f} mm, filt-raw p50 "
