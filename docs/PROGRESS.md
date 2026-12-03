@@ -5,6 +5,18 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-12-03 ~23:30 Paper: Fig. 3 reworked (user: goals per minute strange, does the figure fit?)
+- (a) goals per minute hid that the 22.6 g / s 0.278 runs ended early (15 goals: sampling_c3 process died at 502 s;
+  16: interrupted at 520 s; 6: planner silent at 373 s; ~/ext/pa_runs/scale_proof) and understated the model-mass
+  effect at fixed s (15/16/6 vs 35/36). Now goals per run, one dot per run, open = ended early. Note: the 1 kg /
+  s 0.0064 runs (heavy_slight, 712 / 812 s sim) ran the full 15 min wall time (exit "duration"); their short sim time
+  is the real-time factor, not an early end.
+- Anchor in the caption: 1 kg with its s -> 25 s per goal (887 s / 35, 895 s / 36) vs Push Anything's 26.9 s Push-T
+  time-to-goal on hardware; our PA-sim uses their tight tolerance (2 cm, 0.1 rad; run_pa_sim.py).
+- (c) scale sweep (settings differed from (b), flagged by three reviewers) replaced by the mechanism: planned part
+  travel vs ADMM rounds on the 51 robot states (23.3 / 5.5 / 0.09 / 0.00 mm; exact rollout 0.0 mm at 8 rounds;
+  docs/research/propulsion_artifact_proof.md). The sweep stays as text in VIII-C.
+
 ### 2026-12-03 ~22:45 Paper: review round 6 (official RSS form) -> Value 3/4, Feasibility 3/4, nothing blocking
 - Maths re-verified (20,000 random QPs, LCP enumeration), all references exist, format/anonymity fine.
 - Fixed: falsifier made exact (simulation, any E2 object, better of the two shared-setting planners vs that object's

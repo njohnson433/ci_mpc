@@ -364,25 +364,23 @@ change one setting per run. S2 has one to three runs of up to 15\,min per settin
 \end{figure}
 \subsection{Inconsistent plans on hardware (I2)}
 On 51 logged robot states (our implementation, $s$ from the model, 8 rounds), both friction edges are active on all sliding pair-knots, the release ratio $\eta/(\kappa\lam)$ has median 0.004 (none above 1), and the friction opposing
-the slip is $0.009\,\mu N$. The exact rollout of the planned inputs moves the part 0.0\,mm in every plan. With 3, 8, 16 and 32 ADMM rounds the planned travel is 23.3, 5.5,
-0.09 and 0.00\,mm: glide turns into stick as predicted by Observation~\ref{prop:glide} and Proposition~\ref{prop:stick}.
+the slip is $0.009\,\mu N$. The exact rollout of the planned inputs moves the part 0.0\,mm in every plan. With 3, 8, 16 and 32 ADMM rounds the planned travel is 23.3, 5.5, 0.09 and 0.00\,mm (Fig.~\ref{fig:pasim}c): glide turns into stick as predicted by Observation~\ref{prop:glide} and Proposition~\ref{prop:stick}.
 
 Over 17{,}778 plans from 152 pushes with $s$ from the model, 74\,\% are phantom plans (median planned 4.9\,mm, measured 0.11\,mm).
 
 \begin{figure*}[t]
 \centering
-\pgfplotsset{res/.style={paper, height=3.0cm, tick label style={font=\footnotesize}, label style={font=\footnotesize},
+\pgfplotsset{res/.style={paper, height=2.8cm, tick label style={font=\footnotesize}, label style={font=\footnotesize},
   title style={font=\footnotesize\bfseries, yshift=-3pt}, ymajorgrids, grid style={black!12, line width=0.3pt}}}
 \begin{tikzpicture}
-\begin{axis}[res, width=0.36\textwidth, ybar, bar width=11pt, ymin=0, ymax=2.9, ytick={0,1,2},
-  symbolic x coords={light,heavy}, xtick=data, xticklabels={22.6\,g in the model, 1\,kg in the model},
-  enlarge x limits=0.55, ylabel={goals per minute}, title={(a) Released code: mass vs.\ scale},
-  nodes near coords, nodes near coords style={font=\footnotesize, /pgf/number format/.cd, fixed, precision=1},
-  legend style={at={(0.5,-0.3)}, anchor=north, legend columns=2, font=\footnotesize, /tikz/every even column/.append style={column sep=6pt}},
-  legend image code/.code={\draw[#1,draw=none] (0cm,-0.1cm) rectangle (0.28cm,0.12cm);}]
-  \addplot[fill=cmute!55, draw=none] coordinates {(light,0.0) (heavy,0.08)};
-  \addplot[fill=cplan, draw=none] coordinates {(light,1.54) (heavy,2.39)};
-  \legend{$s=0.0064$, $s=0.278$}
+\begin{axis}[res, width=0.36\textwidth, xmin=-0.1, xmax=2.5, ymin=-3, ymax=62, ytick={0,20,40,60},
+  xtick={1,2}, xticklabels={22.6\,g, 1\,kg}, xlabel={mass in the model}, ylabel={goals per run},
+  title={(a) Released code: mass vs.\ scale},
+  legend style={at={(0.02,0.98)}, anchor=north west, font=\scriptsize, draw=none, fill=white, fill opacity=0.8, text opacity=1, inner sep=1pt, row sep=-2pt}]
+  \addplot[only marks, mark=*, mark size=2pt, cmute] coordinates {(0.76,0) (0.84,0) (1.76,1) (1.84,1)};
+  \addplot[only marks, mark=*, mark size=2pt, cplan] coordinates {(2.16,35) (2.24,36)};
+  \addplot[only marks, mark=o, mark size=2pt, thick, cplan] coordinates {(1.12,15) (1.2,16) (1.28,6)};
+  \legend{$s=0.0064$, $s=0.278$, ended early}
 \end{axis}
 \end{tikzpicture}\hfill
 \begin{tikzpicture}
@@ -395,14 +393,15 @@ Over 17{,}778 plans from 152 pushes with $s$ from the model, 74\,\% are phantom 
 \end{axis}
 \end{tikzpicture}\hfill
 \begin{tikzpicture}
-\begin{semilogxaxis}[res, width=0.31\textwidth, xmin=0.003, xmax=3, ymin=0, ymax=85,
-  ytick={0,40,80}, xtick={0.01,0.1,1}, xlabel={fixed scale $s$}, ylabel={goals per push [\%]},
-  title={(c) Our simulator: scale sweep}]
-  \addplot[cplan, mark=*, mark size=1.8pt, line width=1.2pt] table[x=s,y expr=\thisrow{reach}*100] {figs/data/s_sweep.dat};
-\end{semilogxaxis}
+\begin{axis}[res, width=0.31\textwidth, ybar, bar width=11pt, ymin=0, ymax=30, ytick={0,10,20,30},
+  symbolic x coords={3,8,16,32}, xtick=data, enlarge x limits=0.2, xlabel={ADMM rounds},
+  ylabel={part travel [mm]}, title={(c) Hardware states: planned travel},
+  nodes near coords, nodes near coords style={font=\footnotesize, /pgf/number format/.cd, fixed, precision=2}]
+  \addplot[fill=cplan, draw=none] coordinates {(3,23.3) (8,5.5) (16,0.09) (32,0)};
+  \node[creal, font=\scriptsize, align=right, anchor=north east] at (rel axis cs:0.98,0.95) {exact rollout\\(8 rounds): 0.0\,mm};
+\end{axis}
 \end{tikzpicture}
-\caption{Preliminary results in simulation. (a) Released implementation in its own simulator, 22.6\,g T, goals per simulated minute: mass in the model and scale $s$ set independently (2--3 runs; 0.0064 and 0.278 are the heuristic's values for 22.6\,g and 1\,kg). (b) Our implementation, 22 clutter scenes, goals reached per push. (c) Fixed $s$, released settings with our sampling changes, 22 scenes $\times$ 3
-passes per point.}
+\caption{Preliminary results. (a) Released implementation in its own simulator, 22.6\,g T, goals reached per run of up to 15\,min, one dot per run: mass in the model and scale $s$ set independently (0.0064 and 0.278 are the heuristic's values for 22.6\,g and 1\,kg). Open: runs that ended after 6.2--8.7\,min (two planner stops, one interruption). With 1\,kg and its $s$, a goal takes 25\,s, against 26.9\,s for Push-T on hardware~\cite{bui2026pushanything} at the same tolerance. (b) Our implementation, 22 clutter scenes, goals reached per push. (c) Our planner on 51 logged robot states ($s$ from the model): median planned part travel per horizon; the exact rollout of the planned inputs moves the part 0.0\,mm.}
 \label{fig:pasim}
 \end{figure*}
 
@@ -415,8 +414,7 @@ the released code (Fig.~\ref{fig:pasim}a). With 22.6\,g in the model and the $s$
 and 6 goals in runs that ended after 8.4, 8.7 and 6.2\,min. With 1\,kg in
 the model and the $s$ of the 22.6\,g model it reaches 1 goal in each of two runs (11.9 and 13.5\,min).
 
-A sweep over 2.5 decades in S1 with the released planner settings and our sampling, ranking and reachability changes
-(Fig.~\ref{fig:pasim}c) gives 27 to 71\,\% goals per push, with the best value at $s=0.4$. The decline
+A sweep over 2.5 decades in S1 with the released planner settings and our sampling, ranking and reachability changes, 22 scenes $\times$ 3 passes per value, gives 27 to 71\,\% goals per push, with the best value at $s=0.4$. The decline
 above it rests on one point ($s=1.49$) and is not explained by the one-step model. Paired by scene against $s=0.043$, $s=0.4$ solves 40 instead of 24 of 65 completed scene runs (sign test $p<0.001$, uncorrected). The sweep ran on the evaluation scenes, so 0.4 is a selected value.
 
 \subsection{Consistent planner and compute (I2, I3)}
@@ -438,23 +436,21 @@ with an AUC of 0.76, against 0.59 for the planner's cost (0.70 with the planner'
 
 \subsection{Object-specific settings (I4)}
 In S1, the released settings with $s=0.043$ reach 2\,\% goals per push; our sampling and ranking changes raise this to 45\,\%, and
-with the reachability changes of Fig.~\ref{fig:pasim}c to 58\,\%.
+with the reachability changes of the sweep to 58\,\%.
 
 \section{Proposed Experiments}\label{sec:plan}
 \emph{E1: scale or model mass (mechanism of I1).} We repeat Fig.~\ref{fig:pasim}a with five full runs per cell and the phantom share. If the model mass matters at fixed $s$, a fixed $s$ is not sufficient.
 \emph{E2: other objects (H1--H3).} We test six to eight objects over two decades of mass (5\,g to 500\,g) and
-different footprints in simulation, and four of them on hardware, with one setting per planner, chosen on the 22.6\,g scenes, and a sweep of $s$ per object. If the shared $s$ falls short of an object's best $s$ by more than that range, $s$ must be replaced by a
-mass-independent formulation, for which our candidate is the consistent planner. If it is no better than one well-chosen $s$, the simpler change suffices.
+different footprints in simulation, and four of them on hardware, with one setting per planner, chosen on the 22.6\,g scenes, and a sweep of $s$ per object. If the shared $s$ falls short of an object's best $s$ by more than that range, $s$ must be replaced by a mass-independent formulation such as the consistent planner. If it is no better than one well-chosen $s$, the simpler change suffices.
 \emph{E3: paired hardware comparison (H2, H3, I3).} We compare the fixed-scale and the consistent planner on
 identical layouts with 3 and 16 rounds, a replanning period that no solve overruns, and three rankings: planner
 cost, planner states scored on position, and path rollout. If the consistent planner is better only at 16 rounds, convergence is the limit, unless the fixed-scale planner
 loses at 16 rounds as Proposition~\ref{prop:stick} predicts; so we compare each planner across round counts (five runs per cell, paired sign test); if it is better at neither, the support variables are not the cause of resting and H3 is
 rejected; if the path rollout is no better than position scoring of the planner's states, H2 is rejected.
-\emph{E4: learned policy (H4).} We compare $\pi_\theta$ with path-rollout ranking and the hand-tuned switching rules on held-out scenes, on the held-out objects of E2 and on hardware. If it is no better than the rules, the limit is the planner and not the choice of
-push position. If it does not transfer, it must be trained per object class.
+\emph{E4: learned policy (H4).} We compare $\pi_\theta$ with path-rollout ranking and the hand-tuned switching rules on held-out scenes, on the held-out objects of E2 and on hardware. If it is no better than the rules, the limit is the planner, not the push position; if it does not transfer, it must be trained per object class.
 
 \emph{Limitations.} The analysis covers C3 and C3+ only, and the hardware results are for one part and unpaired.
-Without a simulator calibrated on robot logs, only the ranking part of H4 can be tested, offline on logged pushes.
+Without a calibrated simulator, only the ranking part of H4 can be tested, offline on logged pushes.
 
 \emph{Use of AI tools.} A language model assisted with writing and analysis code; the authors verified all content.
 
