@@ -12938,3 +12938,21 @@ with ground_dissipative / coulomb):
   _rollout_cost (all candidates); offline check on the logged decisions (Spearman of candidate cost vs real progress,
   baseline -0.20; good / bad spot AUC) before a dry run. The close_gap hold stays as it is (already robot-tested) until
   the ranking change is evaluated.
+
+### 2026-12-03 (clock 14:45 CET) honest quasi-static rollout module for C3+ candidate scoring (user decision; split with src-99) (src-88)
+User chose the principled option over hand-made switch rules: score C3+'s candidate spots (current + samples) with an
+honest rollout that cannot move the object without contact. Split: src-88 = model module, src-99 = controller.py hook
+(cp.rank_rollout = "lcs" (default) | "qs" in _rollout_cost) + the offline ranking check on the logged decisions.
+- ci_mpc_planner/ci_mpc_planner/c3plus/qs_rollout.py: rollout(x0, tip_path, geom, ee_radius, mu_ee) -> object poses
+  per knot; rollout_cost(..., Q, xg, dt) with the same terms as SamplingC3._rollout_cost (pusher blocks of Q zeroed,
+  R = 0, N+1 knots, xg static or per knot). Contact through the planner's own ObjectGeometry (nearest_to_sphere: any
+  primitive object, not the pin outline), de-penetrated start, quasi-static pusher-slider with the limit surface about
+  the COM and c from the footprint of the ground-supporting parts (pin: head only, c 8.7 mm), tip friction pp.mu_ee.
+  No table-friction magnitude, no per-object constant. Selftest (python -m ci_mpc_planner.c3plus.qs_rollout): passed
+  (far / axial / off-centre side push / penetrated static / penetrated + advance / cost ordering).
+- Real-data check (same clean sets as steps 2 / 4, measured tip path): push MSE 24.0 (12-02) / 43.1 (12-03) vs the
+  step-2 / 4 qs de-pen. 24.8 / 37.8 (difference -0.8 [-6.2, +4.1] / +5.3 [-4.7, +19.8]: within noise); vs the planner
+  LCS -11.7 [-19.7, -6.2] (12-02) / -20.6 [-35.0, -7.6] (12-03 without 1114_2). Still windows 0.57 / 0.60.
+- Known risk for the ranking (step 5): fed the PLANNED tip path, the honest forecast says < 1 mm in 34-53 % of real
+  pushes (the plan's tip advances 1-3 mm, the executed tip more). Whether the candidate RANKING improves is the open
+  question of src-99's offline check (Spearman cost vs real progress, AUC good vs bad spots), before any dry run.
