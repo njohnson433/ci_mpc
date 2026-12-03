@@ -309,17 +309,17 @@ from the same state.
 in its own simulator; HW: hardware.}
 \label{tab:issues}
 \centering
-\footnotesize\setlength{\tabcolsep}{5pt}
-\begin{tabular}{@{}lllll@{}}
+\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lllll@{}}
 \toprule
  & Issue & Evidence & Remedy & Result so far \\
 \midrule
 I1 & scale $s$ follows the model mass & S2: 0 goals at 22.6\,g, 35--36 at 1\,kg & fixed $s$ & S1: 5\,$\to$\,70\,\% of goals; S2: Fig.~\ref{fig:pasim}a \\
-I2 & plans violate the contact model & HW: 74\,\% phantom plans & rollout states, no support variables & S1: 83\,\% of goals; HW: 1\,\% phantom plans \\
-I3 & convergence against compute & HW: pusher at rest 29--36\,\% of push time & 16 ADMM rounds, residual stop & HW: 7\,\% at rest; 20--24\,\% of solves late \\
-I4 & hand-tuned rules and weights & S1: 0.02 goals per push & from geometry; learned in simulation & S1: 0.45 goals per push \\
+I2 & plans violate the contact model & HW: 74\,\% phantom plans & rollout states, no support variables & S1: 83\,\% of goals; HW: 1\,\% phantom \\
+I3 & convergence against compute & HW: pusher at rest 29--36\,\% & 16 ADMM rounds, residual stop & HW: 7\,\% at rest; 20--24\,\% late solves \\
+I4 & hand-tuned rules and weights & S1: 0.02 goals per push & from geometry; learned policy & S1: 0.45 goals per push \\
 \bottomrule
-\end{tabular}
+\end{tabular*}
 \end{table*}
 Table~\ref{tab:issues} lists the four issues. I1--I3 follow from Secs.~\ref{sec:toy} and~\ref{sec:c3}. I4 collects
 settings that fit the published objects (about 15\,cm, modelled with 1\,kg) and not ours (39\,mm, 22.6\,g): sampling
