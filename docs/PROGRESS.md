@@ -12925,3 +12925,16 @@ with ground_dissipative / coulomb):
 - Takeaway for the model-error track: the decision-relevant error is the planner's phantom forecast (solver), ~10 x
   larger than the physical pin-model error measured in steps 2-4. Learning the physical model's errors cannot fix the
   stalls; an honest forecast (planned tip through a physical model) can identify them.
+
+### 2026-12-03 ~14:45 USER DECISION: fix C3+'s spot RANKING with an honest rollout (not more switch rules) (src-pa)
+- src-88's decision audit (f32ebe5, "step 5"): 53-65 % of C3 stay solves are stall-stays (forecast 9-10 mm, real
+  < 1 mm); 34-41 % of cheaper-sample switches abandoned a push in progress. With 1242's contact-phase result (bad spots
+  chosen on phantom forecasts) the root cause is the candidate ranking.
+- Options shown to the user: (1) measurement-based switch rules (the close_gap hold + "no cheaper-sample switch while
+  the observed pin moves"), flagged against the 12-01 rule "no hand-made heuristics on plain C3+"; (2) score candidate
+  spots with an honest rollout that cannot move the pin without contact (src-88's de-penetrated quasi-static rollout of
+  the plan's tip path). User: (2).
+- Plan: src-88 provides the rollout as a module; controller.py hook cp.rank_rollout = lcs (default) | qs in
+  _rollout_cost (all candidates); offline check on the logged decisions (Spearman of candidate cost vs real progress,
+  baseline -0.20; good / bad spot AUC) before a dry run. The close_gap hold stays as it is (already robot-tested) until
+  the ranking change is evaluated.
