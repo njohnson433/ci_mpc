@@ -5,6 +5,40 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-12-03 S1 final (s window on R1844, with reach map): s 0.4 is best, +0.14 reach rate vs 0.043, and it halves the touching-start penalty
+- Arms: R1844 = PASM1RSOCL + reach map + reach_min 0.15 + vertical-first 2 mm; R1844sX changes only c3.scale_fixed.
+  Runs: s0-21 x 3 passes, out ~/ci_mpc_runs/isaac_euler/s1_p{1,2,3}.
+  | s | runs | truncated 90 min | reached / pushes | scenes done |
+  |---|---|---|---|---|
+  | 0.005 | 62 | 17 | 126/473 = 0.27 | 7/62 |
+  | 0.015 | 64 | 11 | 157/468 = 0.34 | 15/64 |
+  | 0.043 (R1844) | 65 | 4 | 243/422 = 0.58 | 24/65 |
+  | 0.13 | 64 | 2 | 264/392 = 0.67 | 35/64 |
+  | **0.4** | 65 | 0 | 283/400 = **0.71** | 41/65 |
+  | 1.49 | 65 | 0 | 238/413 = 0.58 | 35/65 |
+  | ref FIX (pas batch) | 66 | 1 | 259/347 = 0.75 | 52/66 |
+- Paired comparison vs R1844 (pool_ab.py, scene pairs):
+  - s 0.4: +0.143 reach rate (se 0.037); scenes done 40 vs 24; 17 better / 1 worse (sign p < 0.001).
+  - s 0.13: +0.105 (se 0.040); 16 / 6, p 0.052.
+  - s 1.49: +0.038 (se 0.041); 15 / 4, p 0.019.
+- Result is non-monotone: s rises to a peak at 0.4 and drops at 1.49. Small s mainly times out (17/62 runs truncated at 0.005).
+  C3 stall share is 0.11-0.13 in every arm, so stalls don't explain the differences.
+- Touching start (< 2 mm) vs free:
+  | s | touching | free |
+  |---|---|---|
+  | 0.043 | 35/124 = 0.28 (60 % time out) | 0.70 |
+  | 0.13 | 0.52 | 0.74 |
+  | 0.4 | 66/120 = 0.55 (42 % time out) | 0.78 |
+  | 1.49 | 0.39 | 0.67 |
+- Neighbour moved > 2 mm vs still: s 0.043 0.41 vs 0.68; s 0.4 0.56 vs 0.81.
+- Reading:
+  - Most of the PA touching-start failure (issue A in docs/research/pa_issues_and_fixes.md) depends on s: going from s 0.043 to 0.4 doubles touching reach (0.28 to 0.55).
+  - A gap remains: touching 0.55 vs free 0.78, and FIX is 0.62 vs 0.75.
+  - s 0.4 is still below FIX in scenes done (41/65 vs 52/66). The two arms came from different batches, so the comparison is unpaired.
+  - Tuning seeds were not used: the s window ran on the evaluation seeds s0-21, so treat 0.4 as selected on them.
+- Reruns of the 4 rc=2 startup failures (s0005/s12, s013/s19, s04/s19 in pass 1; s149/s10 in pass 2) are queued as
+  jobs 23545097 / 23545102 from the existing job.sbatch, without a sync. They are not in the table.
+
 ### 2026-12-03 paper figures/tables for the PA findings
 - New Fig. 6 (pgfplots, data from PA-sim `errors.jsonl` via `docs/paper_rss/figs/make_pa_sim_data.py`): cumulative
   goals vs sim time, (a) model-mass sweep on the 22.6 g T (0 / 3 / 8 / 31 / 35-36 goals; scale off 23, 9), (b) support

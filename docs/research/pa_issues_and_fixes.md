@@ -120,8 +120,9 @@ Evidence levels:
   - Isaac sweeps, reached per push or share of goals:
     - plain C3+ FIX stack: s 0.02 / 0.043 / 0.09 → 39 / 69 / 66 % of goals;
     - PAMR stack: per-mass s 0.12 (22/63 runs hit the 90 min limit); fixed s 0.043 / 0.13 / 0.4 → 0.33 / 0.22 / 0.10;
-    - S1 on R1844 (interim, ~75 % of runs in): s 0.005 / 0.015 / 0.043 / 0.13 / 0.4 / 1.49 → 0.26 / 0.33 / 0.57 /
-      0.67 / 0.71 / 0.56.
+    - S1 on R1844 (final, 62-65 runs per arm, s0-21 x 3): s 0.005 / 0.015 / 0.043 / 0.13 / 0.4 / 1.49 → 0.27 / 0.34 /
+      0.58 / 0.67 / 0.71 / 0.58. Paired vs 0.043: s 0.4 +0.143 (se 0.037), scenes done 40 vs 24, 17 better / 1 worse;
+      s 1.49 +0.038 (se 0.041). Optimum 0.4, both sides fall (PROGRESS 2026-12-03 S1 final).
   - Not shown on the right side: PA-sim's 40 mm T still reached 23 goals at s = 1 (2.6 w jump).
   - By construction: without support complementarity pairs (I1a) there is no support slip penalty G/s². The tool
     pairs are still scaled.
@@ -286,7 +287,7 @@ Evidence levels:
 
 | Issue | Evidence | Status |
 |---|---|---|
-| Pushes starting with objects touching | best PA arm RSOCL: touching 22/116 = 0.19 (69 % time out) vs free 0.54; FIX 0.62 vs 0.75; robot R1844 0/3 | cause not established; test R1844T (live neighbour poses) pending |
+| Pushes starting with objects touching | best PA arm RSOCL: touching 22/116 = 0.19 (69 % time out) vs free 0.54; FIX 0.62 vs 0.75; robot R1844 0/3. S1 (R1844 + reach map): s 0.043 touching 0.28 vs free 0.70; s 0.4 0.55 vs 0.78 | mostly s-dependent (s 0.4 doubles touching reach); residual gap open; test R1844T (live neighbour poses) pending |
 | Long goals (> 3 cm) | RSOCL ≤ 3 cm 0.65 vs > 3 cm 0.38; FIX 0.76 / 0.74; robot R1844 0.86 / 0.27 (3/11) | C3 stall share 0.12 in both arms, so not stalls; cause not established |
 | PA's sampler options are needed in clutter | ladder PASR 0.02 → +policy_s 0.17 → +seed_oo 0.19 → +clearance 0.24 → +buffer 0.45; FIX 0.74 | best PA arm 0.45 vs 0.74 |
 
@@ -324,8 +325,8 @@ released velocities kept in text), the single-state 16-round fixed-s example, wo
 - E4/H4 in closed loop on the released code: the mass matrix (I2) and the pin-vs-T / support-spacing result (I5).
   This answers "is it your implementation?" with PA's own code and sim.
 - H2 needs both sides: per-mass s puts the light object below the window (PA-sim 0 goals; Isaac 5 %). Isaac and robot
-  show a decline above an optimum (S1 interim, PAMR, robot s 1.49), and the optimum differs between stacks (0.043 vs
-  ~0.4). Final S1 numbers are needed before stating the right side.
+  show a decline above an optimum (S1 final: 0.71 at s 0.4 → 0.58 at 1.49; PAMR; robot s 1.49), and the optimum
+  differs between stacks (0.043 vs 0.4). The s window was swept on evaluation seeds s0-21.
 - Method-level findings with evidence: I5 (support spacing), I6 (all-closed cold start), I6b (offline only, label
   it), I8 (as a measured difference, not a cause).
 - Keep out (engineering of our setup): reach guards, tool calibration, tracker gates, P6.
