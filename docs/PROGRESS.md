@@ -5,6 +5,21 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-12-04 ~00:15 Paper: our planner named C3-R; task planner in Fig. 1, Table I and Setup (user)
+- User: "we made a lot of changes and not only changed the s"; the task planner was not in the paper. Name chosen by the
+  user: C3-R (rollout: path-rollout ranking on the robot, rollout states in the consistent variant).
+- C3-R = task planner (declutter.plan_push: greedy, part + target pose over 24 directions x 3-10 cm minimising parts a
+  parallel gripper cannot grasp, separation reward; robot: outside-in order, stop when graspable) + rule-based
+  sampling/switching + path-rollout ranking + C3+ core. "Consistent planner" = C3-R with rollout states and a
+  limit-surface support. "C3+" kept for the algorithm, the analysis and the released code.
+- Attribution kept per result: Fig. 3b bars "C3+ s from model" / "C3+ fixed s" / "C3-R rollout states" (S1 runs used
+  the task planner but ranked by planner cost); robot 33/46 = C3+ core + task planner + sampling, before rollout
+  ranking; C3-R's own hardware evidence = the confounded 8/8 run.
+- Table I row "task planning: none (PA lists it as a limitation) / next part and target pose"; Setup states the task
+  planner's own gap (S1: plans 1.52 parts freed per push, 1.04 freed; 11-26 entry).
+- Cuts: S2 per-run counts in VIII-C (now in Fig. 3a), sweep decline sentence, 5->70 parenthesis in the contributions,
+  Fig. 2 width 0.7, VIII-B/VIII-D wording.
+
 ### 2026-12-03 ~23:30 Paper: Fig. 3 reworked (user: goals per minute strange, does the figure fit?)
 - (a) goals per minute hid that the 22.6 g / s 0.278 runs ended early (15 goals: sampling_c3 process died at 502 s;
   16: interrupted at 520 s; 6: planner silent at 373 s; ~/ext/pa_runs/scale_proof) and understated the model-mass
