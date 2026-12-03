@@ -243,7 +243,11 @@ Evidence levels:
   - After the fix: plan start vs tip p90 1.6-2.7 mm.
   - Robot runs after: 1433 5/5, 1451 6/6, 1536 6/6, 1619_2 6/7 pushes.
   - Before (1409, already with s 0.13 + dissipative + lam_off_gap): push 1 neighbour stop, then the runner crashed (rclpy error).
-  - Not isolated: the 1433 change also added `--neighbour-overlap`; one run per setting; layouts differ.
+  - The two fixes went in on different runs: `eval_workers 4` alone in 1425_2 (period 137-160 ms): 1/5 pushes, but the
+    failures were the neighbour-guard loop (pushes 2-4) and a tracker swap (push 5), not timing. `predict_clamp_dt` was
+    added in 1433 together with `--neighbour-overlap` (which removed that loop).
+  - Not isolated: the clamp and the neighbour rule changed together; one run per setting; layouts differ. The
+    plan-start measurement (p90 4.7-4.9 → 1.6-2.7 mm) is attributable to the clamp; the push counts are not.
 
 ### I9. The switching layer
 - **Evidence (measured):**
@@ -268,7 +272,7 @@ Evidence levels:
 | P1 | 1 kg model, inertia diag(0.003, 0.003, 0.006), for every object | success follows the model mass (I2) | PA params; PA-sim mass matrix | fixed s; honest stack; model fit running |
 | P1b | μ 0.42 tool / 0.46 table | our tip is 0.2; μ 0.42 in the planner raises the pusher share (x3.9) but not the number of carrying edges | Replay 11-30 | measured μ |
 | P1c | goal tolerance 2 cm, sampler grid and retention radii for ~15 cm objects | larger than the pin's half length | PA-sim pin runs scaled them x0.25 | scaled to the object |
-| P2 | sample clearance 27 mm / landing buffer 35 mm (pusher centre, set for a 19.5 mm sphere) | with a 3 mm tip: 400/400 samples in front of the pin | robot 1225/1229; Isaac ladder: +clearance 0.19 → 0.24, +buffer 0.24 → 0.45 | tip radius + 3σ pose error: 7.5 / 8 mm centre |
+| P2 | sample clearance 27 mm / landing buffer 35 mm (pusher centre, set for a 19.5 mm sphere) | in clutter: PA applies the 27 mm clearance to every other pin too (obstacle_clearance -1 = sample_clearance), so at both push starts 400/400 valid samples lie in front of the pin (behind 48-53/400 with 4 mm to the other pins) | robot 1225/1229 (`pa_sampler_sides.py`); Isaac ladder: +clearance 0.19 → 0.24, +buffer 0.24 → 0.45 | tip radius + 3σ pose error: 7.5 / 8 mm centre |
 | P3 | position/pose cost switch at 5 cm | a 39 mm pin with 3 cm goals is in the pose phase in 1289/1289 cycles; front spots cost 81-88 vs behind 387-457 | robot 1438 | open (scaling the switch alone did not fix it) |
 | P4 | tool contact with the nearest object only | the contact goes to a neighbour: real-pin reach 9 % (nearest) vs 100 % (all) in replay; 15/18 states of 1501 p2 | Replay; robot | open (`pp.ee_contacts=all` 1/5 on the robot, 1544) |
 | P5 | 4 samples per cycle over the whole perimeter | 9.8 % of accepted samples are good push spots; good spot offered in 19-27 % of cycles, taken in 64-72 % when offered | `sampler_audit.py` (223 states), `cand_audit.py` | open. Internal faces (16 % of proposals) were our port's issue: fixed b4cd0b7, no gain |
