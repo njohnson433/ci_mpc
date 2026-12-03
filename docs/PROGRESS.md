@@ -5,6 +5,14 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-12-03 paper figures/tables for the PA findings
+- New Fig. 6 (pgfplots, data from PA-sim `errors.jsonl` via `docs/paper_rss/figs/make_pa_sim_data.py`): cumulative
+  goals vs sim time, (a) model-mass sweep on the 22.6 g T (0 / 3 / 8 / 31 / 35-36 goals; scale off 23, 9), (b) support
+  spacing k025_low ±20 mm 18, 17 vs ±4 mm 3, 1, pin 0. New Table II: requirements with evidence. Note: the like-for-like
+  support pair is k025_low (17-18), not 8-20 (that range mixed in k025/k025_b at another sample height).
+- Fits 5 pages by shorter captions, the H2 replay paragraph cut to one sentence, the requirements paragraph folded
+  into Table II. overleaf/ synced (builds).
+
 ### 2026-12-03 paper updated with the PA issues list (docs/paper_rss/main.tex)
 - Added only rows of `docs/research/pa_issues_and_fixes.md` that carry evidence: PA-sim mass matrix (0 → 2.41
   goals/min with model mass only), pin 0/7 vs same-size T 8-20, support spacing alone T 8-20 → 3/1, cold start

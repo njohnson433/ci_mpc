@@ -6,6 +6,7 @@
 \usepackage{amsmath,amssymb,amsthm}
 \usepackage{graphicx}
 \usepackage{booktabs}
+\usepackage{array}
 \usepackage{microtype}
 \usepackage[numbers,sort&compress]{natbib}
 \usepackage[hidelinks]{hyperref}
@@ -451,7 +452,7 @@ poses from an RGB-D tracker; C3+ as released (Sec.~\ref{sec:bg}).
 \begin{figure}[t]
 \centering
 \begin{tikzpicture}
-\begin{axis}[paper, width=0.56\columnwidth, height=0.47\columnwidth, xmin=-5, xmax=25, ymin=-5, ymax=25,
+\begin{axis}[paper, width=0.56\columnwidth, height=0.43\columnwidth, xmin=-5, xmax=25, ymin=-5, ymax=25,
   xtick={0,10,20}, ytick={0,10,20}, xlabel={planned travel [mm]}, ylabel={actual travel [mm]}, clip=true,
   title={\scriptsize 17{,}778 plans, 74\,\% phantom}, title style={yshift=-5pt}]
   \addplot graphics[xmin=-5,xmax=25,ymin=-5,ymax=25] {figs/data/robot_density.png};
@@ -460,7 +461,7 @@ poses from an RGB-D tracker; C3+ as released (Sec.~\ref{sec:bg}).
 \end{axis}
 \end{tikzpicture}\hfill
 \begin{tikzpicture}
-\begin{axis}[paper, width=0.5\columnwidth, height=0.47\columnwidth, ybar, bar width=7pt, ymin=0, ymax=27,
+\begin{axis}[paper, width=0.5\columnwidth, height=0.43\columnwidth, ybar, bar width=7pt, ymin=0, ymax=27,
   symbolic x coords={3,8,16,32}, xtick=data, enlarge x limits=0.2,
   xlabel={ADMM rounds}, ylabel={object travel [mm]}, title={\scriptsize 51 replayed states}, title style={yshift=-5pt},
   nodes near coords, nodes near coords style={font=\tiny, /pgf/number format/.cd, fixed, precision=1},
@@ -483,19 +484,16 @@ part 0.0\,mm in every plan (Fig.~\ref{fig:robot}). With 3, 8, 16 and 32 ADMM rou
 0.09 and 0.00\,mm: glide turns into stick as predicted by Observation~\ref{prop:glide} and Proposition~\ref{prop:stick}.
 
 \textbf{It dominates the logged runs (H3).} Over 17{,}778 plans from 152 pushes, 74\,\% predict more than 2\,mm of
-motion while the tracked part moves less than 1\,mm. Plans with the pusher $>15$\,mm from the part predict the
-\emph{most} motion (median 11.3\,mm). With the pusher behind the part, the phantom share rises from 35\,\% in the
+motion while the tracked part moves less than 1\,mm. With the pusher behind the part, the phantom share rises from 35\,\% in the
 first 5\,s of a push to 57\,\% after 30\,s.
 
-\textbf{Scale and glide (H2).} On 213 robot states, the default scale gives 5.4\,mm planned travel and a first-knot
-pusher velocity of $-7.6$\,mm/s; $s$ fixed at the 1\,kg value (true mass) gives 28.5\,mm and $+44$\,mm/s. The exact
-rollouts move the part 0.00 and 0.02\,mm. The released implementation gives $+49.7$\,mm/s at its 1\,kg default and
-$-11.5$\,mm/s at the part's mass.
+\textbf{Scale and glide (H2).} On 213 robot states, fixing $s$ at the 1\,kg value (true mass) raises the planned
+travel from 5.4 to 28.5\,mm; the exact rollouts move the part 0.00 and 0.02\,mm.
 
 
 \begin{table}[t]
-\caption{Closed-loop rearrangement in simulation (22 scenes of 22.6\,g parts): scenes solved and goals reached per
-push attempted. M1+M2 is the consistent planner of Sec.~\ref{sec:method}; the other rows are the unmodified algorithm.}
+\caption{Closed loop in our simulator, 22 clutter scenes of 22.6\,g parts. M1+M2: consistent planner;
+other rows: unmodified algorithm.}
 \label{tab:cl}
 \centering
 \setlength{\tabcolsep}{4pt}\begin{tabular}{@{}lcc@{}}
@@ -520,46 +518,92 @@ The same holds for the released Push Anything code in its own simulation, which 
 12{,}427 plans are phantom, and the object's motion correlates with the executed pusher path (0.80) rather than with
 the planned object motion (0.31).
 
-\textbf{The released planner in closed loop (H2).} We ran the released code, simulator and launch script, one change at a time. With a 22.6\,g simulated T and only the planner's model mass changed
-over 0.0226, 0.05, 0.1, 0.25 and 1\,kg, it reaches 0, 0.52, 1.39, 2.08 and 2.41 goals/min (0 in both runs at the
-true mass; 35 and 36 goals in 15\,min at 1\,kg; one run each in between). Success follows the model mass, not the
-simulated object's: a simulated 1\,kg T planned with a 22.6\,g model also reaches 0 goals (2 runs), and with the
-scaling turned off the 22.6\,g model reaches 23 and 9 goals. On our 39\,mm part the released stack reaches 0 goals in
-7 runs (97--100\,\% phantom plans), while a T of the same size reaches 8--20. Tip radius, yaw inertia, aspect ratio
-and tilt do not change this. The planner models the support as three ground contacts, which fit $\pm4$\,mm apart
-within the part's footprint; giving the working T this spacing in the planner model alone drops it from 8--20 to 3
-and 1 goals.
+\begin{figure}[t]
+\centering
+\pgfplotsset{pasim/.style={paper, width=0.47\columnwidth, height=3.3cm, xmin=0, xmax=15, ymin=0, ymax=40,
+  xtick={0,5,10,15}, ytick={0,20,40}, xlabel={sim time [min]}, title style={yshift=-6pt, font=\scriptsize},
+  every axis plot/.append style={line width=0.9pt, line join=round}}}
+\begin{tikzpicture}
+\begin{axis}[pasim, ylabel={goals reached}, title={(a) model mass, 22.6\,g T}]
+  \foreach \r/\c in {m1a/cplan, m1b/cplan, m025/cplan!70, m010/cplan!50, m005/cplan!35, m0226a/creal, m0226b/creal}
+    {\edef\tmp{\noexpand\addplot[\c] table[x=t,y=goals] {figs/data/pa_\r.dat};}\tmp}
+  \addplot[cmute, densely dashed] table[x=t,y=goals] {figs/data/pa_noscale_a.dat};
+  \addplot[cmute, densely dashed] table[x=t,y=goals] {figs/data/pa_noscale_b.dat};
+  \node[cplan,anchor=west,font=\tiny] at (axis cs:15,36) {1\,kg};
+  \node[cplan!70,anchor=west,font=\tiny] at (axis cs:15,30) {0.25};
+  \addplot[cplan!80, only marks, mark=x, mark size=1.6pt, line width=0.6pt] coordinates {(5.74,8) (5.73,3)};
+  \node[cplan!80,anchor=west,font=\tiny] at (axis cs:15,13) {0.1$^\times$};
+  \node[cplan!60,anchor=west,font=\tiny] at (axis cs:15,7) {0.05$^\times$};
+  \node[cmute,anchor=west,font=\tiny] at (axis cs:15,23) {no $s$};
+  \node[creal,anchor=west,font=\tiny] at (axis cs:15,1.5) {22.6\,g};
+\end{axis}
+\end{tikzpicture}\hfill
+\begin{tikzpicture}
+\begin{axis}[pasim, ymax=20, ytick={0,10,20}, title={(b) planner support spacing}]
+  \addplot[cgoal] table[x=t,y=goals] {figs/data/pa_sup20a.dat};
+  \addplot[cgoal] table[x=t,y=goals] {figs/data/pa_sup20b.dat};
+  \addplot[creal] table[x=t,y=goals] {figs/data/pa_sup4a.dat};
+  \addplot[creal] table[x=t,y=goals] {figs/data/pa_sup4b.dat};
+  \addplot[black, densely dotted] table[x=t,y=goals] {figs/data/pa_pin.dat};
+  \node[cgoal,anchor=west,font=\tiny] at (axis cs:15,17.5) {T $\pm20$};
+  \node[creal,anchor=west,font=\tiny] at (axis cs:15,4) {T $\pm4$};
+  \node[anchor=west,font=\tiny] at (axis cs:15,0.5) {pin};
+\end{axis}
+\end{tikzpicture}
+\caption{Released implementation in its own simulator, closed loop; each line one run. (a) 22.6\,g simulated T,
+only the planner's model mass changed (kg; dashed: true mass, scaling off; $\times$: run ended early). (b) 40\,mm T,
+1\,kg model, planner support contacts $\pm20$ vs.\ $\pm4$\,mm (model only); our 39\,mm part: 0 goals in all 7 runs.}
+\label{fig:pasim}
+\end{figure}
+
+\textbf{The released planner in closed loop (H2).} Released code, simulator and launch script, one change per run
+(Fig.~\ref{fig:pasim}). Success follows the planner's model mass, not the simulated object's: 0 goals at the
+true 22.6\,g in both runs, 2.41 goals/min at 1\,kg, and 0 goals for a simulated 1\,kg T planned with a 22.6\,g model
+(2 runs). On our 39\,mm part the released stack reaches 0 goals in 7 runs (97--100\,\% phantom plans); tip radius,
+yaw inertia, aspect ratio and tilt do not change this. The planner models the support as three ground contacts,
+which fit $\pm4$\,mm apart within the part's footprint; giving a working T this spacing alone drops it from 17--18 to
+3 and 1 goals (Fig.~\ref{fig:pasim}b).
 
 \textbf{Other demo-object choices.} (i) \emph{Cold start.} Each solve targets every contact as closed, so the first
-knot (75\,ms) must close every gap. On the robot, plans that start 4.5--11\,mm from the part close the gap within the
-first knot, 75--79\,\% of it by moving the part (3 runs). For object--object pairs the first-knot forecast pointed at
-the neighbour (cosine $+1.00$); starting those pairs at their measured gap turned it toward the goal ($+0.75$ to
-$+0.94$). (ii) \emph{Projection weights.} $U_\lam{:}U_\eta=1000{:}1$ projects 0--1\,\% of support knots as sliding; a
-support ratio of 1 doubles real pushes offline (23$\to$49\,\%, 112 states), untested in closed loop. (iii) \emph{Replanning.} The released planner replans every 24--28\,ms and
-executes ${\approx}4$\,\% of each plan, we executed 53--78\,\%; the effect is not isolated.
+knot (75\,ms) must close every gap: on the robot, gaps of 4.5--11\,mm close in knot 1, 75--79\,\% by moving the part
+(3 runs). Starting object pairs at their measured gap turned the forecast from the neighbour (cos $+1.00$) toward
+the goal ($+0.75$ to $+0.94$). (ii) \emph{Projection weights.} $U_\lam{:}U_\eta=1000{:}1$ projects 0--1\,\% of support knots as sliding; a
+support ratio of 1 doubles real pushes offline (23$\to$49\,\%, 112 states), untested in closed loop. (iii) \emph{Replanning.} The released planner executes ${\approx}4$\,\% of each plan (replan
+every 24--28\,ms), we 53--78\,\%; the effect is not isolated.
 
-\textbf{Requirements.} Across objects, a projection-based CI-MPC planner needs a slip penalty that does not depend on
-the object's mass (a fixed, reported $s$, or no support complementarity), plans scored on the exact rollout of their
-inputs, a support model derived from the object's footprint, and gaps initialized from measurement. We log per
-plan the phantom share, the support share of the forward force and the first-knot object jump (0.34--0.66 object
-widths in working runs of the released code, 0.01 at the light model mass).
+\begin{table}[t]
+\caption{Requirements for object-general C3+, with evidence.}
+\label{tab:req}
+\centering
+\footnotesize\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.3\columnwidth}>{\raggedright\arraybackslash}p{0.66\columnwidth}@{}}
+\toprule
+Requirement & Without it (evidence) \\
+\midrule
+slip penalty independent of mass & 0 vs.\ 2.4 goals/min by model mass (released); 5 vs.\ 70\,\% (ours) \\
+plans scored on exact rollouts & planned inputs move the part 0.00\,mm; M1+M2: 33$\to$62\,\% \\
+support from object footprint & T: 17--18 $\to$ 3, 1 goals (released, Fig.~\ref{fig:pasim}b) \\
+gaps from measurement & knot 1 closes 75--79\,\% of the gap by moving the part \\
+\bottomrule
+\end{tabular}
+\end{table}
 
-\textbf{A consistent plan removes stalls (H5).} In a contact simulation initialized from 41 real push starts
-(2 seeds), M1+M2 raise success from 33\,\% to 62\,\% ($+29$ points, 95\,\% CI
+\textbf{A consistent plan removes stalls (H5).} In a contact simulation initialized from 41 real push starts,
+M1+M2 raise success from 33\,\% to 62\,\% ($+29$ points, 95\,\% CI
 $[+17,+40]$), time-outs 39$\to$12\,\%. They reach 83\,\% of goals in the suite (Table~\ref{tab:cl}) and
 1\,\% phantom plans in three hardware runs.
 
-\textbf{Learned switching (H7).} CMA-ES over 19 switching and ranking weights on the consistent planner did
+\textbf{Learned switching (H7).} CMA-ES over 19 switching and ranking weights (consistent planner) did
 \emph{not} beat the hand rules on held-out pushes; its one consistent signal, preferring candidates behind the
 object, removed time-outs in the suite (0/245 vs.\ 14/274 pushes). Transfer is untested (E1b).
 
 \textbf{Planned experiments.} (E1) Metrics (i)--(iii) for the baseline and M1--M3 over model mass, friction, ADMM
-rounds and $s$. (E1b, H6) \emph{One} parameter set across two decades of mass and several shapes, against the
-baseline tuned per object, in simulation with held-out splits (E2) and on hardware (E3). (E4) ADMM rounds and
+rounds and $s$. (E1b, H6) \emph{One} parameter set across two decades of mass and several shapes vs.\ per-object
+tuning, in sim (E2) and on hardware (E3). (E4) ADMM rounds and
 replanning rate in the released simulator.
 
-\textbf{Limitations.} The analysis covers C3/C3+ with the Anitescu cone; M2 assumes planar support. Open: the
-upper limit of a fixed $s$ (robot, $s=1.49$: 2 of 6 pushes) and why a narrow support makes phantom plans cheap.
+\textbf{Limitations.} C3/C3+ only; M2 assumes planar support. Open: the upper limit of a fixed $s$ (robot,
+$s=1.49$: 2/6 pushes) and why a narrow support makes phantom plans cheap.
 
 \section*{Use of AI Tools}
 A large language model was used to support the writing and editing of this manuscript and to write
