@@ -31,6 +31,7 @@ R1619 = list(PS.V6) + ["--admm", "3", "--N", "7", "--ee-radius", "0.003164"] + [
 PS.CONFIGS["R1619"] = R1619
 PS.CONFIGS["R1619G"] = R1619 + ["--gated-tracker", "on"]
 PS.CONFIGS["R1619GC"] = PS.CONFIGS["R1619G"] + ["--set", "cp.close_gap=True"]   # + gap closing (12-03)
+PS.CONFIGS["R1619GCQ"] = PS.CONFIGS["R1619GC"] + ["--set", "cp.rank_rollout=qs", "--set", "cp.rank_cost=position"]   # + honest position ranking (12-03)
 
 
 def main():

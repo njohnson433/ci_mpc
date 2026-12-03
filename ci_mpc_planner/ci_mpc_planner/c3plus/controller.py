@@ -1405,9 +1405,11 @@ class _Evaluator:
     """the part of SamplingC3 a candidate evaluation needs (LCS factories, C3 solver, params), for pool workers"""
     _evaluate = SamplingC3._evaluate
     _rollout_cost = SamplingC3._rollout_cost
+    _rollout_cost_qs = SamplingC3._rollout_cost_qs      # cp.rank_rollout = "qs" (without it the pool failed -> serial)
 
     def __init__(self, fac, fac_fine, c3, cp):
         self.fac, self.fac_fine, self.c3, self.cp = fac, fac_fine, c3, cp
+        self.geom, self.pp = fac.geom, fac.pp             # read by _rollout_cost_qs
 
 
 _W = {}
