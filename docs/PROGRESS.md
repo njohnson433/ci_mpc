@@ -13120,3 +13120,13 @@ pin progress.
   prediction MSE 4.30 -> 3.70 (unchanged), recall 0.49 (0.54), precision 0.83 (0.82).
 - Push 6 (120 s timeout, pin 30 -> 12 mm from its goal): 17 C3 phases, 6 (35 %) at good spots (1242: 22 %); raw
   progress >= 2 mm at good spots 67 %, other 45 %.
+
+### 2026-12-03 ~14:45 robot pinpush_1429 (current setting, fixed gated filter): 8 / 8 graspable, 8 pushes, no aborts, no neighbour stops (src-pa)
+- Setting: 1619_2 C3 stack + --gated-tracker on (fixed 0f9d627) + DECLUTTER_SELECT=centroid with plan_search fallback
+  + DECLUTTER_MAX_PUSH 0.05 + overlap rescan guard + --stop-buffer 0.006 + cp.close_gap (+ hold) + cp.rank_rollout=qs +
+  cp.rank_cost=position.
+- Pushes 2.7 / 13.9 / 6.3 / 11.2 / 46.1 / 9.6 / 17.6 / 6.7 s (114 s pushing), raw pin travel 10-63 mm; 7 graspable
+  stops + 1 goal; 0 aborts, 0 neighbour stops, 2 scans; filtered vs raw at the push ends 0.0-0.9 mm. Scene 8 / 8.
+- Today's sequence for comparison: 1159 8 / 8 pushes but two 85 s pushes; 1242 5 / 8 graspable at the push cap, pushes up
+  to 101 s; 1402 pushes 3-6 s then a planner dead end (fixed); 1414 phantom stops (filter, fixed). One run per
+  setting and different layouts: the best run of the day, not yet a measured improvement.
