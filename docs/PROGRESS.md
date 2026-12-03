@@ -5,6 +5,28 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-12-03 ~19:30 Paper: review rounds 2 and 3 (fresh reviewer each), official RSS reviewer form read, references verified
+- Round 2 (invite to rebuttal; maths correct): fixed the missing execution interface (robot tracks planned pusher
+  POSITIONS, so the large-s regime pushes although inconsistent; "path rollout" defined), Table II rows per planner,
+  goals per push in percent everywhere, H4 object split (half of E2's objects for training; my proposal).
+- Round 3 (invite to rebuttal; maths correct, 200,000 draws for Prop. 1): fixed H1's rationale. The reviewer showed
+  that at finite alpha_t the support force adds alpha_t m^2 v^2 / (2 mu^2 dt^2) (checked by algebra: Delta = m v /
+  (mu dt)), constant for s ~ m and ~ m^2 for fixed s, so a fixed s moves the mass dependence into the force penalty.
+  H1 is now "one fixed s gives the same goals per push across masses" and says it can fail for heavy objects.
+  Also: zero eta-TARGETS in P3 / Stick, beta_p > 0 remark (planned pusher follows, v_p = beta_p v / (Q + beta_p)),
+  abstract "depends on the mass in the object model", 45 % vs sweep 58 % explained (reachability changes), settings
+  note (tuned vs released: weights and rho differ, round counts not comparable).
+- Official RSS 2027 reviewer form (roboticsconference.org/information/reviewer-guidelines): scores Value of Hypothesis
+  and Feasibility of Conclusion (1-4 each), Extension Charter, flags hallucinated references and CfP violations. Added
+  an explicit main-hypothesis sentence to the introduction. CfP: LLM disclosure optional but encouraged; no
+  acknowledgments; FAQ: exactly 1 page of references -> AI-use statement is now a 3-line paragraph on page 5 and page 6
+  holds references only.
+- All 16 cited references checked against Crossref / arXiv: all exist with matching authors, venue, year. Corrected:
+  Yang and Posa is RSS 2024 (was arXiv); Wang et al. ICRA 2024 pages 13840-13847 added.
+- Cut for space in these rounds: projection-weight offline result (23 -> 49 %), 12,427-plan phantom share of S2,
+  tuned 74 % sentence, first related-work paragraph shortened, Fig. 2 at 0.8 column width, Fig. 3 height 3.0 cm.
+- Open: the suspicion that the "tuned settings" favour the fixed scale (5 -> 70 %) is not checked; Paper-ID.
+
 ### 2026-12-03 ~18:00 Paper: independent review (academic-paper-review skill, separate agent) and fixes
 - Verdict of the review: weak accept / invite to rebuttal. Maths re-derived and confirmed (Prop. 1 on 20,000 weight
   sets, Stick, P1, eq. c_slip) except the exact one-step law.
