@@ -46,7 +46,7 @@
 \node[tag] at (151.5,43.7) {I1};
 \draw[flow] (smp.east) -- ++(1.8,0) |- (qp.west);
 \node[blk,text width=30mm] (rnk) at (130.5,16.6) {rank (cost or rollout),\\switch: push or reposition};
-\draw[flow] (pr.south) -- (pr.south |- rnk.north);
+\draw[flow] (qp.east) -- (152.9,39) |- ([yshift=1.4mm]rnk.east);
 \node[tag] at (113.2,20.6) {I4};
 \draw[lrn] (108,1.5) rectangle (150,11.2);
 \begin{scope}[shift={(111,6.4)}]
@@ -59,7 +59,7 @@
 \node[anchor=west,align=left,inner sep=1pt] at (121,6.4) {policy $\pi_\theta$, learned in\\simulation (proposed)};
 \draw[->,line width=0.7pt,cplan,densely dashed] (130.5,11.2) -- (rnk.south);
 \draw[flow] (pose.east) -- (103,24.6) |- (tsk.west);
-\draw[flow] (rnk.east) -- (154,16.6);
+\draw[flow] ([yshift=-1.4mm]rnk.east) -- (154,15.2);
 % ---------------- planner: plan inset
 \draw[black!70,line width=0.4pt,fill=white] (154,8) rectangle (176.5,43.5);
 \begin{scope}[shift={(165,30)},x=0.46mm,y=0.46mm]

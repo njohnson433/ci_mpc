@@ -5,6 +5,24 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-12-04 ~06:30 Paper: review round 11 (official form 3/3, NOTHING BLOCKING; review skill weak accept, 1 blocking) fixes
+- Stopping rule (agreed with user): official form no blocking + every confirmed error fixed. Met after this commit.
+- Blocking (confirmed): the main hypothesis said mass acts "only via s", contradicting H1 (support penalty ~ m^2 at
+  constant s), H3 (R u_f^2 ~ m^2) and P2 (v_rel ~ m, s cancels). Now: the mass sets the slip weight via s and the
+  support-force weight via m^2/s^2; the rule makes both mass-independent. E1 now tests whether the direct m^2 term is
+  negligible up to 1 kg (HL interval within +-0.7 goals/min and equal stop rates; a stop ends a run with its goals).
+- Crossover mass (official reviewer, re-derived): penalties equal at m_c = 2 mu^2 dt sqrt(G_eta/G_lam) = 18.7 g for
+  mu 0.42, dt 0.075 s, G_eta/G_lam = 1/2 (controller.py g_ratio 2). One-step toy only. E2 decision: H1 contradicted
+  if the best single s of the heaviest object is below 3x that of the lightest two.
+- Second test: the same interval rule vs C3-R/fixed s decides whether two scales are needed. Exclusion (best fixed s
+  < 20 %) now on passes 1-2. 44 scenes = 22 existing + 22 new.
+- P2: with two scales kappa becomes kappa s_eta/s_lam (s no longer cancels). Contribution 2: "makes the support and
+  slip penalties independent of the mass"; H1 says the rule sets the cost of support propulsion, does not remove it.
+  Consistent core: pusher pairs use model s (as in the 83 % run); the rule is derived for support pairs only.
+- Other: C3 projection is a mixed-integer QP (closed form only in C3+); H4 vs hand-tuned rules; E4 K' held-out
+  objects with a refute bound; E3 rejected if the upper bound < +15 points, same scale in both H3 arms; "gap
+  variables" throughout; "about 1960" (44.3^2); Fig. 1 output arrow from the ADMM core (final QP), not the projection.
+
 ### 2026-12-04 ~05:30 Paper: main hypothesis reframed to a two-scale rule (user: "isn't what we have to show that we know how to adjust this scaling so it works for different objects?") + round-10 fixes
 - Rule (from the one-step analysis, untested): physical weights alpha_t = G_lam/s^2 (support force) and beta_t =
   G_eta/s^2 (slip). (5) depends on m only via beta_t; the support-force penalty is alpha_t m^2 v^2/(2 mu^2 dt^2). Both

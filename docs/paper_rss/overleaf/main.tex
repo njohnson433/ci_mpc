@@ -54,7 +54,7 @@ implementation and in the released one. Its plans show \emph{phantom propulsion}
 manipulator, 74\,\% predict object motion that does not occur. A scaling heuristic weights the penalty on this
 motion by $1/s^{2}$, where $s$ is proportional to the mass in the model. It decides whether such a
 plan still advances the pusher, and with a light model it does not. In the released implementation, on its
-own task, changing only the mass in the model, and with it $s$, changes the result from 0 goals to 35 and 36, and setting $s$ directly reverses it at 1\,kg (1 goal) and gives 6--16 goals at 22.6\,g in runs that ended early. The analysis gives a rule: the heuristic's $s$ suits the force variables, a constant $s$ the slip variables. This rule
+own task, changing the mass in the model, and with it $s$, changes the result from 0 goals to 35 and 36, and setting $s$ directly reverses it at 1\,kg (1 goal) and gives 6--16 goals at 22.6\,g in runs that ended early. The analysis gives a rule: the heuristic's $s$ suits the force variables, a constant $s$ the gap variables. This rule
 is our main hypothesis; with hypotheses on plan consistency, ranking and a learned policy it is built into our
 planner, C3-R. In simulation one constant $s$ raises the goals reached per push from 5\,\% to 70\,\%, and a core
 without support-force variables reaches 83\,\%; the rule itself is untested. We lay
@@ -75,8 +75,8 @@ Contact-implicit MPC (CI-MPC) is such a planner. Contact forces are decision var
 complementarity conditions, so the contact sequence, including contacts between parts, is found online from a
 model. We study consensus complementarity control (C3)~\cite{aydinoglu2024c3} and its successors
 \cite{huang2024adaptive,venkatesh2025sampling,bui2026pushanything}, which split the problem with
-ADMM~\cite{boyd2011admm}: a quadratic program (QP) that ignores complementarity alternates with a closed-form
-projection that restores it. The latest variant, C3+, pushes new objects on hardware after a one-time scan~\cite{bui2026pushanything}. That system
+ADMM~\cite{boyd2011admm}: a quadratic program (QP) that ignores complementarity alternates with a projection that restores it (a mixed-integer
+QP in C3, closed form in C3+). The latest variant, C3+, pushes new objects on hardware after a one-time scan~\cite{bui2026pushanything}. That system
 uses scanned object meshes, a learned pose tracker on a dedicated GPU computer, and one shared mass for every object (1\,kg in the released code), which its authors list as a limitation. We ask whether the method also works with
 the \emph{minimal setup} an assembly cell can provide (Table~\ref{tab:setup}): dimensions from the data sheet, a geometric tracker on three cameras, and one computer.
 
@@ -86,14 +86,15 @@ C3-R/rule use the C3+ core and rank by the planner's cost unless the path rollou
 the core of Sec.~\ref{sec:method} and ranks by its rollout. With the minimal setup the arm frequently \emph{stalls}: the pusher comes to rest next to the part while the plan continues to predict object
 motion. 
 
-Our main hypothesis is that C3+ depends on the object through the mass in its model only via the scale $s$, and that
-one rule removes this dependence without per-object tuning: the heuristic's $s$ for the force variables $\lam$ and a
-constant $s$ for the gap variables $\eta$ (H1). Per object of E2 in simulation we compare C3-R/rule, its constant set on
-the 22.6\,g scenes before E2, with that object's best fixed $s$, chosen on passes 1--2, on passes 3--5 of 44 scenes;
-objects whose best fixed $s$ reaches less than 20\,\% goals per push there count as failures of both and are excluded.
-The difference in goals per push gets a scene-clustered bootstrap 95\,\% interval. The hypothesis is supported if every
-lower bound exceeds $-10$ points (intersection--union test), refuted if any upper bound at level $0.05/K$ ($K$ objects)
-is below $-10$, otherwise undecided. Plans the robot cannot realise are a second, separate cause (H2, H3).
+Our main hypothesis is that the mass in the model, which sets the slip weight $G_\eta/s^2$ through the heuristic $s$ and
+the support-force weight through $m^2/s^2$, stops mattering under one rule without per-object tuning: the heuristic's
+$s$ for the force variables $\lam$ and a constant $s$ for the gap variables $\eta$ (H1). Per object of E2 in simulation we
+compare C3-R/rule, its constant set on the 22.6\,g scenes before E2, with that object's best fixed $s$, chosen on passes
+1--2, on passes 3--5 of 44 scenes (22 new); objects whose best fixed $s$ reaches less than 20\,\% goals per push on passes
+1--2 are excluded. The difference in goals per push gets a scene-clustered bootstrap 95\,\% interval. The hypothesis is
+supported if every lower bound exceeds $-10$ points (intersection--union test), refuted if any upper bound at level
+$0.05/K$ ($K$ objects) is below $-10$, otherwise undecided. The same test against C3-R/fixed $s$ decides whether two
+scales are needed.
 
 We trace the failure to four issues (Table~\ref{tab:issues}, Fig.~\ref{fig:pipeline}). Our contributions are:
 \begin{itemize}
@@ -101,8 +102,7 @@ We trace the failure to four issues (Table~\ref{tab:issues}, Fig.~\ref{fig:pipel
 the plan moves a supported object by support forces that violate Coulomb friction. We derive it in closed form
 (Proposition~\ref{prop:toy}).
 \item We show that the complementarity scale $s$ weights the slip penalty by $1/s^{2}$ and is proportional to the
-mass in the model, so that closed-loop success depends on it, and derive a two-scale rule that removes this
-dependence in the one-step analysis.
+mass in the model, so that closed-loop success depends on it, and derive a two-scale rule that makes the support and slip penalties independent of the mass.
 \item We state four hypotheses with remedies, build them into C3-R, give preliminary evidence from hardware and two
 simulators, and specify experiments with the conclusion drawn from each negative outcome.
 \end{itemize}
@@ -232,21 +232,21 @@ The box moves only if $u>u_f=\mu mg/m_p$, and then $\lam>\mu mg$ with friction o
 $\mu^2$ is the lift-off $v_z=\mu v$ of the convex friction model). The rollout gap
 of the relaxed plan~\eqref{eq:vstar} is therefore its whole planned travel $\Delta t\,v^\star$.
 
-\emph{H1.} The two-scale rule makes the goals per push independent of the mass. In the limit~\eqref{eq:vstar} the
+\emph{H1.} The two-scale rule removes the need to tune $s$ per object. In the limit~\eqref{eq:vstar} the
 mass enters only through $\beta_t=G_\eta/s^2$ (Sec.~\ref{sec:c3}). At finite $\alpha_t=G_\lam/s^2$ the support
 force for a speed $v$ adds the penalty $\alpha_tm^2v^2/(2\mu^2\Delta t^2)$. Both are independent of $m$ if $\beta_t$ is
 constant and $\alpha_t\propto1/m^2$, that is $s\propto m$ for $\lam$, as the heuristic gives, and a constant $s$ for
-$\eta$. One $s$ cannot do both: the heuristic makes $\beta_t\propto1/m^2$ (I1), a constant $s$ makes the support
-penalty grow as $m^2$, so the best single $s$ should rise with the mass of heavy objects.
+$\eta$. One $s$ cannot do both. The two penalties are equal at $m_c=2\mu^2\Delta t\sqrt{G_\eta/G_\lam}$, 19\,g for the
+released weights; the best single $s$ should be flat below $m_c$ and rise towards $s\propto m$ above. The rule sets the
+cost of support propulsion; it does not remove it (H3).
 
 \emph{H2.} Scoring the rollout removes the false forecast from the ranking and raises the goals per push at equal
 compute. Scored on~\eqref{eq:exact}, a plan with $u\le u_f$ has zero progress; scored on its pusher path, it progresses only as
 far as the path advances behind the object.
 
 \emph{H3.} Without support variables the QP has to push, which lowers the rest share at equal ADMM rounds. Replacing $\lam_\pm$ by the friction law, e.g.\ with~\eqref{eq:exact}, leaves no $\Delta$ for the QP to use, and every plan with $v>0$ has $u>u_f$. The price is a
-threshold: inputs below $u_f$ change nothing, and a push pays the fixed cost $Ru_f^2\propto m^2$ before it gains tracking, a mass dependence that E2 tests.
-In the iterative solver the plan pushes only once the contact mode is resolved, which ties this remedy to the
-ADMM rounds (I3).
+threshold: inputs below $u_f$ change nothing, and a push pays the fixed cost $Ru_f^2\propto m^2$ before it gains tracking, a mass dependence that E2 reports.
+It pushes only once the ADMM rounds resolve the contact mode (I3).
 
 % ---------------------------------------------------------------------------------------------------------------------
 \section{Phantom Propulsion in C3+}\label{sec:c3}
@@ -256,14 +256,14 @@ The C3+ QP is~\eqref{eq:toyqp} with targets $\delta-w$ from the projection and w
 minimum-norm forces that give normal load $N$ and tangential force $f$ at a support point with four cone edges
 are $\lam_\pm=N/4\pm f/(2\mu)$ on the two edges along the slip, positive on both while $|f|<\mu N/2$.
 
-\emph{P2.} The physical mode is out of reach. The scale $s$ cancels in the projection test, which reads
+\emph{P2.} The physical mode is out of reach. The scale $s$ cancels in the projection test (with two scales $\kappa$ becomes $\kappa s_\eta/s_\lam$), which reads
 $\eta>\kappa\lam$ with $\kappa=\sqrt{U_\lam/U_\eta}$. With the opposite edge held at $\eta\approx0$,
 \eqref{eq:etapm} gives $\eta=2\mu|v|$ on the edge that Coulomb friction must release, so it is released only if
 \begin{equation}
 |v|>v_{\mathrm{rel}}=\kappa\lam/(2\mu).\label{eq:vrel}
 \end{equation}
 For the released $\kappa=\sqrt{1000}$, $\mu=0.42$ and a 22.6\,g part on three support points ($\lam=mg/12$ per edge, a force as in~\eqref{eq:toydyn}),
-$v_{\mathrm{rel}}=0.70$\,m/s, five times the planner's velocity limit of 0.14\,m/s. As $v_{\mathrm{rel}}\propto m$, a 1\,kg model gives 31\,m/s.
+$v_{\mathrm{rel}}=0.70$\,m/s, five times the planner's velocity limit of 0.14\,m/s.
 
 \emph{P3.} In that branch friction is viscous. With zero $\eta$-targets on both edges, the only coupling between slip
 and friction in the QP is the consensus term
@@ -290,12 +290,11 @@ would require~\eqref{eq:vrel}.
 \emph{The scale $s$ sets the slip penalty.} $G$ is specified in scaled units, so the physical consensus weight
 is $G/s^2$. $\|D\|_F$ is dominated by the object's inverse inertia, so $s\propto m$: $s=9.7\cdot10^{-4}$ for a
 22.6\,g part and $4.3\cdot10^{-2}$ for a 1\,kg model of the same geometry. By~\eqref{eq:cslip} the slip penalty then
-differs by a factor of about 1950.
+differs by a factor of about 1960.
 
 \emph{Two regimes.} At 8 rounds the scale selects between two plans, both inconsistent. On a second set of 213 logged robot states with the
 true mass (8 rounds), the model's $s$ gives a planned object travel of 5.4\,mm and a planned pusher velocity of $-7.6$\,mm/s at the first knot: the planned pusher retreats. With $s=0.043$ the planned travel is
-28.5\,mm and the pusher velocity $+43.8$\,mm/s: the object glides and the planned pusher follows it. The robot tracks the planned pusher
-positions and not the inputs, so it pushes in the second regime and rests in the first, although both plans are phantom plans.
+28.5\,mm and the pusher velocity $+43.8$\,mm/s: the object glides and the planned pusher follows it. The robot tracks the planned pusher, so it pushes in the second regime and rests in the first, though both are phantom plans.
 
 % ---------------------------------------------------------------------------------------------------------------------
 \section{Issues, Hypotheses and Proposed Remedies}\label{sec:method}
@@ -328,13 +327,11 @@ and roll the planned inputs through the model of (ii); the sample
 selection~\cite{venkatesh2025sampling} then scores this rollout.  (ii) \emph{Support friction without
 complementarity:} we replace the support pairs by a planar limit-surface
 mobility~\cite{goyal1991planar,lynch1996stable,hogan2020reactive} in a quasi-dynamic model~\cite{pang2023global}. Only the
-pusher--object pairs remain complementarity constraints, so no support variables are left for the QP to use; the pusher pairs use the rule (in the 83\,\% run, $s$ from the model).
+pusher--object pairs remain complementarity constraints, so no support variables are left for the QP to use; the pusher pairs use $s$ from the model (as in the 83\,\% run); the rule is derived for support pairs only.
 
 \emph{Learned policy (I4, H4).} The switching and ranking rules, the projection weight ratio $U_\lam{:}U_\eta$ and the filter on the camera poses
-are set by hand for one object. \emph{H4.} A policy trained on the closed-loop outcome chooses push positions better than the
-planner's cost, and transfers across objects when it is given their size and mass. A small network $\pi_\theta$ maps the candidate's position relative to object, goal and neighbours, the object's size
-and mass, and recent progress to a ranking score and a switch. It is trained once, on half of the objects of E2, and tested on the other half, so a
-new part still needs no data. It is trained by evolutionary policy search on
+are set by hand for one object. \emph{H4.} A policy trained on the closed-loop outcome chooses push positions better than the hand-tuned
+ranking and switching rules, and transfers across objects when it is given their size and mass. A small network $\pi_\theta$ maps the candidate's position relative to object, goal and neighbours, the object's size and mass, and progress to a score and a switch. It is trained on half of the objects of E2 and tested on the rest, so a new part needs no data. It is trained by evolutionary policy search on
 \begin{equation}
 \theta^\star=\arg\max_\theta\;\mathbb{E}_{\text{scene}}\big[\text{goals reached per push}\mid\pi_\theta\big]
 \end{equation}
@@ -414,7 +411,7 @@ the 22.6\,g model gives 9 goals in 166 pushes (5\,\%, 6 of 22 scenes solved). Fi
 model gives 80 of 114 (70\,\%, 14 scenes; paired sign test on scenes, $p=0.021$). In S2, with a 22.6\,g simulated T, the released code reaches 0 goals in both
 runs with 22.6\,g in the model and 35 and 36 goals with 1\,kg. Setting $s$ directly in the released code separates $s$ from the mass (Fig.~\ref{fig:pasim}a).
 
-A sweep of one $s$ over 2.5 decades (released settings with our sampling, ranking and reachability changes, 22
+A sweep of one $s$ over 2.5 decades (released settings with our sampling and ranking, 22
 scenes $\times$ 3 passes) gives 27 to 71\,\% goals per push, best at $s=0.4$, selected on these scenes.
 
 \subsection{Consistent planner and compute (I2, I3)}
@@ -432,31 +429,29 @@ the 70\,ms period.
 The robot therefore runs C3-R/fixed $s$ with the released planner settings (3 ADMM rounds) and $s=0.043$. In 8
 unpaired runs ranked by the planner's cost, 33 of 46 pushes reached their goal. Re-solving 20 logged states, 55\,\% of its plans move the part 2\,mm or more while the pusher moves less at 3 rounds, 5\,\% at 8 and none at 16 (6 of 20 solves fail). Its rest share on hardware is not yet measured.
 Instead of adding rounds, we rank candidates by the path rollout (H2). On 317 logged contact phases this score separates the phases with real progress above 2\,mm
-with an AUC of 0.76, against 0.59 for the planner's cost. In one hardware run with this ranking, which also changed the tracker filter and the push-length cap, 8 of 8 parts were graspable after 8 pushes.
+with an AUC of 0.76, against 0.59 for the planner's cost. One hardware run with this ranking (and other changes) left 8 of 8 parts graspable after 8 pushes.
 
 In S1 the released settings with $s=0.043$ reach 2\,\% goals per push, our sampling and ranking 45\,\% (I4).
 \section{Proposed Experiments}\label{sec:plan}
 \emph{E1: scale or model mass (mechanism of I1).} We repeat Fig.~\ref{fig:pasim}a at $s=0.278$, five runs per mass, scored as goals per minute until the run ends,
-planner stops reported separately. The mass acts only via $s$ if the Hodges--Lehmann 95\,\% interval of the
-difference lies within $\pm0.7$ goals/min (10 goals in 15\,min), not if it lies outside; otherwise undecided.
-\emph{E2: other objects (H1, H3).} Six to eight objects over two decades of mass (5\,g to 500\,g) and different
-footprints in simulation, four of them on hardware, with C3-R/rule, C3-R/fixed $s$ and C3-R/consistent (with the
-rule), one setting each, chosen on the 22.6\,g scenes, and a sweep of a single $s$ per object; the 22.6\,g part is not
-in the test of Sec.~\ref{sec:intro}. H1 predicts that the best single $s$ is flat for light objects and rises for heavy
-ones; flat over all masses means one fixed $s$ suffices. By~\eqref{eq:vrel}, $v_{\mathrm{rel}}$ reaches the speed limit
-near 5\,g.
+a planner stop ends a run with its goals so far. The direct $m^2$ term is negligible up to 1\,kg if the
+Hodges--Lehmann 95\,\% interval of the difference lies within $\pm0.7$ goals/min and the stop rates do not differ, not
+if it lies outside; otherwise undecided.
+\emph{E2: other objects (H1).} Six to eight objects over two decades of mass (5\,g to 500\,g) and different footprints
+in simulation, four of them on hardware, with C3-R/rule, C3-R/fixed $s$ (one $s$, chosen on the 22.6\,g scenes) and
+C3-R/consistent, and a sweep of a single $s$ per object; the 22.6\,g part is not in the test of Sec.~\ref{sec:intro}.
+H1 is contradicted if the best single $s$ of the heaviest object is below three times that of the lightest two. For one shared $s$, \eqref{eq:vrel} reaches the speed limit near 5\,g.
 \emph{E3: paired hardware comparison (H2, H3, I3), exploratory.} One replanning period that no solve overruns, 20 paired
-layouts per comparison, failed solves counted (such a candidate leaves the ranking), one-sided Hodges--Lehmann 95\,\%
+layouts per comparison, failed solves counted, one-sided Hodges--Lehmann 95\,\%
 bounds on the improvement: H2 at 3 rounds, C3-R/fixed $s$ ranked by the path rollout vs.\ by the planner's cost, on goals
-per push; H3 at 16 rounds, C3-R/consistent vs.\ C3-R/fixed $s$ ranked by the path rollout, on rest share (lower is
-better). Each is supported if the bound on the improvement exceeds 0, rejected if the opposite bound lies below 0,
+per push; H3 at 16 rounds, C3-R/consistent vs.\ C3-R/fixed $s$ ranked by the path rollout, same scale in both, on rest share. Each is supported if the bound on the improvement exceeds 0, rejected if the upper bound is below +15 points,
 otherwise undecided; 20 layouts detect about 15 points.
-\emph{E4: learned policy (H4).} In C3-R/consistent, $\pi_\theta$ against the hand-tuned rules on the $K$ held-out objects of E2, supported if every
-lower bound of the improvement exceeds 0 (Bonferroni over $K$), and on hardware if calibration succeeds, else offline. An oracle ranker on simulated outcomes separates planner and policy limits.
+\emph{E4: learned policy (H4).} In C3-R/consistent, $\pi_\theta$ against the hand-tuned rules on the $K'$ held-out objects of E2, supported if every lower bound of the improvement exceeds 0, rejected if any
+upper bound at $0.05/K'$ is below 0, and on hardware if the simulator is calibrated. An oracle ranker separates planner and policy limits.
 
 \emph{Limitations.} The analysis covers C3 and C3+ only, and the hardware results are for one part and unpaired.
 
-\emph{Use of AI tools.} A language model assisted with writing and analysis code; the authors verified all content.
+\emph{Use of AI tools.} A language model assisted with writing and code; the authors verified all content.
 
 \bibliographystyle{plainnat}
 \bibliography{refs}
