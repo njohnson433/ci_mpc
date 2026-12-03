@@ -5,6 +5,17 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-12-03 joint list of Push Anything issues + fixes: docs/research/pa_issues_and_fixes.md (ci-mpc-6d, with src-99 / src-4881)
+- User asked for all issues found in the original PA code, why they matter, and what we did, to steer the paper. Merged
+  this session's mass matrix with src-99's (S3-S3e, robot 12-02) and src-4881's (Isaac pas / S1) lists.
+- Evidence rule (user): only claims backed by derivation, simulation or measurement. Each item carries its evidence level
+  and n; untested mechanisms (support-tripod mechanism, replan rate as cause, ADMM count in PA-sim, PA hangs,
+  touching starts, long goals, H7) are in its section 7 "Not established".
+- Items: I1 phantom propulsion, I2 1/s^2 slip penalty with s ~ model mass (PA-sim 0 -> 2.4 goals/min), I3 ADMM count,
+  I4 PA plans unphysical, I5 3-sphere support (PA's T 18/17 -> 3/1 goals with the pin's spacing), I6 all-closed cold
+  start, I6b 1000:1 projection (offline only), I7 tool lock, I7b hand-set geometry/friction, I8 replan period / clamp,
+  I9 switching layer; P1-P10 demo-tuned parameters; Isaac scene-level failures.
+
 ### 2026-12-02 PAMR final (pas_p1-3): no PAMR arm beats RSOCL; s peaks at 0.043 (non-monotone)
 - s0-21 x 3, 90 min wall per run, per push (reached/pushes = reached/goals):
   | arm | runs | truncated | reached / pushes | scenes done |
