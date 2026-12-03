@@ -12465,3 +12465,48 @@ strong straight move without the tip; other = rest.
 - Wrist frames (camera_1 / camera_2 at window start / end, 8 push windows, one per push): the pin visibly moves with the
   tool in 7, 1 ambiguous (1549_2 push_5, net 4.1 mm). The projected tracked outline is itself off by a few mm in the
   image, so this check is qualitative.
+
+### 2026-12-03 (clock 10:50 CET) model-error track, step 2: re-test on the clean set, push-clustered bootstrap (src-mel)
+scripts/real/clean_model_eval.py: 103 push + 481 still windows (step 1), target = smoothed track, error mm^2 over
+(x, y, yaw arc 19.5 mm). Fitted variants: leave-one-run-out (LORO). 95 % CI: bootstrap over the 28 pushes, paired vs the
+planner LCS. (P>=0 = share of resamples where the variant is not better.)
+| predictor | push | still | all | vs LCS, push windows [95 % CI] |
+|---|---|---|---|---|
+| no motion | 69.5 | 0.54 | 12.7 | +33.7 [+17.6, +48.2] |
+| planner LCS (tip prescribed) | 35.7 | 3.02 | 8.8 | - |
+| LCS + online gap residual (Huang-style, 10:30) | 37.1 | 1.40 | 7.7 | +1.4 [-1.5, +4.2] |
+| LCS, tip de-penetrated at window start (no parameter) | 35.4 | 0.60 | 6.7 | -0.3 [-2.1, +1.2]; all -2.1 [-4.3, -0.1] |
+| LCS + LORO mu_table (picks 0.25 = grid edge, all folds), de-penetrated | 29.6 | 0.61 | 5.7 | -6.2 [-11.4, -2.8] |
+| LCS + LORO tip radius / mu_tip / outline (each alone), de-penetrated | 35.4-35.6 | 0.5-1.4 | 6.6-7.4 | ~0, CIs span 0 |
+| LCS + LORO all 5 parameters, de-penetrated | 27.8 | 0.61 | 5.4 | -7.9 [-12.7, -4.5] |
+| quasi-static pusher-slider (qs_compare model) | 27.2 | 0.56 | 5.3 | -8.5 [-18.3, -0.5] |
+| qs, de-penetrated | 24.8 | 0.55 | 4.8 | -10.9 [-20.2, -4.3] |
+| qs + LORO tip radius (+1 mm in all folds) / c / mu / outline / all | 25.6 / 26.1 / 27.0 / 32.4 / 28.9 | 0.6-0.8 | | all-5 fit overfits |
+| qs / LCS + LORO constant world tip offset | 31.4 (qs) | 0.58 | 6.0 | -4.4 [-11.7, +2.1] (worse than qs alone) |
+| qs + causal session offset from CLEAN push windows | 37.6 | 0.61 | 7.1 | +1.9 (worse than qs 27.2) |
+| LCS de-pen. + smooth ridge residual (LORO, alpha 10-100) | 21.1 | 0.77 | 4.4 | -14.7 [-26.6, -5.3] |
+| qs de-pen. + smooth ridge residual (alpha 100) | 20.8 | 0.65 | 4.2 | -15.0 [-24.9, -7.9] |
+- **LCS false motion = penetration ejection.** The LCS's still-window error (3.02 vs 0.54 for no motion) comes from
+  windows where the measured tip STARTS inside the outline: 6 still windows at -3 ... -9 mm give 134 mm^2 each (the LCS
+  shoots the pin ~16 mm out), -3 ... -1.5 mm 10.6, >= 0 mm 0.3-0.6. Moving the tip out to the outline at the window
+  start (what gated_tracker's no-penetration projection does) removes it (3.02 -> 0.60) without changing the push error.
+  Same mechanism makes "LCS + clean session offset" explode (still 203 mm^2): the offset moves some tips deeper.
+- **Online gap residual: no gain on real pushes** (+1.4 [-1.5, +4.2]); its 7.0 -> 6.6 of 10:30 came from the still /
+  jitter side (still 3.02 -> 1.40: it learns to back the tip off, i.e. it learns to avoid the penetration ejection).
+- **Physical parameters (Bianchini-style) in the LCS:** only table friction matters: LORO picks mu_table 0.25 (planner
+  0.46) in every fold, push -6.2 [-11.4, -2.8]. Tip radius, tip friction, outline: no significant change alone. 0.25
+  is the grid edge: lower values not tested yet. (12-03 10:30 found table friction "not identifiable" on the
+  contaminated set; on clean pushes it is the one identifiable parameter.)
+- **Quasi-static beats the LCS on real pushes** (-8.5, CI excludes 0), mostly through direction (p50 error 8 vs 16 deg;
+  travel ratio both ~0.7). Its parameters barely matter (tip radius +1 mm is the stable LORO pick, -1.6 mm^2).
+- **Session tip offsets do not help on clean pushes** (constant: worse than none; causal from clean pushes: worse).
+  Mechanism: the clean push windows have min gap p50 -0.8 mm (tip slightly inside); fitting "gap 0 at closest
+  approach" moves the tip out, after which the qs contact test (gap <= 0) misses part of the push. A per-session
+  offset of a few mm is not the dominant error on clean data (outside 1341's stale tool calibration).
+- **Smooth residual (ridge on pin-frame tip displacement + model prediction, LORO):** the largest gain (LCS 35.7 ->
+  21.1, qs 24.8 -> 20.8, CIs exclude 0). Its coefficients: the LCS's yaw prediction is cancelled completely (weight
+  -1.00: the LCS yaw on these windows is noise), qs yaw x 0.6; model translation shrunk by 0.1-0.5 and replaced by
+  ~0.3 x the tip displacement along the pin axis: the real pin follows the tip along its own axis more than either
+  model says. Remaining error ~21 mm^2 = ~4.6 mm RMS per 0.3 s on 6.6 mm moves.
+- Caveats: 103 windows / 28 pushes; the ridge residual is linear and fitted on the same 8 runs (LORO, but one day);
+  no Isaac / robot check.
