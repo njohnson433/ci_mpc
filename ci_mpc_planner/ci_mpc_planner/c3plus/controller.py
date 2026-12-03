@@ -129,6 +129,9 @@ class ControllerParams:
     # measured pin) until the measured gap <= close_gap_target or it travelled the landing gap + close_gap_extra; then C3.
     # Real contact shows a measured gap of 0-3 mm (12-03 wrist frames; offline clean set p50 -0.8 mm). Off = unchanged.
     close_gap: bool = False
+    # candidate ranking rollout (user 2026-12-03): "lcs" = traj_eval on the fine LCS (PA, default); "qs" = the
+    # de-penetrated quasi-static pusher-slider (object moves only by pusher contact; c3plus/qs_rollout.py)
+    rank_rollout: str = "lcs"
     close_gap_target: float = 0.0
     close_gap_extra: float = 0.004
     policy_c: tuple = ()
@@ -675,6 +678,8 @@ class SamplingC3:
         (zero-order hold) over the 4 fine steps, u = Kp (p_plan - p) + Kd (v_plan - v) + u_plan, Lemke per step;
         cost on the N+1 coarse knots x_fine[4 i] with the EE blocks of Q zeroed and R = 0."""
         cp = self.cp
+        if cp.rank_rollout == "qs":
+            return self._rollout_cost_qs(x0, plan, Q, xg)
         res = cp.roll_resolution
         L = self.fac_fine.build(x0)
         Qo = Q.copy()
@@ -719,6 +724,37 @@ class SamplingC3:
             cost += (x - xg) @ Qo @ (x - xg)
             if nb:
                 short = lim - nb_gap(x)
+                if short > 0:
+                    cost += cp.w_neighbour * (short / cp.neighbour_scale) ** 2
+        return float(cost)
+
+    def _rollout_cost_qs(self, x0, plan, Q, xg):
+        """cp.rank_rollout = "qs" (user 2026-12-03: rank candidates with an honest rollout): the plan's pusher path through
+        the de-penetrated quasi-static pusher-slider (c3plus/qs_rollout.py, src-88): the object moves ONLY by contact with
+        the pusher, so a phantom forecast (pin moving without contact) earns no progress. Same cost terms as
+        _rollout_cost (pusher blocks of Q zeroed, R = 0, N+1 knots); object velocity blocks zeroed (finite-difference
+        velocities would charge a real push for moving); the neighbour term on the rolled-out object poses."""
+        from .qs_rollout import rollout_cost as _qs_cost
+        cp = self.cp
+        Qv = Q.copy()
+        Qv[13:19, 13:19] = 0
+        cost, X = _qs_cost(x0, np.asarray(plan["X_full"])[:, IPE], self.geom, self.pp.ee_radius, self.pp.mu_ee, Qv, xg,
+                           self.pp.dt)
+        if cp.w_neighbour > 0 and len(self.obstacles) > 0:
+            from .lcs import obstacle_discs
+            own = [(np.asarray(c_), r_) for c_, r_ in obstacle_discs(self.geom.obj, 0.0, 0.0, 0.0, r_min=0.004)]
+            OC = np.array([c_ for c_, _ in self.obstacles])
+            OR = np.array([r_ for _, r_ in self.obstacles])
+
+            def nb_gap(xx):
+                yw = yaw_of(xx[IQ])
+                cy_, sy_ = np.cos(yw), np.sin(yw)
+                return min(float((np.linalg.norm(OC - (xx[IPO][:2] + np.array([cy_ * c_[0] - sy_ * c_[1],
+                                                                             sy_ * c_[0] + cy_ * c_[1]])), axis=1)
+                                  - OR - r_).min()) for c_, r_ in own)
+            lim = min(cp.neighbour_band, nb_gap(X[0]))
+            for xx in X[1:]:
+                short = lim - nb_gap(xx)
                 if short > 0:
                     cost += cp.w_neighbour * (short / cp.neighbour_scale) ** 2
         return float(cost)
