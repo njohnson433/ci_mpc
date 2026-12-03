@@ -12854,3 +12854,38 @@ phase's plans, real progress.
   weight 100 shifts few choices (a pin left costs 100). Note the risk-sum column is scored by the same model the risk
   modes plan with (optimistic for them). Second set running: risk 300, hard path clearance 4.4 mm (new opt-in
   DECLUTTER_PATH_CLEAR), centroid+blockers+risk 300, lookahead + realistic outcomes + risk.
+
+### 2026-12-03 (clock 13:40 CET) model-error track, step 4: held-out replication on today's robot runs (12-03) (src-88)
+Data: 8 runs of 12-03 (tool_1040; 1048 filter off, 1114_2 / 1121 / 1138 / 1147_2 / 1159 / 1224 / 1242 with
+--gated-tracker on; 1104 had no valid windows), evaluated on the RAW track (scripts/real/raw_track_mirror.py: the gated
+runs log the filtered pose in obj, which has a quasi-static prior). Exactly the step-1 / step-2 pipeline, unchanged
+(clean_pushes.py, residual_replay.py --params gap --nb 100 --lr 3e-4, clean_model_eval.py --lcs-grid), 2 processes.
+- 2562 windows: push 107 (23 pushes), still 183, jitter 377. Push windows: measured min gap p50 -2.9 mm (12-02: -0.8):
+  today's tip is deeper inside the raw track, likely more lag (the gated planner pushes against the filtered pose,
+  which runs ahead of the raw track; net move p50 7.3 vs 6.6 mm / 0.3 s).
+- One push dominates the LCS error: 1114_2 push_1 (the landing on a neighbour) = 42 % of the LCS push error. Results
+  with all runs / without 1114_2 (101 push windows, 22 pushes); 95 % CI by bootstrap over pushes:
+  | predictor | push MSE all / w/o 1114_2 | vs LCS push, w/o 1114_2 | same comparison 12-02 |
+  |---|---|---|---|
+  | no motion | 114.4 / 107.3 | +51.3 [+24.0, +83.9] | +33.7 [+17.6, +48.2] |
+  | planner LCS | 91.8 / 56.0 | - | (35.7) |
+  | LCS + online gap residual | 89.8 / 54.0 | -2.0 [-5.9, +1.7] | +1.4 [-1.5, +4.2] |
+  | LCS, tip de-penetrated at start | 52.7 / 50.4 | -5.7 [-10.9, -0.3] | -0.3 [-2.1, +1.2] |
+  | quasi-static | 59.6 / 55.6 | -0.4 [-24.2, +27.4] | -8.5 [-18.3, -0.5] |
+  | **quasi-static, de-penetrated** | **37.8 / 35.6** | **-20.4 [-36.0, -6.3]** | **-10.9 [-20.2, -4.3]** |
+  | qs de-pen. + smooth ridge residual (LORO) | 37.2 / 33.9 | vs qs de-pen.: -1.7 [-7.1, +4.2] | vs qs de-pen.: ~-4 |
+- **Replicates:** (1) the online gap residual does nothing on real pushes (both days, CIs around 0); (2) quasi-static +
+  de-penetrated start is the best single predictor, significantly better than the planner LCS on both days, with
+  direction error p50 6 vs 16 deg (12-02: 7 vs 16); (3) the LCS yaw prediction is noise: the ridge residual cancels it
+  completely again (weight -1.00); (4) the pin follows the tip along its own axis by ~0.2-0.4 x more than either model
+  says (ridge weight on tip dx 0.2-0.38, 12-02 0.23-0.36).
+- **Changes:** plain quasi-static (without de-penetration) no longer beats the LCS (-0.4, CI +-25): with the tip 3 mm
+  inside, its contact normal is wrong; de-penetration matters more today (LCS -5.7 significant, 12-02 null) because the
+  penetration is deeper. The smooth residual adds nothing significant on top of qs de-pen. today: not established.
+- **Physical parameters (allowed: tip radius, tip friction, outline, limit surface): no consistent gain.** LORO picks
+  change between days (qs tip radius +1 mm on 12-02, 0 today; LCS -1 mm today, 0 on 12-02) and none is significant on
+  both days; tip friction alone made the LCS worse today (+42). Table friction helped again (0.25), excluded by the user.
+- Note the tension with step 3c: de-penetrating the START of a rollout makes the forecast MORE accurate on real pushes
+  (both days), but in the fake closed loop C3's stay / switch rule relied on the LCS over-forecast, so the more accurate
+  forecast caused more repositioning. The model error and the decision rule have to be fixed together: that is step 2
+  of the plan (decision audit on the logged switches).
