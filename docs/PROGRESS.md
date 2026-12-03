@@ -5,6 +5,19 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-12-03 ~15:30 Paper: industrial motivation, title, citation check and style pass (academic-paper skill)
+- Title "Phantom Pushes: Contact-Implicit MPC with a Minimal Setup". Motivation in abstract + introduction with two
+  references from the last three years, both verified by web search (Bogue, Industrial Robot 50(6) 2023; Wang et al.,
+  ICRA 2024). Older feeder references (2005, 1991, 2011, 2018) were removed again on the user's three-year rule.
+- Citation check: all cited keys resolve. Fixed one over-attribution of mine (Bogue was cited for "part-specific
+  feeding hardware", which the verified abstract does not state) and removed the uncited feeder claim from the abstract.
+- Style pass: sentence-length italic leads (H1-H4, P1-P3) became short labels, Why/How/So-far fragments in H4 and the
+  telegraphic Setup and Proposed-Experiments paragraphs became prose, numeric citations are no longer sentence subjects.
+- Cut for space: stall-time shares (66 / 83 %) in the introduction, planned travel on 213 states (5.4 vs 28.5 mm), the
+  phi_0 > 0 remark after Prop. 1. Content ends on page 5. Backup: main_before_style.tex.
+- Open (not changed): official RSS template not yet applied; the failed simulator calibration is not listed as a
+  limitation; the 0.74 goals per push (256 / 344) is from a larger run than the 22-scene 80 / 114.
+
 ### 2026-12-03 ~14:30 paper figures: setup photo + Isaac renders; H4 (learned policy); no bold run-ins
 - Fig. 1 = setup photo (logos blurred) with camera callouts -> mask / outline fit / external view -> planner (two
   formulas, issue tags I1-I4, learned-policy block) with the logged plan; simulation inset = Isaac render.
