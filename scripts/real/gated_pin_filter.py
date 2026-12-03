@@ -108,12 +108,15 @@ class GatedPinFilter:
         S = self.P + self.R_Z
         fresh = age < self.age_fresh
         far = (not low) or g > self.far_gap
-        if far and fresh:                             # nobody can be touching the pin: hold it
+        if far and fresh:                             # nobody can be touching the pin: hold it, no re-acquire either
+            # (pinpush_1522 push 7: with the tip 23-30 mm away the track jumped 6 mm / 19 deg; the old 1 s re-acquire
+            # took it, C3+ placed a landing spot 4.3 mm clear of the WRONG outline = on the real pin, 12.4 N abort.
+            # A pin nobody touches cannot move: a persistent disagreement here is a tracker error -> counted only)
             if np.linalg.norm(inn[:2]) > self.reacq_dist:
                 self.t_off = t if self.t_off is None else self.t_off
-                if t - self.t_off >= self.reacq_time:  # persistently elsewhere: the pin really moved
-                    self.p, self.P, self.t_off = z.copy(), self.R_Z.copy(), None
-                    self.reacq += 1
+                if t - self.t_off >= self.reacq_time:
+                    self.n_far_disagree = getattr(self, "n_far_disagree", 0) + 1
+                    self.t_off = None
             else:
                 self.t_off = None
             fresh = False                             # no measurement update this step

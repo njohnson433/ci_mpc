@@ -13215,3 +13215,14 @@ pin progress.
   8 / 8 and scan 3 confirmed it (no push limit reached).
 - Final setting over today's last runs: 1429 8 / 8 (tracked, 8 pushes, 114 s), 1440 8 / 8 tracked at the 8-push limit
   (93 s), 1457 abort (buffer spot on the pin; fixed ac9531e), 1508 8 / 8 scan-confirmed (7 pushes, 69 s).
+
+### 2026-12-03 ~15:45 robot pinpush_1522: 12.4 N landing = the filter re-acquired a TRACKER JUMP -> never re-acquire without possible contact (src-pa)
+- Pushes 1-6 fine (3 graspable stops, 3 goals; no rescans: pin_update decision changes 0.11-0.22). Push 7 (pin 0, scan
+  pose (437.3, 37.6, -82 deg)): with the tip 23-30 mm away the pin track jumped at 1.3 s to (438.1, 43.9, -95 deg)
+  (5 mm, 17-19 deg, no contact possible). The filter held it, then the 1 s re-acquire rule (0f9d627) accepted the jump at
+  2.5 s. C3+ chose a repos target 4.3 mm clear of the JUMPED outline = -3.5 mm, on the real pin (scan pose; the wrist
+  frames show the real pin under the tool, the track outline offset ~8-10 mm). Descent -> 12.4 N.
+- gated_pin_filter: with the tip > far_gap away (or lifted) the pose is held and a persistent disagreement is only
+  counted (n_far_disagree), never re-acquired; in contact the camera updates as before. Replay of push 7: the estimate
+  stays at the true pose until the tip is back near the pin (the 7.04 s sample).
+- Note: re-acquire was meant for a pin shoved by another pin; that case now waits for the next scan / contact.
