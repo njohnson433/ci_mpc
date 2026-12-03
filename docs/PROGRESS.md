@@ -12988,3 +12988,24 @@ honest rollout that cannot move the object without contact. Split: src-88 = mode
 - Known risk for the ranking (step 5): fed the PLANNED tip path, the honest forecast says < 1 mm in 34-53 % of real
   pushes (the plan's tip advances 1-3 mm, the executed tip more). Whether the candidate RANKING improves is the open
   question of src-99's offline check (Spearman cost vs real progress, AUC good vs bad spots), before any dry run.
+
+### 2026-12-03 ~15:20 ranking check (rank_check.py, 317 robot C3 phases of 15 runs): the honest rollout ranks spots, but only on POSITION (src-pa)
+Each C3 phase's start state re-solved (run's own settings), the plan scored, vs the real pin progress toward the goal
+over the phase (22 % of phases >= 2 mm; good spots (behind, line < 5 mm) 49 with 39 % vs other 268 with 19 %).
+Scores as predicted benefit (stay-put cost minus rollout cost, comparable across phases); position scores = predicted
+pin progress.
+| score | Spearman(score, real progress) [95 %] | AUC progress >= 2 mm | AUC good spot |
+|---|---|---|---|
+| lcs (today: PA traj_eval, full cost) | -0.09 [-0.21, +0.02] | 0.59 | 0.44 |
+| qs honest rollout of the plan, full cost | -0.06 [-0.17, +0.06] | 0.62 | 0.47 |
+| qs, plan tip motion x2 | -0.05 [-0.16, +0.06] | 0.59 | 0.45 |
+| qs canonical 15 mm push toward the goal, full cost | -0.05 [-0.14, +0.07] | 0.57 | 0.52 |
+| qs honest rollout of the plan, POSITION only | **-0.34 [-0.45, -0.24]** | **0.76** | 0.82 |
+| qs canonical push, position only | -0.21 [-0.32, -0.11] | 0.66 | **0.95** |
+- The honest rollout carries the signal; the controller's cost hides it: with the orientation (quaternion) rows the
+  benefit of a real push from a good spot is negative (p50 -5: the push rotates the pin away from the target yaw, and
+  the orientation term outweighs the position gain over a 0.5 s horizon; same mechanism as 12-01 1438 "front spots
+  cheaper"). Raw costs (not benefit) are confounded by the distance to the goal (Spearman +0.03 ... +0.06).
+- New opt-in cp.rank_cost = full (default) | position (used with cp.rank_rollout qs). Deviation from PA's cost for
+  ranking only; the C3 QP itself keeps PA's weights. Needs the user's OK (12-01 rule: PA parameters exactly) before a
+  dry run / robot test. The outcome measure here is position progress: graspability also depends on yaw, not checked.

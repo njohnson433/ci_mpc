@@ -104,14 +104,36 @@ def solve(args):
             Xf = np.asarray(plan["X_full"]).copy()
             Xf[:, IPE] = Xf[0, IPE] + 2.0 * (Xf[:, IPE] - Xf[0, IPE])
             qs2 = c._rollout_cost(x, dict(plan, X_full=Xf), Q, xg)
+            # canonical honest push from this spot: the tip moves 15 mm straight toward the goal over the horizon
+            # (what a push from here would do by mechanics, independent of what C3 planned)
+            ug_ = (g[:2] - np.array(ep["obj"][0][:2])) / max(np.linalg.norm(g[:2] - np.array(ep["obj"][0][:2])), 1e-9)
+            Xc = np.asarray(plan["X_full"]).copy()
+            K_ = len(Xc)
+            Xc[:, IPE] = np.c_[x[IPE][:2] + np.outer(np.linspace(0, 0.015, K_), ug_), np.full(K_, x[IPE][2])]
+            qsp = c._rollout_cost(x, dict(plan, X_full=Xc), Q, xg)
+            # position-only: predicted pin progress toward the goal of the canonical push / of C3's own plan
+            from ci_mpc_planner.c3plus.qs_rollout import rollout as _qr
+            Pc = _qr(x, Xc[:, IPE], c.geom, c.pp.ee_radius, c.pp.mu_ee)
+            Pp = _qr(x, np.asarray(plan["X_full"])[:, IPE], c.geom, c.pp.ee_radius, c.pp.mu_ee)
+            o0_ = np.array(ep["obj"][0][:2])
+            pp_push = -1e3 * (np.linalg.norm(g[:2] - o0_) - np.linalg.norm(g[:2] - Pc[-1][:2]))
+            pp_plan = -1e3 * (np.linalg.norm(g[:2] - o0_) - np.linalg.norm(g[:2] - Pp[-1][:2]))
         except Exception:  # noqa: BLE001
             continue
+        # cost if the pin stays put (same terms, N+1 knots): the score's BENEFIT = base - cost is comparable across
+        # phases (the raw cost scales with the pin's distance to the goal, which confounds a cross-phase rank test)
+        Qo = Q.copy()
+        Qo[0:3, 0:3] = 0
+        Qo[10:13, 10:13] = 0
+        Qo[13:19, 13:19] = 0
+        ex = x - (xg if np.ndim(xg) == 1 else xg[0])
+        base = float((len(plan["U_full"]) + 1) * (ex @ Qo @ ex))
         prog = 1e3 * (np.linalg.norm(g[:2] - o[:2]) - np.linalg.norm(g[:2] - o_end))
         ug = (g[:2] - o[:2]) / max(np.linalg.norm(g[:2] - o[:2]), 1e-9)
         d = o[:2] - e[:2]
         cos = float(d @ ug / max(np.linalg.norm(d), 1e-9))
         offl = 1e3 * abs(ug[0] * d[1] - ug[1] * d[0])
-        rows.append(dict(pd=pd, lcs=lcs, qs=qs, qs_x2=qs2, prog=float(prog), good=bool(cos > 0.7 and offl < 5.0)))
+        rows.append(dict(pd=pd, lcs=lcs, qs=qs, qs_x2=qs2, qs_push=qsp, pos_push=pp_push, pos_plan=pp_plan, base=base, prog=float(prog), good=bool(cos > 0.7 and offl < 5.0)))
     return rows
 
 
@@ -145,8 +167,9 @@ def main():
     print(f"{len(rows)} C3 phases from {len(a.runs)} runs; progress >= 2 mm in {100 * pos.mean():.0f} %; good spots "
           f"{good.sum()} ({100 * np.mean(pos[good]):.0f} % progress) vs other {(~good).sum()} ({100 * np.mean(pos[~good]):.0f} %)")
     rng = np.random.default_rng(0)
-    for k in ("lcs", "qs", "qs_x2"):
-        cst = np.array([r[k] for r in rows])
+    base = np.array([r["base"] for r in rows])
+    for k in ("lcs", "qs", "qs_x2", "qs_push", "pos_plan", "pos_push"):
+        cst = np.array([r[k] for r in rows]) - (base if not k.startswith("pos") else 0.0)   # lower = more predicted progress
         bs = [spearman(cst[ii], prog[ii]) for ii in (rng.integers(0, len(rows), len(rows)) for _ in range(500))]
         print(f"  {k:6s}: Spearman(cost, progress) {spearman(cst, prog):+.2f} [{np.percentile(bs, 2.5):+.2f}, "
               f"{np.percentile(bs, 97.5):+.2f}]; AUC(progress >= 2 mm) {auc(cst, pos):.2f}; AUC(good spot) {auc(cst, good):.2f}")

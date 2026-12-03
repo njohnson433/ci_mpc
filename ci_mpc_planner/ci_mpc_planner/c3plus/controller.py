@@ -132,6 +132,10 @@ class ControllerParams:
     # candidate ranking rollout (user 2026-12-03): "lcs" = traj_eval on the fine LCS (PA, default); "qs" = the
     # de-penetrated quasi-static pusher-slider (object moves only by pusher contact; c3plus/qs_rollout.py)
     rank_rollout: str = "lcs"
+    # with rank_rollout "qs": "full" = the same Q terms as _rollout_cost; "position" = only the object position rows
+    # (rank_check.py 12-03, 317 robot C3 phases: full cost Spearman vs real progress -0.06, AUC good spot 0.47;
+    # position-only -0.34, AUC 0.82 - the orientation terms of the cost wash out the honest rollout's signal)
+    rank_cost: str = "full"
     close_gap_target: float = 0.0
     close_gap_extra: float = 0.004
     policy_c: tuple = ()
@@ -738,6 +742,11 @@ class SamplingC3:
         cp = self.cp
         Qv = Q.copy()
         Qv[13:19, 13:19] = 0
+        if cp.rank_cost == "position":       # object position rows only (no orientation / velocity)
+            keep = np.zeros(Qv.shape[0], bool)
+            keep[IPO] = True
+            Qv[~keep, :] = 0
+            Qv[:, ~keep] = 0
         cost, X = _qs_cost(x0, np.asarray(plan["X_full"])[:, IPE], self.geom, self.pp.ee_radius, self.pp.mu_ee, Qv, xg,
                            self.pp.dt)
         if cp.w_neighbour > 0 and len(self.obstacles) > 0:
