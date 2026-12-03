@@ -53,16 +53,17 @@
 Contact-implicit MPC should let one planner push objects of any shape and mass, because the contact sequence is
 found online rather than prescribed. We ask what it takes to run such a planner with a minimal setup: object
 dimensions and mass from a data sheet instead of scanned meshes, three cameras with a geometric tracker, and one
-computer. For consensus complementarity control (C3, C3+), a real-time ADMM method of this kind, this setup fails
-on 22.6\,g parts: the planner reaches 5\,\% of goals in simulation and stalls on hardware.
+computer. For consensus complementarity control (C3, C3+), a real-time ADMM method of this kind, we find that
+success then depends on the object: with the true mass in the model in place of a nominal one, the planner can
+stop pushing, in our implementation and in the released one.
 We identify four issues behind this failure and give, for each, the evidence, a hypothesis, a remedy and
 preliminary results. The central one is \emph{phantom propulsion}: for an object resting on
 a support, the split into a quadratic program that ignores complementarity and a projection that restores it lets
 the plan move the object with support forces that violate Coulomb friction while the pusher stays idle. We derive
 it in closed form on a one-step pusher--box problem. On 17{,}778 plans logged on a real manipulator, 74\,\% predict
 object motion that does not occur. A scaling heuristic sets the penalty on this motion as $1/s^{2}$, with $s$
-proportional to the mass in the model; with a fixed $s$ the same planner reaches 70\,\% of goals, and in the
-released implementation the mass in the model alone changes the result from 0 to 35 and 36 goals.
+proportional to the mass in the model. In the released implementation, on its own task, the mass in the model
+alone changes the result from 0 to 35 and 36 goals, and setting $s$ directly reverses it at either mass.
 The further issues are plans that are inconsistent with their own contact model, the trade-off between ADMM
 convergence and replanning rate on one computer, and hand-tuned rules sized for other objects, which we propose to
 learn in simulation. We lay out the experiments that test each remedy on further objects.
