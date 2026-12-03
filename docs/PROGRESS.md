@@ -12795,3 +12795,18 @@ contacts bounced by "cheaper sample" after p50 0.3 s, and is fixing it in contro
   (p50 +0.1 mm). Contact is reached now; two thirds of the contact phases still do not push (push 7: 101 s,
   11 progress repositions).
 - Open: (1) C3 in contact that does not push (which spots / what the plans do); (2) the touching pin -> neighbour stops.
+
+### 2026-12-03 ~13:25 high-level plan: graspable blockers in the outside-in order (opt-in DECLUTTER_BLOCKERS) (src-pa)
+- User (1242 replay 335.8 s, plan after push 4): "the planner leaves the outside pins because they are graspable and
+  moves inside pins in impossible ways; a graspable pin must be in the plan if moving it frees an inner pin".
+- Cause: DECLUTTER_SELECT=centroid only considers NOT-graspable pins (declutter.plan_push select "centroid"); the
+  greedy "score" mode did include graspable blockers. So switching to outside-in (12-03 ~11:40) dropped blocker moves.
+  The plan after push 4 chose pin 6 (42 mm from the centre, 2.1 mm from pin 7: a touching pair) -> push 5 neighbour
+  stop after 5.9 s.
+- New opt-in DECLUTTER_BLOCKERS=1: centroid candidates = not-graspable pins + graspable pins whose removal makes
+  another pin graspable, outermost first. Planner-only on 1242's lists (blockers 0 -> 1; pins left at the end by the
+  planner's model): scan_1 1 -> 1 (same plan); after push 3 4 -> 3; after push 4 0 -> 1 (moves graspable pin 1 first,
+  74 mm out, then still pin 6 of the touching pair); after push 5 2 -> 3; after push 6 2 -> 2; after push 7 2 -> 2.
+  Mixed by the planner's own model, and that model is the deeper problem: it treats every other pin as static, lands
+  each push on its target, and has no notion of touching pairs, of pushes that C3 does not execute along the line, or
+  of execution difficulty. Not used on the robot yet.

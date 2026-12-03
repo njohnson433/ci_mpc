@@ -494,6 +494,8 @@ def inner_cost(poses, i, w_in=W_IN, target=None):
 # covers a median 42 % of the planned distance; the 70-100 mm pushes through the cluster (pinpush_1114_2, 1138) are
 # the ones that ended in neighbour contact / landings. Default: no cap (unchanged).
 MAX_PUSH = float(os.environ.get("DECLUTTER_MAX_PUSH", "inf"))
+# centroid select: also move graspable pins that block an inner pin (opt-in env, user 2026-12-03; default off)
+CENTROID_BLOCKERS = os.environ.get("DECLUTTER_BLOCKERS", "0") == "1"
 
 
 def plan_push(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35)), radii=(0.03, 0.05, 0.07, 0.10),
@@ -528,8 +530,17 @@ def plan_push(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35))
         if all(ok0):
             return None
         cen = np.mean([p[:2] for p in P], 0)
-        order = sorted((i for i in range(len(P)) if not ok0[i] and (movable is None or i in movable)),
-                       key=lambda i: -np.linalg.norm(P[i][:2] - cen))
+        # candidates: the not-yet-graspable pins AND the graspable BLOCKERS (pins whose removal would make another pin
+        # graspable; user 2026-12-03, pinpush_1242: "even if a pin is already graspable it needs to be in the plan as
+        # moving it could make an inside pin graspable") - outermost first, as before
+        def _blocker(i):
+            rest = P[:i] + P[i + 1:]
+            ok_rest = graspable(rest, g)
+            others = [j for j in range(len(P)) if j != i]
+            return any(not ok0[j] and ok_rest[k] for k, j in enumerate(others))
+        cand = [i for i in range(len(P)) if (movable is None or i in movable)
+                and (not ok0[i] or (CENTROID_BLOCKERS and _blocker(i)))]
+        order = sorted(cand, key=lambda i: -np.linalg.norm(P[i][:2] - cen))
         for i in order:
             pu = plan_push(P, g, reach, radii, n_dir, yaw_opts, w_yaw, why, avoid, [i], tool_r, "score", keep_free,
                            w_out, w_dir, w_sep, r_cap, landing=landing, n_land=n_land, landing_yaw=landing_yaw)
