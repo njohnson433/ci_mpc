@@ -27,10 +27,13 @@ CFGS = ("R1619", "R1619D", "R1619GD")
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=os.path.expanduser("~/ci_mpc_runs/depen_fake"))
-    ap.add_argument("--domains", type=int, nargs=3, default=[87, 88, 89])
+    ap.add_argument("--domains", type=int, nargs="+", default=[87, 88, 89])
+    ap.add_argument("--cfgs", nargs="+", default=list(CFGS))
+    ap.add_argument("--seeds", type=int, nargs="+", default=[0])
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
-    scenes = [dict(pin=(0.45, 0.0, yaw), goal=g, seed=0) for yaw in (0.0, 60.0) for g in ((0.03, 0.0), (0.0, -0.03))]
+    scenes = [dict(pin=(0.45, 0.0, yaw), goal=g, seed=seed) for yaw in (0.0, 60.0) for g in ((0.03, 0.0), (0.0, -0.03))
+              for seed in a.seeds]
 
     def run(c, dom):
         res = []
@@ -42,7 +45,8 @@ def main():
                 z = np.load(os.path.join(d, "traj.npz"), allow_pickle=True)
                 sh = np.linalg.norm(z["depen_shift"], axis=1) * 1e3
                 c3 = z["mode"] == 0
-                r["depen_share_c3"] = float(np.mean(sh[c3] > 0)) if c3.any() else 0.0
+                r["depen_share_c3"] = float(np.mean(sh[c3] > 0.1)) if c3.any() else 0.0    # > 0.1 mm (not numerical dust)
+                r["t_repos_s"] = float(0.05 * np.sum(z["mode"] == 1))
                 r["depen_shift_max_mm"] = float(sh.max()) if len(sh) else 0.0
                 r["depen_gap_min_mm"] = float(np.nanmin(z["depen_gap"]) * 1e3) if np.isfinite(z["depen_gap"]).any() else None
                 r["obj_step_p99_mm"] = float(1e3 * np.percentile(np.linalg.norm(np.diff(z["obj"][:, :2], axis=0), axis=1), 99))
@@ -52,16 +56,18 @@ def main():
             print(json.dumps(r, default=float), flush=True)
         return res
 
-    with ThreadPoolExecutor(len(CFGS)) as ex:
-        out = list(ex.map(run, CFGS, a.domains))
+    cfgs = a.cfgs
+    with ThreadPoolExecutor(len(cfgs)) as ex:
+        out = list(ex.map(run, cfgs, a.domains[:len(cfgs)]))
     with open(os.path.join(a.out, "jobs.jsonl"), "w") as f:
         for rs in out:
             for r in rs:
                 f.write(json.dumps(r, default=float) + "\n")
-    for c, rs in zip(CFGS, out):
+    for c, rs in zip(cfgs, out):
         print(f"{c:8s}: reached {sum(bool(r.get('reached')) for r in rs)}/{len(rs)}, aborts "
               f"{[r.get('aborted') for r in rs if r.get('aborted')]}, rc {[r['rc'] for r in rs]}, true err med "
-              f"{np.median([r.get('true_err_mm', np.nan) for r in rs]):.1f} mm, depen share in C3 "
+              f"{np.median([r.get('true_err_mm', np.nan) for r in rs]):.1f} mm, time med {np.median([r.get('t', np.nan) for r in rs]):.1f} s "
+              f"(repos med {np.median([r.get('t_repos_s', np.nan) for r in rs]):.1f} s), depen share in C3 "
               f"{[round(r.get('depen_share_c3') or 0, 2) for r in rs]}, max shift "
               f"{max((r.get('depen_shift_max_mm') or 0) for r in rs):.1f} mm, pusher min z "
               f"{min(r.get('pusher_min_z_mm', 99) for r in rs):.1f} mm")

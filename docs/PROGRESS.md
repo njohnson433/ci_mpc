@@ -12716,3 +12716,32 @@ with src-99 (owner of the runner / gated filter A/B).
   'cheaper sample' still ends phases after contact (5 / 22 / 1 / 2 vs 7 / 9 / 4 / 4). Code path works; n = 4 on a fake
   pin is not a performance result.
 - src-88 committed --planner-depen (5ef48a0, runner planner input only); both changes are opt-in and in different files.
+
+### 2026-12-03 (clock 12:50 CET) model-error track, step 3c: --planner-depen in the runner + fake dry run: harmful ALONE, redundant WITH the gated filter (src-88)
+- Runner hook (5ef48a0, coordinated with src-99): --planner-depen off|on (default off); only the state copy sent to the
+  planner (w_cycle) is de-penetrated; stop rules / logged obj / filter unchanged; shift per solve logged (traj
+  depen_shift, depen_gap). scripts/real/depen_fake_check.py = gated_fake_check harness (R1619 = 1619_2 setting,
+  fake_push_robot --pin with track noise 0.7 mm / 9 Hz / 50 ms latency).
+- Fake dry run, 4 scenes x seeds 0-2 (off / depen: 12 runs each; depen + --gated-tracker: seed 0): all reached, 0 aborts,
+  final true error med 4.2-4.8 (off) vs 3.7-4.3 mm (depen) vs 5.2 (gated + depen, 4 runs).
+  | config | time to goal, 0 deg scenes (6 runs) | repositioning time | 60 deg scenes |
+  |---|---|---|---|
+  | off | 12.0 / 16.8 / 18.6 / 18.7 / 33.3 / 52.5 s | 8-26 s | 5-16 s |
+  | depen | 43.3 / 44.4 / 46.5 / 49.9 / 63.8 / 74.5 s | 25-40 s | 4-24 s |
+  | gated + depen (seed 0) | 12.0 / 13.5 s | | 3.6 / 6.4 s |
+- **Mechanism (log.jsonl of R1619D 0 deg +x seed 1):** during an active axial push the measured tip is 2-4 mm INSIDE the
+  tracked pin because the track lags (latency + 9 Hz); de-penetration moves the planner's pin ahead to gap 0; without
+  the penetration the LCS no longer forecasts the push ("ejection"), the cost of the current spot jumps (20 -> 142 ->
+  199) and a sample spot becomes cheaper -> "cheaper sample" -> reposition, lift, re-land; 3-4 x more repositioning.
+  Every shift > 0.1 mm in that run is followed by a repos switch within 0.1-0.3 s. So during a real push the
+  penetration is mostly LATENCY, and C3's stay / switch decision was relying on the LCS ejection to keep pushing.
+- With --gated-tracker on (b0 0, b learning off = the current defaults) the filter's quasi-static prediction moves the
+  pin with the tip between frames and de-penetrates against the raw tip: no planner-input shift > 0.1 mm occurred
+  (the share 9-24 % reported by the first script version was numerical dust, max 0.0 mm). The right form of the
+  offline finding is therefore the gated filter itself (latency compensation + no-penetration), not a separate
+  planner-input projection.
+- Reading of the offline result (step 2): the still-window gain (3.02 -> 0.60) is real, but it was measured on windows
+  that start with penetration while the pin is still; the fake shows that the same projection during pushes removes the
+  forecast C3 needs. Recommendation: do NOT robot-test --planner-depen alone; test --gated-tracker on (already in the
+  runner). --planner-depen is a candidate for removal (rule: delete failed patches, keep the finding); decision with
+  the user.
