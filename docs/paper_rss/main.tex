@@ -186,7 +186,7 @@ $\tilde\eta=\eta/s$. The plan returned to the robot is the $x,u$ of a final QP a
 
 % ---------------------------------------------------------------------------------------------------------------------
 \section{A Minimal Model: Failure, Hypotheses and Remedies}\label{sec:toy}
-Consider a pusher (mass $m_p$, position $x$, velocity $v_p$, input $u$) and a box (mass $m$, position $q$, velocity $v$)
+Consider a pusher (mass $m_p$, velocity $v_p$, input $u$) and a box (mass $m$, position $q$, velocity $v$)
 on a table, in one dimension, for one step of length $\Delta t$ from rest.
 The pusher force is $\lam$, the table carries the box with two cone edges $\lam_\pm$:
 \begin{align}
@@ -472,6 +472,7 @@ objects of E2 and on hardware. If it is no better than the rules, the limit is t
 push position. If it does not transfer to unseen objects, it must be trained per object class.
 
 \emph{Limitations.} The analysis covers C3 and C3+ only. Hardware results are for one part and are not paired. H4 needs a simulator calibrated on robot logs; our attempts so far did not succeed.
+Without it, H4 can only be tested offline on logged pushes.
 
 \section*{Use of AI Tools}
 A large language model was used to support the writing and editing of this manuscript and to write
