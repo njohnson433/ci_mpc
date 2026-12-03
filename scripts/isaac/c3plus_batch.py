@@ -540,6 +540,14 @@ CONFIGS["PDGc3pR1844D"], CONFIG_ENV["PDGc3pR1844D"] = (CONFIGS["PDGc3pR1844"] + 
 # confounded (tool shifted 3.6 mm, pre-timing-fix stack).
 CONFIGS["PDGc3pR1844U"], CONFIG_ENV["PDGc3pR1844U"] = (CONFIGS["PDGc3pR1844"] + ["--set", "c3.u_lam_ground=0.5"],
                                                        R1844_ENV)
+# R1844DS04 (2026-12-03, after S1: s 0.4 best, +0.14 paired vs 0.043): R1844D's lam cut + dissipative ground at s 0.4,
+# i.e. does D add anything once s is at its optimum. R1844DCG (src-99 12-03, robot time sink = C3 landing 5-7 mm behind
+# the pin): R1844D + cp.close_gap (after each repos, approach the measured pin to contact before C3; d7c1ed1).
+_D = ["--set", "c3.lam_off_gap=0.010", "--set", "c3.ground_dissipative=True"]
+CONFIGS["PDGc3pR1844DS04"], CONFIG_ENV["PDGc3pR1844DS04"] = (CONFIGS["PDGc3pR1844"] + ["--set", "c3.scale_fixed=0.4"]
+                                                             + _D, R1844_ENV)
+CONFIGS["PDGc3pR1844DCG"], CONFIG_ENV["PDGc3pR1844DCG"] = (CONFIGS["PDGc3pR1844D"] + ["--set", "cp.close_gap=True"],
+                                                           R1844_ENV)
 # Push Anything's own solver / switching settings + only our corrected LCS scale (src-pa 2026-11-30, user: "exactly like
 # Push Anything but with our s"). DAIRLab anything params (docs/research/dairlib_anything_params): ADMM 3, rho_scale 3,
 # N 7, progress drop 0.5 over 16 loops, hand switching rules (no learned policy_c / policy_r / policy_s), no
