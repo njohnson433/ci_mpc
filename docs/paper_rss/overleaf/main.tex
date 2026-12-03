@@ -36,17 +36,19 @@
 \newcommand{\todo}[1]{\textcolor{red}{[#1]}}
 \DeclareMathOperator*{\argmin}{arg\,min}
 
-\pdfinfo{/Author (Anonymous) /Title (Contact-Implicit MPC with a Minimal Setup)}
+\pdfinfo{/Author (Anonymous) /Title (Phantom Pushes: Contact-Implicit MPC with a Minimal Setup)}
 
 \begin{document}
 
-\title{Contact-Implicit MPC with a Minimal Setup}
+\title{Phantom Pushes: Contact-Implicit MPC\\with a Minimal Setup}
 
 \author{\IEEEauthorblockN{Anonymous Authors}}
 
 \maketitle
 
 \begin{abstract}
+Assembly lines separate small parts with feeders built for one part. A robot that pushes cluttered parts apart
+could replace them, if it handles a new part without new hardware or training data.
 Contact-implicit MPC should let one planner push objects of any shape and mass, because the contact sequence is
 found online rather than prescribed. We ask what it takes to run such a planner with a minimal setup: object
 dimensions and mass from a data sheet instead of scanned meshes, three cameras with a geometric tracker, and one
@@ -70,31 +72,27 @@ learn in simulation. We lay out the experiments that test each remedy on further
 
 % ---------------------------------------------------------------------------------------------------------------------
 \section{Introduction}
-Pushing, pivoting and sliding objects requires a controller to decide when to make and break contact.
-Contact-implicit MPC (CI-MPC) leaves that decision to the optimizer: contact forces are decision variables tied to the
-motion by complementarity conditions, and the mode sequence is found online.
-Among CI-MPC methods we study consensus complementarity control (C3)~\cite{aydinoglu2024c3} and its successors
+In manufacturing, parts arrive in bulk and must be separated before a robot can grasp them. Picking them directly
+from clutter would remove repetitive manual handling and part-specific feeding hardware, but such systems are
+complex to commission and their deployment is not yet routine~\cite{bogue2023binpicking}. Pushing cluttered parts
+apart makes them graspable, and recent methods learn when and where to push from many trials on the objects at
+hand~\cite{wang2024pushgrasp}. For a product change we want neither new hardware nor new training data: a planner
+that takes the dimensions and mass of the new part and reasons about the contacts itself.
+
+Contact-implicit MPC (CI-MPC) is such a planner. Contact forces are decision variables tied to the motion by
+complementarity conditions, so the contact sequence, including contacts between parts, is found online from a
+model. We study consensus complementarity control (C3)~\cite{aydinoglu2024c3} and its successors
 \cite{huang2024adaptive,venkatesh2025sampling,bui2026pushanything}, which split the problem with
 ADMM~\cite{boyd2011admm}: a quadratic program (QP) that ignores complementarity alternates with a closed-form
-projection that restores it.
-It needs no mode schedule or reference trajectory, treats many contacts in one linear complementarity model, runs
-at control rates, and its latest variant (C3+) pushes unseen objects on hardware~\cite{bui2026pushanything}.
-The same splitting is the source of the drawback we address: the plan sent to the robot comes from a QP in which
-complementarity is only a penalty, so it need not satisfy the contact model it was computed from.
-
-Our application is the singulation of small parts from clutter before grasping, a step that today requires
-part-specific fixtures in assembly. The parts are light (tens of grams), small relative to the pusher, and change
-with every product, so the system cannot rely on per-object preparation. Published hardware results with this
-planner family use scanned object meshes, a learned pose tracker on a dedicated GPU computer, and one nominal mass
-of 1\,kg for every object~\cite{bui2026pushanything}. We instead want a \emph{minimal setup}
-(Table~\ref{tab:setup}): object dimensions and mass from the data sheet, a geometric tracker on three cameras, and
-one computer.
+projection that restores it. Its latest variant (C3+) pushes unseen objects on hardware~\cite{bui2026pushanything}, using scanned object meshes, a learned pose tracker on a
+dedicated GPU computer, and one nominal mass of 1\,kg for every object. We ask whether the method also works with
+the \emph{minimal setup} an assembly cell can provide (Table~\ref{tab:setup}): dimensions and mass from the data
+sheet, a geometric tracker on three cameras, and one computer.
 
 We implemented C3+ on a Franka FR3 with an impedance-controlled pusher and checked it against the C3 reference
 code~\cite{aydinoglu2024c3} on 60 Push-T problems (plans agree within 0.03\,mm). With the minimal setup the arm
 frequently \emph{stalls}: the pusher comes to rest next to the part while the plan continues to predict object
-motion. In our logs such stalls take 66\,\% of the planning time near the part in successful pushes and 83\,\% in
-failed ones. In the plan the part slides to its goal with almost no opposing support friction and a pusher force
+motion. In the plan the part slides to its goal with almost no opposing support friction and a pusher force
 far below the stiction limit (Fig.~\ref{fig:pipeline}, inset).
 
 We trace the failure to four issues (Table~\ref{tab:issues}, Fig.~\ref{fig:pipeline}). Our contributions are:
@@ -385,10 +383,6 @@ part 0.0\,mm in every plan. With 3, 8, 16 and 32 ADMM rounds the planned travel 
 Phantom plans dominate the logged runs. Over 17{,}778 plans from 152 pushes, 74\,\% predict more than 2\,mm of
 motion while the tracked part moves less than 1\,mm.
 
-On 213 robot states, fixing $s$ at the 1\,kg value while keeping the true mass raises the planned travel from 5.4
-to 28.5\,mm; the exact rollouts move the part 0.00 and 0.02\,mm.
-
-
 \begin{figure*}[t]
 \centering
 % (a) goals per simulated minute: ~/ext/pa_runs mass_matrix{,2} and scale_proof (docs/PROGRESS.md 2026-12-03)
@@ -476,22 +470,21 @@ from 23 to 49\,\% offline (112 states), untested in closed loop. In S2, the supp
 changes a 40\,mm T from 18 and 17 goals to 3 and 1.
 
 \section{Proposed Experiments}\label{sec:plan}
-The results above are for one part. Stage 2 tests whether they hold in general.
 \emph{E1: scale against mass (H1).} Fig.~\ref{fig:pasim}a with five full-length runs per cell and intermediate values. If the
 mass matters at fixed $s$, the dynamics model contributes and a fixed $s$ is not sufficient.
 \emph{E2: other objects (H1--H3).} Six to eight objects over two decades of mass (5\,g to 500\,g) and different
 footprints (pins, nuts, brackets, flat plates, the T), in simulation and four of them on hardware, each planner with
-one setting for all objects. We report phantom-plan share, rollout gap and success per object. If the best fixed
+one setting for all objects. If the best fixed
 $s$ differs between objects, $s$ must be replaced by a mass-independent formulation (our candidate: the consistent
 planner). If the consistent planner is no better than one well-chosen $s$, the simpler change suffices.
-\emph{E3: paired hardware comparison (H2, H3, I3).} Fixed-scale and consistent planner on identical layouts
-at equal compute, with 8 and 16 rounds and a residual-based stop.
+\emph{E3: paired hardware comparison (H2, H3, I3).} Fixed-scale and consistent planner on identical layouts at
+equal compute.
 \emph{E4: learned policy (H4).} $\pi_\theta$ against the hand-tuned rules on held-out scenes, on the objects of E2
 and on hardware. If it is no better than the rules, the limit is the planner and not the choice of push position;
 if it does not transfer to unseen objects, it must be trained per object class.
 
-\emph{Limitations.} The analysis covers C3 and C3+; other CI-MPC families are open. Hardware results are for one
-part and are not paired. The minimal setup still needs camera, tool and table calibration.
+\emph{Limitations.} The analysis covers C3 and C3+ only. Hardware results are for one part and are not paired. The
+minimal setup still needs camera, tool and table calibration.
 
 \section*{Use of AI Tools}
 A large language model was used to support the writing and editing of this manuscript and to write
