@@ -111,6 +111,17 @@ def solve(args):
             K_ = len(Xc)
             Xc[:, IPE] = np.c_[x[IPE][:2] + np.outer(np.linspace(0, 0.015, K_), ug_), np.full(K_, x[IPE][2])]
             qsp = c._rollout_cost(x, dict(plan, X_full=Xc), Q, xg)
+            # position-only COST for both rollouts (attribution: is it the qs model or the position cost?)
+            Qp = np.zeros_like(Q)
+            Qp[IPO, IPO] = Q[IPO, IPO]
+            c.cp.rank_rollout = "lcs"
+            lcs_pos = c._rollout_cost(x, plan, Qp, xg)
+            c.cp.rank_rollout = "qs"
+            c.cp.rank_cost = "position"
+            qs_pos = c._rollout_cost(x, plan, Q, xg)
+            c.cp.rank_cost = "full"
+            exp_ = x - (xg if np.ndim(xg) == 1 else xg[0])
+            base_pos = float((len(plan["U_full"]) + 1) * (exp_ @ Qp @ exp_))
             # position-only: predicted pin progress toward the goal of the canonical push / of C3's own plan
             from ci_mpc_planner.c3plus.qs_rollout import rollout as _qr
             Pc = _qr(x, Xc[:, IPE], c.geom, c.pp.ee_radius, c.pp.mu_ee)
@@ -133,7 +144,7 @@ def solve(args):
         d = o[:2] - e[:2]
         cos = float(d @ ug / max(np.linalg.norm(d), 1e-9))
         offl = 1e3 * abs(ug[0] * d[1] - ug[1] * d[0])
-        rows.append(dict(pd=pd, lcs=lcs, qs=qs, qs_x2=qs2, qs_push=qsp, pos_push=pp_push, pos_plan=pp_plan, base=base, prog=float(prog), good=bool(cos > 0.7 and offl < 5.0)))
+        rows.append(dict(pd=pd, lcs_pos=lcs_pos - base_pos, qs_pos=qs_pos - base_pos, lcs=lcs, qs=qs, qs_x2=qs2, qs_push=qsp, pos_push=pp_push, pos_plan=pp_plan, base=base, prog=float(prog), good=bool(cos > 0.7 and offl < 5.0)))
     return rows
 
 
@@ -168,8 +179,14 @@ def main():
           f"{good.sum()} ({100 * np.mean(pos[good]):.0f} % progress) vs other {(~good).sum()} ({100 * np.mean(pos[~good]):.0f} %)")
     rng = np.random.default_rng(0)
     base = np.array([r["base"] for r in rows])
-    for k in ("lcs", "qs", "qs_x2", "qs_push", "pos_plan", "pos_push"):
-        cst = np.array([r[k] for r in rows]) - (base if not k.startswith("pos") else 0.0)   # lower = more predicted progress
+    day = np.array(["12-03" if any(t_ in r["pd"] for t_ in ("_10", "_11", "_12")) and "pinpush_1" in r["pd"]
+                    and int(re.findall(r"pinpush_(\d{4})", r["pd"])[0]) < 1300 and r["pd"].split("pinpush_")[1][:4]
+                    in ("1048", "1114", "1121", "1138", "1147", "1159", "1224", "1242") else "12-02" for r in rows])
+    for k in ("lcs", "qs", "qs_x2", "qs_push", "lcs_pos", "qs_pos", "pos_plan", "pos_push"):
+        cst = np.array([r[k] for r in rows]) - (base if k in ("lcs", "qs", "qs_x2", "qs_push") else 0.0)   # lower = more progress
+        for dd in ("12-02", "12-03"):
+            m = day == dd
+            print(f"     {k} {dd} (n {m.sum()}): Spearman {spearman(cst[m], prog[m]):+.2f}, AUC good {auc(cst[m], good[m]):.2f}")
         bs = [spearman(cst[ii], prog[ii]) for ii in (rng.integers(0, len(rows), len(rows)) for _ in range(500))]
         print(f"  {k:6s}: Spearman(cost, progress) {spearman(cst, prog):+.2f} [{np.percentile(bs, 2.5):+.2f}, "
               f"{np.percentile(bs, 97.5):+.2f}]; AUC(progress >= 2 mm) {auc(cst, pos):.2f}; AUC(good spot) {auc(cst, good):.2f}")

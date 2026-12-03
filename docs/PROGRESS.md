@@ -13042,3 +13042,13 @@ pin progress.
   20.1 / 1.5 / 35.3 / 7.9 s, solve p50 91 ms, 8 progress repos. Over the 3 fake runs GCQ is mixed (worse / better /
   worse) on a kinematic fake pin; timing is fine now. The ranking evidence is the offline robot-data check (Spearman
   -0.34 vs -0.09); next is a robot A/B against 1242's setting.
+- Attribution (src-88's two points), rank_check rerun with position-only cost for BOTH rollouts and per-day splits:
+  | score | all (n 317) Spearman / AUC prog / AUC good | 12-02 (n 186) Spearman / AUC good | 12-03 (n 131) |
+  |---|---|---|---|
+  | lcs, full cost | -0.09 / 0.59 / 0.44 | -0.05 / 0.45 | -0.08 / 0.37 |
+  | qs, full cost | -0.06 / 0.62 / 0.47 | -0.23 / 0.44 | +0.26 / 0.50 |
+  | lcs, position cost | -0.31 / 0.70 / 0.75 | -0.28 / 0.75 | -0.31 / 0.74 |
+  | qs, position cost | -0.36 / 0.76 / 0.81 | -0.27 / 0.77 | -0.41 / 0.86 |
+  Most of the gain is the POSITION cost (lcs -0.09 -> -0.31); the honest qs rollout adds a smaller step (-0.31 ->
+  -0.36, AUC good 0.75 -> 0.81; intervals overlap). Both hold on each day separately. The robot A/B (qs + position)
+  therefore tests mainly the position cost; label it so.
