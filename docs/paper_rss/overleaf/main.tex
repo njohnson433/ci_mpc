@@ -97,14 +97,14 @@ far below the stiction limit (Fig.~\ref{fig:pipeline}, inset).
 
 We trace the failure to four issues (Table~\ref{tab:issues}, Fig.~\ref{fig:pipeline}). Our contributions are:
 \begin{itemize}
-\item A failure mode and its mechanism, phantom propulsion, to our knowledge unreported: a closed-form
-one-step solution (Proposition~\ref{prop:toy}) and three properties of the C3+ iteration that make the planned
-object either slide with almost no opposing friction (\emph{glide}) or not move (\emph{stick}).
-\item The parameter that governs it: the complementarity scale $s$ sets the slip penalty as $1/s^{2}$ and
-grows with the mass in the model. Closed-loop success changes from 5\,\% to 70\,\% of goals with $s$ alone.
-\item Four hypotheses with remedies: a fixed scale, a planner whose plans are consistent by construction,
-and a learned policy in place of hand-tuned rules, with preliminary evidence from hardware and two simulators.
-\item Proposed experiments on further objects, each with the meaning of a negative result.
+\item We identify \emph{phantom propulsion}, a failure mode of C3 and C3+ that is unreported to our knowledge:
+the plan moves a supported object by support forces that violate Coulomb friction. We derive it in closed form
+(Proposition~\ref{prop:toy}).
+\item We show that the complementarity scale $s$ weights the slip penalty by $1/s^{2}$ and is proportional to the
+mass in the model, so that closed-loop success depends on the object (5\,\% to 70\,\% of goals with $s$ alone).
+\item We state four hypotheses with remedies (a fixed scale, rollout scoring, a planner without support-force
+variables, a learned policy) and give preliminary evidence from hardware and two simulators.
+\item We specify experiments on further objects and the conclusion drawn from each negative outcome.
 \end{itemize}
 
 \begin{figure*}[t]
