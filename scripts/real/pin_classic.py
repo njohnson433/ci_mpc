@@ -181,7 +181,7 @@ def detect_classic(cam, img, roi, tz, t=0.25):
                       off=off)
 
 
-def uncovered(cam, info, poses, tz):
+def uncovered(cam, info, poses, tz, region=None):
     """pin pixels of this view NOT explained by the (fused) pins, as the largest leftover blob in pin areas: a pin the
     fusion missed shows up here (the auto fallback to SAM uses it instead of 'a blob holds >= 3 pins')."""
     M = info["mask"]
@@ -201,8 +201,11 @@ def uncovered(cam, info, poses, tz):
         c_b = cam.ray_table(np.array([cen[i] + info["off"]]), tz)[0, :2]
         A1b = pin_px(cam, c_b, tz, M.shape, info["off"])[0]
         r_ = float(st[i, cv2.CC_STAT_AREA] / max(A1b, 1.0))
-        if r_ > 4.0:      # not pin-like (table edge / dark background / tool), as detect_classic's n > 4 rule
-            continue      # (pinpush_1142 scans 2-3: 13-pin leftovers beyond the table edge sent every scan to SAM)
+        inside = region is not None and region[0] <= c_b[0] <= region[1] and region[2] <= c_b[1] <= region[3]
+        if r_ > 4.0 and not inside:   # not pin-like (table edge / dark background / tool), as detect_classic's n > 4
+            continue      # rule (pinpush_1142 scans 2-3: 13-pin leftovers beyond the table edge sent every scan to SAM).
+        # INSIDE the ZED cluster region a large leftover is the unresolved pile itself (pinpush_1536_2: 5 crossing pins
+        # in one blob were skipped as "not pin-like" -> 2 / 8 pins found, the scan passed as OK)
         best = max(best, r_)
     return best
 

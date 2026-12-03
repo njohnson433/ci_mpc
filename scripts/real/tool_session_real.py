@@ -1753,7 +1753,7 @@ def _pinsee_classic(d):
     # area when one fused pin is dropped, vs <= 2 / 8 on all 17 saved scans (glare, tool edge) -> SAM only then
     # (was: any blob of >= 3 pins -> SAM; pinpush_1217 scan 2 / 1241: classical = SAM within 1.6 mm anyway)
     fused_ = [np.array(f["pose"]) for f in PF.fuse(wv) if f["n_views"] >= 2]
-    unc_ = [PCL.uncovered(c_, i_, fused_, tz) for c_, i_ in vinfo]
+    unc_ = [PCL.uncovered(c_, i_, fused_, tz, region=bx) for c_, i_ in vinfo]
     n_unc = sum(u_ >= 0.5 for u_ in unc_)
     print(f"pinsee: classical coverage: {n_unc}/{len(unc_)} views with >= 0.5 pin of unexplained pin pixels "
           f"(max {max(unc_, default=0):.2f})", flush=True)

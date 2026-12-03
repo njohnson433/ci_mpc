@@ -13239,3 +13239,13 @@ pin progress.
   counted (n_far_disagree), never re-acquired; in contact the camera updates as before. Replay of push 7: the estimate
   stays at the true pose until the tip is back near the pin (the 7.04 s sample).
 - Note: re-acquire was meant for a pin shoved by another pin; that case now waits for the next scan / contact.
+
+### 2026-12-03 ~16:00 scan pinpush_1536_2: 2 of 8 pins found and the scan passed as OK -> coverage check fixed (src-pa)
+- pinsee (classic): 5 crossing / touching pins in the centre formed one blob, unresolved; only 2 pins fused (+1 single-view
+  drop). The coverage check (a missed pin leaves unexplained pin pixels) reported 1 / 8 views because pin_classic.
+  uncovered() skips any leftover blob > 4 pin areas as "not pin-like" (rule for table-edge leftovers, pinpush_1142). Run
+  ended "2 / 2 graspable, 0 pushes" (no harm; a push next to the unseen pile could have landed on it).
+- Fix: uncovered(..., region=bx): a leftover > 4 pin areas whose centre lies INSIDE the ZED cluster region counts (the
+  pile); outside it is still skipped. Offline re-solve of that scan: coverage 8 / 8 views (max 7.04 pin areas) -> SAM ->
+  8 pins, all in 7-8 / 8 views, 7 also ZED-confirmed. No false alarms on 5 earlier good scans (1508 / 1429 / 1402 / 1242 /
+  1159: 0-2 / 8 views, all stayed classic with 8 pins).
