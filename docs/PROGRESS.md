@@ -13164,3 +13164,14 @@ pin progress.
 - Today's sequence for comparison: 1159 8 / 8 pushes but two 85 s pushes; 1242 5 / 8 graspable at the push cap, pushes up
   to 101 s; 1402 pushes 3-6 s then a planner dead end (fixed); 1414 phantom stops (filter, fixed). One run per
   setting and different layouts: the best run of the day, not yet a measured improvement.
+
+### 2026-12-03 ~15:10 robot pinpush_1457: 15.2 N abort = descent onto the PUSHED pin at a stale buffer spot -> buffer re-validated (src-pa)
+- Pushes 1-3 graspable (4.2 / 7.3 / 4.0 s), push 4 no stop, push 5 aborted at 2.7 s: C3 pushed the pin ~10 mm, then a
+  'cheaper sample' switch chose the BUFFER candidate (0.4806, 0.0333) (cost 4.1, cheapest of 6) that lay 1.0 mm inside
+  the pin outline at the decision (filtered and raw pin agree within 0.6 mm there: not a filter problem). The repos
+  descended vertically onto it: tip at z 14.7 mm, gap -3.5 mm to the pin, 15.2 N.
+- Buffered spots are world-fixed and were only pruned when the pin moved > 4 mm / 0.05 rad since they were stored; the
+  sampler's clearance check (_acceptable) was not re-applied. With the honest ranking such an overlapping spot also
+  looks good: qs de-penetrates the start, i.e. predicts the pin pushed out = progress.
+- controller: buffered spots are re-checked with _acceptable against the current state every cycle (same rule as new
+  samples). Check on the logged decision state: the fatal spot is now rejected (see the commit).

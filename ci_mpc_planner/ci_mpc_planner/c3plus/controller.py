@@ -846,6 +846,11 @@ class SamplingC3:
                 cands.append(s)
                 tags.append("new")
         if self.mode == "c3" and self.buffer:
+            # a buffered spot is world-fixed; re-check it against the CURRENT object pose like a new sample
+            # (pinpush_1457 push 5: the cheapest candidate was a buffer spot 1.0 mm INSIDE the pin outline after the
+            # pin had moved; the reposition descended onto the pin, 15.2 N abort)
+            self.buffer = [b_ for b_ in self.buffer if self._acceptable(b_[0], x)]
+        if self.mode == "c3" and self.buffer:
             b = min(self.buffer, key=lambda b: b[1])
             if np.linalg.norm(b[0] - x[IPE]) > 1e-3:
                 cands.append(b[0].copy())
