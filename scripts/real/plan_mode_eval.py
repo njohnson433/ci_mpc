@@ -39,7 +39,6 @@ MODES = {
 MODES2 = {
     "score": dict(DECLUTTER_SELECT="score"),
     "score+risk300": dict(DECLUTTER_SELECT="score", DECLUTTER_W_RISK="300"),
-    "score+clear4.4": dict(DECLUTTER_SELECT="score", DECLUTTER_PATH_CLEAR="0.0044"),
     "cen+blk+risk300": dict(DECLUTTER_SELECT="centroid", DECLUTTER_BLOCKERS="1", DECLUTTER_W_RISK="300"),
     "lookahead+real+risk": dict(DECLUTTER_SELECT="score", DECLUTTER_LOOKAHEAD="1", DECLUTTER_REALISTIC="1",
                                 DECLUTTER_W_RISK="100"),

@@ -13021,3 +13021,9 @@ pin progress.
 - New opt-in cp.rank_cost = full (default) | position (used with cp.rank_rollout qs). Deviation from PA's cost for
   ranking only; the C3 QP itself keeps PA's weights. Needs the user's OK (12-01 rule: PA parameters exactly) before a
   dry run / robot test. The outcome measure here is position progress: graspability also depends on yaw, not checked.
+- Set 2 (same 131 scans): score 4.71 pushes / 0.57 left / 81 % all done / risk 1.40 / tight 31 (5 %) | score + risk 300
+  4.82 / 0.59 / 79 % / 1.35 / 25 (4 %) | score + path clearance 4.4 mm 4.64 / 0.72 / 76 % / 1.34 / 9 (1 %) |
+  centroid + blockers + risk 300 4.95 / 0.87 / 71 % / 1.34 / 21 (3 %) | lookahead + realistic + risk 4.58 / 1.02 / 63 % /
+  1.30 / 21 (4 %). No mode is clearly better than greedy by the planner's own metrics; expected failures ~1.3-1.4 per
+  scene in all. The hard path clearance (cuts tight steps to 1 %, more pins left) was rejected by the user (touching
+  pins; a hard rule forbids instead of penalising) -> DECLUTTER_PATH_CLEAR removed from the code.
