@@ -187,6 +187,26 @@ PYEOF
             echo "=== push $i: not verified (rc $VRC) -> full scan"
           fi
         fi
+        # (src-pa 2026-12-03, pinpush_1147_2) two pins cannot overlap: a list where they do holds a tracker swap or a
+        # stale pose (pushes 7 / 8 started inside a neighbour and stopped at once, 0 mm, in a loop) -> full scan
+        if [ "$NEED_SCAN" = 0 ] && [ -n "$PJ" ] && python3 - "$PJ" "$HERE" <<'PYEOF'
+import json, sys
+try:
+    import os
+    sys.path.insert(0, os.path.join(sys.argv[2], "..", "..", "ci_mpc_planner"))
+    from ci_mpc_planner import declutter as DC
+    P = [tuple(q["pose"]) if isinstance(q, dict) else tuple(q) for q in json.load(open(sys.argv[1]))["pins"]]
+    bad = [(i, j) for i in range(len(P)) for j in range(i + 1, len(P)) if DC.pins_overlap(P[i], P[j], tol=0.002)]
+    if bad:
+        print(f"=== pins overlap by > 2 mm in the list: {bad}", flush=True)
+        sys.exit(0)
+except Exception as e:
+    print(f"=== overlap check skipped ({e})", flush=True)
+sys.exit(1)
+PYEOF
+        then
+          echo "=== push $i: overlapping pins in $PJ (track swap / stale pose) -> full scan"; NEED_SCAN=1
+        fi
       fi
     done
     if [ -n "$PJ" ] && [ -f "$PJ" ]; then
