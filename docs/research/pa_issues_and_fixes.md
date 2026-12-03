@@ -315,7 +315,8 @@ Diagnostics to log on every run:
 
 ## 6. Consequence for the paper (`docs/paper_rss/main.tex`)
 
-Done 2026-12-03 (main.tex, still 5 pages + refs): abstract + intro + contribution "What generalization requires";
+Superseded later on 2026-12-03 by the restructure into an analysis paper (variants B / F / C, s sweep, both sides of
+the consistent planner; see PROGRESS). First pass, 2026-12-03 (main.tex, still 5 pages + refs): abstract + intro + contribution "What generalization requires";
 H2 restated as "collapses when s is set by a light model mass" (right side of the window only in Limitations, as open);
 new Sec. VII paragraphs "The released planner in closed loop" (mass matrix inline, pin 0/7 vs T 8-20, support
 spacing 8-20 → 3/1), "Other demo-object choices" (I6 cold start, I6b labelled offline, I8 as not isolated),

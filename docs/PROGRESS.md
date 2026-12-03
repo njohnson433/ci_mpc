@@ -39,6 +39,18 @@ Read this before starting work (and before re-investigating something "new").
 - Reruns of the 4 rc=2 startup failures (s0005/s12, s013/s19, s04/s19 in pass 1; s149/s10 in pass 2) are queued as
   jobs 23545097 / 23545102 from the existing job.sbatch, without a sync. They are not in the table.
 
+### 2026-12-03 paper restructured as an analysis paper (user: "are we even using what we state?")
+- Audit: the paper proposed M1+M2 (consistent planner) as the remedy, but since the 11-27 decision the robot and Isaac
+  run plain C3+ with fixed s. "A consistent plan removes stalls" left out the robot data: consistent planner at ADMM 8
+  rest share 29-36 % (1757/1809/1905/1848) incl. the ~80 s zero-press stall (1840 p2); at ADMM 16 rest share 7 %, 11/14
+  graspable (0921/0947), 20-24 % of solves over the 70 ms period. Fixed s (R1844) 33/46, later 0937_2 1/4. Not paired.
+- Rewrite (docs/paper_rss/main.tex; previous version main_before_restructure.tex): hypotheses H1-H7 and methods M1-M4
+  replaced by three planner variants B / F / C + predictions + metrics; results now state "success follows s" (S1 Isaac,
+  S2 PA-sim), the S1-final s sweep as non-monotone with 0.4 marked as selected on the evaluation scenes, the consistent
+  planner with both sides (sim gain, hardware rest share), support layout as S2-only. Removed: learned switching,
+  requirements table, method figure, planned-experiment list. New figure* (model mass, support spacing, s sweep).
+- Title unchanged; abstract rewritten. 5 pages content + refs, overleaf/ synced.
+
 ### 2026-12-03 paper figures/tables for the PA findings
 - New Fig. 6 (pgfplots, data from PA-sim `errors.jsonl` via `docs/paper_rss/figs/make_pa_sim_data.py`): cumulative
   goals vs sim time, (a) model-mass sweep on the 22.6 g T (0 / 3 / 8 / 31 / 35-36 goals; scale off 23, 9), (b) support

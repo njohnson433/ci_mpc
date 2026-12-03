@@ -53,14 +53,16 @@ method of this kind, is not object-agnostic. For an object resting on a support,
 program that ignores complementarity and a projection that restores it lets the plan move the object with support
 forces that violate Coulomb friction while the pusher stays idle; we call this \emph{phantom propulsion}.
 We derive it in closed form on a one-step pusher--box problem and trace it to three properties of the iteration.
-A scaling heuristic sets the resulting slip penalty as $1/s^{2}$ with $s$ proportional to the model mass, so the
-same planner glides or sticks depending on the object.
-On 17{,}778 plans logged on a real manipulator, 74\,\% predict motion that does not occur, which causes closed-loop
-stalls. In two independent implementations and simulators, success follows the planner's model mass rather than the
-object's (5 vs.\ 70\,\% of goals; 0 vs.\ 35--36 goals), and a support model fitted to one object makes another fail.
-A planner that scores exact contact rollouts and models support friction without complementarity removes both the
-artifact and the scale, raising success from 33\,\% to 62\,\%. We state what object-general CI-MPC requires, each
-requirement tied to a measurement, and the diagnostics that reveal a violation.
+A scaling heuristic sets the resulting slip penalty as $1/s^{2}$, with $s$ proportional to the model mass.
+On 17{,}778 plans logged on a real manipulator, 74\,\% predict object motion that does not occur.
+In two independent implementations and simulators, closed-loop success follows $s$: computed from a 22.6\,g model
+it yields 5\,\% of goals and 0 goals, at the value of a 1\,kg model 70\,\% and 35--36 goals, and over 2.5 decades of
+$s$ success is non-monotone. These planners therefore push \emph{because of} the artifact, and $s$ is a parameter
+that must be chosen and reported.
+We also evaluate a consistent planner, with exact contact rollouts as plan states and support friction without
+complementarity. It removes phantom plans and reaches 83\,\% of goals in simulation; on hardware it presses on the
+part only with converged solves (pusher at rest 29--36\,\% of the time near the part with 8 ADMM rounds, 7\,\% with
+16).
 \end{abstract}
 
 \IEEEpeerreviewmaketitle
@@ -94,8 +96,8 @@ This behaviour is specific to the solver family, not to our parts or tuning: it 
 its own simulator, where success follows the planner's model mass and not the simulated object's
 (Sec.~\ref{sec:prelim}).
 
-In short, we find that these planners push \emph{because of} an inconsistency with their own contact model, and we
-propose a planner that pushes for the physical reason. Our contributions are:
+In short, these planners push \emph{because of} an inconsistency with their own contact model, and how much of it a
+plan contains is set by a scalar that was introduced for numerical conditioning. Our contributions are:
 \begin{itemize}
 \item \textbf{A failure mode and a metric.} We identify phantom propulsion, to our knowledge unreported, and
 quantify it with the rollout gap: 74\,\% of 17{,}778 hardware plans predict motion that does not occur, and the released
@@ -103,15 +105,14 @@ implementation shows it on its own task.
 \item \textbf{Its mechanism.} A one-step pusher--box problem solved in closed form (Proposition~\ref{prop:toy}), and
 three properties of the C3+ iteration that yield two regimes, glide and stick, neither of which is Coulomb sliding for
 any number of ADMM rounds.
-\item \textbf{The role of the scale.} The complementarity scale $s$ sets the slip penalty as $1/s^{2}$ and grows with
-the model mass, which makes the behaviour object-dependent; closed-loop success of the unmodified planner coincides
-with the artifact (5\,\% vs.\ 70\,\% of goals); in the released code the model mass alone takes a task from 0 to
-2.4 goals/min.
-\item \textbf{What generalization requires.} Demo-object choices of the released planner that fail on new objects
-(support spacing, cold start), and requirements and diagnostics tied to measurements.
-\item \textbf{A consistent planner (proposed, preliminary results).} Exact-rollout plan states and
-complementarity-free support friction, with no mass-dependent scale, plus learned switching rules: 33\,\%$\to$62\,\%
-success in closed-loop simulation.
+\item \textbf{The parameter that governs it.} The complementarity scale $s$ sets the slip penalty as $1/s^{2}$ and
+grows with the model mass. In two implementations, closed-loop success follows $s$ (5 vs.\ 70\,\% of goals in ours;
+0 vs.\ 2.4 goals/min in the released code), and it is non-monotone in $s$.
+\item \textbf{A consistent planner, with its limits.} Exact-rollout plan states and complementarity-free support
+friction remove phantom plans and reach 83\,\% of goals in simulation. On hardware the same planner comes to rest
+at the part unless the ADMM iteration is run to convergence.
+\item \textbf{Further object-specific settings.} The support-contact layout and the cold start of the iteration
+each change the outcome on a new object.
 \end{itemize}
 
 \begin{figure}[t]
@@ -160,8 +161,8 @@ A plan $(x_{0:N},u_{0:N-1})$ is \emph{consistent} with a contact model if the st
 $u_{0:N-1}$ to that model from $x_0$ equals $x_{0:N}$. Its \emph{rollout gap} is the difference between the planned and
 the rolled-out object displacement.
 \end{definition}
-(Q1) When do projection-based CI-MPC solvers return plans with a non-zero rollout gap, and how does it affect
-closed-loop pushing? (Q2) Can a consistent planner use one parameter set across object masses?
+We ask: (Q1) When do projection-based CI-MPC solvers return plans with a non-zero rollout gap? (Q2) What determines
+their closed-loop success across objects? (Q3) What changes when the plan is made consistent?
 
 % ---------------------------------------------------------------------------------------------------------------------
 \section{Background: LCS and C3+}\label{sec:bg}
@@ -305,39 +306,6 @@ these weights. In C3+ the slip weight is $G_\eta/s^2$, so the scale $s$ moves th
 \end{figure}
 
 
-\begin{figure*}[t]
-\centering
-\begin{tikzpicture}[font=\scriptsize, >={Stealth[length=1.8mm]},
-  blk/.style={draw=cmute, line width=0.5pt, rounded corners=2pt, align=center, minimum height=12.5mm, inner sep=2pt, fill=black!4},
-  ours/.style={blk, draw=cplan, line width=0.9pt, fill=cplan!9},
-  tag/.style={font=\scriptsize\bfseries, text=white, fill=cplan, rounded corners=1.5pt, inner sep=1.6pt},
-  base/.style={font=\scriptsize\itshape, text=cmute, align=center, inner sep=1pt},
-  arr/.style={->, line width=0.6pt}]
-  \node[blk,  minimum width=17mm] (A) {state estimate\\$x_0$, goal pose};
-  \node[ours, minimum width=34mm, right=4mm of A] (B) {contact model (LCS)\\pusher--object: complementarity\\support: limit-surface mobility};
-  \node[blk,  minimum width=24mm, right=4mm of B] (C) {C3+ ADMM\\QP $\leftrightarrow$ projection\\pusher contacts only};
-  \node[ours, minimum width=30mm, right=6mm of C] (D) {exact contact rollout\\$u_{0:N-1}\mapsto x_{0:N}$\\rollout gap $=0$};
-  \node[ours, minimum width=32mm, right=7mm of D] (E) {candidate selection\\learned push / reposition rule\\on rollout progress};
-  \node[blk,  minimum width=15mm, right=4mm of E] (F) {impedance\\control};
-  \node[tag] at ([yshift=0.2mm]B.north) {M2};
-  \node[tag] at ([yshift=0.2mm]D.north) {M1};
-  \node[tag] at ([yshift=0.2mm]E.north) {M4};
-  \draw[arr] (A) -- (B);
-  \draw[arr] (B) -- (C);
-  \draw[arr] (C) -- node[above=-0.5pt] {$u$} (D);
-  \draw[arr] (D) -- node[above=-0.5pt] {$x,u$} (E);
-  \draw[arr] (E) -- (F);
-  \node[base, text width=44mm, below=1mm of B] {baseline: support friction as cone edges in the ADMM, scaled by $s\propto m$};
-  \node[base, text width=30mm, below=1mm of D] {baseline: states of the final QP, not consistent};
-  \node[base, text width=32mm, below=1mm of E] {baseline: hand-set thresholds on the QP's predicted progress};
-  \draw[arr, cmute] (F.south) -- ++(0,-10.5mm) -| (A.south);
-  \node[text=cmute, fill=white, inner sep=1.5pt] at ($(C.south)+(0,-10.5mm)$) {measured state, replan};
-\end{tikzpicture}
-\caption{Proposed planner. Blue blocks are our changes to sampling-based
-C3+~\cite{venkatesh2025sampling,bui2026pushanything}; grey italics give the baseline at that stage (M1, M2, M4:
-Sec.~\ref{sec:method}).}
-\label{fig:method}
-\end{figure*}
 
 % ---------------------------------------------------------------------------------------------------------------------
 \section{Phantom Propulsion in C3+}\label{sec:c3}
@@ -396,53 +364,40 @@ our part at $K=2500$\,N/m). In a phantom plan the object moves by itself, so the
 object stays, and the next solve starts from the same state: a fixed point of the closed loop.
 
 % ---------------------------------------------------------------------------------------------------------------------
-\section{Hypotheses and Proposed Methods}\label{sec:method}
-\textbf{H1 (mechanism).} Phantom propulsion follows from P1--P3 and is present for every object mass, cost and ADMM
-budget; these only change its magnitude.
-\textbf{H2 (scale).} The planned glide is governed by $c_{\mathrm{slip}}\propto G_\eta/s^2$: changing $s$ at fixed
-mass reproduces the effect of changing the mass, and closed-loop success of the unmodified planner collapses when
-$s$ is set by a light model mass.
-\textbf{H3 (closed loop).} Stalls are phantom fixed points; their share grows with time in contact.
-\textbf{H4 (why it works at all).} The planner pushes \emph{because of} the glide: a gliding object draws the planned
-pusher path forward, and tracking that path produces the push.
-\textbf{H5 (remedy).} A planner whose plan is consistent with its own contact model removes the stalls without
-external force heuristics.
-\textbf{H6 (generalization).} Without support complementarity there is no $c_{\mathrm{slip}}$ and no scale to tune, so one
-parameter set transfers across object mass, size and friction, where the baseline needs retuning.
-\textbf{H7 (learned switching).} The hand-tuned push/reposition rules can be learned, but only on a consistent
-planner, since with phantom plans their main input, the predicted progress, is wrong.
+\section{Planner Variants and Metrics}\label{sec:method}
+We compare three planners that share the sampling layer~\cite{venkatesh2025sampling}, the cost and the low-level
+controller.
 
-Fig.~\ref{fig:method} shows the proposed planner; M3 is a control condition.
+\textbf{B (baseline).} C3+ as in Sec.~\ref{sec:bg}, with $s=\|A\|_F/\|D\|_F$ computed from the object model.
 
-\textbf{M1: rollout-consistent plan states.} After the final QP, discard its states and roll the planned inputs
-through the exact LCP of~\eqref{eq:lcs}, re-linearizing along the way. The plan is then consistent by construction,
-and the cost used for sample selection~\cite{venkatesh2025sampling} scores progress that will occur.
+\textbf{F (fixed scale).} B with $s$ replaced by a constant, so that $c_{\mathrm{slip}}$ is a stated design
+parameter. F does not make plans consistent. It separates the effect of the scale from the effect of the relaxation.
 
-\textbf{M2: support friction without complementarity.} P1--P3 act on the support pairs only. We replace them by a
-planar limit-surface mobility~\cite{goyal1991planar,lynch1996stable} in a quasi-dynamic model~\cite{pang2023global}:
-the object's planar twist is a linearized function of the applied wrench, and only the pusher--object pairs remain
-complementarity constraints. No support $\lam,\eta$ are left for the QP to use as actuators or for $s$ to scale.
+\textbf{C (consistent).} Two changes to B. (i) \emph{Rollout states:} after the final QP we discard its states and
+roll the planned inputs through the exact LCP of~\eqref{eq:lcs}, re-linearizing along the way. The plan is then
+consistent by construction, and the sample selection~\cite{venkatesh2025sampling} scores progress that the model
+predicts for the planned inputs. (ii) \emph{Support friction without complementarity:} P1--P3 act on the support
+pairs only. We replace these pairs by a planar limit-surface mobility~\cite{goyal1991planar,lynch1996stable} in a
+quasi-dynamic model~\cite{pang2023global}, in which the object's planar twist is a linearized function of the
+applied wrench. Only the pusher--object pairs remain complementarity constraints, so no support $\lam,\eta$ are left
+for the QP to use as actuators or for $s$ to scale.
 
-\textbf{M3: an explicit slip penalty.} Keep the algorithm, but replace $s=\|A\|_F/\|D\|_F$ by a fixed scale, so that
-$c_{\mathrm{slip}}$ is a stated design parameter, and make the projection test dimensionally consistent. M3 does not
-make plans consistent; it is the control condition that separates a mis-tuned heuristic from a faulty relaxation.
+\textbf{Predictions.} Secs.~\ref{sec:toy} and~\ref{sec:c3} predict that (i) B and F return phantom plans at every
+object mass, and more ADMM rounds turn glide into stick; (ii) closed-loop success of B and F depends on $s$ through
+$c_{\mathrm{slip}}$ and collapses when $s$ is computed from a light model; (iii) C has zero rollout gap, so its plan
+moves the object only where the planned pusher force overcomes friction.
 
-\textbf{M4: learning the switching rules.} Sampling-based CI-MPC~\cite{venkatesh2025sampling} switches between
-pushing and repositioning with hand-set thresholds and ranks contact candidates with hand-set weights. We learn only these decisions, as in MPC-parameterized
-RL~\cite{gros2020data}: a small policy over dimensionless rollout features, trained with mass and friction
-randomized and evaluated on held-out objects.
-
-\textbf{What we will measure.}
-Per plan: (i) \emph{rollout gap}; (ii) \emph{propulsion share}, the planned object impulse supplied by support
-friction along the motion; (iii) \emph{friction ratio}, opposing friction over $\mu N$ on sliding knots (Coulomb: 1).
-In closed loop: success, time-outs, time in phantom fixed points. If M3 alone removes stalls, the heuristic is at
-fault; if only M2 does, support complementarity should be avoided; if M1--M3 make plans physical without raising
-success, H4 holds.
+\textbf{Metrics.} Per plan: the rollout gap; whether the plan is \emph{phantom} (planned object travel above 2\,mm
+while the tracked object moves less than 1\,mm); and the share of the planned forward force at the first knot that
+the support supplies (at most zero under Coulomb friction). In closed loop: goals reached per push attempted, scenes
+solved, and the \emph{rest share}, the fraction of the time near the part in which the pusher is at rest.
 
 % ---------------------------------------------------------------------------------------------------------------------
-\section{Preliminary Results and Evaluation Plan}\label{sec:prelim}
-\textbf{Setup.} Franka FR3 with Cartesian impedance control and a thin pusher; steel parts of 22.6\,g on a table;
-poses from an RGB-D tracker; C3+ as released (Sec.~\ref{sec:bg}).
+\section{Results}\label{sec:prelim}
+\textbf{Setup.} Hardware: a Franka FR3 with Cartesian impedance control and a thin pusher, steel parts of 22.6\,g
+on a table, poses from an RGB-D tracker. Simulation: (S1) our implementation in a physics simulator on 22 clutter
+scenes of the same parts; (S2) the released implementation~\cite{bui2026pushanything} with its own simulator and
+launch script, in which we change one setting per run.
 
 \begin{figure}[t]
 \centering
@@ -472,133 +427,142 @@ the number of ADMM rounds (default scale); the exact-contact rollout of the same
 \label{fig:robot}
 \end{figure}
 
-\textbf{The plans are inconsistent (H1).} On 51 logged robot states, both friction edges are active on 100\,\% of
+\textbf{Plans are inconsistent.} On 51 logged robot states, both friction edges are active on 100\,\% of
 sliding pair-knots, the release ratio $\eta/(\kappa\lam)$ has median 0.004 (none above 1), and the friction opposing
 the slip is $0.009\,\mu N$. The planned travel is 5.5\,mm per horizon; the exact rollout of the same inputs moves the
 part 0.0\,mm in every plan (Fig.~\ref{fig:robot}). With 3, 8, 16 and 32 ADMM rounds the planned travel is 23.3, 5.5,
 0.09 and 0.00\,mm: glide turns into stick as predicted by Observation~\ref{prop:glide} and Proposition~\ref{prop:stick}.
 
-\textbf{It dominates the logged runs (H3).} Over 17{,}778 plans from 152 pushes, 74\,\% predict more than 2\,mm of
+\textbf{Phantom plans dominate the logged runs.} Over 17{,}778 plans from 152 pushes, 74\,\% predict more than 2\,mm of
 motion while the tracked part moves less than 1\,mm. With the pusher behind the part, the phantom share rises from 35\,\% in the
 first 5\,s of a push to 57\,\% after 30\,s.
 
-\textbf{Scale and glide (H2).} On 213 robot states, fixing $s$ at the 1\,kg value (true mass) raises the planned
-travel from 5.4 to 28.5\,mm; the exact rollouts move the part 0.00 and 0.02\,mm.
+On 213 robot states, fixing $s$ at the 1\,kg value while keeping the true mass raises the planned travel from 5.4
+to 28.5\,mm; the exact rollouts move the part 0.00 and 0.02\,mm. A larger $s$ gives more planned motion, not more
+physical motion.
 
 
 \begin{table}[t]
-\caption{Closed loop in our simulator, 22 clutter scenes of 22.6\,g parts. M1+M2: consistent planner;
-other rows: unmodified algorithm.}
+\caption{Closed loop in simulation S1 (22 scenes, one pass): scenes solved and goals reached per push attempted.}
 \label{tab:cl}
 \centering
 \setlength{\tabcolsep}{4pt}\begin{tabular}{@{}lcc@{}}
 \toprule
 Planner & scenes & goals / pushes \\
 \midrule
-default scale ($s=9.7\!\cdot\!10^{-4}$) & 6/22 & 9/166 (5\,\%) \\
-fixed scale $s=0.043$ & 14/22 & 80/114 (70\,\%) \\
-no scaling & 17/22 & 70/115 (61\,\%) \\
-M1+M2 (consistent plan) & 18/22 & 90/109 (83\,\%) \\
+B, $s=9.7\!\cdot\!10^{-4}$ (from the model) & 6/22 & 9/166 (5\,\%) \\
+F, $s=0.043$ & 14/22 & 80/114 (70\,\%) \\
+B without scaling & 17/22 & 70/115 (61\,\%) \\
+C & 18/22 & 90/109 (83\,\%) \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\textbf{Closed-loop success of the unmodified planner coincides with the artifact (H2, H4).} In closed loop (Table~\ref{tab:cl}),
-suppressing the glide with the default scale leaves the planner at 5\,\% of goals; restoring it with a fixed scale
-gives 70\,\% (scenes solved: sign test, $p=0.021$), although the plans remain inconsistent. Over three repetitions (66 scene runs) the goal rate is
-39, 69 and 66\,\% for $s=0.02$, $0.043$ and $0.09$. Adding $\lam\ge0$ to the QP, which forbids pulling forces, does not
-make the pusher take over: scenes solved drop from 52 to 24 of 66.
-The same holds for the released Push Anything code in its own simulation, which we reproduce to within 1\,mm on
-200/200 logged plans: at the first knot the table supplies about 87\,\% of the planned forward force, 32\,\% of
-12{,}427 plans are phantom, and the object's motion correlates with the executed pusher path (0.80) rather than with
-the planned object motion (0.31).
-
-\begin{figure}[t]
+\begin{figure*}[t]
 \centering
-\pgfplotsset{pasim/.style={paper, width=0.47\columnwidth, height=3.3cm, xmin=0, xmax=15, ymin=0, ymax=40,
-  xtick={0,5,10,15}, ytick={0,20,40}, xlabel={sim time [min]}, title style={yshift=-6pt, font=\scriptsize},
+\pgfplotsset{pasim/.style={paper, width=0.31\textwidth, height=3.9cm, xmin=0, xmax=15, ymin=0, ymax=40,
+  xtick={0,5,10,15}, ytick={0,20,40}, xlabel={simulated time [min]}, title style={yshift=-5pt, font=\footnotesize},
   every axis plot/.append style={line width=0.9pt, line join=round}}}
 \begin{tikzpicture}
-\begin{axis}[pasim, ylabel={goals reached}, title={(a) model mass, 22.6\,g T}]
+\begin{axis}[pasim, ylabel={goals reached}, title={(a) S2: model mass}]
   \foreach \r/\c in {m1a/cplan, m1b/cplan, m025/cplan!70, m010/cplan!50, m005/cplan!35, m0226a/creal, m0226b/creal}
     {\edef\tmp{\noexpand\addplot[\c] table[x=t,y=goals] {figs/data/pa_\r.dat};}\tmp}
   \addplot[cmute, densely dashed] table[x=t,y=goals] {figs/data/pa_noscale_a.dat};
   \addplot[cmute, densely dashed] table[x=t,y=goals] {figs/data/pa_noscale_b.dat};
-  \node[cplan,anchor=west,font=\tiny] at (axis cs:15,36) {1\,kg};
-  \node[cplan!70,anchor=west,font=\tiny] at (axis cs:15,30) {0.25};
-  \addplot[cplan!80, only marks, mark=x, mark size=1.6pt, line width=0.6pt] coordinates {(5.74,8) (5.73,3)};
-  \node[cplan!80,anchor=west,font=\tiny] at (axis cs:15,13) {0.1$^\times$};
-  \node[cplan!60,anchor=west,font=\tiny] at (axis cs:15,7) {0.05$^\times$};
-  \node[cmute,anchor=west,font=\tiny] at (axis cs:15,23) {no $s$};
-  \node[creal,anchor=west,font=\tiny] at (axis cs:15,1.5) {22.6\,g};
+  \addplot[cplan!80, only marks, mark=x, mark size=1.8pt, line width=0.6pt] coordinates {(5.74,8) (5.73,3)};
+  \node[cplan,anchor=west,font=\scriptsize] at (axis cs:15,37) {1\,kg};
+  \node[cplan!70,anchor=west,font=\scriptsize] at (axis cs:15,31) {0.25\,kg};
+  \node[cmute,anchor=west,font=\scriptsize] at (axis cs:15,23) {no scaling};
+  \node[cplan!80,anchor=west,font=\scriptsize] at (axis cs:15,14) {0.1\,kg$^\times$};
+  \node[cplan!60,anchor=west,font=\scriptsize] at (axis cs:15,8) {0.05\,kg$^\times$};
+  \node[creal,anchor=west,font=\scriptsize] at (axis cs:15,1.5) {22.6\,g};
 \end{axis}
 \end{tikzpicture}\hfill
 \begin{tikzpicture}
-\begin{axis}[pasim, ymax=20, ytick={0,10,20}, title={(b) planner support spacing}]
+\begin{axis}[pasim, ymax=20, ytick={0,10,20}, title={(b) S2: support spacing in the model}]
   \addplot[cgoal] table[x=t,y=goals] {figs/data/pa_sup20a.dat};
   \addplot[cgoal] table[x=t,y=goals] {figs/data/pa_sup20b.dat};
   \addplot[creal] table[x=t,y=goals] {figs/data/pa_sup4a.dat};
   \addplot[creal] table[x=t,y=goals] {figs/data/pa_sup4b.dat};
   \addplot[black, densely dotted] table[x=t,y=goals] {figs/data/pa_pin.dat};
-  \node[cgoal,anchor=west,font=\tiny] at (axis cs:15,17.5) {T $\pm20$};
-  \node[creal,anchor=west,font=\tiny] at (axis cs:15,4) {T $\pm4$};
-  \node[anchor=west,font=\tiny] at (axis cs:15,0.5) {pin};
+  \node[cgoal,anchor=west,font=\scriptsize] at (axis cs:15,17.5) {T, $\pm20$\,mm};
+  \node[creal,anchor=west,font=\scriptsize] at (axis cs:15,3.5) {T, $\pm4$\,mm};
+  \node[anchor=west,font=\scriptsize] at (axis cs:15,0.3) {our part};
 \end{axis}
+\end{tikzpicture}\hfill
+\begin{tikzpicture}
+\begin{semilogxaxis}[paper, width=0.29\textwidth, height=3.9cm, xmin=0.0005, xmax=3, ymin=0, ymax=0.85,
+  ytick={0,0.4,0.8}, xtick={0.001,0.01,0.1,1}, xlabel={fixed scale $s$}, ylabel={goals per push}, title={(c) S1: scale sweep},
+  title style={yshift=-5pt, font=\footnotesize}]
+  \addplot[cplan, mark=*, mark size=1.4pt, line width=0.9pt] table[x=s,y=reach] {figs/data/s_sweep.dat};
+  \draw[cmute, densely dashed, line width=0.5pt] (axis cs:0.00097,0) -- (axis cs:0.00097,0.85);
+  \node[cmute,font=\scriptsize,anchor=south west,align=left] at (axis cs:0.00105,0.0) {$s$ from the\\22.6\,g model};
+\end{semilogxaxis}
 \end{tikzpicture}
-\caption{Released implementation in its own simulator, closed loop; each line one run. (a) 22.6\,g simulated T,
-only the planner's model mass changed (kg; dashed: true mass, scaling off; $\times$: run ended early). (b) 40\,mm T,
-1\,kg model, planner support contacts $\pm20$ vs.\ $\pm4$\,mm (model only); our 39\,mm part: 0 goals in all 7 runs.}
+\caption{Closed loop in simulation. (a), (b): released implementation in its own simulator (S2), each line one run
+of 15\,min. (a) A 22.6\,g T; only the mass in the planner's model changes (dashed: 22.6\,g model with the scaling
+switched off; $\times$: run ended early). (b) A 40\,mm T with a 1\,kg model and the planner's three support contacts
+$\pm20$\,mm or $\pm4$\,mm apart; our 39\,mm part reaches 0 goals in all 7 runs. (c) Our implementation (S1), planner F
+with the released settings, 22 scenes $\times$ 3 passes, 392--473 pushes per point.}
 \label{fig:pasim}
-\end{figure}
+\end{figure*}
 
-\textbf{The released planner in closed loop (H2).} Released code, simulator and launch script, one change per run
-(Fig.~\ref{fig:pasim}). Success follows the planner's model mass, not the simulated object's: 0 goals at the
-true 22.6\,g in both runs, 2.41 goals/min at 1\,kg, and 0 goals for a simulated 1\,kg T planned with a 22.6\,g model
-(2 runs). On our 39\,mm part the released stack reaches 0 goals in 7 runs (97--100\,\% phantom plans); tip radius,
-yaw inertia, aspect ratio and tilt do not change this. The planner models the support as three ground contacts,
-which fit $\pm4$\,mm apart within the part's footprint; giving a working T this spacing alone drops it from 17--18 to
-3 and 1 goals (Fig.~\ref{fig:pasim}b).
+\textbf{Closed-loop success follows the scale.} In S1 (Table~\ref{tab:cl}), B with $s$ computed from the 22.6\,g
+model reaches 5\,\% of goals. F with the $s$ of a 1\,kg model reaches 70\,\% (scenes solved: sign test, $p=0.021$),
+although its plans remain inconsistent. In S2 (Fig.~\ref{fig:pasim}a) the same holds for the released code on its
+own task: with the true 22.6\,g in the model it reaches 0 goals in both runs, with 1\,kg 35 and 36 goals
+(2.41\,goals/min), and intermediate masses lie in between. A simulated 1\,kg T planned with a 22.6\,g model also
+reaches 0 goals (2 runs), and with the scaling switched off the 22.6\,g model reaches 23 and 9 goals. Success thus
+follows the mass in the model, through $s$, and not the mass of the object.
 
-\textbf{Other demo-object choices.} (i) \emph{Cold start.} Each solve targets every contact as closed, so the first
-knot (75\,ms) must close every gap: on the robot, gaps of 4.5--11\,mm close in knot 1, 75--79\,\% by moving the part
-(3 runs). Starting object pairs at their measured gap turned the forecast from the neighbour (cos $+1.00$) toward
-the goal ($+0.75$ to $+0.94$). (ii) \emph{Projection weights.} $U_\lam{:}U_\eta=1000{:}1$ projects 0--1\,\% of support knots as sliding; a
-support ratio of 1 doubles real pushes offline (23$\to$49\,\%, 112 states), untested in closed loop. (iii) \emph{Replanning.} The released planner executes ${\approx}4$\,\% of each plan (replan
-every 24--28\,ms), we 53--78\,\%; the effect is not isolated.
+\textbf{Success is non-monotone in $s$.} A sweep of F over 2.5 decades in S1 (Fig.~\ref{fig:pasim}c) gives 0.27,
+0.34, 0.58, 0.67, 0.71 and 0.58 goals per push for $s=0.005$, 0.015, 0.043, 0.13, 0.4 and 1.49. Against $s=0.043$,
+$s=0.4$ solves 40 instead of 24 scenes (paired by scene: 17 better, 1 worse, sign test $p<0.001$). At small $s$ the
+runs mainly time out (17 of 62 runs reach the 90\,min limit at $s=0.005$, none at $s=0.4$). The sweep ran on the
+evaluation scenes, so 0.4 is a selected value. On hardware, $s=1.49$ produced first-knot object jumps of 12--20\,mm
+in the plan and 2 successful pushes of 6. Fixing $s$ removes the dependence on the model mass but leaves a parameter
+with an interior optimum. Forbidding pulling forces by adding $\lam\ge0$ to the QP does not make the pusher take
+over: scenes solved drop from 52 to 24 of 66.
 
-\begin{table}[t]
-\caption{Requirements for object-general C3+, with evidence.}
-\label{tab:req}
-\centering
-\footnotesize\setlength{\tabcolsep}{3pt}
-\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.3\columnwidth}>{\raggedright\arraybackslash}p{0.66\columnwidth}@{}}
-\toprule
-Requirement & Without it (evidence) \\
-\midrule
-slip penalty independent of mass & 0 vs.\ 2.4 goals/min by model mass (released); 5 vs.\ 70\,\% (ours) \\
-plans scored on exact rollouts & planned inputs move the part 0.00\,mm; M1+M2: 33$\to$62\,\% \\
-support from object footprint & T: 17--18 $\to$ 3, 1 goals (released, Fig.~\ref{fig:pasim}b) \\
-gaps from measurement & knot 1 closes 75--79\,\% of the gap by moving the part \\
-\bottomrule
-\end{tabular}
-\end{table}
+\textbf{The released planner's plans are inconsistent as well.} Re-solving 200 logged plans of S2 offline
+reproduces them to within 1\,mm. At the first knot the support supplies about 87\,\% of the planned forward force,
+and the exact rollout of the planned inputs moves the object 0.00\,mm in all 200. Of 12{,}427 plans, 32\,\% are
+phantom. The object's motion correlates with the executed pusher path (0.80) rather than with the planned object
+motion (0.31).
 
-\textbf{A consistent plan removes stalls (H5).} In a contact simulation initialized from 41 real push starts,
-M1+M2 raise success from 33\,\% to 62\,\% ($+29$ points, 95\,\% CI
-$[+17,+40]$), time-outs 39$\to$12\,\%. They reach 83\,\% of goals in the suite (Table~\ref{tab:cl}) and
-1\,\% phantom plans in three hardware runs.
+\textbf{The consistent planner.} In simulation C improves on B: in a contact simulation initialized from 41 real
+push starts, success rises from 33\,\% to 62\,\% ($+29$ points, 95\,\% CI $[+17,+40]$) and time-outs fall from
+39\,\% to 12\,\%; in S1 it reaches 83\,\% of goals (Table~\ref{tab:cl}). On hardware, 1\,\% of its plans are phantom
+(3 runs). With 8 ADMM rounds, however, the rest share is 29--36\,\% (4 runs). In the longest case (about 80\,s) the
+set-point lay 2.29\,mm ahead of the pusher, on the tracked face of the part, with zero planned force: the consistent
+plan did not move the part, so the set-point did not penetrate it, and the pusher stayed behind the set-point by
+the static error of the impedance controller. With 16 rounds the rest share is 7\,\% in both of two runs and 11 of
+14 pushes leave the part graspable, but 20--24\,\% of the solves exceed the 70\,ms control period. For comparison,
+F with the released settings and $s=0.043$ completed 33 of 46 pushes in 8 hardware runs without a rest longer than
+1\,s; a later run completed 1 of 4 with 61--79\,\% phantom plans per push. Layouts and tool calibration differ
+between these runs, so they do not rank C against F on hardware.
 
-\textbf{Learned switching (H7).} CMA-ES over 19 switching and ranking weights (consistent planner) did
-\emph{not} beat the hand rules on held-out pushes; its one consistent signal, preferring candidates behind the
-object, removed time-outs in the suite (0/245 vs.\ 14/274 pushes). Transfer is untested (E1b).
+\textbf{Further object-specific settings.} (i) \emph{Support layout.} In S2 our 39\,mm part reaches 0 goals in 7
+runs (97--100\,\% phantom plans), and tip radius, yaw inertia, aspect ratio and tilt do not change this. The planner
+models the support as three point contacts, which fit $\pm4$\,mm apart in the part's footprint. Giving a working T
+of the same size this spacing, in the planner's model only, reduces it from 18 and 17 goals to 3 and 1
+(Fig.~\ref{fig:pasim}b). In our implementation the layout changed the phantom share from 55\,\% to 45\,\% on 20
+replayed robot states, so this sensitivity is established for S2 only. (ii) \emph{Cold start.} Each solve starts
+with every contact targeted as closed, so the first knot (75\,ms) closes every gap. In hardware plans that start
+4.5--11\,mm from the part, the gap closes within the first knot, and 75--79\,\% of the closing is planned motion of
+the part (3 runs). For object--object pairs the first-knot motion pointed at the neighbour (cosine $+1.00$);
+starting these pairs at their measured gap turned it toward the goal ($+0.75$ to $+0.94$). (iii) \emph{Projection
+weights.} With $U_\lam{:}U_\eta=1000{:}1$, at most 1\,\% of the support knots are projected as sliding. A ratio of 1
+on the support pairs raises the share of offline re-solves that push the part from 23\,\% to 49\,\% (112 robot
+states); we have not tested it in closed loop.
 
-\textbf{Planned experiments.} (E1) Metrics (i)--(iii) for the baseline and M1--M3 over model mass, friction, ADMM
-rounds and $s$. (E1b, H6) \emph{One} parameter set across two decades of mass and several shapes vs.\ per-object
-tuning, in sim (E2) and on hardware (E3). (E4) ADMM rounds and
-replanning rate in the released simulator.
-
-\textbf{Limitations.} C3/C3+ only; M2 assumes planar support. Open: the upper limit of a fixed $s$ (robot,
-$s=1.49$: 2/6 pushes) and why a narrow support makes phantom plans cheap.
+\textbf{Limitations and open points.} The analysis covers C3 and C3+ with the polyhedral friction cone of
+Anitescu; other CI-MPC families are open. Hardware results are for one part geometry and mass, and the hardware
+runs of C and F are not paired. We have not varied the ADMM rounds or the replanning rate in S2; the released
+planner executes about 4\,\% of each plan before replanning, ours 53--78\,\%, and the effect of this difference is
+not isolated. Why a narrow support layout favours phantom plans in S2 is not explained. C assumes planar support.
+Next we will test whether one setting of C, and one fixed $s$ for F, transfer across two decades of object mass and
+several shapes on held-out scenes and on hardware.
 
 \section*{Use of AI Tools}
 A large language model was used to support the writing and editing of this manuscript and to write
