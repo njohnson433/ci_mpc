@@ -13036,3 +13036,7 @@ pin progress.
   see below.
 - Removed (user: "remove those if they didn't help"): DECLUTTER_BLOCKERS and DECLUTTER_W_RISK (planner-only on 131
   scans: no clear gain); DECLUTTER_PATH_CLEAR (rejected). declutter.push_risk() stays for analysis (plan_mode_eval).
+- Run 3 (pool fixed, 0 pool failures): GC 4 / 4, 8.3 / 12.5 / 7.8 / 8.1 s, solve p50 107 ms, 4 progress repos; GCQ 4 / 4,
+  20.1 / 1.5 / 35.3 / 7.9 s, solve p50 91 ms, 8 progress repos. Over the 3 fake runs GCQ is mixed (worse / better /
+  worse) on a kinematic fake pin; timing is fine now. The ranking evidence is the offline robot-data check (Spearman
+  -0.34 vs -0.09); next is a robot A/B against 1242's setting.
