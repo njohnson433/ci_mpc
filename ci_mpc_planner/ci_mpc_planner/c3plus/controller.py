@@ -898,6 +898,14 @@ class SamplingC3:
             # is cheaper' is no reason to leave; only observed lack of progress is (Isaac-settings check 11-24: 366
             # cheaper-sample switches -> ~75 approach / contact cycles per push, 62 vs 100 % reached)
             f_cheap = curr > best + f_c3r * curr and not cp.approach_designed
+            # close_gap: after an approach to contact only observed lack of progress may end the phase, for one full
+            # progress window (gap_fake 12-03: 19 of 21 contacts left by 'cheaper sample' after p50 0.3 s: the curr
+            # cost jumps once the planner sees the tip AT the pin, so the cost comparison undid every approach)
+            if cp.close_gap and getattr(self, "cg_hold", False):
+                if len(self.progress) >= self.progress.maxlen:
+                    self.cg_hold = False
+                else:
+                    f_cheap = False
             if ctg is not None:                       # rollout cost-to-go decides (seconds, additive hysteresis)
                 f_cheap = bool(ctg[0] > ctg[ib] + cp.ctg_hyst or (self.ctg_exhausted and np.isfinite(ctg[ib]))) \
                     and not cp.approach_designed
@@ -1208,6 +1216,7 @@ class SamplingC3:
         if gap <= cp.close_gap_target or float(np.linalg.norm(tip - self.app_p0)) >= self.app_gap0 + cp.close_gap_extra:
             self.mode = "c3"
             self.progress.clear()
+            self.cg_hold = True
             return "contact" if gap <= cp.close_gap_target else "contact (travel)"   # travel limit: gap still open
         return ""
 
