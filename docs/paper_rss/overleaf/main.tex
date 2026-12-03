@@ -49,10 +49,10 @@
 Parts that arrive in bulk must be separated before a robot can grasp them, and a robot that pushes them apart is
 useful in production only if a new part needs no new hardware and no training data. Contact-implicit MPC promises
 this, because it finds the contact sequence online from a model. We ask what it takes to run such a planner with a
-minimal setup: object dimensions and mass from a data sheet instead of scanned meshes, three cameras with a
-geometric tracker, and one computer. For consensus complementarity control (C3, C3+), a real-time ADMM method of
-this kind, success then depends on the mass in the object model. With the true mass in the model in place of a nominal one, the
-planner can stop pushing, both in our implementation and in the released one. Its plans exhibit \emph{phantom
+minimal setup: object dimensions from a data sheet instead of scanned meshes, three cameras with a
+geometric tracker, and one computer. Consensus complementarity control (C3, C3+), a real-time ADMM method of this kind, pushes unseen objects with one
+nominal mass for all of them. With the true mass of a light part in the model, it can stop pushing, both in our
+implementation and in the released one. Its plans exhibit \emph{phantom
 propulsion}: they move the object with support forces that violate Coulomb friction. We derive it in closed form on a one-step pusher--box problem, and of 17{,}778 plans logged on a real
 manipulator, 74\,\% predict object motion that does not occur. A scaling heuristic weights the penalty on this
 motion by $1/s^{2}$, where $s$ is proportional to the mass in the model. It decides whether such a
@@ -81,10 +81,8 @@ model. We study consensus complementarity control (C3)~\cite{aydinoglu2024c3} an
 \cite{huang2024adaptive,venkatesh2025sampling,bui2026pushanything}, which split the problem with
 ADMM~\cite{boyd2011admm}: a quadratic program (QP) that ignores complementarity alternates with a closed-form
 projection that restores it. The latest variant, C3+, pushes unseen objects on hardware~\cite{bui2026pushanything}. That system
-uses scanned object meshes, a learned pose tracker on a dedicated GPU computer, and one nominal mass of 1\,kg for
-every object. We ask whether the method also works with
-the \emph{minimal setup} an assembly cell can provide (Table~\ref{tab:setup}): dimensions and mass from the data
-sheet, a geometric tracker on three cameras, and one computer.
+uses scanned object meshes, a learned pose tracker on a dedicated GPU computer, and one nominal mass of 1\,kg for every object, which its authors list as a limitation for more diverse objects. We ask whether the method also works with
+the \emph{minimal setup} an assembly cell can provide (Table~\ref{tab:setup}): dimensions from the data sheet, a geometric tracker on three cameras, and one computer.
 
 We implemented C3+ on a Franka FR3 with an impedance-controlled pusher and checked it against the C3 reference
 code~\cite{aydinoglu2024c3} on 60 Push-T problems (plans agree within 0.03\,mm). With the minimal setup the arm
@@ -148,7 +146,7 @@ minimal setup of this work.}
  & published & minimal (ours) \\
 \midrule
 object model & scanned video, reconstructed mesh & boxes and cylinders from dimensions \\
-mass in model & 1\,kg for every object & true mass (22.6\,g) \\
+mass in model & 1\,kg for every object & true mass (22.6\,g), as tested \\
 pose tracking & learned mesh-based tracker & geometric fit of the outline, 3 cameras \\
 computers & 3; planner alone on a 32-thread CPU & 1, shared with tracking and robot control \\
 \bottomrule
@@ -225,7 +223,7 @@ $v^\star>0$ needs $\lam^\star>0$, which needs $g_p>0$ and hence $u^\star<0$ and 
 $g_p=2Qv_p-2\beta_p(v-v_p)$ is then negative, a contradiction. Hence $g_v<0$ and $\Delta^\star>0$ (i). For
 $\alpha_p,\alpha_t\to0$, \eqref{eq:stat} gives $g_v=g_p=0$ and $u^\star=0$, which yields (ii). \hfill$\square$
 
-The support acts as a weakly penalized actuator rather than as Coulomb friction. For $\beta_p>0$ the planned pusher
+For $\beta_p>0$ the planned pusher
 follows the box at $v_p=\beta_pv/(Q+\beta_p)$ with $u^\star=0$, pulled by a negative contact force.
 
 \emph{Exact contact.} With $0\le\lam\perp\eta\ge0$ on all pairs and the pusher at the box, one step gives
@@ -266,7 +264,7 @@ $\eta>\kappa\lam$ with $\kappa=\sqrt{U_\lam/U_\eta}$. With the opposite edge hel
 |v|>v_{\mathrm{rel}}=\kappa\lam/(2\mu).\label{eq:vrel}
 \end{equation}
 For the released $\kappa=\sqrt{1000}$, $\mu=0.42$ and a 22.6\,g part on three support points ($\lam=mg/12$ per edge),
-$v_{\mathrm{rel}}=0.70$\,m/s, five times the planner's velocity limit of 0.14\,m/s; $v_{\mathrm{rel}}\propto m$.
+$v_{\mathrm{rel}}=0.70$\,m/s, five times the planner's velocity limit of 0.14\,m/s. As $v_{\mathrm{rel}}\propto m$, a 1\,kg model gives 31\,m/s, a mass dependence that a fixed $s$ does not remove.
 
 \emph{P3.} In that branch friction is viscous. With zero $\eta$-targets on both edges, the only coupling between slip
 and friction in the QP is the consensus term
@@ -297,10 +295,8 @@ differs by a factor of about 1950.
 \emph{Two regimes.} The scale selects between two plans, both inconsistent. On 213 logged robot states with the
 true mass (8 rounds), the model's $s$ gives a planned object travel of 5.4\,mm and a planned pusher velocity of $-7.6$\,mm/s at
 the first knot: the plan is close to stick and does not advance the pusher. With $s=0.043$ the planned travel is
-28.5\,mm and the pusher velocity $+43.8$\,mm/s: the object glides and the planned pusher follows it. The exact
-rollouts move the part 0.00 and 0.02\,mm. A larger $s$ thus does not make the plan consistent. The robot tracks the planned pusher
-positions and not the inputs, so in the second regime it pushes although the plan is inconsistent, and in the first
-it rests.
+28.5\,mm and the pusher velocity $+43.8$\,mm/s: the object glides and the planned pusher follows it. The exact rollouts move the part 0.00 and 0.02\,mm, so a larger $s$ does not make the plan consistent. The robot tracks the planned pusher
+positions and not the inputs, so it pushes in the second regime and rests in the first.
 
 % ---------------------------------------------------------------------------------------------------------------------
 \section{Issues, Hypotheses and Proposed Remedies}\label{sec:method}
@@ -413,7 +409,7 @@ Over 17{,}778 plans from 152 pushes with $s$ from the model, 74\,\% are phantom 
   \addplot[cplan, mark=*, mark size=1.8pt, line width=1.2pt] table[x=s,y expr=\thisrow{reach}*100] {figs/data/s_sweep.dat};
 \end{semilogxaxis}
 \end{tikzpicture}
-\caption{Preliminary results in simulation. (a) Released implementation in its own simulator, 22.6\,g T, goals per simulated minute: mass in the model and scale $s$ set independently (mean of 2--3 runs, five of them shorter than 15\,min; 0.0064 and 0.278 are the heuristic's values for 22.6\,g and 1\,kg). (b) Our implementation, 22 clutter scenes, goals reached per push. (c) Fixed-scale planner, 22 scenes $\times$ 3
+\caption{Preliminary results in simulation. (a) Released implementation in its own simulator, 22.6\,g T, goals per simulated minute: mass in the model and scale $s$ set independently (mean of 2--3 runs; 0.0064 and 0.278 are the heuristic's values for 22.6\,g and 1\,kg). (b) Our implementation, 22 clutter scenes, goals reached per push. (c) Fixed-scale planner, 22 scenes $\times$ 3
 passes per point.}
 \label{fig:pasim}
 \end{figure*}
@@ -427,7 +423,7 @@ the released code (Fig.~\ref{fig:pasim}a). With 22.6\,g in the model and the $s$
 and 6 goals in runs that ended after 8.4, 8.7 and 6.2\,min (two planner stops, one interruption). With 1\,kg in
 the model and the $s$ of the 22.6\,g model it reaches 1 goal in each of two runs (11.9 and 13.5\,min).
 
-The best scale is an interior value. A sweep over 2.5 decades in S1 with the released planner settings and our sampling, ranking and reachability changes
+A sweep over 2.5 decades in S1 with the released planner settings and our sampling, ranking and reachability changes
 (Fig.~\ref{fig:pasim}c) gives 27 to 71\,\% goals per push, with the best value at $s=0.4$. The decline
 above it rests on one point ($s=1.49$) and is not explained by the one-step model. Paired by scene against $s=0.043$, $s=0.4$ solves 40 instead of 24 of 65 completed scene runs (17 scene runs better, 1 worse; sign test $p<0.001$, uncorrected). The sweep ran on the evaluation scenes, so 0.4 is a selected value.
 
@@ -439,44 +435,38 @@ In S1 the consistent planner (both components) reaches 90 goals in 109 pushes (8
 plans are phantom plans (3 runs). With 8 ADMM rounds, however, the rest share is 29--36\,\% (4 runs). With 16 rounds
 it is 7\,\% in both of two runs.
 
-The published system runs 3 ADMM rounds with 5--6 candidates, at 3--10\,ms per quadratic step,
-on a 32-thread CPU reserved for the planner~\cite{bui2026pushanything}. Our implementation shares one workstation with tracking and robot control. Its median solve takes
+The published system runs 3 ADMM rounds at 3--10\,ms per quadratic step~\cite{bui2026pushanything}. Our implementation shares one workstation with tracking and robot control. Its median solve takes
 45--49\,ms with 8 rounds and 61\,ms with 16 (p90 74\,ms), and 20--24\,\% of the solves with 16 rounds exceed
-the 70\,ms period. The tuned settings differ from the released ones in the cost and consensus weights and in $\rho$, so
-round counts are not comparable between them.
+the 70\,ms period. Round counts are not comparable between our tuned and the released settings (other weights and $\rho$).
 
 The robot therefore currently runs the fixed-scale planner with the released planner settings (3 ADMM rounds) and
 our sampling changes. With $s=0.043$, 33 of 46 pushes reached their goal in 8 unpaired hardware runs. Its plans are not converged: on 20 logged states of this planner, 55\,\% of the plans are phantom plans at 3 rounds, 5\,\% at 8 and none at 16, where the plans no longer move the part and 6 of 20 solves fail numerically.
 Instead of adding rounds, we rank the candidates by the path rollout, scored on position only (H2). On 317 logged contact phases this score separates the phases with real progress above 2\,mm
-with an AUC of 0.76, against 0.59 for the planner's cost (0.70 with the planner's own states scored on position only). In the best hardware run so far with this ranking, 8 of 8
-parts were graspable after 8 pushes without an abort. This single run also changed the tracker filter and the push-length cap.
+with an AUC of 0.76, against 0.59 for the planner's cost (0.70 with the planner's own states scored on position only). In the best hardware run with this ranking, 8 of 8 parts were graspable after 8 pushes, without aborts. This single run also changed the tracker filter and the push-length cap.
 
 \subsection{Object-specific settings (I4)}
 In S1, the released settings with $s=0.043$ reach 2\,\% goals per push; our sampling and ranking changes raise this
 to 45\,\%.
 
 \section{Proposed Experiments}\label{sec:plan}
-\emph{E1: scale against mass (H1).} We repeat Fig.~\ref{fig:pasim}a with five full-length runs per cell and the phantom-plan share for each $s$. If the mass matters at fixed $s$, the dynamics model contributes and a fixed $s$ is not
+\emph{E1: scale against mass (H1).} We repeat Fig.~\ref{fig:pasim}a with five full runs per cell and the phantom share. If the mass matters at fixed $s$, the dynamics model contributes and a fixed $s$ is not
 sufficient.
 \emph{E2: other objects (H1--H3).} We test six to eight objects over two decades of mass (5\,g to 500\,g) and
 different footprints in simulation, and four of them on hardware, with
 one setting per planner for all objects. If the best fixed $s$ differs between objects, $s$ must be replaced by a
-mass-independent formulation, for which our candidate is the consistent planner. If the consistent planner is no
-better than one well-chosen $s$, the simpler change suffices.
+mass-independent formulation, for which our candidate is the consistent planner. If it is no better than one well-chosen $s$, the simpler change suffices.
 \emph{E3: paired hardware comparison (H2, H3, I3).} We compare the fixed-scale and the consistent planner on
 identical layouts at equal compute, with 3 and 16 rounds and with and without rollout ranking. Equal compute means the same solve time per replan on the same machine. If the consistent planner is better only
 at 16 rounds, convergence is the limit; if it is better at neither, the support variables are not the cause of
 resting and H3 is rejected; if path-rollout ranking does not raise the goals per push, H2 is rejected.
 \emph{E4: learned policy (H4).} We compare $\pi_\theta$ with path-rollout ranking and the hand-tuned switching rules on held-out scenes, on the
 objects of E2 and on hardware. If it is no better than the rules, the limit is the planner and not the choice of
-push position. If it does not transfer to unseen objects, it must be trained per object class.
+push position. If it does not transfer, it must be trained per object class.
 
 \emph{Limitations.} The analysis covers C3 and C3+ only, and the hardware results are for one part and unpaired.
-H4 needs a simulator calibrated on robot logs, which we do not have yet; without it only its ranking part can be
-tested, offline on logged pushes.
+Without a simulator calibrated on robot logs, only the ranking part of H4 can be tested, offline on logged pushes.
 
-\emph{Use of AI tools.} A large language model supported the writing, editing and analysis code; the authors
-verified all content.
+\emph{Use of AI tools.} A language model assisted with writing and analysis code; the authors verified all content.
 
 \bibliographystyle{plainnat}
 \bibliography{refs}

@@ -5,6 +5,19 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-12-03 ~21:00 Paper: mass framing corrected (user): Push Anything uses one nominal mass on purpose
+- User pointed out that "success depends on the mass in the object model" overstates one cause and that PA uses
+  one mass for every object. PA paper: Sec. III "assuming the same mass and inertia"; Limitations: identical mass and
+  inertia "effective for the similar objects in our experiments", diversity needs model learning/adaptation.
+- Our data: the shared 1 kg model works on the 22.6 g T (35/36 goals); at equal s, 1 kg in the model did not do worse
+  than the true mass (2.4 vs 1.5 goals/min, short runs) -> no evidence that the true mass helps.
+- Changes: abstract now "pushes unseen objects with one nominal mass for all of them. With the true mass of a light
+  part in the model, it can stop pushing"; minimal setup = dimensions from the data sheet (mass dropped); intro notes
+  PA lists the shared mass as a limitation; Table I "true mass (22.6 g), as tested"; P2: v_rel ~ m, 31 m/s for a
+  1 kg model, a mass dependence a fixed s does not remove (projection weights).
+- Cuts for space: interior-value topic sentence, "weakly penalized actuator" sentence, PA compute details (5-6
+  candidates, 32-thread CPU; still in Table I), "five shorter than 15 min" in Fig. 3 caption, shorter AI statement.
+
 ### 2026-12-03 ~20:30 Paper: review round 4 with the official RSS 2027 form -> Value 3/4, Feasibility 3/4, nothing blocking
 - Maths re-derived (Prop. 1 in exact rationals, exact law vs LCP mode enumeration, H1 force penalty, beta_p remark), all
   numbers consistent, format/anonymity fine; 3 references checked online.
