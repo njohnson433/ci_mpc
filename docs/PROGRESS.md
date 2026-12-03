@@ -12606,3 +12606,14 @@ with src-99 (owner of the runner / gated filter A/B).
   original design (11-17) and was asked for again on 11-23 (pinpush_1749); DECLUTTER_SELECT=centroid exists since then
   but the default stayed "score" (planner-only model: 1-3 more pushes, dead-ends in 2 of 5 dense scans; it has no
   execution difficulty). Next robot runs: DECLUTTER_SELECT=centroid.
+
+### 2026-12-03 ~11:35 robot pinpush_1121: outside-in (DECLUTTER_SELECT=centroid) + --gated-tracker on (b frozen): 5 / 5, scene 8 / 8 (src-pa)
+- Session 112121, tool_1040, 1619_2 setting + DECLUTTER_SELECT=centroid + --gated-tracker on (--gated-b-learn off).
+- Pushes 4.4 / 19.8 / 10.5 / 11.8 / 54.4 s, all graspable stops, no aborts, no landings; push 6 nothing to push (8 / 8).
+  Plan order (pin: mm from the centroid / pins further out): 53/3, 84/0, 30/6, 41/4, 73/1, 30 mm pushes except one
+  50 mm. 101 s pushing (20.2 s per push), 36 mode switches / min, air 28 %, max |f_xy| 3.1-4.4 N, C3 plan start vs tip
+  p50 / p90 1.3 / 4.3 mm (run A 1048: 1.3 / 8.3).
+- Impossible pin moves (tracked pin >= 1 mm / 0.1 s with the tip >= 10 mm away or lifted): raw track 180 / min (run A
+  201 / min), filtered (what the planner used) 24 / min. Filtered vs raw p50 0.4-0.8 mm, contact flag 13-44 %.
+- Push 5 (54 s, 27 switches) is the slow one, push 2 hit no graspable stop (goal). Run A (score order, filter off) was
+  65 s for 6 pushes on a different layout: no attributable comparison (n = 1 per arm, different layouts and orders).
