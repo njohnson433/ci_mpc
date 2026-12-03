@@ -12335,3 +12335,17 @@ projection 6.9. None beats the plain gap learner; with the table residual remove
 the robustifications only slow the learning. 1341 with the gate: learns -3.3 mm, 5.8 -> 4.8.
 - Next: tracker + gap learner together; then the online version in the runner (tracker in front of the planner,
   offset state logged), robot test.
+
+### 2026-12-03 ~12:10 significance check of today's prediction gains (user: "is 7.0 -> 6.6 really an improvement?") (src-pa)
+- Gap-only learner vs fixed model (2729 windows, 41 pushes): diff -0.36 mm^2, push-clustered bootstrap 95 % CI
+  [-0.90, +0.17], P(diff >= 0) 0.11. Predictions differ in only 20 % of windows (304 better, 253 worse). The gain is
+  run 1341 (stale calibration: -1.53 mm^2); without 1341: -0.02, CI [-0.38, +0.25]. => NOT an established improvement
+  in general; it helps when a real calibration error exists (1341), otherwise it is neutral.
+- Gated tracker vs raw (2068 windows): 4.25 -> 3.73 mm^2, block bootstrap 95 % CI [-1.30, +0.13] (blocks of 40 or 100
+  windows), P(diff >= 0) 0.07. Most of it on windows without real motion (1.35 -> 0.87); windows with real motion
+  >= 2 mm: 15.1 -> 14.5 (435 windows). => suggestive, not significant at 95 %; its clear effects are the fake-motion
+  removal (10.3 -> 2.1 %) and the offset estimate (1341 tool shift within 0.2 mm).
+- What stays: on windows where the pin really moves, the model's error is ~14.5 mm^2 (~3.8 mm RMS per 0.3 s) with any
+  of today's corrections; 5 % of windows hold 62 % of the squared error. Offsets / gap / friction do not fix the
+  prediction of real pushes; the remaining error is in the model's structure (how the 22.6 g pin responds to the
+  tip), not in these parameters.
