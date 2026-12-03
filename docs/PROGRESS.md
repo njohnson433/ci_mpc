@@ -5,6 +5,25 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-12-04 ~02:00 Paper: review round 8 (official 3/3 with 3 blocking; panel major revision; review skill weak accept) fixes
+- All three: the round-7 falsifier (sign test + 10-point margin) has ~5-20 % power for a true 10-point deficit
+  (reviewers' own simulations, their noise models) and can never support. New test: C3-R/consistent set before E2 vs
+  each object's best fixed s (chosen on passes 1-2), compared on passes 3-5 (66 scene runs), scene-clustered bootstrap
+  95 % interval of the goals-per-push difference, Holm over objects: supported if every lower bound > -10 points,
+  refuted if any upper bound < -10, else undecided. Second cause explicitly delegated to H3/E3. (Contender choice and
+  passes are mine; user to confirm.)
+- E3: round-7 middle arm (fixed s + rollout states, support kept) was degenerate (C3+ input rollout moves the part
+  0 mm, so every candidate scores 0). Now: H2 = C3-R/fixed s path rollout vs own states on position; H3 =
+  C3-R/consistent vs C3-R/fixed s with path rollout; 3 and 16 rounds; ten layouts per comparison, paired over
+  layouts (Wilcoxon signed-rank); "sign test over pushes" removed (pushes are not paired).
+- E1 decision rule (Mann-Whitney 5 vs 5, >10 goals per run). E4 hardware conditional on calibration (matches
+  Limitations). Path-rollout ranking gets its own Sec. VII lead (I3; H2). Solve times attributed to C3-R/consistent
+  (robot runs 0921 / 1842 / 1848, PROGRESS 2026-11-26). Replay phantom criterion stated (support_test.py: forecast
+  part travel >= 2 mm with planned tip < 2 mm). No hardware rest share exists for C3-R/fixed s: stated as not measured.
+- Fig. 1 "sampling, switching, ranking" now in the hand-tuned (black) style. Abstract: "C3+, the latest C3 method".
+- Not done: straight-push primitive baseline arm (panel devil's advocate) and Hogan & Rodriguez citation (no room);
+  Fig. 3a legend stays in the caption.
+
 ### 2026-12-04 ~01:00 Paper: review round 7 (official form 3/3, panel "major revision", review skill "weak accept") fixes
 - Shared finding: C3-R was defined three ways. Now one definition: C3-R = task planner + rule-based sampling/switching
   + candidate ranking around an ADMM core; configurations C3-R/model s, C3-R/fixed s (C3+ core, rank by planner cost
