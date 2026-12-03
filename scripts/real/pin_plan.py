@@ -426,11 +426,14 @@ def plan_sequence(P, ids, g, a, max_steps=12):
         # pushes / 4 left, search 4 pushes / 0 left)
         a.planner = "greedy"
         sg, fg = plan_sequence(P, ids, g, a, max_steps)
-        if fg or os.environ.get("DECLUTTER_SELECT", "score") != "score":
-            # greedy frees every pin (search never had a cheaper plan there, 34 clusters), or an order rule is set
-            # (outside-in: plan_search would reorder) -> keep greedy
+        if fg:
+            # greedy frees every pin (search never had a cheaper plan there, 34 clusters) -> keep greedy (also keeps an
+            # order rule such as outside-in)
             a.planner, a.chosen = "best", "greedy"
             return sg, fg
+        # greedy leaves pins blocked. Before 12-03 an order rule (DECLUTTER_SELECT=centroid) kept greedy anyway, so
+        # pinpush_1402 stopped at 6 / 8 with the touching centre pair "no valid push"; plan_search solves that list with
+        # 3 pushes of 15-30 mm, 0 left -> fall through to search (the cheaper complete plan wins, as below)
         a.planner = "search"
         ss, fs = plan_sequence(P, ids, g, a, max_steps)
         a.planner = "best"

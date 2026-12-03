@@ -13052,3 +13052,18 @@ pin progress.
   Most of the gain is the POSITION cost (lcs -0.09 -> -0.31); the honest qs rollout adds a smaller step (-0.31 ->
   -0.36, AUC good 0.75 -> 0.81; intervals overlap). Both hold on each day separately. The robot A/B (qs + position)
   therefore tests mainly the position cost; label it so.
+
+### 2026-12-03 ~14:30 robot pinpush_1402 (1242 setting + cp.rank_rollout=qs + cp.rank_cost=position): pushes 3-6 s, then a planner dead end at 6 / 8 (src-pa)
+- Pushes 6.0 / 4.0 / 4.5 / 3.2 s, pin moved 16 / 24 / 2 / 22 mm; 3 graspable stops (push 2: goal), push 3 neighbour
+  stop (pin 7 of the touching centre pair 6 / 7, gap 2.1 mm). 1242 (same setting without the position ranking): 5.8-101 s
+  per push. One run, different layout: a strong hint for the ranking, not a measured effect.
+- Stop: "no valid push left, 6 / 8 graspable after 4 pushes". Cause: pin_plan "best" kept the greedy plan whenever an
+  order rule was set (DECLUTTER_SELECT=centroid), even when greedy left pins blocked; with the 5 cm cap every push of
+  the touching pair 6 / 7 was rejected ('overlap' 140 / 90: no target >= 12 mm clear within 5 cm). plan_search on the
+  final list: 3 pushes (#3 15 mm, #2 30 mm out, then #6 30 mm away from #7), 0 left.
+  -> pin_plan: greedy is kept only when it frees every pin; otherwise plan_search runs and the cheaper complete plan
+  wins (as for the score order before). A soft-cap fallback (allow 7 / 10 cm when nothing else) was tried and dropped:
+  it planned the 100 mm push of pin 7 that failed in 1138.
+- The user's "the plan looks really bad" picture = push_3/plan.png: planned on the tracked list after the neighbour
+  stop, where pin 7's track had slid 12 mm onto pin 6 (overlap). The overlap guard then forced scan 2 before anything
+  was executed; the plan was drawn but never run.
