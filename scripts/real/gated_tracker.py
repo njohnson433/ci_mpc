@@ -39,6 +39,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "..", "ci_mpc_planner"))
 import contact_bias as CB  # noqa: E402
+import fg_smoother as FG  # noqa: E402
 
 GATE_C = float(os.environ.get("GATE_C", "0.004"))   # contact margin on the corrected gap [m]
 Q_C = np.array([0.002, 0.002, 0.10]) ** 2      # per 50 ms in contact: xy 2 mm, yaw 0.1 rad
@@ -129,20 +130,21 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("runs", nargs="+")
     ap.add_argument("--predict", action="store_true")
+    ap.add_argument("--estimator", default="kf", choices=["kf", "fg", "raw"])
     ap.add_argument("--out")
     a = ap.parse_args()
     if a.predict:
         import residual_replay as RR
         fac, geo, pp = RR.make_fac()
-    tot = dict(fake_raw=[], fake_f=[], held=[], lag=[], reacq=0, dur=0.0, e_raw=[], e_cor=[], mv=[], pm_raw=[], pm_cor=[])
+    tot = dict(fake_raw=[], fake_f=[], held=[], lag=[], follow=[], reacq=0, dur=0.0, e_raw=[], e_cor=[], mv=[], pm_raw=[], pm_cor=[])
     for r in a.runs:
         pds = sorted((p for p in glob.glob(os.path.join(r, "push_*")) if re.search(r"push_\d+$", p)
                       and os.path.exists(os.path.join(p, "traj.npz"))), key=lambda p: int(re.findall(r"\d+$", p)[0]))
         ev_prev = []
-        per = dict(fake_raw=[], fake_f=[], held=[], lag=[])
+        per = dict(fake_raw=[], fake_f=[], held=[], lag=[], follow=[])
         for pd in pds:
             b0 = CB.solve(ev_prev, "world") if len(ev_prev) >= 6 else np.zeros(2)
-            f = run_filter(pd, b0)
+            f = run_filter(pd, b0) if a.estimator == "kf" else FG.run_smoother(pd, b0)
             evs = CB.events_of(pd)
             ev_prev += evs
             if f is None:
@@ -163,6 +165,9 @@ def main():
                     per["fake_f"].append(mf >= 0.001)
                 elif mr >= 0.002 and gmin <= GATE_C:
                     per["lag"].append(np.linalg.norm(fl[j, :2] - raw[j, :2]))
+                path = np.sum(np.linalg.norm(np.diff(raw[i:j + 1, :2], axis=0), axis=1))
+                if mr >= 0.004 and mr >= 0.8 * path:           # strong, straight raw move = a real push
+                    per["follow"].append(mf / mr)
                 if a.predict and gmin < 0.010 and (j - i) == n6:
                     o_raw = [float(raw[i, 0]), float(raw[i, 1]), float(raw[i, 2])]
                     o_f = [float(fl[i, 0]), float(fl[i, 1]), float(fl[i, 2])]
@@ -196,7 +201,8 @@ def main():
     print(f"ALL: fake motion raw {100 * np.mean(tot['fake_raw']):.1f} % -> filtered {100 * np.mean(tot['fake_f']):.1f} %; "
           f"push events held back {100 * np.mean(tot['held']):.1f} % (n {len(tot['held'])}); lag p50 "
           f"{1e3 * np.median(tot['lag']):.1f} / p90 {1e3 * np.percentile(tot['lag'], 90):.1f} mm (n {len(tot['lag'])}); "
-          f"re-acquisitions {tot['reacq']} in {tot['dur'] / 60:.0f} min")
+          f"re-acquisitions {tot['reacq']} in {tot['dur'] / 60:.0f} min; strong straight raw moves (>= 4 mm / 0.3 s) followed: "
+          f"filtered / raw travel p50 {np.median(tot['follow']):.2f}, < 0.5 in {100 * np.mean(np.array(tot['follow']) < 0.5):.0f} % (n {len(tot['follow'])})")
     if a.predict and tot["e_raw"]:
         er, ec = np.array(tot["e_raw"]) * 1e6, np.array(tot["e_cor"]) * 1e6
         mv, pr, pc = np.array(tot["mv"]) * 1e3, np.array(tot["pm_raw"]) * 1e3, np.array(tot["pm_cor"]) * 1e3

@@ -12422,3 +12422,29 @@ fingers masked, ROI +-30 mm), gap = outline distance(kinematic tip, pose) - r_ti
   (move the object estimate with the end effector at contact, correct when vision returns); proprioceptive contact
   detection works at 3.5-5.5 N (CoPRE), far above the ~0.1 N that moves a pin. Consensus = physics / contact priors
   in the estimator: what gated_tracker.py does (fake motion 10.3 -> 2.1 %).
+
+### 2026-12-03 ~15:00 factor-graph smoother vs gated Kalman filter (offline): the first smoother LOSES on prediction (src-pa)
+scripts/real/fg_smoother.py: fixed-lag sliding-window least squares (30 samples = 1.5 s at 20 Hz; poses + tip offset;
+factors: Huber measurement, soft-contact quasi-static motion, no-penetration hinge, contact gap while moving, offset
+prior; Gauss-Newton with re-linearised gaps, numpy). Evaluated with gated_tracker.py --estimator fg (same metrics),
+8 runs of 12-02, one process per run:
+| | gated KF | smoother |
+|---|---|---|
+| fake motion (tip >= 10 mm), raw -> filtered | 10.3 -> 2.1 % | 12.4 -> 2.9 % |
+| push events not recognised as contact | 12.1 % | 19.9 % |
+| lag vs raw on moving windows p50 / p90 | 0.2 / 1.9 mm | 0.4 / 1.4 mm |
+| strong straight raw moves followed (filtered / raw travel p50; < 0.5) | 0.99; 3 % | 0.97; 6 % |
+| re-acquisitions | 61 in 19 min | 0 |
+| prediction MSE raw -> corrected | 4.25 -> 3.73 (n 2068) | 4.51 -> 5.17 (n 1922) |
+| diff, run-clustered 95 % CI | -0.52 [-1.05, +0.04] | +0.66 [-0.57, +2.88] |
+| recall / precision | 0.54 / 0.80 | 0.49 / 0.70 |
+(the window sets differ slightly: they are selected with each estimator's own corrected gap / pose.)
+- The smoother removes the KF's re-acquisitions and has a smaller lag tail, but recognises fewer pushes and makes the
+  prediction worse. Likely mechanism (not isolated): the causal output is the NEWEST pose of the window, which has a
+  single measurement and a strong "no motion" prior unless the soft contact term is already on -> it holds back the
+  start of real pushes; and the offset b is driven by the contact-gap factor on the smoothed motion, which may move it
+  in the wrong direction early in a push. Its sigmas were set once, not tuned (tuning on these same 8 runs would leave
+  no held-out data).
+- Decision basis: the gated KF stays the candidate for the robot (its prediction gain is borderline, CI just touching 0).
+  The smoother needs (a) its lagged output evaluated (e.g. 0.25 s back) and (b) tuning on some runs and testing on the
+  others before it can replace the KF.
