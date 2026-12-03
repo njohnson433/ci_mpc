@@ -12889,3 +12889,39 @@ runs log the filtered pose in obj, which has a quasi-static prior). Exactly the 
   (both days), but in the fake closed loop C3's stay / switch rule relied on the LCS over-forecast, so the more accurate
   forecast caused more repositioning. The model error and the decision rule have to be fixed together: that is step 2
   of the plan (decision audit on the logged switches).
+
+### 2026-12-03 (clock 14:15 CET) model-error track, step 5: decision audit - stays are driven by phantom forecasts; an honest quasi-static forecast + observed motion separates stalls from pushes (src-88)
+scripts/real/decision_audit.py on all logged solves of 12-02 (8 runs, filter off) and 12-03 (1048 off, 7 runs gated
+on): per solve the forecast of the current spot's plan (dash plan obj / ee, horizon 7 x 75 ms = 0.53 s) vs reality over
+the same horizon (raw track, measured tip). This quantifies the known phantom-forecast issue (PROGRESS 12-01 ~11:20 /
+~11:50, 12-02 ~10:40: unconverged ADMM 3 leaves fake table force) over all 16 runs, on today's settings (1619_2 stack
+with ground_dissipative / coulomb):
+| | 12-02 (off) | 12-03 off (1048) | 12-03 gated on |
+|---|---|---|---|
+| C3 stays: forecast / actual pin travel p50 | 7.4 / 0.5 mm | 11.5 / 0.4 | 10.6 / 0.6 |
+| stall-stays (forecast >= 3 mm, actual < 1 mm) | 53 % of stays (~139 s) | 58 % (~11 s) | 65 % (~164 s) |
+| real pushes (actual >= 2 mm): forecast / actual p50 | 1.8 x | 1.7 x | 2.6 x |
+| 'cheaper sample' switches that left a push in progress (pin >= 2 mm in the preceding 0.53 s) | 34 % of 161 | 41 % of 17 | 38 % of 84 |
+- Stall-stays: planned tip advance p50 1.2-3.1 mm vs forecast pin 9-10 mm, planner-seen gap p50 +2 ... +4.5 mm; where
+  the tip did execute its (small) plan, the gap was > 2 mm in 66-77 %: no contact, phantom motion. Not a tip-tracking
+  problem and not the pin-response error of steps 2-4 (that one is ~0.7-0.95 x of the real travel; the plan forecast is
+  ~10 mm vs 0).
+- Honest forecast (scripts/real/decision_honest_forecast.py): the plan's OWN tip path rolled through the de-penetrated
+  quasi-static model (the steps 2 / 4 winner) from the planner-seen pin pose:
+  | | plan forecast p50 | honest forecast p50 | honest < 1 mm | actual p50 |
+  |---|---|---|---|---|
+  | 12-02 stall-stays (692) | 8.7 mm | 0.0 | 91 % | 0.3 |
+  | 12-02 real pushes (264) | 9.7 | 2.6 | 34 % | 4.8 |
+  | 12-03 stall-stays (900) | 10.4 | 0.0 | 96 % | 0.3 |
+  | 12-03 real pushes (295) | 12.2 | 0.7 | 53 % | 4.3 |
+  The honest forecast recognises the stalls but under-forecasts real pushes (the planned tip path advances 1-3 mm,
+  the executed tip more), so alone it would leave many real pushes. Combined with observation (threshold 1 mm set
+  before looking, same on both days): "leave if honest < 1 mm AND observed pin motion over the last 0.53 s < 1 mm" flags
+  79 / 81 % of stall-stays and 11 / 12 % of real pushes; observation alone flags 86 / 83 % and 35 / 24 %.
+- Limits: offline classification of logged solves, not a closed-loop test; flagging a stall says "leave", not where
+  to go (the samples' scores carry the same phantom forecasts); a rollout cost-to-go rule (cp.ctg_score) had no effect
+  in Isaac on 11-25 (older stack); the user's rule of 12-01 (no hand-made heuristics on top of plain C3+) applies: the
+  principled form is honest rollout scoring inside C3+ (PA's own traj_eval idea), not an extra rule.
+- Takeaway for the model-error track: the decision-relevant error is the planner's phantom forecast (solver), ~10 x
+  larger than the physical pin-model error measured in steps 2-4. Learning the physical model's errors cannot fix the
+  stalls; an honest forecast (planned tip through a physical model) can identify them.
