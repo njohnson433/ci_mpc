@@ -1208,7 +1208,7 @@ class SamplingC3:
         if gap <= cp.close_gap_target or float(np.linalg.norm(tip - self.app_p0)) >= self.app_gap0 + cp.close_gap_extra:
             self.mode = "c3"
             self.progress.clear()
-            return "contact"
+            return "contact" if gap <= cp.close_gap_target else "contact (travel)"   # travel limit: gap still open
         return ""
 
     def _approach_step(self, x, x_meas, t, z_meas):
