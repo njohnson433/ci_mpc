@@ -25,9 +25,11 @@ Read this before starting work (and before re-investigating something "new").
   | model mass | s 0.0064 | s 0.278 |
   |---|---|---|
   | 22.6 g | 0, 0 (their heuristic, earlier runs) | 15 (planner abort signal 6 at 8.4 min), 16 (interrupted at 8.7 min by a robot session) |
-  | 1 kg | 1 (one run) | 35, 36 (their heuristic, earlier runs) |
+  | 1 kg | 1, 1 (11.9 and 13.5 sim min) | 35, 36 (their heuristic, earlier runs) |
   - Won: s alone flips the outcome in both directions at fixed model mass. Why: slip penalty G/s^2 (pa_issues I2).
-  - Open: second 1 kg / s 0.0064 run (queue waits for the robot); no full-length light run yet.
+  - Third light run (restart after the robot session): 6 goals in 6.2 sim min, then PA's planner went silent.
+  - Queue done 14:00. Per simulated minute: 0 / 1.5 (22.6 g model), 0.08 / 2.4 (1 kg model) for s 0.0064 / 0.278.
+  - Open: no full-length light run (PA's planner stops in all three); 5 runs per cell = paper E1.
   - How: external/c3+/core/lcs.cc in the container patched (LCS::ScaleComplementarityDynamics reads
     /tmp/c3_scale_fixed; absent = their heuristic; original at /home/pushanything/lcs.cc.orig), controller rebuilt.
     `run_pa_sim.py --scale-fixed <s>` (docker only) writes / removes the file; runs in scale_proof_runs.txt.

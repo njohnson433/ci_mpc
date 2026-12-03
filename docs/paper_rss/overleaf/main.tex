@@ -406,7 +406,7 @@ to 28.5\,mm; the exact rollouts move the part 0.00 and 0.02\,mm.
 \end{semilogxaxis}
 \end{tikzpicture}
 \caption{Preliminary results in simulation. (a) Released implementation in its own simulator, 22.6\,g T: mass in the
-model and scale $s$ set independently (mean of 1--3 runs; 0.0064 and 0.278 are the heuristic's values for 22.6\,g and
+model and scale $s$ set independently (mean of 2--3 runs; 0.0064 and 0.278 are the heuristic's values for 22.6\,g and
 1\,kg). (b) Our implementation, 22 clutter scenes, goals reached per push. (c) Fixed-scale planner, 22 scenes $\times$ 3
 passes per point.}
 \label{fig:pasim}
@@ -419,7 +419,7 @@ model gives 80 of 114 (70\,\%, 14 scenes; paired sign test on scenes, $p=0.021$)
 runs with 22.6\,g in the model and 35 and 36 goals with 1\,kg. To separate $s$ from the mass we set $s$ directly in
 the released code (Fig.~\ref{fig:pasim}a). With 22.6\,g in the model and the $s$ of the 1\,kg model it reaches 15, 16
 and 6 goals in runs that ended after 8.4, 8.7 and 6.2\,min (two planner stops, one interruption). With 1\,kg in
-the model and the $s$ of the 22.6\,g model it reaches 1 goal in 11.9\,min.
+the model and the $s$ of the 22.6\,g model it reaches 1 goal in each of two runs (11.9 and 13.5\,min).
 
 \textbf{I1: the best scale is an interior value.} A sweep over 2.5 decades in S1 with the released settings
 (Fig.~\ref{fig:pasim}c) gives 0.27 to 0.71 goals per push, with the best value at $s=0.4$. Paired by scene against $s=0.043$, $s=0.4$ solves 40 instead of 24 scenes (sign test $p<0.001$, uncorrected);
