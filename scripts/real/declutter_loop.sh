@@ -105,8 +105,12 @@ if P:
     roi = f"{max(0.30, min(xs) - 0.08):.3f},{min(0.70, max(xs) + 0.08):.3f},{max(-0.30, min(ys) - 0.08):.3f},{min(0.30, max(ys) + 0.08):.3f}"
 r = s.get("results") or []
 nb = (s.get("stop") or {}).get("reason") == "neighbour"
-print(("aborted" if s.get("aborted") else "reached" if r and r[0].get("success") else "neighbour" if nb else "missed")
-      + " " + roi)
+ab = str(s.get("aborted") or "")
+# (src-pa 12-03, pinpush_1601_2) "wrist track ... from the chosen pin ... no contact made": the list pose of the chosen
+# pin is stale (moved by an earlier collision) and nothing was touched -> recoverable: rescan + replan
+st_ = ("nocontact" if ("no contact made" in ab and "wrist track" in ab) else "aborted") if ab else \
+    ("reached" if r and r[0].get("success") else "neighbour" if nb else "missed")
+print(st_ + " " + roi)
 PYEOF
 )
       STATE=${RES%% *}; R=${RES#* }
@@ -140,12 +144,21 @@ PYEOF
         fi
         echo "=== DECLUTTER DONE: every pin graspable after $i pushes ($NSCAN scans)"; break
       fi
+      FORCE_SCAN=0
       case "$STATE" in
+        nocontact)
+          NOCONTACT=$((${NOCONTACT:-0} + 1))
+          if [ "$NOCONTACT" -gt 2 ]; then echo "=== stopped: 3 stale-pin aborts in a row (see $D/push_$i)"; break; fi
+          echo "=== push $i: chosen pin not where the list says (no contact made) -> full scan + replan"
+          FORCE_SCAN=1 ;;
         aborted|error) echo "=== stopped: push $i $STATE (see $D/push_$i)"; break ;;
         missed) FAILS=$((FAILS + 1)); [ $FAILS -ge 2 ] && { echo "=== stopped: 2 pushes missed their goal"; break; } ;;
         # neighbour stop: the push was stopped on purpose (contact / track swap), not a failed push -> rescan + replan
         # (declutter_e2e batch1: two neighbour stops in a row ended 2 of 4 runs as "2 pushes missed")
         neighbour)
+          # contact with another pin: that pin may have moved too, but the tracked list only updates the pushed pin
+          # (pinpush_1601_2: push 3 shoved a neighbour, push 4 chose it at its stale pose -> abort) -> always rescan
+          FORCE_SCAN=1
           if [ "${DECLUTTER_AVOID:-0}" = 1 ]; then      # remember it: the planner must not plan the same push again
             python3 - "$D/push_$i" "$D/avoid.json" <<'PYEOF'
 import json, os, sys
@@ -171,6 +184,8 @@ PYEOF
           2>&1 | tee -i -a "$LOG/c3push.out"
         PU_RC=${PIPESTATUS[0]}                   # read FIRST: any command in between resets PIPESTATUS (pinpush_1310)
         LAST_AFTER="$D/push_$i/pins_after.json"; LEARN_FROM="$LAST_AFTER"
+        [ "$STATE" != nocontact ] && NOCONTACT=0
+        [ "$FORCE_SCAN" = 1 ] && { PU_RC=4; echo "=== push $i: another pin may have moved -> full scan"; }   # 4: not 0 (trust) / 3 (verify)
         [ "$PU_RC" = 0 ] && { NEED_SCAN=0; PJ="$D/push_$i/pins_after.json";
           pin_plan "$PJ" "$D/push_$i/plan.json" "$(basename "$D") after push $i (tracked list)" --done; PLAN_DONE=0; }
         # PIN_VERIFY=1 (2026-11-23): pin_update rc 3 = the rescan is only due to a contact -> one wrist look at the

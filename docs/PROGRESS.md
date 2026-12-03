@@ -13322,3 +13322,12 @@ pin progress.
   1544_2/1, 1544_2/2; still stop: 1147_2/5-8, 1242/3, 1414/5, 1544_2/3 (tip 5.1 mm).
 - User also asked whether perception needs tuning: yes (tracker jumps without contact, piles, the 1.5-3 mm tip-pin
   offset); audit proposed.
+
+### 2026-12-03 ~16:30 robot pinpush_1601_2 (+ --neighbour-contact continue): stale neighbour after a collision -> abort; loop now rescans (src-pa)
+- Pushes 1 / 2 graspable (11.5 / 11.4 s). Push 3 (pin 2): the pin shot 32 mm in ~1 s and hit pins 3 / 6; at the stop the
+  tip was 8.7 mm behind the sliding pin (not "pushing" by the 5 mm rule) -> neighbour stop, correctly. pin_update then
+  trusted the tracked list (decision change 0.11; only the pushed pin is updated). Push 4 chose pin 6 at its pre-collision
+  pose -> "wrist track 15 mm from the chosen pin, no contact made" -> abort -> run ended.
+- declutter_loop.sh: (1) after a neighbour stop the tracked list is never trusted (another pin may have moved): full scan;
+  (2) the "wrist track ... no contact made" abort is recoverable (nothing touched): full scan + replan, at most 2 in a
+  row. Both via FORCE_SCAN (pin_update's rc replaced by 4: neither trust nor quick verify).
