@@ -13027,3 +13027,12 @@ pin progress.
   1.30 / 21 (4 %). No mode is clearly better than greedy by the planner's own metrics; expected failures ~1.3-1.4 per
   scene in all. The hard path clearance (cuts tight steps to 1 %, more pins left) was rejected by the user (touching
   pins; a hard rule forbids instead of penalising) -> DECLUTTER_PATH_CLEAR removed from the code.
+
+### 2026-12-03 ~14:20 honest position ranking in the fake + options removed (src-pa)
+- cp.rank_rollout=qs + cp.rank_cost=position, fake dry runs (gated_fake_check R1619GC vs R1619GCQ, 4 scenes each):
+  run 1: GCQ 3 / 4 (one 120 s timeout), solve p50 267 vs 130 ms; run 2 (order swapped): GCQ 4 / 4, 205 vs 98 ms,
+  progress repos 1 vs 6. The 2x solve time was a bug: the pool workers' _Evaluator lacked _rollout_cost_qs ->
+  "candidate pool failed ... evaluating serially". Fixed (b1f5e6c); offline cycle qs 80 ms vs lcs 100 ms. Run 3 (fixed):
+  see below.
+- Removed (user: "remove those if they didn't help"): DECLUTTER_BLOCKERS and DECLUTTER_W_RISK (planner-only on 131
+  scans: no clear gain); DECLUTTER_PATH_CLEAR (rejected). declutter.push_risk() stays for analysis (plan_mode_eval).
