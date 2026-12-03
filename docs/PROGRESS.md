@@ -12349,3 +12349,25 @@ the robustifications only slow the learning. 1341 with the gate: learns -3.3 mm,
   of today's corrections; 5 % of windows hold 62 % of the squared error. Offsets / gap / friction do not fix the
   prediction of real pushes; the remaining error is in the model's structure (how the 22.6 g pin responds to the
   tip), not in these parameters.
+
+### 2026-12-03 ~12:40 quasi-static pushing rules vs the planner's LCS on the robot windows: contact detection, not the model, is the limit (src-pa)
+scripts/real/qs_compare.py, the 2729 windows (461 with real motion >= 2 mm / 0.3 s), all predictors driven by the
+measured tip path from the tracked pose:
+| predictor | MSE all | MSE moving | recall | precision | direction error (moving) | predicted / real travel (moving, p50) |
+|---|---|---|---|---|---|---|
+| no motion | 9.5 | 47.1 | 0 | - | - | 0 |
+| planner LCS (tip prescribed) | 7.0 | 31.0 | 0.42 | 0.75 | 21 deg | 0.30 |
+| quasi-static, translation only | 8.2 | 37.2 | 0.44 | 0.72 | 18 deg | 0.36 |
+| quasi-static pusher-slider (ellipsoidal LS, c 10.5 mm, mu 0.2) | 6.2 | 28.7 | 0.39 | 0.80 | 17 deg | 0.27 |
+| same two + causal session offset b | 8.3 / 6.7 | 37.8 / 31.4 | 0.44 / 0.38 | 0.71 / 0.81 | 19 / 16 deg | 0.35 / 0.26 |
+(no significance test; the differences between models are of the size found non-significant at 12:10.)
+- Why every model predicts only ~0.3 of the real travel: in 58 % of the windows where the pin really moves >= 2 mm,
+  the measured tip never touches the tracked pin outline (min gap p10 / p50 / p90 -2.8 / +0.6 / +5.4 mm; > 3 mm in
+  22 %). No contact model can predict a push it does not see. With contact seen (193 windows) the pin moves 0.81 x the
+  tip's advance along its motion (all moving windows 0.94 x): the real pin follows the tip quasi-statically; it moved
+  more than the tip advanced in 39 % (> 1.5 x in 24 %: sliding on after the tip or track error).
+- So the dominant prediction error on the robot is the RELATIVE tip-pin position (+-3-5 mm against a 10 mm wide pin
+  and a 3 mm tip), i.e. perception / calibration, not the contact dynamics model. A constant session offset does not
+  fix it (per-pin part, 11:00). The quasi-static pusher-slider is the best predictor here (6.2 vs 7.0), slightly.
+- Lever: measure the tip-pin relative position directly (wrist cameras see tip and pin in one image, cancelling the
+  tool-calibration and ZED-to-robot errors), plus the gated tracker's per-push offset state.
