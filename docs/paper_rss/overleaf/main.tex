@@ -91,7 +91,7 @@ motion.
 
 Our main hypothesis is that C3+ depends on the object through a scale tied to the mass in the model and through
 plans the robot cannot realise, and that both causes can be removed without object-specific data. In simulation, per object of E2, we compare C3-R/consistent, set before E2, with that object's best fixed $s$ (same rounds and settings), chosen on
-passes 1--2, on passes 3--5 (66 scene runs): the difference in goals per push gets a scene-clustered bootstrap
+passes 1--2, on passes 3--5 of 44 scenes: the difference in goals per push gets a scene-clustered bootstrap
 95\,\% interval. The hypothesis is supported if every lower bound exceeds $-10$ points (intersection--union test),
 refuted if any upper bound at level $0.05/K$ ($K$ objects) is below $-10$, otherwise undecided. The second cause is tested by H3 in E3.
 
@@ -121,7 +121,8 @@ without the pusher behind it.}
 % ---------------------------------------------------------------------------------------------------------------------
 \section{Related Work}
 Other CI-MPC families relax complementarity with a central-path or penalty
-parameter~\cite{posa2014direct,lecleach2024fast} or use a smooth surrogate~\cite{pang2023global,jin2025complementarityfree}.
+parameter~\cite{posa2014direct,lecleach2024fast} or use a smooth surrogate~\cite{pang2023global,jin2025complementarityfree}. Pusher--slider MPC with a limit surface
+plans contact modes by mixed-integer programming~\cite{hogan2020reactive}.
 Within the C3 family, Venkatesh et al.~\cite{venkatesh2025sampling} add end-effector sampling,
 Bui et al.~\cite{bui2026pushanything} a slack formulation with a closed-form projection (C3+), and
 Huang et al.~\cite{huang2024adaptive} online model adaptation. Yang and Posa~\cite{yang2024onpalm} note that early-terminated C3 solutions need not
@@ -242,7 +243,7 @@ compute. Scored on~\eqref{eq:exact} applied to its inputs, a plan with $u\le u_f
 it progresses only as far as the path advances behind the object, whatever the QP states predict.
 
 \emph{H3.} Without support variables the QP has to push, which lowers the rest share at equal ADMM rounds. Replacing $\lam_\pm$ by the friction law, e.g.\ with~\eqref{eq:exact}, leaves no $\Delta$ for the QP to use, and every plan with $v>0$ has $u>u_f$. The price is a
-threshold: inputs below $u_f$ change nothing, and a push pays the fixed cost $Ru_f^2$ before it gains tracking.
+threshold: inputs below $u_f$ change nothing, and a push pays the fixed cost $Ru_f^2\propto m^2$ before it gains tracking, a mass dependence that E2 tests.
 In the iterative solver the plan pushes only once the contact mode is resolved, which ties this remedy to the
 ADMM rounds (I3).
 
@@ -325,7 +326,7 @@ ranked by the rollout of the pusher path. \emph{Consistent core (I2; H3).} C3-R/
 and roll the planned inputs through the model of (ii); the sample
 selection~\cite{venkatesh2025sampling} then scores this rollout.  (ii) \emph{Support friction without
 complementarity:} we replace the support pairs by a planar limit-surface
-mobility~\cite{goyal1991planar,lynch1996stable} in a quasi-dynamic model~\cite{pang2023global}. Only the
+mobility~\cite{goyal1991planar,lynch1996stable,hogan2020reactive} in a quasi-dynamic model~\cite{pang2023global}. Only the
 pusher--object pairs remain complementarity constraints, so no support variables are left for the QP to use; the pusher pairs keep $s$ from the model.
 
 \emph{Learned policy (I4, H4).} The switching and ranking rules, the projection weight ratio $U_\lam{:}U_\eta$ and the filter on the camera poses
@@ -367,7 +368,7 @@ leave the fewest parts a parallel gripper cannot grasp, with a reward for cleara
 On 51 logged robot states (our implementation, $s$ from the model, 8 rounds), both friction edges are active on all sliding pair-knots, the release ratio $\eta/(\kappa\lam)$ has median 0.004, and the friction opposing
 the slip is $0.009\,\mu N$. The exact rollout of the planned inputs moves the part 0.0\,mm in every plan. With 3, 8, 16 and 32 ADMM rounds the planned travel is 23.3, 5.5, 0.09 and 0.00\,mm (Fig.~\ref{fig:pasim}c): glide turns into stick as predicted by Observation~\ref{prop:glide} and Proposition~\ref{prop:stick}.
 
-Of 17{,}778 logged plans with $s$ from the model, 74\,\% are phantom plans.
+Of 17{,}778 logged plans with $s$ from the model and 8 rounds (at most 6 pushes with 3), 74\,\% are phantom plans.
 
 \begin{figure*}[t]
 \centering

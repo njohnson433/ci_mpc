@@ -5,6 +5,18 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-12-04 ~03:40 Paper: user decisions on round-9 open items
+- Sample size (user: more scenes is ok): main rule now on passes 3-5 of 44 scenes per object (panel: ~0.7-0.9 power
+  to "support" at true difference 0, K = 8, their noise model). Margin 10 points and contender C3-R/consistent kept.
+- 17,778-plan sweep round count, checked from run summaries (summary.json args.admm, dash.jsonl mtime): all logged
+  robot pushes up to 2026-11-24 used model s with ADMM 8, except 6 pushes (4 runs, 11-18) with ADMM 3. The exact
+  run list of the sweep is not saved; a re-run on all runs up to 11-24 gives 24,067 plans / 174 pushes / 46 runs,
+  61 % phantom (more runs than the original 152 pushes / 40 runs). Paper: "8 rounds (at most 6 pushes with 3)".
+- R u_f^2 ~ m^2 (panel): analytic in the toy model, u_f = mu m g / m_p, so with fixed R the push cost grows as m^2.
+  Added to H3 as a mass dependence that E2 tests.
+- Citation added: Hogan & Rodriguez, IJRR 39(7) 2020, doi 10.1177/0278364920913938 (pages not found online; doi
+  given), in Related Work and with the limit-surface model in Sec. VII. Still 5 + 1 pages.
+
 ### 2026-12-04 ~03:00 Paper: review round 9 (official 3/3 no blocking; review skill weak accept, 2 blocking; panel major revision, 3 blocking) fixes
 - Main rule: supported if every one-sided 95 % lower bound > -10 points (intersection-union, no correction); refuted
   if any upper bound at level 0.05/K < -10 (Bonferroni); fixed-s comparator uses the same rounds and settings.
