@@ -365,10 +365,16 @@ Hardware (HW): a Franka FR3 with a Cartesian impedance controller as low-level c
 thin pusher; steel parts of 22.6\,g on a table. Cameras: one external stereo camera (Stereolabs ZED~2i) and two
 wrist cameras (Orbbec Gemini~305). Computing: one workstation (Intel Core i9-13900K, 32 threads; NVIDIA RTX~4090;
 real-time kernel) runs tracking, planner and robot control. Simulation: (S1) our implementation in a physics
-simulator on 22 clutter scenes of the same parts; (S2) the released implementation~\cite{bui2026pushanything} with
+simulator on 22 clutter scenes of the same parts (Fig.~\ref{fig:scenes}); (S2) the released implementation~\cite{bui2026pushanything} with
 its own simulator and launch script on its Push-T task, in which we change one setting per run. S2 has one to three
 15\,min runs per setting, so we report every run and no intervals.
 
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figs/scenes_strip.jpg}
+\caption{Four of the 22 clutter scenes of simulator S1 (initial layouts; colours are display colours only).}
+\label{fig:scenes}
+\end{figure}
 \subsection{Inconsistent plans on hardware (I2)}
 On 51 logged robot states, both friction edges are active on 100\,\% of
 sliding pair-knots, the release ratio $\eta/(\kappa\lam)$ has median 0.004 (none above 1), and the friction opposing

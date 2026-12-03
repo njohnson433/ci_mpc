@@ -6,6 +6,7 @@
 #   .poll(sim_t)                          every app.update(): grab a frame when sim time passes the next 1/30 s
 #   .close()                              finish the mp4
 import math
+import os
 import subprocess
 
 import numpy as np
@@ -29,14 +30,21 @@ def _look_at(eye, target, up=(0.0, 0.0, 1.0)):
 
 class SceneVideo:
     def __init__(self, stage, path, eye=(1.05, -0.55, 0.55), target=(0.48, -0.02, 0.24), res=(1280, 720), fps=30.0):
+        # opt-in camera overrides (paper stills 2026-12-03; passed through by run_impedance_test.sh):
+        # VIDEO_EYE="x,y,z", VIDEO_TARGET="x,y,z" [m, world], VIDEO_FOCAL=mm (default 28), VIDEO_RES="w,h", VIDEO_LIGHT=factor
+        env = os.environ.get
+        eye = tuple(float(v) for v in env("VIDEO_EYE").split(",")) if env("VIDEO_EYE") else eye
+        target = tuple(float(v) for v in env("VIDEO_TARGET").split(",")) if env("VIDEO_TARGET") else target
+        res = tuple(int(v) for v in env("VIDEO_RES").split(",")) if env("VIDEO_RES") else res
         self.path, self.res, self.dt = path, res, 1.0 / fps
         if not stage.GetPrimAtPath("/Lights/SceneDome").IsValid():
-            UsdLux.DomeLight.Define(stage, "/Lights/SceneDome").CreateIntensityAttr(600.0)
+            k = float(env("VIDEO_LIGHT") or 1.0)    # opt-in intensity factor of the two video lights
+            UsdLux.DomeLight.Define(stage, "/Lights/SceneDome").CreateIntensityAttr(600.0 * k)
             sun = UsdLux.DistantLight.Define(stage, "/Lights/SceneSun")
-            sun.CreateIntensityAttr(2000.0)
+            sun.CreateIntensityAttr(2000.0 * k)
             UsdGeom.Xformable(sun.GetPrim()).AddRotateXYZOp().Set(Gf.Vec3f(-40.0, 25.0, 0.0))
         cam = UsdGeom.Camera.Define(stage, CAM)
-        cam.CreateFocalLengthAttr(28.0)
+        cam.CreateFocalLengthAttr(float(env("VIDEO_FOCAL") or 28.0))
         cam.CreateClippingRangeAttr(Gf.Vec2f(0.01, 20.0))
         T = _look_at(eye, target)
         UsdGeom.Xformable(cam.GetPrim()).AddTransformOp().Set(Gf.Matrix4d(*T.T.flatten().tolist()))

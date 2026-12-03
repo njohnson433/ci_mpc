@@ -20,6 +20,8 @@
 # AUTOMATE_ASSETS=~/ci_mpc_assets/nist AUTOMATE=nist_round_8mm: a NIST task board part in the same layout (H5).
 # GEAR=1 adds the Factory gear mesh (held-out H2, scripts/isaac/gear_scene.py); GEAR_BASE_XY=x,y, GEAR_DROP_TEST=1,
 #   GEAR_YAW_ERROR=deg (gear yaw off the meshing yaw; tolerance < 2 deg).
+# VIDEO=x.mp4 records the off-screen scene camera (scripts/isaac/scene_video.py); opt-in camera overrides
+#   VIDEO_EYE=x,y,z VIDEO_TARGET=x,y,z [m] VIDEO_FOCAL=mm VIDEO_RES=w,h VIDEO_LIGHT=factor (defaults: the cube-scene view, 28 mm, 1280x720).
 # PUSH=1 adds the table, slider box and pusher rod (scripts/isaac/push_scene.py); PUSH_XY=x,y, PUSH_YAW=deg.
 #   PUSH_PUSHER=fingers (closed gripper, real robot), PUSH_SIZE=x,y,z, PUSH_MASS=kg, PUSH_MU=table,pusher,
 #   PUSH_TABLE=x,y (table top extent), PUSH_OBJECT=kind, PUSH_CLUTTER='kind:x,y,yaw_deg[:mass];...' (free clutter bodies).
@@ -35,6 +37,7 @@ echo "sync dir $SYNC, Isaac log $LOG"
 env -i HOME="$HOME" USER="$USER" PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin" \
     ROS_DOMAIN_ID="$ROS_DOMAIN_ID" OMNI_KIT_ACCEPT_EULA=YES ${AUTOMATE_ASSETS:+AUTOMATE_ASSETS="$AUTOMATE_ASSETS"} \
     ${PUSH_ARROW:+PUSH_ARROW="$PUSH_ARROW"} ${PUSH_ROD:+PUSH_ROD="$PUSH_ROD"} ${PUSH_CONTACT_LOG:+PUSH_CONTACT_LOG="$PUSH_CONTACT_LOG"} \
+    ${VIDEO_EYE:+VIDEO_EYE="$VIDEO_EYE"} ${VIDEO_TARGET:+VIDEO_TARGET="$VIDEO_TARGET"} ${VIDEO_FOCAL:+VIDEO_FOCAL="$VIDEO_FOCAL"} ${VIDEO_RES:+VIDEO_RES="$VIDEO_RES"} ${VIDEO_LIGHT:+VIDEO_LIGHT="$VIDEO_LIGHT"} \
     ${GUI:+DISPLAY="$DISPLAY" XAUTHORITY="$XAUTHORITY"} \
     "$HERE/../isaac_ros.sh" --python "$HERE/headless_impedance_sim.py" --sync-dir "$SYNC" ${CONTROLLER_CONFIG:+--config "$CONTROLLER_CONFIG"} ${GUI:+--gui} ${SCENE:+--scene "$SCENE"} ${PICK_PLACE:+--pick-place} ${OBJECT_SIZE:+--object-size "$OBJECT_SIZE"} ${OBJECT_YAW:+--object-yaw "$OBJECT_YAW"} ${BOXES:+--boxes "$BOXES"} ${WRIST_FT:+--wrist-ft} ${CAMERA:+--camera} ${CAMERA_CONFIG:+--camera-config "$CAMERA_CONFIG"} ${CAMERA_NO_RENDER:+--camera-no-render} ${CAMERA_SNAPSHOT:+--camera-snapshot "$CAMERA_SNAPSHOT"} ${CAMERA_SNAPSHOT_AT:+--camera-snapshot-at "$CAMERA_SNAPSHOT_AT"} ${VIDEO:+--record-video "$VIDEO"} ${PEG:+--peg} ${AUTOMATE:+--automate "$AUTOMATE"} ${GEAR:+--gear} ${GEAR_BASE_XY:+--gear-base-xy "$GEAR_BASE_XY"} ${GEAR_DROP_TEST:+--gear-drop-test} ${GEAR_YAW_ERROR:+--gear-yaw-error "$GEAR_YAW_ERROR"} ${PEG_HOLE_XY:+--peg-hole-xy "$PEG_HOLE_XY"} ${PEG_DROP_TEST:+--peg-drop-test} ${PEG_FRICTION:+--peg-friction "$PEG_FRICTION"} ${PEG_HOLE_TILT:+--peg-hole-tilt "$PEG_HOLE_TILT"} ${PUSH:+--push} ${PUSH_XY:+--push-xy "$PUSH_XY"} ${PUSH_YAW:+--push-yaw "$PUSH_YAW"} ${PUSH_PUSHER:+--push-pusher "$PUSH_PUSHER"} ${PUSH_SIZE:+--push-size "$PUSH_SIZE"} ${PUSH_MASS:+--push-mass "$PUSH_MASS"} ${PUSH_MU:+--push-mu "$PUSH_MU"} ${PUSH_TABLE:+--push-table "$PUSH_TABLE"} ${PUSH_OBJECT:+--push-object "$PUSH_OBJECT"} ${PUSH_CLUTTER:+--push-clutter "$PUSH_CLUTTER"} > "$LOG" 2>&1 &
 ISAAC_PID=$!
