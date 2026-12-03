@@ -36,36 +36,31 @@
 \newcommand{\todo}[1]{\textcolor{red}{[#1]}}
 \DeclareMathOperator*{\argmin}{arg\,min}
 
-\pdfinfo{/Author (Anonymous) /Title (Removing Phantom Propulsion from Consensus Complementarity Control)}
+\pdfinfo{/Author (Anonymous) /Title (Phantom Propulsion and Hidden Object Dependence in Consensus Complementarity Control)}
 
 \begin{document}
 
-\title{Removing Phantom Propulsion from\\Consensus Complementarity Control}
+\title{Phantom Propulsion and Hidden Object Dependence\\in Consensus Complementarity Control}
 
 \author{\IEEEauthorblockN{Anonymous Authors}}
 
 \maketitle
 
 \begin{abstract}
-Consensus complementarity control (C3, C3+) solves contact-implicit MPC in real time by alternating a quadratic
-program that ignores the complementarity conditions of rigid contact with a projection that restores them, and has
-enabled pushing of unseen objects on hardware.
-We show that for objects resting on a support surface this splitting lets the optimizer move the object with
-support forces that violate Coulomb friction, while the pusher remains nearly idle; we call this artifact
-\emph{phantom propulsion}.
-We derive it in closed form on a one-step pusher--box problem, trace it to three properties of the C3+ iteration,
-and show that the heuristic scaling of the complementarity variables sets the resulting slip
-penalty as $1/s^{2}$, so that a single mass-dependent scalar decides whether the artifact dominates the plan or is
-suppressed.
-On 17{,}778 plans logged on a real manipulator, 74\,\% predict object motion that does not occur, which causes
-closed-loop stalls; in simulation the unmodified planner reaches 70\,\% of goals when the artifact is present and
-5\,\% when it is suppressed. The released implementation behaves the same in its own simulator: on its own push task
-it reaches 0 goals when the planner model carries the object's true 22.6\,g mass and 35--36 goals with its default
-1\,kg model, and a support-contact layout fixed for its demo object turns a working object into a failing one.
-We propose a physically consistent alternative that uses exact contact rollouts as plan states and a
-support-friction model without complementarity, which removes both the artifact and the scale.
-In preliminary closed-loop tests it raises success from 33\,\% to 62\,\%. We list what a planner needs to transfer
-across objects, each item tied to a measurement, and the experiments that remain.
+Contact-implicit MPC should let one planner push objects of any shape and mass, because the contact sequence is
+found online rather than prescribed. We show that consensus complementarity control (C3, C3+), a real-time ADMM
+method of this kind, is not object-agnostic. For an object resting on a support, the split between a quadratic
+program that ignores complementarity and a projection that restores it lets the plan move the object with support
+forces that violate Coulomb friction while the pusher stays idle; we call this \emph{phantom propulsion}.
+We derive it in closed form on a one-step pusher--box problem and trace it to three properties of the iteration.
+A scaling heuristic sets the resulting slip penalty as $1/s^{2}$ with $s$ proportional to the model mass, so the
+same planner glides or sticks depending on the object.
+On 17{,}778 plans logged on a real manipulator, 74\,\% predict motion that does not occur, which causes closed-loop
+stalls. In two independent implementations and simulators, success follows the planner's model mass rather than the
+object's (5 vs.\ 70\,\% of goals; 0 vs.\ 35--36 goals), and a support model fitted to one object makes another fail.
+A planner that scores exact contact rollouts and models support friction without complementarity removes both the
+artifact and the scale, raising success from 33\,\% to 62\,\%. We state what object-general CI-MPC requires, each
+requirement tied to a measurement, and the diagnostics that reveal a violation.
 \end{abstract}
 
 \IEEEpeerreviewmaketitle
