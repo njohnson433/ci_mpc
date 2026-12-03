@@ -12631,3 +12631,15 @@ with src-99 (owner of the runner / gated filter A/B).
   50 mm), all scenes still fully graspable by the planner's model.
 - Open: touching pairs (push direction that separates them first / along their common axis), and the planner's model
   of which pins a push frees (1138: pin 0 stayed ungraspable after pin 5, contrary to the plan).
+
+### 2026-12-03 ~12:15 robot pinpush_1147_2 (outside-in + gated + DECLUTTER_MAX_PUSH 0.05): 3 good pushes, then a neighbour-stop loop on the last pin; loop guard (src-pa)
+- Pushes 1-3 (outer pins, 30 mm): graspable in 15.1 / 3.3 / 8.8 s. Pin #0 (the last ungraspable, 5 cm pushes): pushes
+  4-6 ended in contact with neighbour #2 (scan pose (458.7, -42.7)) after 17.4 / 6.6 / 1.1 s; between pushes 6 and 7
+  the pushed pin's tracked pose jumped 22 mm onto #2 (track start (449.1, -47.4), overlapping #2 by > 2 mm); pushes 7 / 8
+  started inside the neighbour and stopped after 0.1-0.2 s with 0 mm motion. pin_update accepted the tracked list each
+  time (rc 0), so no scan, and the loop repeated.
+- declutter_loop.sh: after pin_update / pinverify, a list with two pins overlapping by > 2 mm (declutter.pins_overlap;
+  physically impossible -> track swap or stale pose) forces a full scan (tested on the logged lists: push_7 -> scan,
+  push_3 -> no scan).
+- Still open: why pushes 4-6 of the last pin each ended against the same neighbour (push direction / landing choice
+  with an untracked neighbour's scan pose), and touching pairs.
