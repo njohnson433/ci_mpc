@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""(src-pa 2026-12-03) CLEAN evaluation set for the model-error track: which 0.3 s windows are REAL pushes?
+"""(src-88 2026-12-03) CLEAN evaluation set for the model-error track: which 0.3 s windows are REAL pushes?
 
 Input: model_fit.py's 0.3 s C3 windows (fit_all.json: pd, i, start pose, neighbour; 2729 windows from 8 runs of 12-02).
 Per window (6 samples of 50 ms, i .. j = i + 6) from traj.npz:

@@ -12456,7 +12456,7 @@ prior; Gauss-Newton with re-linearised gaps, numpy). Evaluated with gated_tracke
   The smoother needs (a) its lagged output evaluated (e.g. 0.25 s back) and (b) tuning on some runs and testing on the
   others before it can replace the KF.
 
-### 2026-12-03 (clock 10:40 CET) model-error track, step 1: CLEAN evaluation set of real pushes (src-mel)
+### 2026-12-03 (clock 10:40 CET) model-error track, step 1: CLEAN evaluation set of real pushes (src-88)
 scripts/real/clean_pushes.py on model_fit's 2729 windows of 0.3 s (8 runs of 12-02). Target = displacement of the
 3-sample-smoothed raw track (non-causal, measurement only: no motion model inside the ground truth). Labels:
 push = net >= 4 mm, straight (net / path) >= 0.8, tip advancing >= 2 mm with it (<= 60 deg), measured gap <= 10 mm;
@@ -12473,7 +12473,7 @@ strong straight move without the tip; other = rest.
   tool in 7, 1 ambiguous (1549_2 push_5, net 4.1 mm). The projected tracked outline is itself off by a few mm in the
   image, so this check is qualitative.
 
-### 2026-12-03 (clock 10:50 CET) model-error track, step 2: re-test on the clean set, push-clustered bootstrap (src-mel)
+### 2026-12-03 (clock 10:50 CET) model-error track, step 2: re-test on the clean set, push-clustered bootstrap (src-88)
 scripts/real/clean_model_eval.py: 103 push + 481 still windows (step 1), target = smoothed track, error mm^2 over
 (x, y, yaw arc 19.5 mm). Fitted variants: leave-one-run-out (LORO). 95 % CI: bootstrap over the 28 pushes, paired vs the
 planner LCS. (P>=0 = share of resamples where the variant is not better.)
@@ -12544,7 +12544,7 @@ planner LCS. (P>=0 = share of resamples where the variant is not better.)
   up to 2 mm in the fake where the true offset is 0 (contact model mismatch between the fake and the filter, or the
   update rule); logged per sample (gpf_b) for checking.
 
-### 2026-12-03 (clock 10:55 CET) model-error track, step 3a: no fixed table friction (user); support distribution does not explain the residual (src-mel)
+### 2026-12-03 (clock 10:55 CET) model-error track, step 3a: no fixed table friction (user); support distribution does not explain the residual (src-88)
 - User: a fixed table-friction value is not acceptable (unknown in advance per object / table). The step-2 gain of
   LCS + mu_table 0.25 is therefore NOT a candidate (memory generalizable-control-fixes updated). Likely an LCS artefact
   anyway: the quasi-static model has no table-friction magnitude at all and is better without it.
@@ -12563,3 +12563,19 @@ planner LCS. (P>=0 = share of resamples where the variant is not better.)
   side (tool shaft pressing on the head edge, higher effective tip-pin friction; mu_tip 0.8 was the LORO pick in 6 / 8
   folds at 12-03 step 2 but gained only -0.2), or tracker error along the pin axis (an elongated object's axial position
   is the least observable, the tool occludes an end).
+
+### 2026-12-03 (clock 11:10 CET) model-error track, step 3b: de-penetration of the planner input, built (runner hook pending) (src-88)
+User decision: build "de-penetration + gated tracker in front of the planner" for a later robot test, coordinated
+with src-99 (owner of the runner / gated filter A/B).
+- Gap found: gated_pin_filter de-penetrates the pin against tip + b, but push_c3plus_real.state() gives the planner
+  the RAW tip (x[0:3]) against the filtered pin, so with b != 0 (or with the filter off) the LCS can still start with
+  the tip inside the pin, which ejects it (step 2).
+- scripts/real/planner_depen.py: depenetrate(x, r_tip) moves the PIN in the planner's input copy out along the
+  outline normal until the measured tip (at push height, z < 15 mm) touches it. The tracker / filter state, the tip
+  and the commands are unchanged. Selftest passed (side, deep, end face, clear, lifted).
+- Replay of the logged planner inputs (8 runs of 12-02, raw track, C3 samples): tip inside the pin in 5.7-32 % of the
+  samples (1501 32 %, 1536 / 1619_2 ~17 %); shift p50 0.7-2.9 mm, p90 2.5-4.6 mm, max 7.6 mm; > 3 mm in 0.2-6.6 %.
+- Agreed with src-99: the runner hook (--planner-depen off|on, default off) goes in only after src-99's robot A/B
+  (run A filter off, run B --gated-tracker on, tool_1040) is done, as a separate lever; then a fake-robot dry run.
+  src-99 watch items for the filter: b drifted to 2.0 mm in the fake robot (true 0), at-goal checks now use the
+  filtered pose, ~3 re-acquisitions / min.

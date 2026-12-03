@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""(src-pa 2026-12-03) Model-error test on the CLEAN window set (clean_pushes.py): which model / correction predicts
+"""(src-88 2026-12-03) Model-error test on the CLEAN window set (clean_pushes.py): which model / correction predicts
 REAL pin pushes better, with push-clustered bootstrap CIs and leave-one-run-out (LORO) fits.
 
 Evaluation windows: lab == push (straight net moves >= 4 mm / 0.3 s with the tip advancing, 103 windows, 28 pushes) and

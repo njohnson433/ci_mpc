@@ -1,4 +1,4 @@
-"""(src-mel 2026-12-03) Friction-magnitude-free quasi-static model: centre of friction (COF) at x_c on the pin axis, limit-surface radius c.
+"""(src-88 2026-12-03) Friction-magnitude-free quasi-static model: centre of friction (COF) at x_c on the pin axis, limit-surface radius c.
 (a) LORO fixed (x_c, c); (b) CAUSAL online estimate per run: (x_c, c) chosen by the squared error of the run's EARLIER
 push/still windows (earlier pushes only), prior = nominal (0, c0) until >= 3 earlier push windows. Single process."""
 import sys, os, json, math, numpy as np
