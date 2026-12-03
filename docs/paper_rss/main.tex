@@ -34,9 +34,6 @@
 \newcommand{\lm}{\lambda_{-}}
 \newcommand{\R}{\mathbb{R}}
 \newcommand{\todo}[1]{\textcolor{red}{[#1]}}
-% results of the fixed-scale runs in the released code (docs/PROGRESS.md 2026-12-03, ~/ext/pa_runs/scale_proof)
-\newcommand{\sfixlight}{15, 16$^\dagger$}   % goals: 22.6 g model, s = 0.278
-\newcommand{\sfixheavy}{1}   % goals: 1 kg model, s = 0.0064
 \DeclareMathOperator*{\argmin}{arg\,min}
 
 \pdfinfo{/Author (Anonymous) /Title (Contact-Implicit MPC with a Minimal Setup)}
@@ -115,10 +112,10 @@ learned parameters in place of hand-tuned rules, with preliminary evidence from 
 \begin{figure*}[t]
 \centering
 \input{figs/pipeline.tex}
-\caption{The minimal setup. Cameras and the data sheet of the part give the planner's model; C3+ alternates a QP
-with a projection, and the plan is tracked on the robot or in simulation. Tags I1--I4: issues of
-Table~\ref{tab:issues}. Plan inset (logged, top view): the part now (grey), planned (blue) and real (dashed), the
-pusher (orange): the plan moves the part without the pusher behind it. Blue: parameters we propose to learn.}
+\caption{Setup and pipeline. One external and two wrist cameras track 22.6\,g parts by an outline fit; the planner
+knows each part as two boxes with its true mass. Tags I1--I4: issues of Table~\ref{tab:issues}. Plan inset (logged,
+top view): the part now (grey), planned (blue) and real (dashed), the pusher (orange). The plan moves the part
+without the pusher behind it. Blue: rules we propose to learn.}
 \label{fig:pipeline}
 \end{figure*}
 
@@ -317,7 +314,7 @@ in its own simulator; HW: hardware.}
 \toprule
  & Issue & Evidence & Remedy & Result so far \\
 \midrule
-I1 & scale $s$ follows the model mass & S2: 0 goals at 22.6\,g, 35--36 at 1\,kg & fixed $s$ & S1: 5\,$\to$\,70\,\% of goals; S2: Table~\ref{tab:scale} \\
+I1 & scale $s$ follows the model mass & S2: 0 goals at 22.6\,g, 35--36 at 1\,kg & fixed $s$ & S1: 5\,$\to$\,70\,\% of goals; S2: Fig.~\ref{fig:pasim}a \\
 I2 & plans violate the contact model & HW: 74\,\% phantom plans & rollout states, no support variables & S1: 83\,\% of goals; HW: 1\,\% phantom plans \\
 I3 & convergence against compute & HW: pusher at rest 29--36\,\% of push time & 16 ADMM rounds, residual stop & HW: 7\,\% at rest; 20--24\,\% of solves late \\
 I4 & hand-tuned rules and weights & S1: 0.02 goals per push & from geometry; learned in simulation & S1: 0.45 goals per push \\
@@ -377,75 +374,52 @@ to 28.5\,mm; the exact rollouts move the part 0.00 and 0.02\,mm.
 
 \begin{figure*}[t]
 \centering
-\pgfplotsset{pasim/.style={paper, width=0.31\textwidth, height=3.0cm, xmin=0, xmax=15, ymin=0, ymax=40,
-  xtick={0,5,10,15}, ytick={0,20,40}, xlabel={simulated time [min]}, title style={yshift=-5pt, font=\footnotesize},
-  every axis plot/.append style={line width=0.9pt, line join=round}}}
+% (a) goals per simulated minute: ~/ext/pa_runs mass_matrix{,2} and scale_proof (docs/PROGRESS.md 2026-12-03)
+\pgfplotsset{res/.style={paper, height=3.7cm, tick label style={font=\footnotesize}, label style={font=\footnotesize},
+  title style={font=\footnotesize\bfseries, yshift=-3pt}, ymajorgrids, grid style={black!12, line width=0.3pt}}}
 \begin{tikzpicture}
-\begin{axis}[pasim, ylabel={goals reached}, title={(a) S2: model mass}]
-  \foreach \r/\c in {m1a/cplan, m1b/cplan, m025/cplan!70, m010/cplan!50, m005/cplan!35, m0226a/creal, m0226b/creal}
-    {\edef\tmp{\noexpand\addplot[\c] table[x=t,y=goals] {figs/data/pa_\r.dat};}\tmp}
-  \addplot[cmute, densely dashed] table[x=t,y=goals] {figs/data/pa_noscale_a.dat};
-  \addplot[cmute, densely dashed] table[x=t,y=goals] {figs/data/pa_noscale_b.dat};
-  \addplot[cplan!80, only marks, mark=x, mark size=1.8pt, line width=0.6pt] coordinates {(5.74,8) (5.73,3)};
-  \node[cplan,anchor=west,font=\scriptsize] at (axis cs:15,37) {1\,kg};
-  \node[cplan!70,anchor=west,font=\scriptsize] at (axis cs:15,31) {0.25\,kg};
-  \node[cmute,anchor=west,font=\scriptsize] at (axis cs:15,23) {no scaling};
-  \node[cplan!80,anchor=west,font=\scriptsize] at (axis cs:15,14) {0.1\,kg$^\times$};
-  \node[cplan!60,anchor=west,font=\scriptsize] at (axis cs:15,8) {0.05\,kg$^\times$};
-  \node[creal,anchor=west,font=\scriptsize] at (axis cs:15,1.5) {22.6\,g};
+\begin{axis}[res, width=0.36\textwidth, ybar, bar width=11pt, ymin=0, ymax=2.9, ytick={0,1,2},
+  symbolic x coords={light,heavy}, xtick=data, xticklabels={22.6\,g in the model, 1\,kg in the model},
+  enlarge x limits=0.55, ylabel={goals per minute}, title={(a) Released code: mass vs.\ scale},
+  nodes near coords, nodes near coords style={font=\footnotesize, /pgf/number format/.cd, fixed, precision=1},
+  legend style={at={(0.5,-0.3)}, anchor=north, legend columns=2, font=\footnotesize, /tikz/every even column/.append style={column sep=6pt}},
+  legend image code/.code={\draw[#1,draw=none] (0cm,-0.1cm) rectangle (0.28cm,0.12cm);}]
+  \addplot[fill=cmute!55, draw=none] coordinates {(light,0.0) (heavy,0.08)};
+  \addplot[fill=cplan, draw=none] coordinates {(light,1.54) (heavy,2.39)};
+  \legend{$s=0.0064$, $s=0.278$}
 \end{axis}
 \end{tikzpicture}\hfill
 \begin{tikzpicture}
-\begin{axis}[pasim, ymax=20, ytick={0,10,20}, title={(b) S2: support spacing in the model}]
-  \addplot[cgoal] table[x=t,y=goals] {figs/data/pa_sup20a.dat};
-  \addplot[cgoal] table[x=t,y=goals] {figs/data/pa_sup20b.dat};
-  \addplot[creal] table[x=t,y=goals] {figs/data/pa_sup4a.dat};
-  \addplot[creal] table[x=t,y=goals] {figs/data/pa_sup4b.dat};
-  \addplot[black, densely dotted] table[x=t,y=goals] {figs/data/pa_pin.dat};
-  \node[cgoal,anchor=west,font=\scriptsize] at (axis cs:15,17.5) {T, $\pm20$\,mm};
-  \node[creal,anchor=west,font=\scriptsize] at (axis cs:15,3.5) {T, $\pm4$\,mm};
-  \node[anchor=west,font=\scriptsize] at (axis cs:15,0.3) {our part};
+\begin{axis}[res, width=0.31\textwidth, ybar, bar width=13pt, ymin=0, ymax=100, ytick={0,50,100},
+  symbolic x coords={B,F,C}, xtick=data, xticklabels={$s$ from model, fixed $s$, consistent},
+  x tick label style={font=\footnotesize, align=center, text width=1.2cm}, enlarge x limits=0.35,
+  ylabel={goals reached [\%]}, title={(b) Our simulator: planners},
+  nodes near coords, nodes near coords style={font=\footnotesize}]
+  \addplot[fill=cplan, draw=none] coordinates {(B,5) (F,70) (C,83)};
 \end{axis}
 \end{tikzpicture}\hfill
 \begin{tikzpicture}
-\begin{semilogxaxis}[paper, width=0.29\textwidth, height=3.0cm, xmin=0.0005, xmax=3, ymin=0, ymax=0.85,
-  ytick={0,0.4,0.8}, xtick={0.001,0.01,0.1,1}, xlabel={fixed scale $s$}, ylabel={goals per push}, title={(c) S1: scale sweep},
-  title style={yshift=-5pt, font=\footnotesize}]
-  \addplot[cplan, mark=*, mark size=1.4pt, line width=0.9pt] table[x=s,y=reach] {figs/data/s_sweep.dat};
-  \draw[cmute, densely dashed, line width=0.5pt] (axis cs:0.00097,0) -- (axis cs:0.00097,0.85);
-  \node[cmute,font=\scriptsize,anchor=north west,align=left] at (axis cs:0.00105,0.85) {$s$ from the\\22.6\,g model};
+\begin{semilogxaxis}[res, width=0.31\textwidth, xmin=0.003, xmax=3, ymin=0, ymax=0.85,
+  ytick={0,0.4,0.8}, xtick={0.01,0.1,1}, xlabel={fixed scale $s$}, ylabel={goals per push},
+  title={(c) Our simulator: scale sweep}]
+  \addplot[cplan, mark=*, mark size=1.8pt, line width=1.2pt] table[x=s,y=reach] {figs/data/s_sweep.dat};
 \end{semilogxaxis}
 \end{tikzpicture}
-\caption{Closed loop in simulation. (a), (b): released implementation in its own simulator (S2), Push-T, each
-line one run of 15\,min. (a) A 22.6\,g T; only the mass in the planner's model changes (dashed: 22.6\,g model with the scaling
-switched off; $\times$: run ended early). (b) A 40\,mm T with a 1\,kg model and the planner's three support contacts
-$\pm20$\,mm or $\pm4$\,mm apart; our 39\,mm part reaches 0 goals in all 7 runs. (c) Our implementation in our simulator (S1), fixed-scale planner F with the released settings, 22 scenes
-$\times$ 3 passes (62--65 runs, 392--473 pushes per point).}
+\caption{Preliminary results in simulation. (a) Released implementation in its own simulator, 22.6\,g T: mass in the
+model and scale $s$ set independently (mean of 1--3 runs; 0.0064 and 0.278 are the heuristic's values for 22.6\,g and
+1\,kg). (b) Our implementation, 22 clutter scenes, goals reached per push. (c) Fixed-scale planner, 22 scenes $\times$ 3
+passes per point.}
 \label{fig:pasim}
 \end{figure*}
 
-\begin{table}[t]
-\caption{Released implementation (S2), 22.6\,g simulated T: goals reached per 15\,min run when the mass in the
-planner's model and the scale $s$ are set independently. $^\ast$: $s$ from the heuristic. $^\dagger$: runs ended after 8.4 and 8.7\,min (planner abort; interruption). 1\,kg with $s=0.0064$: one run.}
-\label{tab:scale}
-\centering
-\footnotesize
-\begin{tabular}{@{}lcc@{}}
-\toprule
-mass in the model & $s=0.0064$ & $s=0.278$ \\
-\midrule
-22.6\,g (true) & 0, 0$^\ast$ & \sfixlight \\
-1\,kg & \sfixheavy & 35, 36$^\ast$ \\
-\bottomrule
-\end{tabular}
-\end{table}
 \textbf{I1: success varies with the scale.} In S1, with our tuned settings and 16 ADMM rounds, $s$ computed from
 the 22.6\,g model gives 9 goals in 166 pushes (5\,\%, 6 of 22 scenes solved). Fixing $s$ at the value of a 1\,kg
 model gives 80 of 114 (70\,\%, 14 scenes; paired sign test on scenes, $p=0.021$), and switching the scaling off 70 of
-115 (61\,\%). In S2 (Fig.~\ref{fig:pasim}a), with a 22.6\,g simulated T, the released code reaches 0 goals in both
-runs with 22.6\,g in the model and 35 and 36 goals with 1\,kg; single runs at 0.05, 0.1 and 0.25\,kg lie in between.
-A simulated 1\,kg T planned with a 22.6\,g model also reaches 0 goals (2 runs). To separate $s$ from the mass we
-set $s$ directly in the released code (Table~\ref{tab:scale}).
+115 (61\,\%). In S2, with a 22.6\,g simulated T, the released code reaches 0 goals in both
+runs with 22.6\,g in the model and 35 and 36 goals with 1\,kg. To separate $s$ from the mass we set $s$ directly in
+the released code (Fig.~\ref{fig:pasim}a). With 22.6\,g in the model and the $s$ of the 1\,kg model it reaches 15, 16
+and 6 goals in runs that ended after 8.4, 8.7 and 6.2\,min (two planner stops, one interruption). With 1\,kg in
+the model and the $s$ of the 22.6\,g model it reaches 1 goal in 11.9\,min.
 
 \textbf{I1: the best scale is an interior value.} A sweep over 2.5 decades in S1 with the released settings
 (Fig.~\ref{fig:pasim}c) gives 0.27 to 0.71 goals per push, with the best value at $s=0.4$. Paired by scene against $s=0.043$, $s=0.4$ solves 40 instead of 24 scenes (sign test $p<0.001$, uncorrected);
@@ -479,11 +453,11 @@ On hardware, 55--77\,\% of the push time is spent repositioning, and the cost th
 predict real progress (Spearman $-0.20$, 186 contact phases). With the default projection weights at most 1\,\%
 of support contacts are projected as sliding; a lower ratio for support pairs raises the share of plans that push
 from 23 to 49\,\% offline (112 states), untested in closed loop. In S2, the support spacing in the model alone
-changes a 40\,mm T from 18 and 17 goals to 3 and 1 (Fig.~\ref{fig:pasim}b).
+changes a 40\,mm T from 18 and 17 goals to 3 and 1.
 
 \section{Proposed Experiments}\label{sec:plan}
 The results above are for one part. Stage 2 tests whether they hold in general.
-\textbf{E1: scale against mass (H1).} Table~\ref{tab:scale} with five runs per cell and intermediate values. If the
+\textbf{E1: scale against mass (H1).} Fig.~\ref{fig:pasim}a with five full-length runs per cell and intermediate values. If the
 mass matters at fixed $s$, the dynamics model contributes and a fixed $s$ is not sufficient.
 \textbf{E2: other objects (H1--H3).} Six to eight objects over two decades of mass (5\,g to 500\,g) and different
 footprints (pins, nuts, brackets, flat plates, the T), in simulation and four of them on hardware, each planner with
