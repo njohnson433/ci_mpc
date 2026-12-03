@@ -12657,3 +12657,16 @@ with src-99 (owner of the runner / gated filter A/B).
   each ended by the 'progress' check -> reposition -> same spot. C3 plans there: forecast pin travel 7-11 mm with the
   planned tip moving 1-5 mm, later plans with the tip end drifting away (tip end to pin 18 -> 32 mm). Spot choice was
   right; the controller never approached. Remaining phases: side / end contacts (cos -0.06 ... +0.42 at the ends).
+
+### 2026-12-03 ~12:35 cp.close_gap (opt-in): approach the measured pin to contact after each repos; fake dry run (src-pa)
+- controller.py cp.close_gap (d7c1ed1): when a repos ends ('at target') with a MEASURED tip-pin gap > close_gap_target
+  (0 mm), mode 'approach': straight toward the nearest measured pin point at approach_speed (10 mm/s), re-aimed every
+  step; C3 at measured gap <= 0 or after the landing gap + close_gap_extra (4 mm). C3+'s spot choice is unchanged (the
+  older cp.approach_designed also picks the spot geometrically = the rejected approach-from-behind rule; not used).
+  Unit test: 7 mm gap -> approach along the normal -> 'contact' after 7 mm.
+- Fake dry run (gated_fake_check.py --configs R1619G R1619GC, domains 90 / 91, ~/ci_mpc_runs/gap_fake; kinematic fake
+  pin): both 4 / 4, no aborts, min tip z 7.9-8.0 mm. close_gap fired 24 times (24 'close gap' -> 24 'contact').
+  Times G 7.2 / 54.0 / 3.8 / 4.5 s vs GC 14.4 / 30.2 / 11.7 / 6.2 s; 'progress' repositions 7 -> 2 in the slow scene,
+  'cheaper sample' still ends phases after contact (5 / 22 / 1 / 2 vs 7 / 9 / 4 / 4). Code path works; n = 4 on a fake
+  pin is not a performance result.
+- src-88 committed --planner-depen (5ef48a0, runner planner input only); both changes are opt-in and in different files.
