@@ -12371,3 +12371,23 @@ measured tip path from the tracked pose:
   fix it (per-pin part, 11:00). The quasi-static pusher-slider is the best predictor here (6.2 vs 7.0), slightly.
 - Lever: measure the tip-pin relative position directly (wrist cameras see tip and pin in one image, cancelling the
   tool-calibration and ZED-to-robot errors), plus the gated tracker's per-push offset state.
+
+### 2026-12-03 ~13:20 wrist cameras for the tip-pin gap (offline): not better with the current detector (src-pa)
+scripts/real/wrist_gap.py: at push events (true gap ~0; contact_bias.events_of), both recorded wrist frames, pin
+detected with pin_detect_zed (as check_descent_clearance / the live tracker: K x FK(q + offsets) x hand-eye, tool and
+fingers masked, ROI +-30 mm), gap = outline distance(kinematic tip, pose) - r_tip. 8 runs, 308 events, detection in
+305 / 309 (wrist pin found within 15 mm of the tracked one):
+| source | gap p10 / p50 / p90 | abs(gap) p50 / p90 |
+|---|---|---|
+| ZED-tracked pin (what the planner used) | -2.3 / +1.9 / +5.7 mm | 2.5 / 6.2 |
+| wrist, mean of both cameras | -0.1 / +3.4 / +6.9 mm | 3.5 / 6.9 |
+| camera_1 / camera_2 | +3.3 / +3.6 (p50) | 3.3 / 3.6 |
+- The two wrist cameras agree with each other (gap difference abs p50 1.6 mm) but both read the contact as a +3.4 mm
+  gap. Occlusion by the masked tool is not the cause: wrist minus ZED pin position along pin -> tip is -0.9 mm (p50)
+  at events vs -0.3 mm 20-40 mm away (p10 / p90 -5 / +2 in both cases: the two pin measurements disagree by +-3 mm
+  everywhere).
+- All pin sources put the kinematic tip 2-3 mm OFF the pin at contact (ZED +1.9, wrist +3.4 mm p50). The common
+  factor is the tip / contact model, not the camera: kinematic tip (tool calibration), tip radius, the pin outline
+  model, or contact above the tip sphere (the tool shaft at pin-head height). Not tested yet.
+- So the wrist pin detection + kinematic tip is NOT a more accurate relative measurement. A real relative measurement
+  needs the TIP detected in the same image (today it is masked and taken from kinematics).
