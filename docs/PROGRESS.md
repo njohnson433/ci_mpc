@@ -12391,3 +12391,34 @@ fingers masked, ROI +-30 mm), gap = outline distance(kinematic tip, pose) - r_ti
   model, or contact above the tip sphere (the tool shaft at pin-head height). Not tested yet.
 - So the wrist pin detection + kinematic tip is NOT a more accurate relative measurement. A real relative measurement
   needs the TIP detected in the same image (today it is masked and taken from kinematics).
+
+### 2026-12-03 ~14:00 wrist frames at "push events": the large-gap events are not contacts; CORRECTION to 12:40 / 13:20 (src-pa)
+- 9 wrist crops at push events (contact_bias.events_of) from 1619_2 / 1549_2 / 1536, kinematic tip + tracked outline
+  overlaid (scratchpad contact_frames/). Events with a measured gap of +1.4 ... +3.2 mm (4 of 9): the tool visibly
+  touches the pin, at the head (side or end face); the kinematic tip sits ~1.5-3 mm off the outline. Events with
+  +4.5 ... +10.3 mm (5 of 9): the tool is visibly 5-10 mm away, in both cameras.
+- Frame sequences (+-0.6 s) of two of them: (A) 1619_2 push 5 t 51.8 s: the pin does not move in the image; the
+  tracked pose jitters by about 1 mm (-0.6 / -0.8 ... +0.4 / +0.3 mm) while the tool hovers above it. (B) 1549_2
+  push 2 t 39.0 s: the tool is at a NEIGHBOUR's shank end; the tracked target pin jitters about 1 mm. The event
+  rule (2 mm in 0.2 s, within 60 deg of the tip's direction) is passed by 20 Hz tracker jitter about one in three
+  times by direction alone.
+- My wrist "motion confirmation" (89-98 % of events) is invalid: its 1 mm threshold is below the wrist detection noise
+  (wrist minus ZED +-3 mm, 13:20).
+- Moving windows split by size / straightness (net / path length of the track over 0.3 s): no measured contact in
+  58 % (>= 2 mm), 50 % (>= 3), 41 % (>= 4), 33 % (>= 6 mm); measured gap > 3 mm in 22 / 14 / 8 / 9 %. Jittery
+  "moves" (net / path < 0.5): 68 %.
+- CORRECTED reading: the 12:40 claim "58 % of real pushes happen without measured contact" mixes real pushes with tracker
+  jitter near the tool; for real (larger) moves most measured gaps are within 0-3 mm, consistent with a 1.5-3 mm
+  tip-to-outline offset seen at true contacts. The +6-7 mm onset gaps (12-02 16:50) and the per-push offsets of
+  contact_bias.py (11:00) are contaminated by the same false events (the 1341 tool shift, -2.6 / -2.3 vs -2.75 /
+  -2.34 mm, stands: it came from many events). The 13:20 "+3.4 mm wrist / +1.9 mm ZED at contact" includes the false
+  events too.
+- So the measurement problem is (1) tracker jitter of about 1-2 mm on a 10 mm pin with the tool / arm near it, read by
+  the planner (and my analyses) as motion, and (2) a 1.5-3 mm tip-to-outline offset at true contacts.
+- Literature (abstracts / summaries): Izatt et al. 2016 (vision weakest exactly when the manipulator approaches a small
+  object; contact geometry corrects occlusion and a 1 cm camera bias); Lambert et al. 2019 arXiv 1903.03699 (pushing
+  under occlusion: vision loses the object, physics-based pushing priors stabilise the estimate, factor graph);
+  Yu & Rodriguez 2018 (intermittent contact + unreliable vision); quadruped pedipulation 2025 arXiv 2509.20516
+  (move the object estimate with the end effector at contact, correct when vision returns); proprioceptive contact
+  detection works at 3.5-5.5 N (CoPRE), far above the ~0.1 N that moves a pin. Consensus = physics / contact priors
+  in the estimator: what gated_tracker.py does (fake motion 10.3 -> 2.1 %).
