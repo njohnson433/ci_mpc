@@ -115,12 +115,10 @@ learned parameters in place of hand-tuned rules, with preliminary evidence from 
 \begin{figure*}[t]
 \centering
 \input{figs/pipeline.tex}
-\caption{The minimal setup and where it breaks. Three cameras and the data sheet of the part give the planner's
-object model; C3+ alternates a QP without complementarity with a projection, and the plan is tracked by an
-impedance controller on the robot or in simulation. Orange tags mark the issues of Table~\ref{tab:issues}; blue marks the parameters we propose to learn in simulation.
-Inset: one logged plan, top view: the part now (grey), in the plan after the horizon (blue) and in reality (dashed),
-the goal direction (green), the pusher (orange) and its planned path (pink). The plan moves the part 4.3\,mm
-without the pusher behind it; the real part does not move.}
+\caption{The minimal setup. Cameras and the data sheet of the part give the planner's model; C3+ alternates a QP
+with a projection, and the plan is tracked on the robot or in simulation. Tags I1--I4: issues of
+Table~\ref{tab:issues}. Plan inset (logged, top view): the part now (grey), planned (blue) and real (dashed), the
+pusher (orange): the plan moves the part without the pusher behind it. Blue: parameters we propose to learn.}
 \label{fig:pipeline}
 \end{figure*}
 

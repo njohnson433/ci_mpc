@@ -1,97 +1,62 @@
-% Pipeline overview (fig:pipeline). Images: figs/pipe_zed.jpg, pipe_mask.png, pipe_fit.jpg (robot run pinpush_0947,
-% scan 1), teaser_photo.png, pipe_sim.jpg (simulator S1). Issue tags I1-I8 refer to Table tab:issues.
-\begin{tikzpicture}[x=1mm,y=1mm,font=\scriptsize,>={Stealth[length=1.5mm]},
-  stage/.style={draw=black!70,densely dashed,rounded corners=1.5pt,line width=0.5pt},
-  blk/.style={draw=black!70,fill=black!5,rounded corners=1pt,line width=0.4pt,align=center,inner sep=1.6pt},
-  tag/.style={circle,fill=creal,text=white,inner sep=0.4pt,font=\tiny\bfseries,minimum size=3.3mm},
-  flow/.style={->,line width=0.6pt},
-  lrn/.style={draw=cplan,fill=cplan!10,rounded corners=1pt,line width=0.6pt,align=center,inner sep=1.6pt},
-  lflow/.style={->,line width=0.6pt,cplan,densely dashed},
+% Pipeline overview (fig:pipeline), simplified. Images: pipe_zed.jpg, pipe_fit.jpg (robot run pinpush_0947, scan 1),
+% teaser_photo.png, pipe_sim.jpg (simulator S1). Tags I1-I4: Table tab:issues. Blue: proposed learning.
+\begin{tikzpicture}[x=1mm,y=1mm,font=\scriptsize,>={Stealth[length=1.6mm]},
+  stage/.style={draw=black!60,densely dashed,rounded corners=1.5pt,line width=0.5pt},
+  blk/.style={draw=black!70,fill=black!5,rounded corners=1pt,line width=0.4pt,align=center,inner sep=2pt},
+  lrn/.style={draw=cplan,fill=cplan!10,rounded corners=1pt,line width=0.6pt,align=center,inner sep=2pt},
+  tag/.style={circle,fill=creal,text=white,inner sep=0.4pt,font=\tiny\bfseries,minimum size=3.4mm},
+  flow/.style={->,line width=0.7pt},
   ttl/.style={font=\footnotesize\bfseries}]
-% ---------------- stages
-\draw[stage] (0,0) rectangle (35,52);      \node[ttl] at (17.5,54.3) {Input};
-\draw[stage] (38,0) rectangle (75,52);     \node[ttl] at (56.5,54.3) {Perception};
-\draw[stage] (78,0) rectangle (147,52);    \node[ttl] at (112.5,54.3) {Contact-implicit planner (C3+)};
-\draw[stage] (150,0) rectangle (178,52);   \node[ttl] at (164,54.3) {Execution};
-% ---------------- input
-\node[anchor=north west,inner sep=0] (zed) at (1.5,50.5) {\includegraphics[width=32mm]{figs/pipe_zed.jpg}};
-\node[anchor=north west,fill=white,inner sep=1pt] at ([xshift=0.6mm,yshift=-0.6mm]zed.north west) {1 external camera};
-\node[blk,anchor=north west,text width=29.5mm] (wr) at (1.5,29.5) {2 wrist cameras (colour)};
-\node[blk,anchor=north west,text width=29.5mm,align=left] (ds) at (1.5,23) {\textbf{Data sheet}\\head $10{\times}10{\times}20$\,mm\\shank $8{\times}19$\,mm\\mass 22.6\,g, $\mu$};
-\node[cmute,anchor=south west,align=left] at (1.5,1) {no scan, no mesh, no URDF};
-% ---------------- perception
-\node[anchor=north west,inner sep=0] (mask) at (39.5,50.5) {\includegraphics[width=16.6mm]{figs/pipe_mask.png}};
-\node[anchor=north west,inner sep=0] (fit) at (57,50.5) {\includegraphics[width=16.6mm]{figs/pipe_fit.jpg}};
-\node[anchor=north,align=center] at (mask.south) {colour mask};
-\node[anchor=north,align=center] at (fit.south) {outline fit};
-\node[blk,text width=31mm] (pose) at (56.5,22.5) {pose $(x,y,\psi)$ of every part\\two-box outline, 3 views};
-\node[lrn,text width=31mm] (trk) at (56.5,9.5) {pose filter,\\live tracking at the wrist};
-\draw[flow] (zed.east) -- (mask.west |- zed.east);
-\draw[flow] (wr.east) -- ++(4.5,0) |- (pose.west);
-\draw[flow] (56.5,31) -- (pose.north);
-\draw[flow] (pose) -- (trk);
-% ---------------- planner: model
-\begin{scope}[shift={(91.5,44)},rotate=12]
+\draw[stage] (0,0) rectangle (34,40);    \node[ttl] at (17,42.3) {Input};
+\draw[stage] (40,0) rectangle (68,40);   \node[ttl] at (54,42.3) {Perception};
+\draw[stage] (74,0) rectangle (142,40);  \node[ttl] at (108,42.3) {Planner (C3+)};
+\draw[stage] (148,0) rectangle (178,40); \node[ttl] at (163,42.3) {Execution};
+\draw[flow] (34,24) -- (40,24); \draw[flow] (68,24) -- (74,24); \draw[flow] (142,24) -- (148,24);
+% input
+\node[anchor=north,inner sep=0] (zed) at (17,38.5) {\includegraphics[width=31mm]{figs/pipe_zed.jpg}};
+\node[anchor=north,align=center] at (17,17.5) {3 cameras\\data sheet: size, mass};
+\node[cmute,anchor=south] at (17,1) {no scan, no mesh};
+% perception
+\node[anchor=north,inner sep=0] (fit) at (54,38.5) {\includegraphics[width=25mm]{figs/pipe_fit.jpg}};
+\node[anchor=north,align=center] at (54,13.5) {outline fit\\$\to$ part poses};
+% planner: model
+\begin{scope}[shift={(86,30)},rotate=12]
   \fill[black!14] (-8,-2.2) rectangle (0,2.2); \draw[black!60,line width=0.4pt] (-8,-2.2) rectangle (0,2.2);
   \fill[black!14] (0,-1.6) rectangle (7.6,1.6); \draw[black!60,line width=0.4pt] (0,-1.6) rectangle (7.6,1.6);
-  \foreach \p in {(-7,-1.7),(-7,1.7),(-1,0)} \fill[cplan] \p circle (0.45);
   \fill[creal] (-3.5,5.0) circle (1.3);
 \end{scope}
-\node[anchor=north,align=center] at (91,38.3) {2 boxes, sphere tip,\\3 support points};
-\node[tag] at (102,48.5) {I4};
-\node[blk,text width=17mm] (lcs) at (90,24.5) {LCS, scaled\\by $s=\frac{\|A\|}{\|D\|}$};
-\node[tag] at (100.5,28.5) {I1};
-\node[lrn,text width=18.5mm] (smp) at (90,9.5) {candidates,\\push / reposition};
-\node[tag] at (101.5,13.5) {I4};
-\draw[flow] (90,31.8) -- (lcs.north);
-\draw[flow] (ds.east) -- (36.5,0 |- ds.east) |- (60,-2.2) -| (80.3,45) -- (83.5,45);
-\draw[flow] (trk.east) -- (smp.west |- trk.east);
-% ---------------- planner: ADMM
-\node[blk,text width=19mm] (qp) at (124,44.5) {QP without\\complementarity};
-\node[lrn,text width=19mm] (pr) at (124,29.5) {projection onto\\complementarity};
+\node[anchor=north,align=center] at (86,25) {model: two boxes,\\true mass};
+\node[tag] at (97,35.5) {I1};
+\node[lrn,text width=19mm] (rul) at (86,7.5) {sampling and\\switching rules};
+\node[tag] at (97.5,12) {I4};
+% planner: ADMM
+\node[blk,text width=17mm] (qp) at (110,31) {QP};
+\node[blk,text width=17mm] (pr) at (110,17) {projection};
 \draw[flow] ([xshift=-3mm]qp.south) -- ([xshift=-3mm]pr.north);
 \draw[flow] ([xshift=3mm]pr.north) -- ([xshift=3mm]qp.south);
-\node[anchor=west] at (127.5,37) {$r$ rounds};
-\node[tag] at (140.5,37) {I3};
-\node[tag] at (136.5,33) {I4};
-\draw[flow] (lcs.east) -- ++(5,0) |- (qp.west);
-\draw[flow] (smp.east) -- ++(3,0) |- ([yshift=-1.6mm]pr.west);
-% ---------------- planner: plan inset
-\draw[black!70,line width=0.4pt,fill=white] (110,1.5) rectangle (145.5,22);
-\begin{scope}[shift={(128,12.5)},x=0.6mm,y=0.6mm]
+\node[anchor=west] at (113.3,25.5) {$r\times$};
+\node[tag] at (117.3,20.5) {I3};
+\draw[flow] (95,31) -- (qp.west);
+\draw[flow] (rul.east) -| (110,14.3);
+% planner: plan inset
+\draw[black!70,line width=0.4pt,fill=white] (120,3) rectangle (140.5,37);
+\begin{scope}[shift={(130,23)},x=0.4mm,y=0.4mm]
   \input{figs/data/snap.tex}
 \end{scope}
-\node[anchor=north west,inner sep=1pt] at (110.3,21.8) {plan (top view)};
-\node[cplan,anchor=south west,inner sep=1pt] at (110.3,1.7) {planned $+4.3$\,mm};
-\node[anchor=south east,inner sep=1pt] at (145.3,1.7) {real $-0.2$\,mm};
-\node[tag] at (143,19.5) {I2};
-\draw[flow] (pr.south) -- (124,22);
-% ---------------- execution
-\node[blk,text width=22mm] (imp) at (164,46) {impedance control\\2500\,N/m};
-\node[anchor=north,inner sep=0] (rob) at (164,39.5) {\includegraphics[width=17.5mm]{figs/teaser_photo.png}};
-\node[anchor=north,inner sep=0] (sim) at (164,20.5) {\includegraphics[width=25mm,height=13.5mm]{figs/pipe_sim.jpg}};
+\node[anchor=north west,inner sep=1pt] at (120.5,36.6) {plan};
+\node[cplan,anchor=south,inner sep=1pt] at (130.2,8.5) {plan: $+4.3$\,mm};
+\node[anchor=south,inner sep=1pt] at (130.2,4) {real: $-0.2$\,mm};
+\node[tag] at (139,34.5) {I2};
+\draw[flow] (qp.east) -- (120,31);
+% execution
+\node[anchor=north,inner sep=0] (rob) at (163,38.5) {\includegraphics[width=18mm]{figs/teaser_photo.png}};
+\node[anchor=north,inner sep=0] (sim) at (163,19.5) {\includegraphics[width=26mm,height=14mm]{figs/pipe_sim.jpg}};
 \node[anchor=north west,fill=white,inner sep=0.8pt] at ([xshift=0.4mm,yshift=-0.4mm]rob.north west) {robot};
 \node[anchor=north west,fill=white,inner sep=0.8pt] at ([xshift=0.4mm,yshift=-0.4mm]sim.north west) {simulator};
-\draw[flow] (145.5,12) -- (148.6,12) |- (imp.west);
-% ---------------- feedback
-\draw[flow] (164,6.2) -- (164,-5) -| (56.5,0);
-\node[anchor=south,fill=white,inner sep=1pt] at (118,-6.6) {measured state; replanning period 70--350\,ms on the shared computer};
-\node[tag] at (156.5,-5) {I3};
-\node[tag] at (4,-5) {I$k$}; \node[anchor=west] at (6,-5) {issue $k$ of Table~\ref{tab:issues}};
-% ---------------- learning (proposed)
-\draw[lrn] (72,-19.5) rectangle (141,-9.5);
-\begin{scope}[shift={(77,-14.5)}]
-  \foreach \a in {-2.6,0,2.6} \foreach \b in {-3.2,-1.1,1.1,3.2} \draw[cplan!70,line width=0.25pt] (0,\a) -- (4,\b);
-  \foreach \b in {-3.2,-1.1,1.1,3.2} \foreach \c in {-1.5,1.5} \draw[cplan!70,line width=0.25pt] (4,\b) -- (8,\c);
-  \foreach \a in {-2.6,0,2.6} \fill[cplan] (0,\a) circle (0.6);
-  \foreach \b in {-3.2,-1.1,1.1,3.2} \fill[cplan] (4,\b) circle (0.6);
-  \foreach \c in {-1.5,1.5} \fill[cplan] (8,\c) circle (0.6);
-\end{scope}
-\node[anchor=west,align=left] at (87,-14.5) {\textbf{Learning in simulation} (proposed): switching\\and ranking policy, projection weights, filter gains};
-\draw[lflow] (170,6.2) |- (141,-14.5);
-\node[cplan,anchor=south west,inner sep=1pt] at (144,-14.3) {simulated pushes};
-\draw[lflow] (74,-9.5) -- (74,-7.5) -| (66,5.9);
-\draw[lflow] (90,-9.5) -- (90,5.9);
-\draw[lflow] (107.5,-9.5) |- ([yshift=1.2mm]pr.west);
-\node[lrn,minimum width=4mm,minimum height=2.4mm,inner sep=0] at (4.2,-10.5) {}; \node[anchor=west] at (6.6,-10.5) {learned parameters (proposed)};
+\node[anchor=north,inner sep=1pt] at (163,5) {impedance control};
+% feedback and learning
+\draw[flow] (163,0) -- (163,-4) -| (54,0);
+\node[anchor=south,inner sep=1pt] at (150,-3.8) {measured state};
+\node[lrn,anchor=north,text width=62mm] (lr) at (108,-7) {proposed: rules, weights and pose filter learned in simulation};
+\draw[->,line width=0.7pt,cplan,densely dashed] (86,-7) -- (rul.south);
 \end{tikzpicture}
