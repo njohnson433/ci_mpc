@@ -134,7 +134,7 @@ none reports whether the returned plan is consistent with its contact model.
 \section{Problem Statement}\label{sec:problem}
 We consider planar non-prehensile rearrangement: a position-controlled pusher must move a rigid object of mass $m$,
 resting on a horizontal support with friction coefficient $\mu$, from a tracked pose to a goal pose within a given
-tolerance. The controller replans from the measured state. The setup is minimal in the sense of
+tolerance. The setup is minimal in the sense of
 Table~\ref{tab:setup}: the planner knows the object as a set of boxes and cylinders with the true mass, and no
 object-specific data are collected beforehand.
 \begin{table}[t]
@@ -297,8 +297,7 @@ is $G/s^2$. $\|D\|_F$ is dominated by the object's inverse inertia, so $s\propto
 22.6\,g part and $4.3\cdot10^{-2}$ for a 1\,kg model of the same geometry. By~\eqref{eq:cslip} the slip penalty then
 differs by a factor of about 1950.
 
-\emph{Execution.} The planned pusher positions are tracked by an impedance controller. In a phantom plan the
-object moves by itself, so the set-point stops at its surface, the real object stays, and the next solve starts
+\emph{Execution.} In a phantom plan the object moves by itself, so the pusher set-point stops at its surface, the real object stays, and the next solve starts
 from the same state.
 
 % ---------------------------------------------------------------------------------------------------------------------
@@ -315,7 +314,7 @@ in its own simulator; HW: hardware.}
 \midrule
 I1 & scale $s$ follows the model mass & S2: 0 goals at 22.6\,g, 35--36 at 1\,kg & fixed $s$ & S1: 5\,$\to$\,70\,\% of goals; S2: Fig.~\ref{fig:pasim}a \\
 I2 & plans violate the contact model & HW: 74\,\% phantom plans & rollout states, no support variables & S1: 83\,\% of goals; HW: 1\,\% phantom \\
-I3 & convergence against compute & HW: pusher at rest 29--36\,\% & 16 ADMM rounds, residual stop & HW: 7\,\% at rest; 20--24\,\% late solves \\
+I3 & convergence against compute & HW: 55\,\% phantom at 3 rounds & more rounds; rollout ranking & HW: 7\,\% at rest (16 rounds); 8 of 8 parts \\
 I4 & hand-tuned rules and weights & S1: 0.02 goals per push & from geometry; learned policy & S1: 0.45 goals per push \\
 \bottomrule
 \end{tabular*}
@@ -437,38 +436,37 @@ The best scale is an interior value. A sweep over 2.5 decades in S1 with the rel
 fixed $s$ removes the dependence on the mass in the model but remains a parameter that has to be chosen.
 
 \subsection{Consistent planner and compute (I2, I3)}
-The released planner's plans on Push-T are inconsistent as well. Re-solving 200 logged plans of S2
-offline reproduces them to within 1\,mm. At the first knot the support supplies about 87\,\% of the planned forward
+The released planner's plans on Push-T are inconsistent as well. At the first knot the support supplies about 87\,\% of the planned forward
 force, and the exact rollout of the planned inputs moves the object 0.00\,mm in all 200. Of 12{,}427 plans in the
 closed-loop run, 32\,\% are phantom plans.
 
-In a contact simulation initialized from 41 real push starts, the
-consistent planner reaches the goal in 62\,\% of pushes and the baseline in 33\,\% ($+29$ points, 95\,\% CI
-$[+17,+40]$). In S1 it reaches 90 goals in 109 pushes (83\,\%, 18 of 22 scenes). On
-hardware, 1\,\% of its plans are phantom plans (3 runs). With 8 ADMM rounds, however, the rest share is 29--36\,\%
-(4 runs). With 16 rounds the rest share is 7\,\% in both of two runs and 11 of 14 pushes leave the part graspable. The
-fixed-scale planner with the released settings and $s=0.043$ completed 33 of 46 pushes in 8 unpaired hardware runs.
+In S1 the consistent planner reaches 90 goals in 109 pushes (83\,\%, 18 of 22 scenes). On hardware, 1\,\% of its
+plans are phantom plans (3 runs). With 8 ADMM rounds, however, the rest share is 29--36\,\% (4 runs). With 16 rounds
+it is 7\,\% in both of two runs.
 
 The published system runs 3 ADMM rounds with 5--6 candidates, at 3--10\,ms per quadratic step,
 on a 32-thread CPU reserved for the planner~\cite{bui2026pushanything}; in S2 on our workstation it replans every
 24--28\,ms. Our implementation shares one workstation with tracking and robot control. Its median solve takes
 45--49\,ms with 8 rounds and 61\,ms with 16 (p90 74\,ms), and 20--24\,\% of the solves with 16 rounds exceed
-the 70\,ms period. With the released settings our replanning period on hardware was 237--351\,ms, and 137--196\,ms
-after evaluating candidates in parallel. Convergence and replanning rate thus compete for the same
-budget.
+the 70\,ms period. Convergence and replanning rate thus compete for the same budget.
+
+The robot therefore currently runs the fixed-scale planner with the released settings, including 3 ADMM rounds. With
+$s=0.043$ it completed 33 of 46 pushes in 8 unpaired hardware runs. Its plans are not converged: on 20 logged states,
+55\,\% of the plans are phantom plans at 3 rounds, 5\,\% at 8 and none at 16, where 6 of 20 solves fail numerically.
+Instead of adding rounds, we rank the candidates by a quasi-static rollout of each planned pusher path, scored on
+position only (H2). On 317 logged contact phases this score separates the phases with real progress above 2\,mm
+with an AUC of 0.76, against 0.59 for the planner's cost (0.70 with the planner's own states scored on position only). In the best hardware run so far with this ranking, 8 of 8
+parts were graspable after 8 pushes without an abort. This single run also used a filtered tracker and a push-length cap, so the ranking's effect is not isolated.
 
 \subsection{Object-specific settings (I4)}
 In S1, the released settings with $s=0.043$ reach 0.02 goals per push; our
 sampling and ranking changes raise this to 0.45, and our tuned settings reach 0.74 (256 goals in 344 pushes).
-On hardware, 55--77\,\% of the push time is spent repositioning, and the cost that ranks candidates does not
-predict real progress (Spearman $-0.20$, 186 contact phases). With the default projection weights at most 1\,\%
-of support contacts are projected as sliding; a lower ratio for support pairs raises the share of plans that push
+On hardware, 55--77\,\% of the push time is spent repositioning. A lower projection-weight ratio for support pairs raises the share of plans that push
 from 23 to 49\,\% offline (112 states), untested in closed loop. In S2, the support spacing in the model alone
 changes a 40\,mm T from 18 and 17 goals to 3 and 1.
 
 \section{Proposed Experiments}\label{sec:plan}
-\emph{E1: scale against mass (H1).} We repeat Fig.~\ref{fig:pasim}a with five full-length runs per cell and
-intermediate values. If the mass matters at fixed $s$, the dynamics model contributes and a fixed $s$ is not
+\emph{E1: scale against mass (H1).} We repeat Fig.~\ref{fig:pasim}a with five full-length runs per cell. If the mass matters at fixed $s$, the dynamics model contributes and a fixed $s$ is not
 sufficient.
 \emph{E2: other objects (H1--H3).} We test six to eight objects over two decades of mass (5\,g to 500\,g) and
 different footprints (pins, nuts, brackets, flat plates, the T) in simulation, and four of them on hardware, with
@@ -476,7 +474,7 @@ one setting per planner for all objects. If the best fixed $s$ differs between o
 mass-independent formulation, for which our candidate is the consistent planner. If the consistent planner is no
 better than one well-chosen $s$, the simpler change suffices.
 \emph{E3: paired hardware comparison (H2, H3, I3).} We compare the fixed-scale and the consistent planner on
-identical layouts at equal compute.
+identical layouts at equal compute, with 3 and 16 rounds and with and without rollout ranking.
 \emph{E4: learned policy (H4).} We compare $\pi_\theta$ with the hand-tuned rules on held-out scenes, on the
 objects of E2 and on hardware. If it is no better than the rules, the limit is the planner and not the choice of
 push position. If it does not transfer to unseen objects, it must be trained per object class.

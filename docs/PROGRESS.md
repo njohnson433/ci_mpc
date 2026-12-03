@@ -5,6 +5,18 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-12-03 ~16:40 Paper: proof of Prop. 1; results updated to the robot's current 3-round setting (user)
+- Prop. 1: the proof sketch is replaced by a full proof (stationarity conditions; v* > 0 from the quadratic form;
+  contradiction gives Delta* > 0). Part (i) checked numerically on 20,000 random positive weight sets, 0 violations.
+- User: the paper read as if the robot ran 16 ADMM rounds; it runs PA's 3. New paragraph in VIII-D: the fixed-scale
+  planner with the released settings (3 rounds; R1844 family 33 / 46 pushes); phantom plans 55 / 5 / 0 % at 3 / 8 / 16
+  rounds on 20 logged states (pinpush_0937_2), 6 / 20 non-finite at 16; candidate ranking by the quasi-static rollout
+  on position: AUC 0.76 vs 0.59 on 317 phases (0.70 for position-only scoring of the planner's own states); best run
+  pinpush_1429 8 / 8 graspable in 8 pushes, stated as one run with other changes. Table II row I3 and E3 updated.
+- Cut for space: the 41-push-start contact-simulation comparison (+29 points), replanning periods 237-351 / 137-196 ms,
+  Spearman -0.20, the S2 "re-solving 200 plans" sentence, "11 of 14 graspable", H4 "so far" sentence (user).
+- Not verified in the log: the ADMM count of the 1429 stack ("1619_2 C3 stack"); 3 rounds taken from the user.
+
 ### 2026-12-03 ~16:00 Paper: official RSS template + H4 limitation
 - IEEEtran.cls replaced by the one from the official RSS template (roboticsconference.org paper-template-latex.tar.gz,
   V1.7a; ours was V1.8b, kept as IEEEtran_v1.8b.cls.bak). Preamble matched (natbib numbers, hyperref bookmarks), author
