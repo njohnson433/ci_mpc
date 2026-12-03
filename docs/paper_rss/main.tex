@@ -104,8 +104,8 @@ one-step solution (Proposition~\ref{prop:toy}) and three properties of the C3+ i
 object either slide with almost no opposing friction (\emph{glide}) or not move (\emph{stick}).
 \item \textbf{The parameter that governs it.} The complementarity scale $s$ sets the slip penalty as $1/s^{2}$ and
 grows with the mass in the model. Closed-loop success changes from 5\,\% to 70\,\% of goals with $s$ alone.
-\item \textbf{Remedies with hypotheses:} a fixed scale, a planner whose plans are consistent by construction, and
-learned parameters in place of hand-tuned rules, with preliminary evidence from hardware and two simulators.
+\item \textbf{Four hypotheses with remedies:} a fixed scale, a planner whose plans are consistent by construction,
+and a learned policy in place of hand-tuned rules, with preliminary evidence from hardware and two simulators.
 \item \textbf{Proposed experiments} on further objects, each with the meaning of a negative result.
 \end{itemize}
 
@@ -337,13 +337,21 @@ mobility~\cite{goyal1991planar,lynch1996stable} in a quasi-dynamic model~\cite{p
 pusher--object pairs remain complementarity constraints, so no support $\lam,\eta$ are left for the QP to use as
 actuators or for $s$ to scale.
 
-\textbf{Learned parameters (I4).} Sampling clearances follow from the pusher radius and the measured pose error.
+\textbf{Learned policy (I4, H4).} Sampling clearances follow from the pusher radius and the measured pose error.
 The remaining rules have no such derivation: when to switch between pushing and repositioning, how to rank
-candidates, the projection weight ratio $U_\lam{:}U_\eta$, and the filter on the camera poses. They are thresholds
-set by hand for one object. We propose to learn them: a small policy for switching and ranking, and the weights
-and filter gains as parameters, optimized for closed-loop success in a simulator calibrated on robot logs and
-validated on held-out scenes and on hardware. A first learned ranking weight (prefer candidates behind the
-object) raised the scenes solved in S1 from 29 to 51 of 66.
+candidates, the projection weight ratio $U_\lam{:}U_\eta$ and the filter on the camera poses are thresholds set by
+hand for one object. \emph{H4: a policy trained on the closed-loop outcome chooses push positions better than the
+planner's cost, and transfers across objects when it is given their size and mass.} \emph{Why:} the planner's cost
+is computed on plans that contain phantom motion, and on hardware it does not predict real progress
+(Sec.~\ref{sec:prelim}). \emph{How:} a small network $\pi_\theta$ maps the candidate's position relative to object,
+goal and neighbours, the object's size and mass, and the recent progress to a ranking score and a switch decision.
+Together with the weight ratio and the filter gains it is trained by policy search on
+\begin{equation}
+\theta^\star=\arg\max_\theta\;\mathbb{E}_{\text{scene}}\big[\text{goals reached per push}\mid\pi_\theta\big]
+\end{equation}
+in a simulator calibrated on robot logs; the outcome is not differentiable in $\theta$. \emph{So far:} a search over
+the parameters of the hand-written rules yielded one useful ranking weight (prefer candidates behind the object;
+29 to 51 of 66 scenes solved in S1) and no gain on the switching thresholds.
 
 \textbf{Metrics.} Per plan: the rollout gap, and whether the plan is a \emph{phantom plan} (planned object travel
 above 2\,mm over the horizon while the tracked object moves less than 1\,mm). In closed loop: goals reached per
@@ -466,9 +474,9 @@ $s$ differs between objects, $s$ must be replaced by a mass-independent formulat
 planner). If the consistent planner is no better than one well-chosen $s$, the simpler change suffices.
 \textbf{E3: paired hardware comparison (H2, H3, I3).} Fixed-scale and consistent planner on identical layouts
 at equal compute, with 8 and 16 rounds and a residual-based stop.
-\textbf{E4: learned parameters (I4).} Switching and ranking policy, projection weights and pose filter learned in
-simulation, against the hand-tuned values on held-out scenes, on the objects of E2 and on hardware. If the learned
-parameters do not transfer across objects, they must be conditioned on object size and mass.
+\textbf{E4: learned policy (H4).} $\pi_\theta$ against the hand-tuned rules on held-out scenes, on the objects of E2
+and on hardware. If it is no better than the rules, the limit is the planner and not the choice of push position;
+if it does not transfer to unseen objects, it must be trained per object class.
 
 \textbf{Limitations.} The analysis covers C3 and C3+; other CI-MPC families are open. Hardware results are for one
 part and are not paired. The minimal setup still needs camera, tool and table calibration.
