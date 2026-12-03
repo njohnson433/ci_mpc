@@ -12810,3 +12810,17 @@ contacts bounced by "cheaper sample" after p50 0.3 s, and is fixing it in contro
   Mixed by the planner's own model, and that model is the deeper problem: it treats every other pin as static, lands
   each push on its target, and has no notion of touching pairs, of pushes that C3 does not execute along the line, or
   of execution difficulty. Not used on the robot yet.
+
+### 2026-12-03 ~13:40 the 27 close_gap contact phases of 1242: in contact, the SPOT decides; 21 / 27 were bad spots chosen on phantom forecasts (src-pa)
+Per C3 phase that started from a close_gap contact: behind-cos (tip -> pin vs pin -> goal), push line offset from the
+pin origin, contact position along the axis, median planned tip advance and forecast pin travel toward the goal over the
+phase's plans, real progress.
+| spot | n | real progress >= 2 mm | progress p50 | planned tip advance p50 | forecast pin p50 |
+|---|---|---|---|---|---|
+| behind (cos > 0.7) and push line < 5 mm from the origin | 6 | 67 % | +7.8 mm | +4.7 mm | +6.9 mm |
+| other (side, ends, front) | 21 | 24 % | +0.3 mm | +3.6 mm | +17.7 mm |
+- At bad spots the plans forecast 2.5 x more pin travel than at good ones while the real pin barely moves: the phantom
+  forecast is what makes bad spots look good. Push 7 (101 s): 7 of its 13 contact phases IN FRONT of the pin
+  (cos -0.78 ... -0.99), each forecasting 15-20 mm toward the goal; real progress -1.5 ... +1.1 mm.
+- So with close_gap, contact is no longer the limit; the spot choice (C3+'s sampler + rollout ranking on phantom
+  forecasts) is. Consistent with 12-02 deep dive 2 (cost vs real progress Spearman -0.20; 57 % vs 15 %).
