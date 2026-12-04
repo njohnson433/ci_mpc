@@ -5,6 +5,10 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-12-04 Paper (korrektur): m_c sentence without the alpha_p -> infinity limit (user: why infinity?)
+- m_c now given at the two weightings that occur: 37 g at alpha_p = alpha_t and 19 g at alpha_p = 1000 alpha_t (the
+  final QP; 18.73 g against 18.71 g in the limit, same to two digits). 6 pages, 0 overfull.
+
 ### 2026-12-04 Paper (korrektur): "start or round count" spelled out (user)
 - C4 closing sentence (H2 parenthesis left as it was, user: change only the one passage) now says "number of ADMM rounds" and "initial values of the solver (cold, or from the
   measured gaps)"; fixed a comma splice left in 50160d4 ("0.022 m/s, Whether"). 6 pages, 0 overfull.
