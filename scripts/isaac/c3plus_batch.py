@@ -530,6 +530,8 @@ for _s in ("0.005", "0.015", "0.13", "0.4", "1.49"):
 # S8 (touching neighbours, robot 0 / 3 on 12-01: 1812 p5, 1829 p4, 1854 p2): T = neighbours tracked (drop --multi-static:
 # the planner / sampler see the clutter's live true poses = perfect neighbour tracking, PA's full object state).
 CONFIGS["PDGc3pR1844T"], CONFIG_ENV["PDGc3pR1844T"] = [x for x in CONFIGS["PDGc3pR1844"] if x != "--multi-static"], R1844_ENV
+# R1844TS04 (12-04, src-99): 2x2 cell live neighbours x s 0.4; ran from a copy of the pinned Euler tree (ci_mpc_t04, s13)
+CONFIGS["PDGc3pR1844TS04"], CONFIG_ENV["PDGc3pR1844TS04"] = [x for x in CONFIGS["PDGc3pR1844s04"] if x != "--multi-static"], R1844_ENV
 # R1844D (src-99 2026-12-02, offline on pinpush_0937_2 stall states): R1844 + s 0.13 + neighbour-only lam cut 10 mm +
 # dissipative table friction (c3.ground_dissipative); closed-loop check next to S1's R1844s013.
 CONFIGS["PDGc3pR1844D"], CONFIG_ENV["PDGc3pR1844D"] = (CONFIGS["PDGc3pR1844"] + [
