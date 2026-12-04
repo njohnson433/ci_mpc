@@ -3,6 +3,13 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-04: paper (korrektur): Sec. VII rewritten around the learned parameter policy (user request)
+- User: more focus on RL; simple policy as in weights-varying MPC (Zarrouki et al., arXiv 2609.01061: MLP sets MPC cost weights online, PPO, bounded by scaled tanh, trained in simulation with the MPC in the loop); MLP observes the known mass and an encoding of the STL file from a pretrained frozen encoder.
+- Sec. VII: A "Remedies as parameters" (remedies condensed into the vector theta + one-at-a-time ablation), B "Learned parameter policy (H3)" (observation: mass, frozen shape embedding, short history of goal error and pusher-part gap [the history is my addition, following the reference's history-aware MLP]; MLP acting once per replanning cycle, tanh bounds around released and hand-tuned values; per-object variant C0 that sees only mass and shape; PPO in S1 with randomized mass, friction, pose noise; reward = progress to goal + bonus when graspable [my choice]; zero-shot). Arms: C = learned policy, C0 = per-object variant; D unchanged (residual RL on robot). Limitations name the policy as untested.
+- Abstract and H3: "object size and mass" -> "object shape and mass". refs.bib: zarrouki2026accelerating, schulman2017ppo.
+- Cut for space: displayed objective, 5->70 % note in the scaling remedy, predicted optimum of the H1 sweep, "scale sets its size" clause. 6 pages, 0 overfull, 0 undefined.
+- Not read verbatim: the reference beyond its Sec. III (fetched summary only).
+
 ## 2026-12-04: paper (korrektur): Proposition 1 and its proof rewritten for readability; formulas re-verified
 - User: the proposition block is "not correct or completely incomprehensible". Re-derived the QP (4) with sympy and solved it for 3 random weight sets: share, v*, v_p*, N* agree with (5)-(7) to 12 digits. No formula changed.
 - Presentation: lead-in now says what the solution gives (table's share of the forward force F = lambda + mu Delta, box speed, pusher speed, normal force); the sentence "C1-C4 and with them H1 and H2 rest on its solution" removed (hypotheses are tested by experiments, not by the example); share written as mu Delta*/F*; proof restated as three small minimizations (force split for given F -> share and c_F F^2; pusher speed for given v -> v_p* and c_p v^2; slip penalty; quadratic in v, separate in N). "Four consequences follow." removed and C1 uses F* for space. 6 pages, 0 overfull.

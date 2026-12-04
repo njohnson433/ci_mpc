@@ -55,7 +55,7 @@ our implementation on the robot often stops next to the part. We trace this to s
 weights, sampling and scoring. A one-step example explains the two central ones in closed form. First, the planner lets the
 table push the planned part forward, which Coulomb friction forbids; we call this \emph{phantom propulsion}. Second, how strongly it does so depends on a scale $s$ that a heuristic computes from the mass in the model; the mass acts mainly through this scale. The robot, in turn, pushes only when the planned part moves, and in our tests so far, suppressing the effect also stopped the push. Preliminary decluttering experiments agree. With $s$ from the true mass and our weights, 5\,\% of the pushes reach their goal in simulation (9 of 166) and
 72\,\% on the robot (113 of 158); with $s=0.13$, the released C3+ weights and 3 ADMM rounds, 67\,\% (264 of 392) and
-82\,\% (113 of 138) respectively (robot runs unpaired). We propose to learn these parameters in simulation only, as a policy of object size and
+82\,\% (113 of 138) respectively (robot runs unpaired). We propose to learn these parameters in simulation only, as a policy of object shape and
 mass, and to apply it on the robot without further tuning. On decluttering and arranging tasks we will compare it against hand tuning, the released settings, and C3+ with a residual policy trained
 by reinforcement learning on the robot.
 \end{abstract}
@@ -93,7 +93,7 @@ failures, but no setting of the released parameters (consensus weights, rounds, 
 also stopping the push: the robot pushes only when the planned pusher
 advances, and the planned pusher advances only behind a planned part that moves far enough.
 
-\emph{H3 (remedy).} Setting the named parameters in simulation only, as a function of object size and mass, and
+\emph{H3 (remedy).} Setting the named parameters in simulation only, as a policy of object shape and mass, and
 applying them zero-shot performs as well as or better than hand tuning, the released C3+ settings, and C3+ with online
 residual learning on the robot.
 
@@ -426,33 +426,25 @@ $s=0.4$ (Fig.~\ref{fig:pasim}b).
 
 % ---------------------------------------------------------------------------------------------------------------------
 \section{Proposed Remedies and Experiments}\label{sec:plan}
-\subsection{Remedies and ablations}
-Each remedy is tested alone in S1 and S2 against the released settings, then combined.
+\subsection{Remedies as parameters}
+Each failure mode leaves parameters that we expose.
+\emph{Scaling (F1):} one scale per object, or the two-scale rule of Sec.~\ref{sec:toy} (untested).
+\emph{Weights (F3, F4):} the projection ratio on table contacts ($1{:}1$ instead of $1000{:}1$), $r$ and $\rho$, and a start from the measured gaps.
+\emph{Sampling (F5):} a bias of the samples to the side opposite the goal.
+\emph{Scoring and switching (F6):} ranking by the path rollout, a cost that ends a push once the part
+can be grasped, and the switching thresholds.
+The artifact (F2) is not removed; the path-rollout ranking keeps it from deciding where to push.
+Together these form a vector $\theta$. An ablation in S1 and S2 changes one entry at a time; for H1 it sweeps $s$ per object mass and $\alpha_p$.
 
-\emph{Scaling (F1).} (a) A scale chosen per object as a function of its mass (tested with one value on one part: 5\,$\to$\,70\,\% at 16
-rounds with our weights). (b) The two-scale rule of Sec.~\ref{sec:toy}
-(untested). The ablation sweeps one $s$ per object mass and the pusher force weight $\alpha_p$; H1 predicts an optimum that is flat below $m_c$ and rises
-above.
-
-\emph{Weights (F3, F4).} $U_\lam{:}U_\eta=1{:}1$ on table contacts, set jointly with the scales because~\eqref{eq:vrel} grows with $m$ and
-$s_\eta/s_\lam$; a start from the measured gaps instead of all contacts
-closed; rounds $r\in\{3,8,16\}$ at a fixed replanning period.
-
-\emph{Phantom plans (F2).} We do not remove the artifact: the scale sets its size (F1), and the path-rollout
-ranking keeps it from deciding where to push (F6).
-
-\emph{Sampling (F5).} Samples biased to the side opposite the goal; clearances from pusher radius and pose error.
-
-\emph{Scoring and switching (F6).} Ranking by the path rollout; a graspability cost that ends a push once the part
-can be grasped; switching thresholds as parameters.
-
-\emph{Simulation-only adaptation (H3).} The remedies leave a parameter vector $\theta$: the scales, the projection ratio, $r$ and $\rho$, the sampling bias, the ranking weights and the switching thresholds. We propose
-a policy $\theta=\pi(\text{size},\text{mass})$, trained by reinforcement learning on
-\begin{equation}
-\max_\pi\;\mathbb{E}_{\text{object, scene}}\big[\text{goals reached per push}\mid\theta=\pi(\cdot)\big]
-\end{equation}
-in simulation with randomized mass, friction and pose noise, and applied zero-shot to the robot and to held-out
-objects.
+\subsection{Learned parameter policy (H3)}
+We follow weights-varying
+MPC~\cite{zarrouki2026accelerating}, in which a small network sets the cost weights of an MPC online and is trained by
+reinforcement learning with the MPC in the loop. C3+ remains the controller; the policy only sets $\theta_t=\pi_\phi(o_t)$, squashed by a tanh into bounds that enclose the released and our hand-tuned values.
+\emph{Observation $o_t$.} The known mass of the part, a shape embedding from a pretrained encoder with frozen weights
+of its STL mesh, and a short history of goal error and pusher--part gap.
+\emph{Policy.} A multilayer perceptron that acts once per replanning cycle. A per-object variant sees only mass and shape and tests whether online adaptation is needed.
+\emph{Training.} PPO~\cite{schulman2017ppo} in S1 on the training objects with randomized mass, friction and pose noise; the reward is the progress of the part to its goal plus a bonus once it can be grasped.
+\emph{Deployment.} Zero-shot on the robot and on held-out objects.
 
 \subsection{Proposed experiment: decluttering and arranging}
 \emph{Tasks.} Decluttering: push 4--8 touching objects apart until each can be grasped. Arranging: push each object
@@ -461,9 +453,8 @@ to a given pose (5\,mm, 0.1\,rad).
 \emph{Objects.} Steel pins (22.6\,g), hex nuts, wooden cubes (50\,g), a cardboard box, and the objects of Push
 Anything (T, letters, book, tape, eraser), about 5\,g to 1\,kg. Half are used for training, half are held out.
 
-\emph{Arms.} (A) the released C3+ settings with the 1\,kg model, and (A$'$) with the true mass; (B) our hand-tuned remedies; (C) $\theta$ from simulation only, zero-shot;
-(D) C3+ with a residual policy~\cite{johannink2019residual} that adds a correction to the pusher set-point and is
-trained online on the robot on the training objects until its goals per push stop improving. B and C use the same remedies and differ only in how $\theta$ is set, so C against B is the primary contrast;
+\emph{Arms.} (A) the released C3+ settings with the 1\,kg model, and (A$'$) with the true mass; (B) our hand-tuned remedies; (C) the learned policy, zero-shot, and (C$_0$) its per-object variant;
+(D) C3+ with a residual policy~\cite{johannink2019residual} on the pusher set-point, trained online on the robot until its goals per push stop improving. B and C differ only in how $\theta$ is set, so C against B is the primary contrast;
 D uses the settings of A. A is also scored at its own 2\,cm tolerance. In simulation every object gets 20 paired
 layouts; on hardware four held-out objects get 40 paired layouts each.
 
@@ -480,7 +471,7 @@ the scene-clustered bootstrap 95\,\% interval of C minus each of A, A$'$, B and 
 object (intersection--union test), and rejected if any upper bound at level 0.05 divided by the number of comparisons is below $-10$; otherwise undecided.
 
 \emph{Limitations.} Hardware results are for one part and unpaired, S2 has two to
-seven runs per case, and the two-scale rule and arm D are untested.
+seven runs per case, and the two-scale rule, the policy and arm D are untested.
 
 \emph{Use of AI tools.} A language model assisted with writing and code; the authors verified all content.
 
