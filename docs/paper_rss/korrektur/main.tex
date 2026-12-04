@@ -46,20 +46,20 @@
 \maketitle
 
 \begin{abstract}
-Contact-implicit MPC finds contacts online from a model, so a robot could push new parts apart without new training
-data. C3+, the latest consensus complementarity control (C3) method, does this on hardware, but its released planner
-configuration has 92 hand-set parameters whose influence is not documented. We run it with a minimal setup (object dimensions and true mass, three
-cameras, one computer) on 22.6\,g parts and list six failure modes, which we trace to four parameter groups: scaling,
-weights, sampling and scoring. A one-step pusher--box example gives the planned motion in closed form for all weights.
-It shows \emph{phantom propulsion}: the support moves the planned part against Coulomb friction. It also shows that
-the scaling heuristic ties the penalty on this motion to the mass in the model. In the released implementation, on its
-own task, the mass in the model changes the result from 0 goals to 35 and 36. On a real manipulator, 67--74\,\% of the
-logged plans predict part motion that does not occur. The artifact cannot simply be removed: with more solver rounds
-the plans stop pushing, and the robot pushes only when the planned part moves. In simulation, changing the scale alone
-raises the goals reached per push from 5\,\% to 70\,\%, at a goal tolerance of 5\,mm. We state three hypotheses and
-propose to set the named parameters in simulation only, as a function of object size and mass, and to test them
-zero-shot on decluttering and arranging tasks with objects from 5\,g to 1\,kg against hand tuning, the released
-settings and online residual learning on the robot.
+Contact-implicit MPC plans the robot motion and the contact forces together, so it can push and move new objects from
+a model alone, without training data. C3+, the latest method of this kind, does this on hardware. Its released
+configuration, however, has 92 hand-set parameters, and how they act on the plan is not documented. We ask which of
+them decide whether the robot pushes. With light parts (22.6\,g) and their true mass in the model, the robot often
+stops next to the part instead of pushing it. We trace this to six failure modes in four parameter groups: scaling,
+weights, sampling and scoring. A one-step example explains their common cause in closed form. The planner lets the
+table push the planned part forward, which Coulomb friction forbids; we call this \emph{phantom propulsion}. How
+strongly it does so depends on a scaling heuristic that follows the mass in the model. The robot, in turn, pushes only
+when the planned part moves, so the effect cannot simply be switched off. Preliminary experiments agree. In the
+released code, the mass in the model alone decides between failure and success (0 against 35 goals), and in our
+simulation the scale alone raises the goals reached per push from 5\,\% to 70\,\%. We propose to set these parameters
+in simulation only, as a function of object size and mass, and to test them without tuning on the robot, on
+decluttering and arranging tasks with several objects, against hand tuning, the released settings and learning on the
+robot.
 \end{abstract}
 
 \IEEEpeerreviewmaketitle
