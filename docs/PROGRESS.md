@@ -3,6 +3,9 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-04: paper (korrektur): F2 case (b) states the measured pusher retreat
+- User asked why the real pusher does not advance when the plan travels 5.4 mm. The 5.4 mm is the planned PART travel; the planned pusher velocity in that configuration is -7.6 mm/s in the first step (Table II), so the set-point does not advance. "moves too little" (implies a threshold we have not established) -> "moves little"; retreat stated. Why the pusher retreats is not explained (outside the one-step example, as the H2 paragraph says). 6 pages, 0 overfull.
+
 ## 2026-12-04: paper (korrektur): failure-mode heads name the robot symptom
 - User: name the modes by how they look on the robot. Heads now: F1 scaling: the robot rests at the part; F2 phantom plans: the pusher hovers or rests (cases a, b); F5-F6: the pusher keeps repositioning (55-77 % of the time, HW). F3-F4 keep the plain head: they are only measured offline on HW states and have no robot symptom of their own. Cause-based names and IDs kept (they map to the parameter groups and remedies). F5-F6 paragraph trimmed to fit. 6 pages, 0 overfull.
 
