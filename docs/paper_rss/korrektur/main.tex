@@ -87,7 +87,7 @@ the pusher forward, and the robot executes only the pusher motion. Three hypothe
 the model. For light models the mass acts on the plan mainly through $s$, so one parameter set does not generalize over object masses.
 
 \emph{H2 (artifact).} Phantom propulsion accounts for a large share of the planned motion and causes several distinct
-failures, but no setting of the released parameters (consensus and projection weights, number of ADMM rounds, initial values of the solver) removes it without
+failures, but no setting of the released parameters (consensus weights, rounds, projection weights, start) removes it without
 also stopping the push: the robot pushes only when the planned pusher
 advances, and the planned pusher advances only behind a planned part that moves far enough.
 
