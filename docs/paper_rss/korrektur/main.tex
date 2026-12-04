@@ -49,12 +49,11 @@
 Contact-implicit MPC plans the robot motion and the contact forces together, so it can push and move new objects from
 a model alone, without training data. C3+, the latest method of this kind, does this on hardware. Its released
 configuration, however, has 92 hand-set parameters, and how they act on the plan is not documented. We ask which of
-them decide whether the robot pushes. With light parts (22.6\,g) and their true mass in the model, the robot often
-stops next to the part instead of pushing it. We trace this to six failure modes in four parameter groups: scaling,
+them decide whether the robot pushes. With light parts (22.6\,g) and their true mass in the model, the released code reaches no goal in simulation, and
+our implementation on the robot often stops next to the part. We trace this to six failure modes in four parameter groups: scaling,
 weights, sampling and scoring. A one-step example explains the two central ones in closed form. The planner lets the
-table push the planned part forward, which Coulomb friction forbids; we call this \emph{phantom propulsion}. How strongly it does so depends on a scale $s$ that a heuristic computes from the mass in the model; the mass acts
-through this scale. The robot, in turn, pushes only when the planned part moves, so suppressing the effect with the solver's consensus weights or rounds also stops the push. Preliminary experiments agree. In the released code with a 22.6\,g object, the mass in the model decides between failure and success (0 against
-35 goals), and setting the scale directly reverses the result, and in our
+table push the planned part forward, which Coulomb friction forbids; we call this \emph{phantom propulsion}. How strongly it does so depends on a scale $s$ that a heuristic computes from the mass in the model; the mass acts mainly through this scale. The robot, in turn, pushes only when the planned part moves, and in our tests so far, suppressing the effect also stopped the push. Preliminary experiments agree. In the released code with a 22.6\,g object, the mass in the model decides between failure and success (0 against
+35 goals), and setting the scale directly largely reverses the result, and in our
 simulation the scale alone raises the goals reached per push from 5\,\% to 70\,\%. We propose to set these parameters
 in simulation only, as a function of object size and mass, and to test them without tuning on the robot, on
 decluttering and arranging tasks with several objects, against hand tuning, the released settings and learning on the
@@ -88,18 +87,18 @@ the pusher forward, and the robot executes only the pusher motion. We list the f
 hypotheses follow.
 
 \emph{H1 (scaling).} C3+ is sensitive to the complementarity scale $s$, which a heuristic computes from the mass in
-the model. The mass acts on the plan through $s$, so one parameter set does not generalize over object masses.
+the model. The mass acts on the plan mainly through $s$, so one parameter set does not generalize over object masses.
 
 \emph{H2 (artifact).} Phantom propulsion accounts for a large share of the planned motion and causes several distinct
-failures, but it cannot be removed by the consensus weights or rounds of the released QP: the robot pushes only when the planned pusher
+failures, but no setting of the released parameters (consensus weights, rounds, projection weights, start) removes it without
+also stopping the push: the robot pushes only when the planned pusher
 advances, and the planned pusher advances only behind a planned part that moves far enough.
 
 \emph{H3 (remedy).} Setting the named parameters in simulation only, as a function of object size and mass, and
 applying them zero-shot performs as well as or better than hand tuning, the released C3+ settings, and C3+ with online
 residual learning on the robot.
 
-Our contributions are the list of failure modes with measured effects, a closed-form one-step plan for all weights,
-preliminary evidence from hardware and two simulators, and remedies with a proposed experiment.
+
 
 
 
@@ -154,7 +153,7 @@ $\eta/s$ and the physical consensus weight is $G/s^2$. The plan sent to the robo
 rounds (3 in the released settings). Around this core, a sampling layer~\cite{venkatesh2025sampling} plans from
 several pusher positions, ranks them by cost and switches between pushing and repositioning.
 
-We use four terms. A plan is \emph{consistent} if it satisfies~\eqref{eq:lcs}: the planned part moves only as the
+We use five terms. A plan is \emph{consistent} if it satisfies~\eqref{eq:lcs}: the planned part moves only as the
 planned pusher makes it move. The \emph{exact rollout} of a plan applies its inputs to~\eqref{eq:lcs} with
 complementarity enforced. A \emph{phantom plan} moves the part more than 2\,mm over the horizon while the tracked
 part moves less than 1\,mm. The \emph{artifact travel} of a plan is its planned part travel minus that of its exact rollout. The \emph{rest
@@ -274,8 +273,7 @@ $2\mu^2G_\eta/s^2$ and the force term $c_Fm^2/\Delta t^2\propto G_\lam m^2/s^2$.
 force term is independent of the mass but the slip term grows as $1/m^2$: a light model sticks (F1). With a constant
 $s$ the slip term is constant but the force term grows as $m^2$. One scale cannot make both independent of the mass.
 This suggests a remedy of ours, the \emph{two-scale rule}: divide the forces $\lam$ by the heuristic's $s$, as
-before, but divide the gap variables $\eta$ by a constant that is the same for every object. Both terms of
-\eqref{eq:vstar} are then independent of the mass. It also multiplies the threshold of the projection rule by $s_\eta/s_\lam$. It is derived from this example only and
+before, but divide the gap variables $\eta$ by a constant that is the same for every object. Both terms of \eqref{eq:vstar} are then independent of the mass, and the structure of the QP is unchanged. It also multiplies the threshold of the projection rule by $s_\eta/s_\lam$. It is derived from this example only and
 is not yet tested. With
 one scale, the two terms are
 equal at $m_c=\mu\Delta t\sqrt{2G_\eta(\alpha_t+2\mu^2\alpha_p)/(G_\lam\alpha_p)}$, between 19 and 37\,g for the released $\Delta t=0.075$\,s, $\mu=0.42$ and $G_\eta/G_\lam=1/2$ (SI units;
@@ -295,8 +293,7 @@ $\eta>\kappa\lam$ with $\kappa=\sqrt{U_\lam/U_\eta}$, and with $\eta=2\mu v$ on 
 v_{\mathrm{rel}}=\kappa\lam/(2\mu).\label{eq:vrel}
 \end{equation}
 For the released ratio $U_\lam{:}U_\eta=1000{:}1$ and our part resting on three support points with four edges each ($\lam=mg/12$) this is 0.70\,m/s,
-five times the fastest motion the planner allows (0.14\,m/s). Real sliding is therefore almost never selected (F3). At a ratio of $1{:}1$ the threshold is 0.022\,m/s, so the
-projection weights are the open case that H2 tests. 
+five times the fastest motion the planner allows (0.14\,m/s). Real sliding is therefore almost never selected (F3). At a ratio of $1{:}1$ the threshold is 0.022\,m/s, but whether this yields consistent pushing plans is untested; H2 predicts it does not. 
 
 The example has one step, one contact, a cold start and a pusher whose velocity is the input, whereas the
 planner's input is a force on the pusher. It therefore explains the direction of each effect, not its size, and it
@@ -359,7 +356,7 @@ part travel per horizon; the exact rollout of the planned inputs moves the part 
 
 \emph{Our parts in simulation (S1).} With our tuned weights and 16 ADMM rounds, $s$ from the 22.6\,g model gives 9 goals
 in 166 pushes (5\,\%); $s$ of a 1\,kg model gives 80 of 114 (70\,\%); 6 and 14 of the 22 scenes are solved. A sweep
-of one $s$ over 2.5 decades gives 27 to 71\,\% with an optimum at $s=0.4$ and a decline on both sides
+of one $s$ over 2.5 decades gives 27 to 71\,\% with a broad optimum between 0.13 and 0.4 and a decline on both sides
 (Fig.~\ref{fig:pasim}b). With other weights the optimum was at 0.043, so the best $s$ depends on the other parameters.
 
 \emph{Our parts on hardware.} With $s$ from the true mass, our weights and 8 rounds the pusher stalls (the released
@@ -372,7 +369,7 @@ on our part (0 goals in 7 runs). On hardware they make up 67\,\% of 6{,}709 plan
 $s=0.043$, and 74\,\% of 17{,}778 plans with our weights and $s$ from the model; these two configurations differ in weights and
 rounds as well as in $s$.
 
-\emph{Share of force and motion.} On 200 logged plans of S2 the support supplies about 87\,\% of the planned forward
+\emph{Share of force and motion.} On 200 logged plans of S2 (Push-T, 1\,kg model) the support supplies about 87\,\% of the planned forward
 force in the first step of the horizon, and the exact rollout of the planned inputs moves the object 0.00\,mm in all of them. On 51
 logged robot states both edges carry force at every sliding support point, the friction opposing the slip is
 $0.009\,\mu N$, and the exact rollout moves the part 0.0\,mm in every plan.
@@ -384,8 +381,8 @@ robot pushes in the second case and rests in the first, although both plans are 
 example.
 
 \emph{Removing it stops the push.} From 3 to 32 ADMM rounds the planned travel falls from 23.3 to 0.00\,mm
-(Fig.~\ref{fig:pasim}c), as in C4. The share of phantom plans does not separate working from failing configurations (32 and 67\,\% against 98 and
-74\,\%); the planned pusher advance does.
+(Fig.~\ref{fig:pasim}c), as in C4. The share of phantom plans separates working from failing configurations poorly (32 and 67\,\% against 74 and
+98\,\%) and depends on the outcome, so Sec.~\ref{sec:plan} uses the artifact travel.
 
 \subsection{Sampling and scoring}
 On 317 logged contact phases the plan cost ranks a phase with real progress above one without in 59\,\% of pairs; our
@@ -398,17 +395,18 @@ not comparable with these numbers.
 % ---------------------------------------------------------------------------------------------------------------------
 \section{Proposed Remedies and Experiments}\label{sec:plan}
 \subsection{Remedies and ablations}
-The remedies below are our changes to the released method. Each is tested alone in S1 and S2 against the released settings, then combined.
+The remedies are our changes to the released settings. Each is tested alone in S1 and S2 against the released settings, then combined.
 
-\emph{Scaling (F1).} (a) One fixed $s$ (tested: 5\,$\to$\,70\,\% at 16 rounds with our weights). (b) The two-scale rule of Sec.~\ref{sec:toy}
+\emph{Scaling (F1).} (a) A scale chosen per object as a function of its mass (tested with one value on one part: 5\,$\to$\,70\,\% at 16
+rounds with our weights). (b) The two-scale rule of Sec.~\ref{sec:toy}
 (untested). The ablation sweeps one $s$ per object mass and the pusher force weight $\alpha_p$; H1 predicts an optimum that is flat below $m_c$ and rises
 above.
 
 \emph{Weights (F3, F4).} $U_\lam{:}U_\eta=1{:}1$ on table contacts; a start from the measured gaps instead of all contacts
 closed; rounds $r\in\{3,8,16\}$ at a fixed replanning period.
 
-\emph{Phantom plans (F2).} We do not remove the artifact. The scale sets how far the planned part moves (F1), and the
-path-rollout ranking keeps the phantom motion from deciding where to push (F6).
+\emph{Phantom plans (F2).} We do not remove the artifact: the scale sets its size (F1), and the path-rollout
+ranking keeps it from deciding where to push (F6).
 
 \emph{Sampling (F5).} Samples biased to the side opposite the goal; clearances from pusher radius and pose error.
 
@@ -443,9 +441,10 @@ artifact travel, phantom share and rest share; time repositioning; robot pushes 
 
 \emph{Decisions.} H1 is supported if, at fixed weights and rounds, the best fixed $s$ of the heaviest object is more than 3 times that
 of the lightest and no single $s$ comes within 10 points of the best on every object; it is rejected if one $s$
-does; otherwise undecided. H2 concerns the ablation arms (scale, force weights, projection ratio, start, rounds). It is
-rejected if one of them has a median artifact travel below 2\,mm and comes within 10 points of the best of them at
-the same round count, and supported otherwise; the $1{:}1$ projection ratio is the named candidate. H3 is supported if the lower bound of
+does; otherwise undecided. H2 concerns the ablation arms (scale, force weights, projection ratio, start, rounds). Its first part is supported
+if the median artifact travel in arm A exceeds half of the planned travel. Its second part is rejected if one arm
+has a median artifact travel below 2\,mm, reaches at least 20\,\% goals per push and comes within 10 points of the
+best arm at the same round count; it is supported otherwise. The $1{:}1$ projection ratio is the named candidate. H3 is supported if the lower bound of
 the scene-clustered bootstrap 95\,\% interval of C minus each of A, A$'$, B and D exceeds $-10$ points on every held-out
 object (intersection--union test), and rejected if any upper bound at level 0.05 divided by the number of comparisons is below $-10$. Wider intervals count as undecided.
 
