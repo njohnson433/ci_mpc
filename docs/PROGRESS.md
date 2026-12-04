@@ -3,6 +3,9 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-04: paper (korrektur): F1 paragraph states mechanism and consequence
+- User: the paragraph gave the cause (s ~ m) but not what follows. Added: a light model makes slip at the table expensive, the planned part sticks, the planned pusher stays, the robot rests (C3). To fit: geometry sentence (0.0064 for the T) dropped, "of the same geometry" and "about" dropped, released-system sentence shortened. 6 pages, 0 overfull.
+
 ## 2026-12-04: paper (korrektur): link between plan artifact and robot in "What we measure"
 - User asked how the two opening sentences connect. Reworded: planned part can move without being pushed (forbidden by the LCS); robot tracks only the pusher path, so the real part does not follow; the measures quantify this difference. 6 pages, 0 overfull.
 

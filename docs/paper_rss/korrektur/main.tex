@@ -211,9 +211,9 @@ penalised; time is lost repositioning & pair ranking 59\,\% (chance 50\,\%); pos
 \end{table*}
 
 \emph{F1, scaling.} $\|D\|_F$ is dominated by the inverse inertia of the object, so $s\propto m$:
-$s=9.7\cdot10^{-4}$ for our 22.6\,g part and $4.3\cdot10^{-2}$ for a 1\,kg model of the same geometry, a factor of about 1960 in the slip penalty $G/s^2$. The scale also depends on the geometry (0.0064 for the T at
-22.6\,g). With its 1\,kg model for 50\,g objects, the released system runs with a scale 20 times larger than the heuristic
-gives for the true mass.
+$s=9.7\cdot10^{-4}$ for our 22.6\,g part and $4.3\cdot10^{-2}$ for a 1\,kg model, a factor of 1960 in the slip penalty $G/s^2$.
+A light model makes slip at the table expensive: the planned part sticks, the planned pusher stays, and the robot rests (C3, Sec.~\ref{sec:toy}).
+With its 1\,kg model for 50\,g objects, the released system runs at 20 times the true-mass scale.
 
 \emph{F2, phantom plans.} The QP has none of the three conditions of~\eqref{eq:lcs}; the projection enforces them on
 a copy, towards which the QP is only pulled by $G$. The projection keeps both friction edges of a table contact loaded
