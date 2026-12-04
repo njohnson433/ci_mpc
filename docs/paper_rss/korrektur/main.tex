@@ -148,8 +148,9 @@ $U_\eta$ the projection weights and $\rho>1$. Every solve starts cold with
 $\delta=w=0$. Before solving, the LCS is rescaled by $s=\|A\|_F/\|D\|_F$, so the solver works in $\lam/s$ and
 $\eta/s$ and the physical consensus weight is $G/s^2$. The plan sent to the robot is the $x,u$ of a final QP after $r$
 rounds (3 in the released settings); this final QP weights the force and gap of the pusher--part contact 1000 times
-higher. Around this core, a sampling layer~\cite{venkatesh2025sampling} plans from
-several pusher positions, ranks them by cost and switches between pushing and repositioning.
+higher. Around this core, a sampling layer taken from~\cite{venkatesh2025sampling} chooses where to push: it samples
+several pusher positions around the object, solves C3+ from each, and compares their plan costs. If another position
+is cheaper by a margin, the pusher lifts and repositions there; otherwise it keeps pushing.
 
 We use six terms. A plan is \emph{consistent} if it satisfies~\eqref{eq:lcs}: the planned part moves only as the
 planned pusher makes it move. The \emph{exact rollout} of a plan applies its inputs to~\eqref{eq:lcs} with

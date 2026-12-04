@@ -5,6 +5,10 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-12-04 Paper (korrektur): background names the sampling layer's role (user sentence)
+- Sec. III last sentences: the sampling layer of Venkatesh et al. samples pusher positions around the object, solves
+  C3+ from each, compares plan costs and repositions if another position is cheaper by a margin. 6 pages, 0 overfull.
+
 ### 2026-12-04 Paper (korrektur): abstract opens with decluttering and why CI-MPC fits (user asked again)
 - Two sentences added at the top; the rest of the abstract unchanged. Trims for 5 + 1 pages: "33 of 46" subset note,
   50 g remark on the released model mass, roadmap sentence of the intro, "final pose error" metric, shorter
