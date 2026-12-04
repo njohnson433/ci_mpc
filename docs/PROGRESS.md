@@ -3,6 +3,9 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-04: paper (korrektur): measurement sketch labelled
+- User: the sketch had no description. Added a title line inside the sketch ("Distance the part travels in one plan (schematic)") and grey explanations on the exact-rollout and robot rows; artifact-travel label moved above its arrow. No float caption (does not fit). 6 pages, 0 overfull.
+
 ## 2026-12-04: paper (korrektur): sketch for the measured quantities (user: not understandable without a picture)
 - "What we measure": inline TikZ sketch (part travel of plan / path rollout / exact rollout / robot, artifact travel = plan minus path rollout) below shortened definitions.
 - Negative: as a numbered float it gave 7 pages even without the scenes photo; inline before the definitions it left a column gap. It only fits inline after the definitions and with the S1 scenes photo (Fig. scenes) removed (photo at 0.5 or 0.4 width still gave 7 pages). Scenes photo and its reference removed. 6 pages, 0 overfull.
