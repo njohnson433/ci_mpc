@@ -3,6 +3,9 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-04: paper (korrektur): F2 case (d) removed (user decision)
+- Case (d) rested on 6 robot pushes in two runs with model and scale changed together. Removed; "three cases"; C2 now refers to cases (b) and (c). The too-large-scale side stays with the S1 sweep (58 % at s 1.49 vs 71 % at 0.4). 6 pages, 0 overfull.
+
 ## 2026-12-04: paper (korrektur): F2 case (d) names its runs; confounded s 1.49 clause removed from the hardware paragraph
 - User asked why (d) happens and which 6 pushes. They are robot runs 1708 + 1718 (12-01) with the released object model (1 kg, PA inertia, per-mass s 1.49): 2/6 pushes, 2 force aborts, knot-1 jump 12-20 mm. Model and scale changed together, so the cause is not isolated; the replay mechanism (cheap scaled table force, pusher follows the planned part) is from 4 states. Case (d) now says "1 kg model, s = 1.49" and "moves far" (not "too far"). The clause "s = 1.49 gives 2 of 6" in the hardware paragraph sat in a list of runs with the true model and was removed. 6 pages, 0 overfull.
 
