@@ -64,18 +64,18 @@ by reinforcement learning on the robot.
 
 % ---------------------------------------------------------------------------------------------------------------------
 \section{Introduction}\label{sec:intro}
-Parts that arrive in bulk touch each other and must be pushed apart before a robot can grasp them (decluttering). Picking from clutter is complex to
-commission~\cite{bogue2023binpicking}, and learned push--grasp policies need many
-trials~\cite{wang2024pushgrasp}. We want a planner that takes the dimensions and mass of a new part and reasons
-about the contacts itself.
+Parts that arrive in bulk touch each other and must be pushed apart before a robot can grasp them (decluttering).
+Small parts that lie too close leave no clearance for the gripper fingers, so they cannot be picked directly.
+Decluttering is usually learned from many trials~\cite{wang2024pushgrasp}. C3+~\cite{bui2026pushanything} can instead
+solve it from a model of the parts, without training data for each new part. However, settings that work in one regime do not transfer to another: the released goal tolerance of 2\,cm,
+for instance, is too coarse for separating screws or pins.
 
-Contact-implicit MPC (CI-MPC) is such a planner: contact forces are decision variables tied to the motion by
+C3+ is a contact-implicit MPC (CI-MPC) method: contact forces are decision variables tied to the motion by
 complementarity conditions. Consensus complementarity control (C3)~\cite{aydinoglu2024c3} and its successors
 \cite{huang2024adaptive,venkatesh2025sampling,bui2026pushanything} split the problem with ADMM~\cite{boyd2011admm}: a
-quadratic program (QP) that ignores complementarity alternates with a projection that restores it. The latest
-variant, C3+, models pusher, part and table contacts and pushes several new objects at once on hardware~\cite{bui2026pushanything}; we call its public code and
-configuration the \emph{released} system. The released planner configuration has 92
-hand-set parameters and assumes one mass for every object (1\,kg in the code), which its
+quadratic program (QP) that ignores complementarity alternates with a projection that restores it. We call the public code and
+configuration of C3+ the \emph{released} system. The released planner configuration has 92
+hand-set parameters and assumes one mass for every object (1\,kg in the code, while its simulated objects weigh 50\,g), which its
 authors list as a limitation. How
 each parameter acts on the plan is not described.
 
