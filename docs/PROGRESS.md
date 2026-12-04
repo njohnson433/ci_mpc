@@ -3,6 +3,10 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-04: paper (korrektur): Proposition 1 and its proof rewritten for readability; formulas re-verified
+- User: the proposition block is "not correct or completely incomprehensible". Re-derived the QP (4) with sympy and solved it for 3 random weight sets: share, v*, v_p*, N* agree with (5)-(7) to 12 digits. No formula changed.
+- Presentation: lead-in now says what the solution gives (table's share of the forward force F = lambda + mu Delta, box speed, pusher speed, normal force); the sentence "C1-C4 and with them H1 and H2 rest on its solution" removed (hypotheses are tested by experiments, not by the example); share written as mu Delta*/F*; proof restated as three small minimizations (force split for given F -> share and c_F F^2; pusher speed for given v -> v_p* and c_p v^2; slip penalty; quadratic in v, separate in N). "Four consequences follow." removed and C1 uses F* for space. 6 pages, 0 overfull.
+
 ## 2026-12-04: paper (korrektur): Table I evidence column in full statements
 - User: readers must understand the evidence. Each cell now says what was measured and against what (e.g. F1: 22.6 g against 1 kg model; F3: share of plans that push, logged HW states replanned offline; F4: the planned part closes 75-79 % of the gap; F6: cost prefers the better of two positions in 59 % of pairs). Meanings checked against pa_issues_and_fixes.md (P3, P5, lines 186, 210). No number changed. Column widths rebalanced, Effect cells of F1/F4 shortened so the table keeps its 12 lines; 13-15 lines gave 7 pages. 6 pages, 0 overfull.
 
@@ -277,6 +281,7 @@ Read this before starting work (and before re-investigating something "new").
   PAS 0/32 goals, final graspable 5/23 pins; PASs0 0/32, 1/23; every push ends on the 90 s timeout. Both arms at the
   floor (as PASR 0.02 in pas_p1-3), so the released 3-round stack does not separate s; the 16-round A/B stays the only
   clean s-only comparison. Partial sent to ci-mpc-6d.
+- FINAL 18:07 (44/44 runs, 447 min, 0 fail): PAS (s 0.043) 0/176 goals, final graspable 53/160 pins, 0/22 scenes all-graspable; PASs0 (s from 22.6 g) 0/166 goals, 35/160 pins, 1/22 scenes. Both at the floor for goals: PA's released 3-round settings fail in clutter regardless of s, so this A/B does not isolate s; only the end-of-run graspable count leans to fixed s (53 vs 35 of 160). F1 evidence stays the 16-round Isaac A/B (5 vs 70 %) + PA sim. Robot free.
 
 ### 2026-12-04 S8 final (R1844T = R1844 with live neighbour poses, no --multi-static): touching starts 0.28 → 0.43, overall n.s.
 - Setup: s0-21 x 3 passes (~/ci_mpc_runs/isaac_euler/s8_p{1,2,3}), 66/66 runs, 0 failures, 0 truncated.

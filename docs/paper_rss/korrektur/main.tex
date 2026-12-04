@@ -275,27 +275,26 @@ with the target displacement $q^\star$ of the box, and $\alpha=G_\lam/s^2$ and $
 and table ($t$). Write $N=\lp+\lm$ and
 $\Delta=\lp-\lm$, so that the support friction is $\mu\Delta$.
 
-The consequences C1--C4 below, and with them H1 and H2, rest on its solution.
-\begin{proposition}[One-step plan for all weights]\label{prop:toy}
+Its solution gives the table's share of the forward force $F=\lam+\mu\Delta$ on the box, the box speed $v$, the pusher speed $v_p$ and the normal force $N$.
+\begin{proposition}[One-step plan]\label{prop:toy}
 For $q^\star>0$ and all positive weights the minimizer of~\eqref{eq:toyqp} satisfies
 \begin{align}
-\frac{\mu\Delta^\star}{\lam^\star+\mu\Delta^\star}&=\frac{2\mu^2\alpha_p}{\alpha_t+2\mu^2\alpha_p}>0,\label{eq:share}\\
+\frac{\mu\Delta^\star}{F^\star}&=\frac{2\mu^2\alpha_p}{\alpha_t+2\mu^2\alpha_p}>0,\label{eq:share}\\
 v^\star&=\frac{Q\,\Delta t\,q^\star}{Q(1+\Delta t^2)+2\mu^2\beta_t+c_F\,m^2/\Delta t^2+c_p},\label{eq:vstar}\\
 v_p^\star&=\frac{\beta_p}{Q_p+\beta_p}\,v^\star,\qquad N^\star=\frac{k}{k+\alpha_t}\,mg,\label{eq:vp}
 \end{align}
 with $c_F=\alpha_p\alpha_t/(\alpha_t+2\mu^2\alpha_p)$, $Q_p=Q+R/\Delta t^2$, $c_p=\beta_pQ_p/(Q_p+\beta_p)$ and
 $k=4\beta_t\Delta t^2/m^2$.
 \end{proposition}
-\emph{Proof.} Let $g_v$ be the derivative of the cost with respect to $v$. Stationarity in $\lam$ and $\Delta$ reads
-$2\alpha_p\lam=-\Delta t\,g_v/m$ and $\alpha_t\Delta=-\mu\Delta t\,g_v/m$, which gives~\eqref{eq:share}. The cheapest
-forces with $\lam+\mu\Delta=mv/\Delta t$ then cost $c_Fm^2v^2/\Delta t^2$, and minimizing over $u$ for a given $v$
-gives $v_p^\star$ and the term $c_pv^2$. With $\eta_+^2+\eta_-^2=2v_z^2+2\mu^2v^2$ the cost is a quadratic in $v$ with
-minimizer~\eqref{eq:vstar}; $N$ enters only through $\alpha_tN^2/2+2\beta_tv_z^2$. \hfill$\square$
+\emph{Proof.} By~\eqref{eq:toydyn} the box speed depends on the forces only through $F=mv/\Delta t$. For a given $F$
+the cheapest split between pusher and table minimizes $\alpha_p\lam^2+\alpha_t\Delta^2/2$ subject to
+$\lam+\mu\Delta=F$; this gives~\eqref{eq:share} and the cost $c_FF^2$. For a given $v$ the cheapest pusher speed
+minimizes $Q_pv_p^2+\beta_p(v-v_p)^2$; this gives $v_p^\star$ and the cost $c_pv^2$. The slip penalty is
+$\beta_t(\eta_+^2+\eta_-^2)=2\beta_t(v_z^2+\mu^2v^2)$. What remains is a quadratic in $v$ with
+minimizer~\eqref{eq:vstar} and $\alpha_tN^2/2+2\beta_tv_z^2$ in $N$ alone. \hfill$\square$
 
-Four consequences follow.
 
-\emph{C1: the support always propels.} By~\eqref{eq:vstar} $v^\star>0$, so the planned total force
-$\lam^\star+\mu\Delta^\star=mv^\star/\Delta t$ is positive, and by~\eqref{eq:share} a fixed share of it is support
+\emph{C1: the support always propels.} By~\eqref{eq:vstar} $v^\star>0$, so $F^\star=mv^\star/\Delta t>0$, and by~\eqref{eq:share} a fixed share of it is support
 friction, $\mu\Delta^\star>0$: 26\,\% for $\alpha_p=\alpha_t$ and $\mu=0.42$. Under~\eqref{eq:lcs} this is impossible: $\eta_-\ge0$ and $v>0$ give $\eta_+>0$, hence $\lam_+=0$ and $\Delta\le0$.
 
 \emph{C2: the pusher follows instead of pushing.} By~\eqref{eq:vp} the planned pusher moves only because the gap
