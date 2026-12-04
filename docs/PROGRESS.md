@@ -5,6 +5,12 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-12-04 Paper (korrektur): H2 measurements in a table; background symbol table undone (misread request)
+- The user meant the H2 subsection, not the background: Sec. III is back to its 7a70689 text (inline definitions).
+- Sec. VI-B: new Table II (phantom shares, support force share, exact-rollout travel, friction against slip, planned
+  travel and pusher velocity) replaces the four number paragraphs; one paragraph of reading remains. No number
+  changed. 6 pages, 0 overfull.
+
 ### 2026-12-04 Paper (korrektur): symbols of the background in a small table (user)
 - Sec. III: inline two-column symbol table (lam_j / eta_j, mu, phi, v_z, a, f, N; delta, w, G, U, rho) after eq. (2);
   the two inline definition sentences removed. Not a float: a floating table with caption overflowed the page limit
