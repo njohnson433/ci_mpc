@@ -226,7 +226,7 @@ push phases started 3--8\,mm away and moved the part by a median of 0\,mm).
 retreats ($-7.6$\,mm/s in the first step), and the real pusher rests at the part.
 (c) Contact, planned part moves far enough (28.5\,mm with $s$ of a 1\,kg model): the planned pusher follows it into
 the real part, and the robot pushes.
-(d) Planned part moves too far (12--20\,mm in the first step at $s=1.49$): 2 of 6 pushes reached their goal.
+(d) Planned part moves far (12--20\,mm in the first step; 1\,kg model, $s=1.49$): 2 of 6 pushes reached their goal.
 
 \emph{F3--F4, weights: why the plan does this.} With $U_\lam{:}U_\eta=1000{:}1$ on pusher and table contacts, the projection declares almost
 every table contact as sticking, which the QP then enforces only softly. Each round raises $G$ and accumulates the
@@ -394,7 +394,7 @@ of one $s$ over 2.5 decades gives 27 to 71\,\% with a broad optimum between 0.13
 (Fig.~\ref{fig:pasim}b). With other weights the optimum was at 0.043, so the best $s$ depends on the other parameters.
 
 \emph{Our parts on hardware.} A push counts once its part can be grasped, so the rates are not comparable with S1; all runs are unpaired. With $s$ from the
-true mass, our weights and 8 rounds, 113 of 158 pushes succeed (72\,\%, 24\,s per push). With the released weights, 3 rounds and our sampling, $s=0.043$ gives 55 of 94, $s=0.13$ gives 113 of 138 (82\,\%, 15\,s per push), and $s=1.49$ gives 2 of 6.
+true mass, our weights and 8 rounds, 113 of 158 pushes succeed (72\,\%, 24\,s per push). With the released weights, 3 rounds and our sampling, $s=0.043$ gives 55 of 94, and $s=0.13$ gives 113 of 138 (82\,\%, 15\,s per push).
 
 \subsection{How much motion comes from the artifact (H2)}
 \begin{table}[t]
