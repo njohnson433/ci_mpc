@@ -5,6 +5,9 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-12-04 Paper (korrektur): a in eq. (2) defined (user)
+- "a is the gap after the step divided by dt" (phi = gap now, v_z = normal velocity). 6 pages, 0 overfull.
+
 ### 2026-12-04 Paper (korrektur): rescaled LCS stated explicitly (user)
 - Sec. III: solver variables lam~ = lam / s, eta~ = eta / s; (1) holds with sD for D and (E, H, c) / s for (E, H, c)
   (dairlib lcs.cc ScaleComplementarityDynamics, same in our c3plus.py); G acts on the scaled variables.
