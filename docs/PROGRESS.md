@@ -5,6 +5,12 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-12-04 Paper (korrektur): sketch of the one-step example + Anitescu citation there (user)
+- New Fig. 2 (TikZ, in main.tex): pusher, box on the table, pusher force, the two pyramid edges lam_+ / lam_-, v, v_p.
+  Sec. V cites anitescu2006optimization for the edges.
+- Cut for space: Hogan pusher-slider sentence in Related Work (hogan2020reactive no longer cited), scenes strip at
+  0.72 column width with a one-line caption, shorter section opening and proposition lead-in. 6 pages, 0 overfull.
+
 ### 2026-12-04 Paper (korrektur): C1 argued in full (user: "unklar wieso das aus der Gleichung folgt; war das unabhaengig von u?")
 - C1 now gives the steps: v* > 0 by (vstar) -> total force m v*/dt > 0 -> by (share) mu Delta* > 0; under the LCS
   eta_- >= 0 and v > 0 give eta_+ > 0, so lam_+ = 0 and Delta <= 0. No statement about the plan's own eta is needed.

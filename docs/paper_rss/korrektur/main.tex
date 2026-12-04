@@ -113,8 +113,7 @@ rounds, and the best plan is pushed or the pusher repositions. F1--F6: failure m
 \section{Related Work}
 Other CI-MPC families relax complementarity with a central-path or penalty
 parameter~\cite{posa2014direct,lecleach2024fast} or use a smooth
-surrogate~\cite{pang2023global,jin2025complementarityfree}. Pusher--slider MPC with a limit surface plans contact
-modes by mixed-integer programming~\cite{hogan2020reactive}. Within the C3 family, Venkatesh et
+surrogate~\cite{pang2023global,jin2025complementarityfree}. Within the C3 family, Venkatesh et
 al.~\cite{venkatesh2025sampling} add end-effector sampling, Bui et al.~\cite{bui2026pushanything} a closed-form
 projection (C3+), and Huang et al.~\cite{huang2024adaptive} online model adaptation. Yang and
 Posa~\cite{yang2024onpalm} note that early-terminated C3 solutions need not satisfy the LCS dynamics. Contact-invariant optimization~\cite{mordatch2012cio} allows non-physical contact forces on purpose, and \"Onol
@@ -220,18 +219,35 @@ the part.
 
 % ---------------------------------------------------------------------------------------------------------------------
 \section{A One-Step Example}\label{sec:toy}
-The failure modes F1 and F2 follow from the first QP of a solve alone, which the smallest possible problem already
-shows; F3 follows from the projection rule.
+F1 and F2 follow from the first QP of a solve and F3 from the projection rule; the smallest possible problem shows both.
 Consider a pusher that tracks its planned position (velocity $v_p=\Delta t\,u$) and a box (mass $m$, velocity $v$) on
-a table, in one dimension, for one step $\Delta t$ from rest and in contact. The pusher force is $\lam$, the table
-carries the box with two cone edges $\lam_\pm$:
+a table, in one dimension, for one step $\Delta t$ from rest and in contact. The pusher force is $\lam$, and the table
+carries the box with the two edges $\lam_\pm$ of the friction pyramid~\cite{anitescu2006optimization} (Fig.~\ref{fig:toy}):
 \begin{equation}
 \begin{aligned}
 v&=\tfrac{\Delta t}{m}\big(\lam+\mu(\lp-\lm)\big), &\eta&=v-v_p,\\
 v_z&=-\Delta t\,g+\tfrac{\Delta t}{m}(\lp+\lm),
 \end{aligned}\label{eq:toydyn}
 \end{equation}
-and $\eta_\pm=v_z\pm\mu v$. The first QP of C3+ (cold start, targets zero) is
+and $\eta_\pm=v_z\pm\mu v$.
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm,>={Stealth[length=4pt,width=3.5pt]},font=\footnotesize]
+  \fill[pattern=north east lines, pattern color=black!45] (-2.3,-0.14) rectangle (4.9,0);
+  \draw[line width=0.5pt] (-2.3,0) -- (4.9,0);
+  \draw[line width=0.6pt, fill=black!6] (0,0) rectangle (2.2,1.0);
+  \draw[line width=0.6pt, fill=black!25] (-0.2,0.5) circle (0.2);
+  \draw[->, line width=0.8pt, cplan] (-1.75,0.5) -- (-0.55,0.5) node[midway, above=-1pt] {$v_p=\Delta t\,u$};
+  \draw[->, line width=0.8pt, cplan] (0.6,1.17) -- (1.6,1.17) node[right=-1pt] {$v$};
+  \draw[->, line width=0.8pt] (0.02,0.5) -- (0.6,0.5) node[midway, above=-1pt] {$\lam$};
+  \draw[->, line width=0.8pt, creal] (1.5,0) -- ++(0.26,0.62) node[right=-1pt, pos=0.8] {$\lp$};
+  \draw[->, line width=0.8pt, creal] (1.5,0) -- ++(-0.26,0.62) node[left=-1pt, pos=0.8] {$\lm$};
+  \node[anchor=west, align=left, creal] at (2.45,0.5) {$\lam_\pm$: normal $\pm\,\mu\cdot$tangent\\[-1pt]\textcolor{black}{box: mass $m$, weight $mg$}};
+\end{tikzpicture}
+\caption{One-step example, box moving in $+x$. Coulomb friction allows force only on $\lm$; the plan puts more on $\lp$.}
+\label{fig:toy}
+\end{figure}
+The first QP of C3+ (cold start, targets zero) is
 \begin{multline}
 \min\; Q(\Delta t\,v-q^\star)^2+Q(v_p^2+v^2)+Ru^2+\alpha_p\lam^2\\
 +\alpha_t(\lp^2+\lm^2)+\beta_p\eta^2+\beta_t(\eta_+^2+\eta_-^2)\quad\text{s.t. }\eqref{eq:toydyn},\label{eq:toyqp}
@@ -240,7 +256,7 @@ with the target displacement $q^\star$ of the box, and $\alpha=G_\lam/s^2$ and $
 and table ($t$). Write $N=\lp+\lm$ and
 $\Delta=\lp-\lm$, so that the support friction is $\mu\Delta$.
 
-We state its solution as a proposition because the consequences C1--C4 below, and with them H1 and H2, rest on it.
+The consequences C1--C4 below, and with them H1 and H2, rest on its solution.
 \begin{proposition}[One-step plan for all weights]\label{prop:toy}
 For $q^\star>0$ and all positive weights the minimizer of~\eqref{eq:toyqp} satisfies
 \begin{align}
@@ -307,8 +323,8 @@ part, in which we change one setting per run.
 
 \begin{figure}[t]
 \centering
-\includegraphics[width=\columnwidth]{figs/scenes_strip.jpg}
-\caption{Simulator S1. Left: the arm with the pusher at a clutter scene. Right: three more of the 22 scenes.}
+\includegraphics[width=0.72\columnwidth]{figs/scenes_strip.jpg}
+\caption{Simulator S1: four of the 22 clutter scenes.}
 \label{fig:scenes}
 \end{figure}
 
