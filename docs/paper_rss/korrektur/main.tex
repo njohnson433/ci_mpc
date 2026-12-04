@@ -47,8 +47,8 @@
 
 \begin{abstract}
 Contact-implicit MPC finds contacts online from a model, so a robot could push new parts apart without new training
-data. C3+, the latest consensus complementarity control (C3) method, does this on hardware, but it has many hand-set
-parameters whose influence is not documented. We run it with a minimal setup (object dimensions and true mass, three
+data. C3+, the latest consensus complementarity control (C3) method, does this on hardware, but its released planner
+configuration has 92 hand-set parameters whose influence is not documented. We run it with a minimal setup (object dimensions and true mass, three
 cameras, one computer) on 22.6\,g parts and list six failure modes, which we trace to four parameter groups: scaling,
 weights, sampling and scoring. A one-step pusher--box example gives the planned motion in closed form for all weights.
 It shows \emph{phantom propulsion}: the support moves the planned part against Coulomb friction. It also shows that
@@ -75,9 +75,9 @@ Contact-implicit MPC (CI-MPC) is such a planner: contact forces are decision var
 complementarity conditions. Consensus complementarity control (C3)~\cite{aydinoglu2024c3} and its successors
 \cite{huang2024adaptive,venkatesh2025sampling,bui2026pushanything} split the problem with ADMM~\cite{boyd2011admm}: a
 quadratic program (QP) that ignores complementarity alternates with a projection that restores it. The latest
-variant, C3+, pushes new objects on hardware~\cite{bui2026pushanything}. The released system has many
-hand-set parameters (cost and consensus weights, projection weights, a scaling heuristic, ADMM rounds, sampling
-distances, switching thresholds) and models every object with 1\,kg, while its simulated objects weigh 50\,g. How
+variant, C3+, pushes new objects on hardware~\cite{bui2026pushanything}. The released planner configuration has 92
+hand-set parameters (22 for the solver, 31 cost and consensus weights, 19 for sampling, 12 for switching, 8 for
+repositioning and the contact model; vectors counted once) and models every object with 1\,kg, while its simulated objects weigh 50\,g. How
 each parameter acts on the plan is not described.
 
 We implemented C3+ on a Franka FR3 (plans agree with the released C++ code within 0.03\,mm on 60 Push-T problems) and

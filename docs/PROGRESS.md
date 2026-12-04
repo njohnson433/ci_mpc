@@ -21,6 +21,9 @@ Read this before starting work (and before re-investigating something "new").
   2 mu^2 a_p); v_p* = b_p v*/(Q_p + b_p); N* = k mg/(k + a_t), k = 4 b_t dt^2/m^2. m_c between 19 g (a_p -> inf) and
   37 g (a_p = a_t).
 - Fig. 2b is now the S1 sweep of one s (0.27 / 0.34 / 0.58 / 0.67 / 0.71 / 0.58). Fig. 1 tags F1-F6.
+- Parameter count (from session 'CI MPC C3 Plus heuristics'): 92 planner-tuning keys in the released Push Anything
+  configs (dairlib 9d988c835, examples/sampling_c3/anything/parameters, 5 files; solver 22, weights 31, sampling 19,
+  switching 12, repositioning 3, contact model 5; vectors once), 107 with limits, goal and scene keys. In intro + abstract.
 - Not backed by our logs, left out or marked: "1-3 mm per step" at s 0.043 (omitted); Push-T on our hardware (stated
   as not run); arm D and the two-scale rule (untested). New reference: Johannink et al., ICRA 2019 (residual RL).
 
