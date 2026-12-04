@@ -84,7 +84,8 @@ each parameter acts on the plan is not described.
 We implemented C3+ on a Franka FR3 (plans agree with the released C++ code within 0.03\,mm on 60 Push-T problems) and
 ran it with a \emph{minimal setup}: boxes and cylinders from the data sheet with the true mass, a geometric tracker on
 three cameras, and one computer (Fig.~\ref{fig:pipeline}). With 22.6\,g steel parts the pusher frequently
-\emph{stalls} next to the part while the plan predicts part motion. We list the failure modes
+\emph{stalls} next to the part: the plan moves the part a few millimetres towards its goal, but it does not move
+the pusher forward, and the robot executes only the pusher motion. We list the failure modes
 (Table~\ref{tab:modes}), explain them with a one-step example, and measure them on hardware and in two simulators.
 Three hypotheses follow.
 
@@ -174,7 +175,7 @@ released implementation in its own simulator; HW: hardware; $w$: half object wid
  & Group & Parameter & Effect & Evidence \\
 \midrule
 F1 & scaling & $s=\|A\|_F/\|D\|_F\propto m$ & slip penalty $G/s^2\propto1/m^2$; with a light model the planned part
-stays put & first step $0.01\,w$ against 0.34--0.66\,$w$ (S2); goals 0 vs.\ 35, 36 (S2); 5 vs.\ 70\,\% (S1) \\
+hardly moves & first step $0.01\,w$ against 0.34--0.66\,$w$ (S2); goals 0 vs.\ 35, 36 (S2); 5 vs.\ 70\,\% (S1) \\
 F2 & (all) & split into QP and projection & support forces move the planned part: phantom plans & 32\,\% of plans (S2,
 Push-T), 98\,\% (S2, our part), 67\,\% and 74\,\% (HW) \\
 F3 & weights & $U_\lam{:}U_\eta=1000{:}1$ & table contacts are projected as sticking & 0--1\,\% projected as sliding;
@@ -202,8 +203,8 @@ planned pusher positions. Each plan first closes the gap between pusher and part
 towards the pusher (F4); afterwards the final QP locks the pusher to the planned part with a 1000-fold weight. The
 real pusher therefore presses only if it already touches the real part and the planned part moves forward. We
 observed four cases. (a) The pusher starts with a gap: the gap closes only in the plan; 142 of 186 push phases started
-3--8\,mm away and their median progress was 0\,mm. (b) Contact, $s$ from the true mass: the planned part hardly moves
-and the pusher stalls. (c) Contact, $s$ of a 1\,kg model: the planned part glides, the pusher follows it into the real
+3--8\,mm away and their median progress was 0\,mm. (b) Contact, $s$ from the true mass: the planned part moves little (a median of 5.4\,mm over the horizon), the
+planned pusher does not advance, and the pusher stalls. (c) Contact, $s$ of a 1\,kg model: the planned part glides (28.5\,mm), the pusher follows it into the real
 part and pushes. (d) $s=1.49$: the planned part jumps 12--20\,mm in the first step and 2 of 6 pushes reached their
 goal.
 
