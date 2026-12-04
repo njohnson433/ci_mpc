@@ -46,13 +46,14 @@
 \maketitle
 
 \begin{abstract}
-Contact-implicit MPC plans the robot motion and the contact forces together, so it can push and move new objects from
-a model alone, without training data. C3+, the latest method of this kind, does this on hardware. Its released
+Decluttering, pushing touching parts apart until each can be grasped, involves contacts between pusher, parts and
+table that cannot be scripted in advance. Contact-implicit MPC fits this task: it plans the robot motion and the contact forces together, so it can push and move new objects from
+a model alone, without training data. C3+, the latest method of this kind, does this with several objects on hardware. Its released
 configuration, however, has 92 hand-set parameters, and how they act on the plan is not documented. We ask which of
 them decide whether the robot pushes. With light parts (22.6\,g) and their true mass in the model, the released code reaches no goal in simulation, and
 our implementation on the robot often stops next to the part. We trace this to six failure modes in four parameter groups: scaling,
 weights, sampling and scoring. A one-step example explains the two central ones in closed form. The planner lets the
-table push the planned part forward, which Coulomb friction forbids; we call this \emph{phantom propulsion}. How strongly it does so depends on a scale $s$ that a heuristic computes from the mass in the model; the mass acts mainly through this scale. The robot, in turn, pushes only when the planned part moves, and in our tests so far, suppressing the effect also stopped the push. Preliminary experiments on decluttering, pushing touching parts apart until each can be grasped, agree. With $s$ from the true mass, 5\,\% of the pushes reach their goal in simulation and 72\,\% on the
+table push the planned part forward, which Coulomb friction forbids; we call this \emph{phantom propulsion}. How strongly it does so depends on a scale $s$ that a heuristic computes from the mass in the model; the mass acts mainly through this scale. The robot, in turn, pushes only when the planned part moves, and in our tests so far, suppressing the effect also stopped the push. Preliminary decluttering experiments agree. With $s$ from the true mass, 5\,\% of the pushes reach their goal in simulation and 72\,\% on the
 robot; with an adapted scale and the released weights, 67\,\% and 82\,\% (robot runs unpaired). We propose to learn these parameters in simulation only, as a policy of object size and
 mass, and to apply it on the robot without further tuning. On decluttering and arranging tasks we will compare it against hand tuning, the released settings, and C3+ with a residual policy trained
 by reinforcement learning on the robot.
@@ -73,15 +74,14 @@ complementarity conditions. Consensus complementarity control (C3)~\cite{aydinog
 quadratic program (QP) that ignores complementarity alternates with a projection that restores it. The latest
 variant, C3+, models pusher, part and table contacts and pushes several new objects at once on hardware~\cite{bui2026pushanything}; we call its public code and
 configuration the \emph{released} system. The released planner configuration has 92
-hand-set parameters and assumes one mass for every object (1\,kg in the code, while its simulated objects weigh 50\,g), which its
+hand-set parameters and assumes one mass for every object (1\,kg in the code), which its
 authors list as a limitation. How
 each parameter acts on the plan is not described.
 
 We implemented C3+ on a Franka FR3 (plans agree with the released C++ code within 0.03\,mm on 60 Push-T problems) and
 ran it with a \emph{minimal setup}: boxes and cylinders from the data sheet with the true mass, a geometric tracker on
 three cameras, and one computer (Fig.~\ref{fig:pipeline}). With 22.6\,g steel parts, our weights and 8 ADMM rounds the pusher frequently \emph{stalls} next to the part: the plan moves the part a few millimetres towards its goal, but it does not move
-the pusher forward, and the robot executes only the pusher motion. We list the failure modes (Table~\ref{tab:modes}), explain them with a one-step example and measure them. Three
-hypotheses follow.
+the pusher forward, and the robot executes only the pusher motion. Three hypotheses follow from the failure modes (Table~\ref{tab:modes}).
 
 \emph{H1 (scaling).} C3+ is sensitive to the complementarity scale $s$, which a heuristic computes from the mass in
 the model. For light models the mass acts on the plan mainly through $s$, so one parameter set does not generalize over object masses.
@@ -361,9 +361,7 @@ of one $s$ over 2.5 decades gives 27 to 71\,\% with a broad optimum between 0.13
 (Fig.~\ref{fig:pasim}b). With other weights the optimum was at 0.043, so the best $s$ depends on the other parameters.
 
 \emph{Our parts on hardware.} A push counts once its part can be grasped; all runs are unpaired. With $s$ from the
-true mass, our weights and 8 rounds, 113 of 158 pushes succeed (72\,\%, 24\,s per push): the pusher stalls but most
-pushes end in time. With the released weights, 3 rounds and our sampling, $s=0.043$ gives 55 of 94 (33 of 46 with the
-final sampling settings), $s=0.13$ gives 113 of 138 (82\,\%, 15\,s per push), and $s=1.49$ gives 2 of 6.
+true mass, our weights and 8 rounds, 113 of 158 pushes succeed (72\,\%, 24\,s per push). With the released weights, 3 rounds and our sampling, $s=0.043$ gives 55 of 94, $s=0.13$ gives 113 of 138 (82\,\%, 15\,s per push), and $s=1.49$ gives 2 of 6.
 
 \subsection{How much motion comes from the artifact (H2)}
 \emph{Share of plans.} Phantom plans make up 32\,\% of 12{,}427 plans in S2 on the working Push-T case and 98\,\% in S2
@@ -428,17 +426,15 @@ objects.
 to a given pose (5\,mm, 0.1\,rad).
 
 \emph{Objects.} Steel pins (22.6\,g), hex nuts, wooden cubes (50\,g), a cardboard box, and the objects of Push
-Anything (T, letters, book, tape, eraser), from about 5\,g to 1\,kg, with the true mass in the model. Half of the
-objects are used for the search, half are held out.
+Anything (T, letters, book, tape, eraser), about 5\,g to 1\,kg. Half are used for training, half are held out.
 
 \emph{Arms.} (A) the released C3+ settings with the 1\,kg model, and (A$'$) with the true mass; (B) our hand-tuned remedies; (C) $\theta$ from simulation only, zero-shot;
 (D) C3+ with a residual policy~\cite{johannink2019residual} that adds a correction to the pusher set-point and is
-trained online on the robot on the search objects until its goals per push stop improving; its training pushes are
-reported. B and C use the same remedies and differ only in how $\theta$ is set, so C against B is the primary contrast;
+trained online on the robot on the training objects until its goals per push stop improving. B and C use the same remedies and differ only in how $\theta$ is set, so C against B is the primary contrast;
 D uses the settings of A. A is also scored at its own 2\,cm tolerance. In simulation every object gets 20 paired
 layouts; on hardware four held-out objects get 40 paired layouts each.
 
-\emph{Metrics.} Goals reached per push; scenes solved; time per goal; final pose error; share of graspable parts;
+\emph{Metrics.} Goals reached per push; scenes solved; time per goal; share of graspable parts;
 artifact travel, phantom share and rest share; robot pushes used for training.
 
 \emph{Decisions.} H1 is supported if, at fixed weights and rounds, the best fixed $s$ of the heaviest object is more than 3 times that
@@ -448,10 +444,10 @@ if the median artifact travel in arm A exceeds half of the planned travel. Its s
 has a median artifact travel below 2\,mm, reaches at least 20\,\% goals per push and comes within 10 points of the
 best arm at the same round count; it is supported otherwise. H3 is supported if the lower bound of
 the scene-clustered bootstrap 95\,\% interval of C minus each of A, A$'$, B and D exceeds $-10$ points on every held-out
-object (intersection--union test), and rejected if any upper bound at level 0.05 divided by the number of comparisons is below $-10$. Wider intervals count as undecided.
+object (intersection--union test), and rejected if any upper bound at level 0.05 divided by the number of comparisons is below $-10$; otherwise undecided.
 
-\emph{Limitations.} The analysis covers C3 and C3+. Hardware results are for one part and unpaired, S2 has two to
-seven runs per case, and the two-scale rule, arm D and Push-T on our hardware are untested.
+\emph{Limitations.} Hardware results are for one part and unpaired, S2 has two to
+seven runs per case, and the two-scale rule and arm D are untested.
 
 \emph{Use of AI tools.} A language model assisted with writing and code; the authors verified all content.
 

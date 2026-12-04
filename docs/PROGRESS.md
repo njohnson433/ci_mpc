@@ -5,6 +5,11 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-12-04 Paper (korrektur): abstract opens with decluttering and why CI-MPC fits (user asked again)
+- Two sentences added at the top; the rest of the abstract unchanged. Trims for 5 + 1 pages: "33 of 46" subset note,
+  50 g remark on the released model mass, roadmap sentence of the intro, "final pose error" metric, shorter
+  limitations and objects lines. 6 pages, 0 overfull.
+
 ### 2026-12-04 Paper (korrektur): abstract top restored (user liked it), only the closing part changed
 - Top as before c9edc0f; closing part: decluttering defined, four numbers (5 / 72 %, 67 / 82 %), policy learned in
   simulation only, C3+ with residual RL on the robot as comparison. Trims for 5 + 1 pages: "1:1 named candidate"
