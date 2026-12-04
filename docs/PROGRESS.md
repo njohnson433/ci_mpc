@@ -5,6 +5,18 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-12-04 Paper (korrektur): C1 argued in full (user: "unklar wieso das aus der Gleichung folgt; war das unabhaengig von u?")
+- C1 now gives the steps: v* > 0 by (vstar) -> total force m v*/dt > 0 -> by (share) mu Delta* > 0; under the LCS
+  eta_- >= 0 and v > 0 give eta_+ > 0, so lam_+ = 0 and Delta <= 0. No statement about the plan's own eta is needed.
+- Check (scripts/paper/toy_one_step_check.py, 60-digit arithmetic): velocity-input pusher, 500 random weight sets:
+  share formula exact (rel. error 2e-16), v > 0, Delta > 0, lam_+ > 0 in all; eta_- < 0 in 100 %, eta_+ > 0 in 14 %.
+- The user's doubt is right for the real planner: the share is independent of u ONLY for the velocity-input pusher.
+  With a force input (pusher mass 0.5 / 2 / 20 kg, 22.6 g box, 3 x 400 random weight sets) the share / formula ratio
+  spans -23 .. 251 (5-95 %), the pusher force is negative (pulls) in 10-33 % of sets, but v > 0 and Delta > 0 in all
+  1,200. Stated in the limits paragraph.
+- Cut for space: "Under exact contact, in contrast, ..." sentence before C1 (its content is now in C1) and "more when
+  the pusher force is weighted higher (final QP)" (C4 says it). 6 pages, 0 overfull.
+
 ### 2026-12-04 Paper (korrektur): m_c sentence without the alpha_p -> infinity limit (user: why infinity?)
 - m_c now given at the two weightings that occur: 37 g at alpha_p = alpha_t and 19 g at alpha_p = 1000 alpha_t (the
   final QP; 18.73 g against 18.71 g in the limit, same to two digits). 6 pages, 0 overfull.

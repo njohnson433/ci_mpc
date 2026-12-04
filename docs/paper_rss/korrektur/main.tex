@@ -257,12 +257,11 @@ forces with $\lam+\mu\Delta=mv/\Delta t$ then cost $c_Fm^2v^2/\Delta t^2$, and m
 gives $v_p^\star$ and the term $c_pv^2$. With $\eta_+^2+\eta_-^2=2v_z^2+2\mu^2v^2$ the cost is a quadratic in $v$ with
 minimizer~\eqref{eq:vstar}; $N$ enters only through $\alpha_tN^2/2+2\beta_tv_z^2$. \hfill$\square$
 
-Under exact contact, in contrast, the box moves only if the pusher
-force exceeds $\mu mg$, and friction opposes the motion. Four consequences follow.
+Four consequences follow.
 
-\emph{C1: the support always propels.} By~\eqref{eq:share} the support supplies a fixed positive share of the planned
-forward force for any weights: 26\,\% for $\alpha_p=\alpha_t$ and $\mu=0.42$, and more when the pusher force is
-weighted higher, as in the final QP. Friction acts along the motion, not against it.
+\emph{C1: the support always propels.} By~\eqref{eq:vstar} $v^\star>0$, so the planned total force
+$\lam^\star+\mu\Delta^\star=mv^\star/\Delta t$ is positive, and by~\eqref{eq:share} a fixed share of it is support
+friction, $\mu\Delta^\star>0$: 26\,\% for $\alpha_p=\alpha_t$ and $\mu=0.42$. Under~\eqref{eq:lcs} this is impossible: $\eta_-\ge0$ and $v>0$ give $\eta_+>0$, hence $\lam_+=0$ and $\Delta\le0$.
 
 \emph{C2: the pusher follows instead of pushing.} By~\eqref{eq:vp} the planned pusher moves only because the gap
 penalty $\beta_p$ drags it behind the planned part, at a fraction of $v^\star$. The plan the robot tracks therefore
@@ -296,7 +295,7 @@ five times the planner's pusher speed limit (0.14\,m/s). Real sliding is therefo
 initial values (cold, or from the measured gaps) gives a plan with little artifact travel that still pushes is what H2 tests. 
 
 The example has one step, one contact, a cold start and a pusher whose velocity is the input, whereas the
-planner's input is a force on the pusher. It therefore explains the direction of each effect, not its size, and it
+planner's input is a force on the pusher. With a force input the share~\eqref{eq:share} depends on the input weights, but $\Delta>0$ in all 1{,}200 random weight sets we solved. The example therefore explains the direction of each effect, not its size, and it
 cannot show that the planned inputs move nothing under exact contact (Sec.~\ref{sec:prelim}).
 
 % ---------------------------------------------------------------------------------------------------------------------
