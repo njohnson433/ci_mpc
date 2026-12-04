@@ -46,20 +46,15 @@
 \maketitle
 
 \begin{abstract}
-Decluttering, pushing touching parts apart until each can be grasped, needs many short pushes whose contacts cannot
-be scripted in advance. Contact-implicit MPC suits this task: it plans the robot motion
-and the contact forces together and needs only a model of each object, no training data. C3+, the latest method of this
-kind, pushes several objects at once on hardware. Its released configuration, however, has 92 hand-set parameters, and
-how they act on the plan is not documented. We ask which of them decide whether the robot pushes, using light parts
-(22.6\,g) with their true mass in the model. We trace the failures to six failure modes in four parameter groups:
-scaling, weights, sampling and scoring. A one-step example explains the two central ones in closed form. The planner
-lets the table push the planned part forward, which Coulomb friction forbids; we call this \emph{phantom propulsion}.
-Its size depends on a scale $s$ that a heuristic computes from the mass in the model, and the robot pushes only when
-the planned part moves; in our tests so far, suppressing the effect also stopped the push. Preliminary decluttering
-experiments agree. With $s$ from the true mass, 5\,\% of the pushes reach their goal in simulation and 72\,\% on the
-robot, where a push counts once the part can be grasped; with an adapted scale and the released weights, 67\,\% and
-82\,\% (robot runs unpaired). We propose to learn these parameters in simulation only, as a policy from object size and
-mass to the parameters, and to apply it on the robot without further tuning. On decluttering and arranging tasks we will compare it against hand tuning, the released settings, and C3+ with a residual policy trained
+Contact-implicit MPC plans the robot motion and the contact forces together, so it can push and move new objects from
+a model alone, without training data. C3+, the latest method of this kind, does this on hardware. Its released
+configuration, however, has 92 hand-set parameters, and how they act on the plan is not documented. We ask which of
+them decide whether the robot pushes. With light parts (22.6\,g) and their true mass in the model, the released code reaches no goal in simulation, and
+our implementation on the robot often stops next to the part. We trace this to six failure modes in four parameter groups: scaling,
+weights, sampling and scoring. A one-step example explains the two central ones in closed form. The planner lets the
+table push the planned part forward, which Coulomb friction forbids; we call this \emph{phantom propulsion}. How strongly it does so depends on a scale $s$ that a heuristic computes from the mass in the model; the mass acts mainly through this scale. The robot, in turn, pushes only when the planned part moves, and in our tests so far, suppressing the effect also stopped the push. Preliminary experiments on decluttering, pushing touching parts apart until each can be grasped, agree. With $s$ from the true mass, 5\,\% of the pushes reach their goal in simulation and 72\,\% on the
+robot; with an adapted scale and the released weights, 67\,\% and 82\,\% (robot runs unpaired). We propose to learn these parameters in simulation only, as a policy of object size and
+mass, and to apply it on the robot without further tuning. On decluttering and arranging tasks we will compare it against hand tuning, the released settings, and C3+ with a residual policy trained
 by reinforcement learning on the robot.
 \end{abstract}
 
@@ -401,7 +396,7 @@ not comparable with these numbers.
 % ---------------------------------------------------------------------------------------------------------------------
 \section{Proposed Remedies and Experiments}\label{sec:plan}
 \subsection{Remedies and ablations}
-The remedies are our changes to the released settings. Each is tested alone in S1 and S2 against the released settings, then combined.
+Each remedy is tested alone in S1 and S2 against the released settings, then combined.
 
 \emph{Scaling (F1).} (a) A scale chosen per object as a function of its mass (tested with one value on one part: 5\,$\to$\,70\,\% at 16
 rounds with our weights). (b) The two-scale rule of Sec.~\ref{sec:toy}
@@ -444,14 +439,14 @@ D uses the settings of A. A is also scored at its own 2\,cm tolerance. In simula
 layouts; on hardware four held-out objects get 40 paired layouts each.
 
 \emph{Metrics.} Goals reached per push; scenes solved; time per goal; final pose error; share of graspable parts;
-artifact travel, phantom share and rest share; time repositioning; robot pushes used for training.
+artifact travel, phantom share and rest share; robot pushes used for training.
 
 \emph{Decisions.} H1 is supported if, at fixed weights and rounds, the best fixed $s$ of the heaviest object is more than 3 times that
 of the lightest and no single $s$ comes within 10 points of the best on every object; it is rejected if one $s$
 does; otherwise undecided. H2 concerns the ablation arms (scale, force weights, projection ratio, start, rounds). Its first part is supported
 if the median artifact travel in arm A exceeds half of the planned travel. Its second part is rejected if one arm
 has a median artifact travel below 2\,mm, reaches at least 20\,\% goals per push and comes within 10 points of the
-best arm at the same round count; it is supported otherwise. The $1{:}1$ projection ratio is the named candidate. H3 is supported if the lower bound of
+best arm at the same round count; it is supported otherwise. H3 is supported if the lower bound of
 the scene-clustered bootstrap 95\,\% interval of C minus each of A, A$'$, B and D exceeds $-10$ points on every held-out
 object (intersection--union test), and rejected if any upper bound at level 0.05 divided by the number of comparisons is below $-10$. Wider intervals count as undecided.
 

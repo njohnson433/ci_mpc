@@ -5,6 +5,11 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-12-04 Paper (korrektur): abstract top restored (user liked it), only the closing part changed
+- Top as before c9edc0f; closing part: decluttering defined, four numbers (5 / 72 %, 67 / 82 %), policy learned in
+  simulation only, C3+ with residual RL on the robot as comparison. Trims for 5 + 1 pages: "1:1 named candidate"
+  sentence, "time repositioning" metric, first sentence of the remedies. 6 pages, 0 overfull.
+
 ### 2026-12-04 Paper (korrektur): abstract rewritten (user: decluttering use case, RL, four numbers base/adapted x sim/robot); robot success recounted from the logs
 - Recount over every ~/ci_mpc_runs/real/mpc_free/pinpush_*/push_*/summary.json (results[0].success, goal = graspable;
   grouped by final c3.scale_fixed, admm, w_Q, LS sets):
