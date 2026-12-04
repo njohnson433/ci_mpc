@@ -3,6 +3,9 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-04: paper (korrektur): repositioning criterion stated in the background
+- "cheaper by a margin" replaced by the released rule (progress_params_c3plus.yaml, same in c3plus/controller.py): reposition if another candidate costs < 0.4 x the current one (hyst_c3_to_repos_frac 0.6; 0.3 in the position phase, not stated for space) or the object configuration cost has not dropped 50 % over 16 control loops. The longer wordings gave 7 pages; the final one fits (6 pages, 0 overfull).
+
 ## 2026-12-04: paper (korrektur): introduction taken from the user's Overleaf version
 - First paragraph rewritten from the user's text (finger clearance, learned vs model-based, released 2 cm goal tolerance as example of settings that do not transfer; source of the 2 cm: pa_issues_and_fixes.md P1c). CI-MPC paragraph opens "C3+ is a contact-implicit MPC (CI-MPC) method"; 50 g note for the released simulated objects added. bogue2023binpicking no longer cited.
 - Negative: the user's parameter breakdown (22/31/19/12/8) does not fit: with it the repo version has 7 pages (17 content lines on page 6). Left out; 6 pages, 0 overfull.

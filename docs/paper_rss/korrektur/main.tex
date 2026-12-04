@@ -149,9 +149,9 @@ $U_\eta$ the projection weights and $\rho>1$. Every solve starts cold with
 $\delta=w=0$. Before solving, the LCS is rescaled by $s=\|A\|_F/\|D\|_F$: the solver works in $\tilde\lam=\lam/s$ and
 $\tilde\eta=\eta/s$, for which~\eqref{eq:lcs} holds with $sD$ in place of $D$ and $(E,H,c)/s$ in place of $(E,H,c)$.
 $G$ acts on $\tilde\lam,\tilde\eta$, so the physical consensus weight is $G/s^2$. The robot receives the $x,u$ of a final QP after $r$ rounds (3 as released), which weights the force and gap of
-the pusher--part contact 1000 times higher. Around this core, a sampling layer taken from~\cite{venkatesh2025sampling} chooses where to push: it samples
-several pusher positions around the object, solves C3+ from each, and compares their plan costs. If another position
-is cheaper by a margin, the pusher lifts and repositions there.
+the pusher--part contact 1000 times higher. A sampling layer from~\cite{venkatesh2025sampling} chooses where to push: it solves C3+ from
+several pusher positions around the object. The pusher lifts and repositions if another position
+costs under 0.4 times the current one, or if the object cost has not halved in 16 steps.
 
 \emph{What we measure.} The QP in (i) drops the complementarity conditions, so a plan can move the part in a way
 that~\eqref{eq:lcs} forbids; the robot tracks only the planned pusher path, so this motion never reaches the real part.
