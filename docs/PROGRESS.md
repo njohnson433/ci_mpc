@@ -3,6 +3,9 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-04: paper (korrektur): no forward references to F3/F4 inside the F2 paragraph
+- User: F2 cited F3 and F4 before they were introduced. Tags removed from F2; the F3-F4 head now reads "weights: why the plan does this" and links back. "(F3 below)" tags and a pointer sentence gave 7 pages. 6 pages, 0 overfull.
+
 ## 2026-12-04: paper (korrektur): F2 case (b) states the measured pusher retreat
 - User asked why the real pusher does not advance when the plan travels 5.4 mm. The 5.4 mm is the planned PART travel; the planned pusher velocity in that configuration is -7.6 mm/s in the first step (Table II), so the set-point does not advance. "moves too little" (implies a threshold we have not established) -> "moves little"; retreat stated. Why the pusher retreats is not explained (outside the one-step example, as the H2 paragraph says). 6 pages, 0 overfull.
 

@@ -216,10 +216,9 @@ A light model makes slip at the table expensive: the planned part sticks and the
 With its 1\,kg model for 50\,g objects, the released system runs at 20 times the true-mass scale.
 
 \emph{F2, phantom plans: the pusher hovers or rests.} The QP has none of the three conditions of~\eqref{eq:lcs}; the projection enforces them on
-a copy, towards which the QP is only pulled by $G$. The projection keeps both friction edges of a table contact loaded
-(F3), so the support can push the planned part forward without the pusher touching it: \emph{phantom propulsion}. The robot executes only the
+a copy, towards which the QP is only pulled by $G$. The projection keeps both friction edges of a table contact loaded, so the support can push the planned part forward without the pusher touching it: \emph{phantom propulsion}. The robot executes only the
 planned pusher positions. Each plan first closes the gap between pusher and part, mostly by moving the planned part
-towards the pusher (F4); afterwards the final QP ties the planned pusher to the planned part. What
+towards the pusher; afterwards the final QP ties the planned pusher to the planned part. What
 the robot does therefore depends on where the real pusher is and how far the planned part moves; we observed four cases.
 (a) Gap at the start: in the plan the part comes to the pusher, so the real pusher never closes the gap (142 of 186
 push phases started 3--8\,mm away and moved the part by a median of 0\,mm).
@@ -229,7 +228,7 @@ retreats ($-7.6$\,mm/s in the first step), and the real pusher rests at the part
 the real part, and the robot pushes.
 (d) Planned part moves too far (12--20\,mm in the first step at $s=1.49$): 2 of 6 pushes reached their goal.
 
-\emph{F3--F4, weights.} With $U_\lam{:}U_\eta=1000{:}1$ on pusher and table contacts, the projection declares almost
+\emph{F3--F4, weights: why the plan does this.} With $U_\lam{:}U_\eta=1000{:}1$ on pusher and table contacts, the projection declares almost
 every table contact as sticking, which the QP then enforces only softly. Each round raises $G$ and accumulates the
 mismatch in $w$, so more rounds bring the QP closer to the projected copy. With few rounds the planned part \emph{glides} (moves without a pusher force), with many it \emph{sticks} (does not
 move). No round count gave a consistent push.
