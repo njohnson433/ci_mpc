@@ -3,6 +3,9 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-04: paper (korrektur): S1 paragraph names the configuration of each result
+- The old paragraph read as if the s sweep used our weights and 16 rounds; it used the released weights, 3 rounds and our sampling (R1844 arms, as the figure caption says). Now three statements, each with its configuration: (1) true model, our weights, 16 rounds: 9/166 vs 80/114; (2) true model, released weights, 3 rounds: 27 / 67 / 71 / 58 % at s 0.005 / 0.13 / 0.4 / 1.49; (3) released 1 kg model: best of four scales 0.043. Dropped for space: scenes solved (6 and 14 of 22), pushes per sweep value. 6 pages, 0 overfull.
+
 ## 2026-12-04: paper (korrektur): corrected the sentence on the second scale optimum
 - User asked how "With other weights the optimum was at 0.043" was tested. Source: 12-02 PAMR batch in S1 (22 scenes x 3 passes): released 1 kg object model, s fixed at 0.043 / 0.13 / 0.4 and the heuristic's 1.49 -> 164/500 (33 %), 110/506 (22 %), 51/491 (10 %), 58/478 (12 %). The difference to the main sweep (true model, optimum 0.13-0.4) is the object MODEL, not the weights, and 0.043 was the lowest value tested, so "optimum" was too strong. Sentence now: "With the released 1 kg model the best of four scales was 0.043 (33 %; 10 % at 0.4): the best s depends on the model." 6 pages, 0 overfull.
 
