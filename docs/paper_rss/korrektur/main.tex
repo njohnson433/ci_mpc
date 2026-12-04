@@ -51,10 +51,10 @@ a model alone, without training data. C3+, the latest method of this kind, does 
 configuration, however, has 92 hand-set parameters, and how they act on the plan is not documented. We ask which of
 them decide whether the robot pushes. With light parts (22.6\,g) and their true mass in the model, the robot often
 stops next to the part instead of pushing it. We trace this to six failure modes in four parameter groups: scaling,
-weights, sampling and scoring. A one-step example explains their common cause in closed form. The planner lets the
+weights, sampling and scoring. A one-step example explains the two central ones in closed form. The planner lets the
 table push the planned part forward, which Coulomb friction forbids; we call this \emph{phantom propulsion}. How
-strongly it does so depends on a scaling heuristic that follows the mass in the model. The robot, in turn, pushes only
-when the planned part moves, so the effect cannot simply be switched off. Preliminary experiments agree. In the released code with a 22.6\,g object, the mass in the model alone decides between failure and success (0
+strongly it does so depends on a scaling heuristic that follows the mass in the model. The robot, in turn, pushes only when the planned part moves, so suppressing the effect with the solver's weights or
+rounds also stops the push. Preliminary experiments agree. In the released code with a 22.6\,g object, the mass in the model alone decides between failure and success (0
 against 35 goals), and in our
 simulation the scale alone raises the goals reached per push from 5\,\% to 70\,\%. We propose to set these parameters
 in simulation only, as a function of object size and mass, and to test them without tuning on the robot, on
@@ -349,7 +349,8 @@ part, in which we change one setting per run. The Push-T task has not been run o
 \end{tikzpicture}
 \caption{Sensitivity to the parameters. (a) Released implementation, 22.6\,g T, goals per run of up to 15\,min, one dot
 per run; grey $s=0.0064$, blue $s=0.278$ (the heuristic's values for the T at 22.6\,g and 1\,kg); open: run ended
-after 6.2--8.7\,min. (b) Goals per push for one fixed $s$ (released weights, 3 rounds, our sampling, ranking and reachability checks; 22 scenes $\times$ 3 passes). (c) Our implementation with $s$ from the model on 51 logged robot states: median planned
+after 6.2--8.7\,min. (b) Goals per push for one fixed $s$ (released weights, 3 rounds, our sampling, ranking and reachability checks; 22 scenes $\times$ 3 passes; the heuristic's $9.7\cdot10^{-4}$ was not
+run in this configuration). (c) Our implementation with $s$ from the model on 51 logged robot states: median planned
 part travel per horizon; the exact rollout of the planned inputs moves the part 0.0\,mm.}
 \label{fig:pasim}
 \end{figure*}
@@ -361,7 +362,7 @@ part travel per horizon; the exact rollout of the planned inputs moves the part 
 the large $s$ 15, 16 and 6 goals in runs that ended early.
 
 \emph{Our parts in simulation (S1).} With our tuned weights and 16 ADMM rounds, $s$ from the 22.6\,g model gives 9 goals
-in 166 pushes (5\,\%); $s$ of a 1\,kg model gives 80 of 114 (70\,\%; paired sign test on scenes, $p=0.021$). A sweep
+in 166 pushes (5\,\%); $s$ of a 1\,kg model gives 80 of 114 (70\,\%); 6 and 14 of the 22 scenes are solved. A sweep
 of one $s$ over 2.5 decades gives 27 to 71\,\% with an optimum at $s=0.4$ and a decline on both sides
 (Fig.~\ref{fig:pasim}b). With other weights the optimum was at 0.043, so the best $s$ depends on the other parameters.
 
@@ -404,7 +405,7 @@ released system's own objects.
 The remedies below are our changes to the released method. Each addresses one group and is tested alone in S1 and S2
 against the released settings, then combined.
 
-\emph{Scaling (F1).} (a) One fixed $s$ (tested: 5\,$\to$\,70\,\%). (b) The two-scale rule of Sec.~\ref{sec:toy}
+\emph{Scaling (F1).} (a) One fixed $s$ (tested: 5\,$\to$\,70\,\% at 16 rounds with our weights). (b) The two-scale rule of Sec.~\ref{sec:toy}
 (untested). The ablation sweeps one $s$ per object mass and the pusher force weight $\alpha_p$; H1 predicts an optimum that is flat below $m_c$ and rises
 above.
 
@@ -447,9 +448,9 @@ objects are used for the search, half are held out.
 
 \emph{Arms.} (A) the released C3+ settings with the 1\,kg model, and (A$'$) with the true mass; (B) our hand-tuned remedies; (C) $\theta$ from simulation only, zero-shot;
 (D) C3+ with a residual policy~\cite{johannink2019residual} that adds a correction to the pusher set-point and is
-trained online on the robot with the same number of robot
-pushes as the test. All arms use the same perception, pusher and replanning period, on 20 paired layouts per object
-in simulation and hardware.
+trained online on the robot on the search objects until its goals per push stop improving; its training pushes are
+reported. All arms use the same perception, pusher and replanning period. In simulation every object gets 20 paired
+layouts; on hardware four held-out objects get 40 paired layouts each.
 
 \emph{Metrics.} Goals reached per push; scenes solved; time per goal; final position and angle error; share of
 graspable parts; phantom share and rest share; share of time
@@ -461,7 +462,7 @@ does; otherwise undecided. H2 is supported if, over the arms that keep the relea
 push rise with the planned pusher advance in the first step (Spearman, one-sided); it is rejected if one of these
 arms has a phantom share below 5\,\% and comes within 10 points of the best of them at the same round count. H3 is supported if the lower bound of
 the scene-clustered bootstrap 95\,\% interval of C minus each of A, A$'$, B and D exceeds $-10$ points on every held-out
-object (intersection--union test), and rejected if any upper bound at level $0.05/K$ ($K$ held-out objects) is below $-10$. Wider intervals count as undecided.
+object (intersection--union test), and rejected if any upper bound at level $0.05/K$ ($K$ held-out objects; $K=4$ on hardware) is below $-10$. Wider intervals count as undecided.
 
 \emph{Limitations.} The analysis covers C3 and C3+ only. The hardware results are for one part and unpaired, the S2 results have two to seven runs per case, and the two-scale rule, arm D and Push-T on our hardware are untested.
 
