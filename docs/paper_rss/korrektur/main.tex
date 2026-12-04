@@ -197,14 +197,15 @@ gives for the true mass.
 a copy, towards which the QP is only pulled by $G$. The projection keeps both friction edges of a table contact loaded
 (F3), so the support can push the planned part forward without the pusher touching it: \emph{phantom propulsion}. The robot executes only the
 planned pusher positions. Each plan first closes the gap between pusher and part, mostly by moving the planned part
-towards the pusher (F4); afterwards the final QP ties the planned pusher to the planned part. The
-real pusher therefore presses only if it already touches the real part and the planned part moves forward. We
-observed four cases. (a) The pusher starts with a gap: the gap closes only in the plan; 142 of 186 push phases started
-3--8\,mm away and their median progress was 0\,mm. (b) Contact, $s$ from the true mass: the planned part moves little (a median of 5.4\,mm over the horizon at 8
-rounds), the
-planned pusher does not advance, and the pusher stalls. (c) Contact, $s$ of a 1\,kg model: the planned part glides (28.5\,mm), the pusher follows it into the real
-part and pushes. (d) $s=1.49$: the planned part jumps 12--20\,mm in the first step and 2 of 6 pushes reached their
-goal.
+towards the pusher (F4); afterwards the final QP ties the planned pusher to the planned part. What
+the robot does therefore depends on where the real pusher is and how far the planned part moves; we observed four cases.
+(a) Gap at the start: in the plan the part comes to the pusher, so the real pusher never closes the gap (142 of 186
+push phases started 3--8\,mm away and moved the part by a median of 0\,mm).
+(b) Contact, planned part moves too little (5.4\,mm over the horizon with $s$ from the true mass): the planned pusher
+does not advance, and the real pusher rests at the part.
+(c) Contact, planned part moves far enough (28.5\,mm with $s$ of a 1\,kg model): the planned pusher follows it into
+the real part, and the robot pushes.
+(d) Planned part moves too far (12--20\,mm in the first step at $s=1.49$): 2 of 6 pushes reached their goal.
 
 \emph{F3--F4, weights.} With $U_\lam{:}U_\eta=1000{:}1$ on pusher and table contacts, the projection declares almost
 every table contact as sticking, which the QP then enforces only softly. Each round raises $G$ and accumulates the
@@ -248,8 +249,7 @@ and $\eta_\pm=v_z\pm\mu v$.
   \draw[->, line width=0.9pt, creal] (1.6,0) -- (0.8,0.8) node[left=0pt, pos=0.5] {$\lm$};
   \fill (1.6,0) circle (0.035);
 \end{tikzpicture}
-\caption{One-step example. The support acts along two edges, the normal $n$ plus or minus $\mu$ times the tangent
-$t$. For $v>0$ Coulomb friction allows force only on $\lm$; the plan puts more on $\lp$.}
+\caption{One-step example. Each support edge is the normal $n$ plus or minus $\mu$ times the tangent $t$. For $v>0$ Coulomb friction allows force only on $\lm$.}
 \label{fig:toy}
 \end{figure}
 The first QP of C3+ (cold start, targets zero) is
