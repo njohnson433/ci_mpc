@@ -5,6 +5,13 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-12-04 Paper (korrektur): rescaled LCS stated explicitly (user)
+- Sec. III: solver variables lam~ = lam / s, eta~ = eta / s; (1) holds with sD for D and (E, H, c) / s for (E, H, c)
+  (dairlib lcs.cc ScaleComplementarityDynamics, same in our c3plus.py); G acts on the scaled variables.
+- Written inline, not as a displayed equation: a displayed two-line equation overflowed the 5 pages even with the
+  scenes figure removed (layout tips by a 5-line block). Room made by shortening the final-QP sentence and dropping
+  "otherwise it keeps pushing". 6 pages, 0 overfull.
+
 ### 2026-12-04 Paper (korrektur): decluttering task introduced in the introduction (user: introduce the declutter properly)
 - Intro, setup paragraph: "The task is decluttering: a task planner picks one part at a time and a goal pose about
   3 cm away at which it can be grasped." So the 3 cm goals in F5-F6 no longer come out of the blue. The stall
