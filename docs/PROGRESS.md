@@ -5,6 +5,22 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-12-04 Paper (korrektur): review round 3 after removing the consistent core -> official form Value 3/4, Feasibility 3/4 (conditional on text fixes, applied); independent review Weak Accept
+- Both: maths, numbers, format, references clean. Blocking points were wording mismatches, all fixed:
+  H2 statement now = its rule (no setting of the released parameters removes the artifact without stopping the push;
+  first part: median artifact travel > half the planned travel in arm A; second part rejected by an arm with artifact
+  travel < 2 mm, >= 20 % goals per push, within 10 points of the best at equal rounds).
+  Artifact travel is now defined through the PATH rollout (planned pusher path in the quasi-static Coulomb model): the
+  exact rollout of the inputs is 0.00 mm even in working configurations, so the old definition made rejection
+  unreachable. "Mass acts mainly through s (light models)". Scaling remedy (a) = scale per object as a function of
+  mass. Abstract: released code fails in simulation, our implementation stalls on the robot. Phantom propulsion
+  defined in the body; six terms; final-QP 1000x stated once in Sec. III (force and gap of the pusher-part contact).
+- Arm D now sits on A (released, 1 kg model) instead of A' (which stalls). Projection ratio set jointly with the
+  scales (v_rel grows with m and s_eta/s_lam: at 1:1, 0.022 m/s for 22.6 g but 0.97 m/s for 1 kg).
+- Not applied (user decision / needs data): arm E without CI-MPC (straight-line push + path rollout); arm B
+  specification; H3 power statement (needs per-scene SD from S1); S1 scored with the hardware graspability criterion;
+  Table I numbers without n; same-geometry mass sweep for H1.
+
 ### 2026-12-04 Paper (korrektur): consistent core removed (user decision)
 - User: the successful robot runs used the released QP (s 0.043, 3 rounds), not the limit-surface "consistent core";
   drop it. Removed the remedy paragraph (83 % in S1, 1-5 % phantom, rest share 29-36 / 7 %), the Fig. 1 label and the

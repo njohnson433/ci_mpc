@@ -87,7 +87,7 @@ the pusher forward, and the robot executes only the pusher motion. We list the f
 hypotheses follow.
 
 \emph{H1 (scaling).} C3+ is sensitive to the complementarity scale $s$, which a heuristic computes from the mass in
-the model. The mass acts on the plan mainly through $s$, so one parameter set does not generalize over object masses.
+the model. For light models the mass acts on the plan mainly through $s$, so one parameter set does not generalize over object masses.
 
 \emph{H2 (artifact).} Phantom propulsion accounts for a large share of the planned motion and causes several distinct
 failures, but no setting of the released parameters (consensus weights, rounds, projection weights, start) removes it without
@@ -150,13 +150,16 @@ Here $\delta$ is the projected copy of $z$, $w$ the scaled dual variable, $G$ th
 $U_\eta$ the projection weights and $\rho>1$. Every solve starts cold with
 $\delta=w=0$. Before solving, the LCS is rescaled by $s=\|A\|_F/\|D\|_F$, so the solver works in $\lam/s$ and
 $\eta/s$ and the physical consensus weight is $G/s^2$. The plan sent to the robot is the $x,u$ of a final QP after $r$
-rounds (3 in the released settings). Around this core, a sampling layer~\cite{venkatesh2025sampling} plans from
+rounds (3 in the released settings); this final QP weights the force and gap of the pusher--part contact 1000 times
+higher. Around this core, a sampling layer~\cite{venkatesh2025sampling} plans from
 several pusher positions, ranks them by cost and switches between pushing and repositioning.
 
-We use five terms. A plan is \emph{consistent} if it satisfies~\eqref{eq:lcs}: the planned part moves only as the
+We use six terms. A plan is \emph{consistent} if it satisfies~\eqref{eq:lcs}: the planned part moves only as the
 planned pusher makes it move. The \emph{exact rollout} of a plan applies its inputs to~\eqref{eq:lcs} with
 complementarity enforced. A \emph{phantom plan} moves the part more than 2\,mm over the horizon while the tracked
-part moves less than 1\,mm. The \emph{artifact travel} of a plan is its planned part travel minus that of its exact rollout. The \emph{rest
+part moves less than 1\,mm. The \emph{path rollout} moves the pusher along the planned pusher path, which the robot tracks, in a quasi-static
+model with Coulomb friction. The \emph{artifact travel} of a plan is its planned part travel minus that of its path
+rollout. The \emph{rest
 share} is the fraction of the push time in which the pusher is within
 25\,mm of the part and the part moves less than 1\,mm/s.
 
@@ -196,9 +199,9 @@ gives for the true mass.
 
 \emph{F2, phantom plans.} The QP has none of the three conditions of~\eqref{eq:lcs}; the projection enforces them on
 a copy, towards which the QP is only pulled by $G$. The projection keeps both friction edges of a table contact loaded
-(F3), so the support can push the planned part forward without the pusher touching it. The robot executes only the
+(F3), so the support can push the planned part forward without the pusher touching it: \emph{phantom propulsion}. The robot executes only the
 planned pusher positions. Each plan first closes the gap between pusher and part, mostly by moving the planned part
-towards the pusher (F4); afterwards the final QP locks the pusher to the planned part with a 1000-fold weight. The
+towards the pusher (F4); afterwards the final QP ties the planned pusher to the planned part. The
 real pusher therefore presses only if it already touches the real part and the planned part moves forward. We
 observed four cases. (a) The pusher starts with a gap: the gap closes only in the plan; 142 of 186 push phases started
 3--8\,mm away and their median progress was 0\,mm. (b) Contact, $s$ from the true mass: the planned part moves little (a median of 5.4\,mm over the horizon at 8
@@ -293,7 +296,8 @@ $\eta>\kappa\lam$ with $\kappa=\sqrt{U_\lam/U_\eta}$, and with $\eta=2\mu v$ on 
 v_{\mathrm{rel}}=\kappa\lam/(2\mu).\label{eq:vrel}
 \end{equation}
 For the released ratio $U_\lam{:}U_\eta=1000{:}1$ and our part resting on three support points with four edges each ($\lam=mg/12$) this is 0.70\,m/s,
-five times the fastest motion the planner allows (0.14\,m/s). Real sliding is therefore almost never selected (F3). At a ratio of $1{:}1$ the threshold is 0.022\,m/s, but whether this yields consistent pushing plans is untested; H2 predicts it does not. 
+five times the planner's pusher speed limit (0.14\,m/s). Real sliding is therefore almost never selected (F3). At a ratio of $1{:}1$ the threshold is 0.022\,m/s, Whether any weight setting, start or round count gives a plan with little artifact travel that still pushes is
+what H2 tests. 
 
 The example has one step, one contact, a cold start and a pusher whose velocity is the input, whereas the
 planner's input is a force on the pusher. It therefore explains the direction of each effect, not its size, and it
@@ -380,15 +384,14 @@ planned pusher retreats. With $s=0.043$ the planned travel is 28.5\,mm and the p
 robot pushes in the second case and rests in the first, although both plans are inconsistent. C2 and C3 give the direction of this effect; the retreat is outside the
 example.
 
-\emph{Removing it stops the push.} From 3 to 32 ADMM rounds the planned travel falls from 23.3 to 0.00\,mm
+\emph{More rounds stop the planned motion.} With $s$ from the model, from 3 to 32 ADMM rounds the planned travel falls from 23.3 to 0.00\,mm
 (Fig.~\ref{fig:pasim}c), as in C4. The share of phantom plans separates working from failing configurations poorly (32 and 67\,\% against 74 and
 98\,\%) and depends on the outcome, so Sec.~\ref{sec:plan} uses the artifact travel.
 
 \subsection{Sampling and scoring}
 On 317 logged contact phases the plan cost ranks a phase with real progress above one without in 59\,\% of pairs; our
-\emph{path rollout} does so in 76\,\%. It moves the pusher along the planned pusher path in a quasi-static model with Coulomb friction and scores where
-the part ends up. In S1, at the 5\,mm
-tolerance, the released settings with $s=0.043$ reach 2\,\% goals per push; with our sampling and ranking they reach 45\,\%; with reachability checks added, 58\,\%, and up to 71\,\% at
+path rollout does so in 76\,\%. In S1, at the 5\,mm
+tolerance, the released settings with $s=0.043$ reach 2\,\% goals per push; with our sampling and ranking they reach 45\,\%; with candidates the arm cannot reach discarded, 58\,\%, and up to 71\,\% at
 $s=0.4$ (Fig.~\ref{fig:pasim}b). On hardware a push counts once its part can be grasped, so the 33 of 46 above are
 not comparable with these numbers. 
 
@@ -402,7 +405,8 @@ rounds with our weights). (b) The two-scale rule of Sec.~\ref{sec:toy}
 (untested). The ablation sweeps one $s$ per object mass and the pusher force weight $\alpha_p$; H1 predicts an optimum that is flat below $m_c$ and rises
 above.
 
-\emph{Weights (F3, F4).} $U_\lam{:}U_\eta=1{:}1$ on table contacts; a start from the measured gaps instead of all contacts
+\emph{Weights (F3, F4).} $U_\lam{:}U_\eta=1{:}1$ on table contacts, set jointly with the scales because~\eqref{eq:vrel} grows with $m$ and
+$s_\eta/s_\lam$; a start from the measured gaps instead of all contacts
 closed; rounds $r\in\{3,8,16\}$ at a fixed replanning period.
 
 \emph{Phantom plans (F2).} We do not remove the artifact: the scale sets its size (F1), and the path-rollout
@@ -433,7 +437,7 @@ objects are used for the search, half are held out.
 (D) C3+ with a residual policy~\cite{johannink2019residual} that adds a correction to the pusher set-point and is
 trained online on the robot on the search objects until its goals per push stop improving; its training pushes are
 reported. B and C use the same remedies and differ only in how $\theta$ is set, so C against B is the primary contrast;
-D uses the settings of A$'$. A is also scored at its own 2\,cm tolerance. In simulation every object gets 20 paired
+D uses the settings of A. A is also scored at its own 2\,cm tolerance. In simulation every object gets 20 paired
 layouts; on hardware four held-out objects get 40 paired layouts each.
 
 \emph{Metrics.} Goals reached per push; scenes solved; time per goal; final pose error; share of graspable parts;
