@@ -210,12 +210,12 @@ penalised; time is lost repositioning & pair ranking 59\,\% (chance 50\,\%); pos
 \end{tabular*}
 \end{table*}
 
-\emph{F1, scaling.} $\|D\|_F$ is dominated by the inverse inertia of the object, so $s\propto m$:
+\emph{F1, scaling: the robot rests at the part.} $\|D\|_F$ is dominated by the inverse inertia of the object, so $s\propto m$:
 $s=9.7\cdot10^{-4}$ for our 22.6\,g part and $4.3\cdot10^{-2}$ for a 1\,kg model, a factor of 1960 in the slip penalty $G/s^2$.
-A light model makes slip at the table expensive: the planned part sticks, the planned pusher stays, and the robot rests (C3, Sec.~\ref{sec:toy}).
+A light model makes slip at the table expensive: the planned part sticks and the planned pusher stays (C3, Sec.~\ref{sec:toy}).
 With its 1\,kg model for 50\,g objects, the released system runs at 20 times the true-mass scale.
 
-\emph{F2, phantom plans.} The QP has none of the three conditions of~\eqref{eq:lcs}; the projection enforces them on
+\emph{F2, phantom plans: the pusher hovers or rests.} The QP has none of the three conditions of~\eqref{eq:lcs}; the projection enforces them on
 a copy, towards which the QP is only pulled by $G$. The projection keeps both friction edges of a table contact loaded
 (F3), so the support can push the planned part forward without the pusher touching it: \emph{phantom propulsion}. The robot executes only the
 planned pusher positions. Each plan first closes the gap between pusher and part, mostly by moving the planned part
@@ -234,9 +234,9 @@ every table contact as sticking, which the QP then enforces only softly. Each ro
 mismatch in $w$, so more rounds bring the QP closer to the projected copy. With few rounds the planned part \emph{glides} (moves without a pusher force), with many it \emph{sticks} (does not
 move). No round count gave a consistent push.
 
-\emph{F5--F6, sampling and scoring.} Candidate pusher positions are sampled uniformly around the part, blind to the
-goal (F5). The controller pushes from the candidate whose plan costs least, but phantom plans make that cost a poor guide (F6). The released cost penalises only the position error beyond 5\,cm from the goal and
-also the orientation error within; our goals lie 3\,cm away, so a real push is penalised for rotating the part.
+\emph{F5--F6, sampling and scoring: the pusher keeps repositioning.} Pusher positions are sampled uniformly around the part, blind to the
+goal (F5). The controller pushes from the one whose plan costs least, but phantom plans make this cost a poor guide (F6). The released cost penalises only the position error beyond 5\,cm from the goal and
+also the orientation error within; our goals lie 3\,cm away, so a push that rotates the part is penalised.
 
 
 % ---------------------------------------------------------------------------------------------------------------------

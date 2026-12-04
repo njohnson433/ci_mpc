@@ -3,6 +3,9 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-04: paper (korrektur): failure-mode heads name the robot symptom
+- User: name the modes by how they look on the robot. Heads now: F1 scaling: the robot rests at the part; F2 phantom plans: the pusher hovers or rests (cases a, b); F5-F6: the pusher keeps repositioning (55-77 % of the time, HW). F3-F4 keep the plain head: they are only measured offline on HW states and have no robot symptom of their own. Cause-based names and IDs kept (they map to the parameter groups and remedies). F5-F6 paragraph trimmed to fit. 6 pages, 0 overfull.
+
 ## 2026-12-04: paper (korrektur): F1 paragraph states mechanism and consequence
 - User: the paragraph gave the cause (s ~ m) but not what follows. Added: a light model makes slip at the table expensive, the planned part sticks, the planned pusher stays, the robot rests (C3). To fit: geometry sentence (0.0064 for the T) dropped, "of the same geometry" and "about" dropped, released-system sentence shortened. 6 pages, 0 overfull.
 
