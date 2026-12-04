@@ -3,6 +3,9 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-04: paper (korrektur): link between plan artifact and robot in "What we measure"
+- User asked how the two opening sentences connect. Reworded: planned part can move without being pushed (forbidden by the LCS); robot tracks only the pusher path, so the real part does not follow; the measures quantify this difference. 6 pages, 0 overfull.
+
 ## 2026-12-04: paper (korrektur): measurement sketch labelled
 - User: the sketch had no description. Added a title line inside the sketch ("Distance the part travels in one plan (schematic)") and grey explanations on the exact-rollout and robot rows; artifact-travel label moved above its arrow. No float caption (does not fit). 6 pages, 0 overfull.
 
