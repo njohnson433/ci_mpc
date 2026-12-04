@@ -290,7 +290,7 @@ Evidence levels:
 
 | Issue | Evidence | Status |
 |---|---|---|
-| Pushes starting with objects touching | best PA arm RSOCL: touching 22/116 = 0.19 (69 % time out) vs free 0.54; FIX 0.62 vs 0.75; robot R1844 0/3. S1 (R1844 + reach map): s 0.043 touching 0.28 vs free 0.70; s 0.4 0.55 vs 0.78 | mostly s-dependent (s 0.4 doubles touching reach); residual gap open; test R1844T (live neighbour poses) pending |
+| Pushes starting with objects touching | best PA arm RSOCL: touching 22/116 = 0.19 (69 % time out) vs free 0.54; FIX 0.62 vs 0.75; robot R1844 0/3. S1 (R1844 + reach map): s 0.043 touching 0.28 vs free 0.70; s 0.4 0.55 vs 0.78. S8 R1844T (live neighbour poses, s 0.043): touching 50/116 = 0.43 vs free 0.66 (R1844 0.28 / 0.70) | two partial levers: s 0.4 (0.28 → 0.55) and live neighbour poses (0.28 → 0.43, unpaired push-level z ≈ 2.5); residual gap to free open; R1844T overall +0.043 (se 0.034, n.s.) |
 | Long goals (> 3 cm) | RSOCL ≤ 3 cm 0.65 vs > 3 cm 0.38; FIX 0.76 / 0.74; robot R1844 0.86 / 0.27 (3/11) | C3 stall share 0.12 in both arms, so not stalls; cause not established |
 | PA's sampler options are needed in clutter | ladder PASR 0.02 → +policy_s 0.17 → +seed_oo 0.19 → +clearance 0.24 → +buffer 0.45; FIX 0.74 | best PA arm 0.45 vs 0.74 |
 
@@ -344,7 +344,7 @@ released velocities kept in text), the single-state 16-round fixed-s example, wo
 - The cause of the +6-7 mm tip-to-pin gap at motion onset (I7b); candidate calibration offset, overlay check not
   done.
 - The cause of the PA planner hangs (P8); candidate: rejection-sampling loops in `generate_samples.cc`, not verified.
-- The touching-start failure (§4); candidate: stale neighbour poses in our LCS (`--multi-static`), test pending.
+- The touching-start failure (§4): frozen neighbour poses in our LCS (`--multi-static`) explain part of it (R1844T touching 0.43 vs 0.28, S8 2026-12-04), s explains more (s 0.4: 0.55); neither closes the gap to free starts (0.66-0.78). Do not claim a single cause.
 - The long-goal failure (§4).
 - Whether learned switching rules transfer (paper H7); no experiment yet.
 - `u_lam_ground` in closed loop (I6b).

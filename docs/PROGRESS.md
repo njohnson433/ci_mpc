@@ -5,6 +5,29 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-12-04 S8 final (R1844T = R1844 with live neighbour poses, no --multi-static): touching starts 0.28 → 0.43, overall n.s.
+- Setup: s0-21 x 3 passes (~/ci_mpc_runs/isaac_euler/s8_p{1,2,3}), 66/66 runs, 0 failures, 0 truncated.
+  R1844 is from S1, same pinned code tree but a different batch.
+  | arm | runs | truncated | reached / pushes | scenes done | stall |
+  |---|---|---|---|---|---|
+  | R1844T | 66 | 0 | 259/434 = 0.60 | 29/66 | 0.13 |
+  | R1844 | 65 | 4 | 243/422 = 0.58 | 24/65 | 0.11 |
+- Paired comparison (pool_ab over symlinked pass dirs): +0.043 reach rate (se 0.034); scenes done 29 vs 24; 10 better / 5 worse (sign p 0.30). Not significant.
+- Touching start (< 2 mm) vs free:
+  | arm | touching | free |
+  |---|---|---|
+  | R1844T | 50/116 = 0.43 (45 % time out) | 209/318 = 0.66 |
+  | R1844 | 35/124 = 0.28 (60 % time out) | 0.70 |
+  - Touching difference +0.15, two-proportion z ≈ 2.5, push level, unpaired.
+- Neighbour moved > 2 mm vs still: R1844T 0.50 vs 0.66; R1844 0.41 vs 0.68.
+- Reading (hypothesis G):
+  - Frozen neighbour poses explain part of the touching-start failure.
+  - s explains more: R1844s04 touching is 0.55.
+  - Neither closes the gap to free starts (0.66-0.78), so there is no single cause.
+  - Live poses cost a little on free starts (0.66 vs 0.70), so the overall gain is small.
+  - Untested: R1844T at s 0.4, i.e. whether the two levers add.
+- docs/research/pa_issues_and_fixes.md: §4 and §7 updated.
+
 ### 2026-12-04 ~06:30 Paper: review round 11 (official form 3/3, NOTHING BLOCKING; review skill weak accept, 1 blocking) fixes
 - Stopping rule (agreed with user): official form no blocking + every confirmed error fixed. Met after this commit.
 - Blocking (confirmed): the main hypothesis said mass acts "only via s", contradicting H1 (support penalty ~ m^2 at
