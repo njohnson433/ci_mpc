@@ -152,14 +152,13 @@ higher. Around this core, a sampling layer taken from~\cite{venkatesh2025samplin
 several pusher positions around the object, solves C3+ from each, and compares their plan costs. If another position
 is cheaper by a margin, the pusher lifts and repositions there; otherwise it keeps pushing.
 
-We use six terms. A plan is \emph{consistent} if it satisfies~\eqref{eq:lcs}: the planned part moves only as the
-planned pusher makes it move. The \emph{exact rollout} of a plan applies its inputs to~\eqref{eq:lcs} with
-complementarity enforced. A \emph{phantom plan} moves the part more than 2\,mm over the horizon while the tracked
-part moves less than 1\,mm. The \emph{path rollout} moves the pusher along the planned pusher path, which the robot tracks, in a quasi-static
-model with Coulomb friction. The \emph{artifact travel} of a plan is its planned part travel minus that of its path
-rollout. The \emph{rest
-share} is the fraction of the push time in which the pusher is within
-25\,mm of the part and the part moves less than 1\,mm/s.
+\emph{What we measure.} The QP in (i) drops the complementarity conditions, so a plan can move the part in a way
+that~\eqref{eq:lcs} forbids; the robot tracks only the planned pusher path, so this motion never reaches the real part.
+We measure it against three references. Against the model: a plan is \emph{consistent} if it satisfies~\eqref{eq:lcs},
+and its \emph{exact rollout} applies its inputs to~\eqref{eq:lcs} with complementarity enforced. Against the tracked
+pusher path: the \emph{path rollout} moves the pusher along the planned path in a quasi-static model with Coulomb
+friction, and the \emph{artifact travel} is the planned part travel minus that of the path rollout. Against the robot:
+a \emph{phantom plan} moves the part more than 2\,mm over the horizon while the tracked part moves less than 1\,mm.
 
 % ---------------------------------------------------------------------------------------------------------------------
 \section{Failure Modes}\label{sec:modes}
@@ -436,7 +435,7 @@ D uses the settings of A. A is also scored at its own 2\,cm tolerance. In simula
 layouts; on hardware four held-out objects get 40 paired layouts each.
 
 \emph{Metrics.} Goals reached per push; scenes solved; time per goal; share of graspable parts;
-artifact travel, phantom share and rest share; robot pushes used for training.
+artifact travel and phantom share; robot pushes used for training.
 
 \emph{Decisions.} H1 is supported if, at fixed weights and rounds, the best fixed $s$ of the heaviest object is more than 3 times that
 of the lightest and no single $s$ comes within 10 points of the best on every object; it is rejected if one $s$

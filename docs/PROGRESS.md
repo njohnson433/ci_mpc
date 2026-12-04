@@ -5,6 +5,12 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-12-04 Paper (korrektur): term paragraph motivated (user: "why these 6, the point has not been established")
+- Sec. III: paragraph now starts from the reason (the QP drops complementarity, the robot tracks only the pusher path,
+  so planned part motion may never reach the part) and groups the terms by the reference they compare the planned
+  part motion with: the model (consistent, exact rollout), the tracked pusher path (path rollout, artifact travel),
+  the robot (phantom plan). Rest share dropped (used only once, in the metrics list). 6 pages, 0 overfull.
+
 ### 2026-12-04 Paper (korrektur): background names the sampling layer's role (user sentence)
 - Sec. III last sentences: the sampling layer of Venkatesh et al. samples pusher positions around the object, solves
   C3+ from each, compares plan costs and repositions if another position is cheaper by a margin. 6 pages, 0 overfull.
