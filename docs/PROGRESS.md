@@ -5,6 +5,13 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-12-04 Paper (korrektur): consistent core removed (user decision)
+- User: the successful robot runs used the released QP (s 0.043, 3 rounds), not the limit-surface "consistent core";
+  drop it. Removed the remedy paragraph (83 % in S1, 1-5 % phantom, rest share 29-36 / 7 %), the Fig. 1 label and the
+  "solver changes" wording. F2 remedy now: the artifact is not removed; the scale sets its size (F1) and the
+  path-rollout ranking keeps it out of the ranking (F6). H2 concerns the ablation arms. Contributions sentence restored.
+- goyal1991planar / lynch1996stable are no longer cited. Rest share stays as a defined metric with no reported value.
+
 ### 2026-12-04 Paper (korrektur): official form re-review -> Value 3/4, Feasibility 2/4 (3 if H2 rule + arms fixed); 3 blocking, all fixed
 - Maths, format, references (incl. Onol 2020, Mordatch 2012) verified clean by the reviewer.
 - B1: H2 rule used the phantom share, which depends on the outcome (a plan is phantom only if the real part does not

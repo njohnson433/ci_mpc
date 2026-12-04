@@ -37,7 +37,7 @@
 \node[blk,text width=19mm] (tsk) at (119,39) {task planner:\\next part, target pose};
 \node[blk,text width=19mm] (smp) at (119,26) {sample pusher\\candidates};
 \draw[flow] (tsk.south) -- node[right,inner sep=1pt,font=\tiny]{goal} (smp.north);
-\node[blk,text width=19mm] (qp) at (141.5,39) {ADMM core (C3+ or\\consistent), $G/s^{2}$};
+\node[blk,text width=19mm] (qp) at (141.5,39) {QP of C3+,\\weights $G/s^{2}$};
 \node[blk,text width=19mm] (pr) at (141.5,27.5) {projection onto\\$0\le\lambda\perp\eta\ge0$};
 \draw[flow] ([xshift=-3mm]qp.south) -- ([xshift=-3mm]pr.north);
 \draw[flow] ([xshift=3mm]pr.north) -- ([xshift=3mm]qp.south);

@@ -98,13 +98,17 @@ advances, and the planned pusher advances only behind a planned part that moves 
 applying them zero-shot performs as well as or better than hand tuning, the released C3+ settings, and C3+ with online
 residual learning on the robot.
 
+Our contributions are the list of failure modes with measured effects, a closed-form one-step plan for all weights,
+preliminary evidence from hardware and two simulators, and remedies with a proposed experiment.
+
+
 
 
 \begin{figure*}[t]
 \centering
 \input{figs/pipeline.tex}
 \caption{Setup and pipeline. 22.6\,g parts, modelled as two boxes with the true mass. Per push, a task planner picks
-the next part and its target pose; per control step, pusher candidates are sampled, the ADMM core plans each in $r$
+the next part and its target pose; per control step, pusher candidates are sampled, C3+ plans each in $r$
 rounds, and the best plan is pushed or the pusher repositions. F1--F6: failure modes of Table~\ref{tab:modes}. Inset, a logged plan: part now (grey), planned (blue), real (dashed), pusher (orange), its planned path (magenta), goal (green).}
 \label{fig:pipeline}
 \end{figure*}
@@ -403,17 +407,8 @@ above.
 \emph{Weights (F3, F4).} $U_\lam{:}U_\eta=1{:}1$ on table contacts; a start from the measured gaps instead of all contacts
 closed; rounds $r\in\{3,8,16\}$ at a fixed replanning period.
 
-\emph{Consistent core (F2), our change to the solver.} The released QP can propel the part because the table forces
-$\lam_\pm$ of every support point are free variables. We remove them: the table friction is no longer a contact
-with complementarity but a fixed law, the planar limit
-surface~\cite{goyal1991planar,lynch1996stable,hogan2020reactive}, which gives the part velocity that results from a
-pusher force in a quasi-dynamic model~\cite{pang2023global}. Only the contacts between pusher and part keep their
-force and gap variables. We also discard the states of the final QP and replace them by a rollout of its inputs
-through this model. In
-S1 this core reaches 90 goals in 109 pushes (83\,\%, 16 rounds); on hardware 1--5\,\% of its plans are phantom, but
-with 8 rounds the pusher rests for 29--36\,\% of the push time (7\,\% with 16 rounds, where 20--24\,\% of the solves
-exceed the 70\,ms period). Without the artifact the plan pushes only once the rounds resolve the contact mode, so within the replanning period
-the phantom motion stands in for convergence. The rest share of the released QP on hardware is not yet measured.
+\emph{Phantom plans (F2).} We do not remove the artifact. The scale sets how far the planned part moves (F1), and the
+path-rollout ranking keeps the phantom motion from deciding where to push (F6).
 
 \emph{Sampling (F5).} Samples biased to the side opposite the goal; clearances from pusher radius and pose error.
 
@@ -439,7 +434,7 @@ objects are used for the search, half are held out.
 \emph{Arms.} (A) the released C3+ settings with the 1\,kg model, and (A$'$) with the true mass; (B) our hand-tuned remedies; (C) $\theta$ from simulation only, zero-shot;
 (D) C3+ with a residual policy~\cite{johannink2019residual} that adds a correction to the pusher set-point and is
 trained online on the robot on the search objects until its goals per push stop improving; its training pushes are
-reported. B and C share our solver changes and differ only in how $\theta$ is set, so C against B is the primary contrast;
+reported. B and C use the same remedies and differ only in how $\theta$ is set, so C against B is the primary contrast;
 D uses the settings of A$'$. A is also scored at its own 2\,cm tolerance. In simulation every object gets 20 paired
 layouts; on hardware four held-out objects get 40 paired layouts each.
 
@@ -448,7 +443,7 @@ artifact travel, phantom share and rest share; time repositioning; robot pushes 
 
 \emph{Decisions.} H1 is supported if, at fixed weights and rounds, the best fixed $s$ of the heaviest object is more than 3 times that
 of the lightest and no single $s$ comes within 10 points of the best on every object; it is rejected if one $s$
-does; otherwise undecided. H2 concerns the arms that keep the released QP (scale, force weights, projection ratio, start, rounds). It is
+does; otherwise undecided. H2 concerns the ablation arms (scale, force weights, projection ratio, start, rounds). It is
 rejected if one of them has a median artifact travel below 2\,mm and comes within 10 points of the best of them at
 the same round count, and supported otherwise; the $1{:}1$ projection ratio is the named candidate. H3 is supported if the lower bound of
 the scene-clustered bootstrap 95\,\% interval of C minus each of A, A$'$, B and D exceeds $-10$ points on every held-out
