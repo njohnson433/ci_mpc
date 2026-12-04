@@ -3,6 +3,9 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-04: paper (korrektur): S2 paragraph defines a run and states that runs are stochastic
+- User: what are "the 2 runs", and the runs are probabilistic through the sampling. S2 run = one closed-loop session of the released simulator, up to 15 min, goals in sequence (pa_issues_and_fixes.md: 0/843 s and 0/865 s with the 22.6 g model; 35/887 s and 36/895 s with 1 kg). Paragraph now defines the run, says runs differ through random sampling and that there are two or three per setting. To fit: wording trims in the S1 and hardware paragraphs (no number changed; second time-per-push now "15 s"). 6 pages, 0 overfull.
+
 ## 2026-12-04: paper (korrektur): S1 paragraph names the configuration of each result
 - The old paragraph read as if the s sweep used our weights and 16 rounds; it used the released weights, 3 rounds and our sampling (R1844 arms, as the figure caption says). Now three statements, each with its configuration: (1) true model, our weights, 16 rounds: 9/166 vs 80/114; (2) true model, released weights, 3 rounds: 27 / 67 / 71 / 58 % at s 0.005 / 0.13 / 0.4 / 1.49; (3) released 1 kg model: best of four scales 0.043. Dropped for space: scenes solved (6 and 14 of 22), pushes per sweep value. 6 pages, 0 overfull.
 

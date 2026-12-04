@@ -377,17 +377,17 @@ part travel per horizon; the exact rollout of the planned inputs moves the part 
 \end{figure*}
 
 \subsection{Sensitivity to the scale (H1)}
-\emph{Released code, Push-T (S2).} With a 22.6\,g simulated T, the released code reaches 0 goals in both runs with
-22.6\,g in the model and 35 and 36 goals with 1\,kg. Setting $s$ directly separates it from the mass
-(Fig.~\ref{fig:pasim}a): the 1\,kg model with the small $s$ reaches 1 goal in each of two runs, the 22.6\,g model with the large $s$ 15, 16 and 6 goals in runs that ended early (1.0--1.8 goals per minute against 2.3--2.4).
+\emph{Released code, Push-T (S2).} A run lasts up to 15\,min with one goal after another; runs differ through random sampling (two or three per setting). With a 22.6\,g simulated T, the released code reaches 0 goals in both runs with
+22.6\,g in the model and 35 and 36 with 1\,kg. With $s$ set directly
+(Fig.~\ref{fig:pasim}a), the 1\,kg model with the small $s$ reaches 1 goal in each run, the 22.6\,g model with the large $s$ 15, 16 and 6 in shorter runs (1.0--1.8 against 2.3--2.4 goals per minute).
 
 \emph{Our parts in simulation (S1).} With the true model, our weights and 16 ADMM rounds, $s$ from the 22.6\,g model gives 9 goals
-in 166 pushes (5\,\%) and the $s$ of a 1\,kg model (0.043) 80 in 114 (70\,\%). With the true model, the released weights and 3 rounds, a sweep
+in 166 pushes (5\,\%) and that of a 1\,kg model (0.043) 80 in 114 (70\,\%). With the same model, the released weights and 3 rounds, a sweep
 of $s$ gives 27\,\% at 0.005, 67\,\% at 0.13, 71\,\% at 0.4 and 58\,\% at 1.49
-(Fig.~\ref{fig:pasim}b). With the released 1\,kg model the best of four scales was 0.043 (33\,\%; 10\,\% at 0.4): the best $s$ shifts with the model.
+(Fig.~\ref{fig:pasim}b). With the released 1\,kg model 0.043 was best of four (33\,\%): the best $s$ depends on the model.
 
 \emph{Our parts on hardware.} A push counts once its part can be grasped, so the rates are not comparable with S1; all runs are unpaired. With $s$ from the
-true mass, our weights and 8 rounds, 113 of 158 pushes succeed (72\,\%, 24\,s per push). With the released weights, 3 rounds and our sampling, $s=0.043$ gives 55 of 94, and $s=0.13$ gives 113 of 138 (82\,\%, 15\,s per push).
+true mass, our weights and 8 rounds, 113 of 158 pushes succeed (72\,\%, 24\,s per push). With the released weights, 3 rounds and our sampling, $s=0.043$ gives 55 of 94, and $s=0.13$ gives 113 of 138 (82\,\%, 15\,s).
 
 \subsection{How much motion comes from the artifact (H2)}
 \begin{table}[t]
