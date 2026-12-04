@@ -127,15 +127,23 @@ C3+ plans for the linear complementarity system (LCS)
 x_{k+1}=Ax_k+Bu_k+D\lam_k+d,\quad 0\le\lam_k\perp\eta_k\ge 0,\label{eq:lcs}
 \end{equation}
 with $\eta_k=Ex_k+F\lam_k+Hu_k+c$. The friction cone of each contact is approximated by a pyramid~\cite{anitescu2006optimization}. Each of its
-\emph{edges} is one force direction, the normal plus $\mu$ times a tangent direction, with one force $\lam_j$ and one
-gap variable $\eta_j$; a force may act on an edge only if its gap variable is zero. A \emph{support point}, where
+\emph{edges} is one force direction, the normal plus $\mu$ times a tangent direction; a force may act on an edge only if its gap variable is zero. A \emph{support point}, where
 the object rests on the table, that slips with speed $v$ along $x$ has the two edges $+x$ and $-x$ with
 \begin{equation}
 \eta_{\pm}=a\pm\mu v,\qquad a=\phi/\Delta t+v_z,\label{eq:etapm}
 \end{equation}
-where $a$ is the gap after the step divided by $\Delta t$, $\mu$ the friction
-coefficient, $\phi$ the gap now and $v_z$ the normal velocity; the tangential force is $f=\mu(\lp-\lm)$. Under~\eqref{eq:lcs}, sliding at $v>0$ forces $\lp=0$ and
-$f=-\mu N$: Coulomb friction.
+with the symbols below. Under~\eqref{eq:lcs}, sliding at $v>0$ forces $\lp=0$ and $f=-\mu N$: Coulomb friction.
+
+\smallskip\noindent{\footnotesize
+\begin{tabular}{@{}l@{\hspace{0.5em}}l@{\hspace{1.1em}}l@{\hspace{0.5em}}l@{}}
+\toprule
+$\lam_j,\eta_j$ & force, gap variable of edge $j$ & $\delta$ & projected copy of $z$\\
+$\mu$ & friction coefficient & $w$ & scaled dual variable\\
+$\phi$, $v_z$ & gap now, normal velocity & $G$ & consensus weights\\
+$a$ & gap after the step, over $\Delta t$ & $U_\lam,U_\eta$ & projection weights\\
+$f$, $N$ & forces $\mu(\lp-\lm)$, $\lp+\lm$ & $\rho>1$ & growth of $G$ per round\\
+\bottomrule
+\end{tabular}}\smallskip
 
 C3+ minimizes $\sum_k \|x_k-x^{\mathrm d}_k\|_Q^2+\|u_k\|_R^2$ over $z=(x,u,\lam,\eta)$ by repeating
 (i) a QP with the equalities of~\eqref{eq:lcs} but \emph{without} $\lam\ge0$, $\eta\ge0$ or $\lam\perp\eta$,
@@ -143,8 +151,7 @@ augmented by $\|z-(\delta-w)\|_G^2$ on $(\lam,\eta)$;
 (ii) a per-edge projection: keep $\eta_j$ and set $\lam_j=0$ if $\eta_j\sqrt{U_\eta}>\lam_j\sqrt{U_\lam}$, otherwise
 keep $\lam_j$ and set $\eta_j=0$;
 (iii) $w\leftarrow(w+z-\delta)/\rho$, $G\leftarrow\rho G$.
-Here $\delta$ is the projected copy of $z$, $w$ the scaled dual variable, $G$ the consensus weights, $U_\lam$ and
-$U_\eta$ the projection weights and $\rho>1$. Every solve starts cold with
+Every solve starts cold with
 $\delta=w=0$. Before solving, the LCS is rescaled by $s=\|A\|_F/\|D\|_F$: the solver works in $\tilde\lam=\lam/s$ and
 $\tilde\eta=\eta/s$, for which~\eqref{eq:lcs} holds with $sD$ in place of $D$ and $(E,H,c)/s$ in place of $(E,H,c)$.
 $G$ acts on $\tilde\lam,\tilde\eta$, so the physical consensus weight is $G/s^2$. The robot receives the $x,u$ of a final QP after $r$ rounds (3 as released), which weights the force and gap of

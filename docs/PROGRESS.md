@@ -5,6 +5,11 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-12-04 Paper (korrektur): symbols of the background in a small table (user)
+- Sec. III: inline two-column symbol table (lam_j / eta_j, mu, phi, v_z, a, f, N; delta, w, G, U, rho) after eq. (2);
+  the two inline definition sentences removed. Not a float: a floating table with caption overflowed the page limit
+  even with the scenes figure removed. 6 pages, 0 overfull.
+
 ### 2026-12-04 Paper (korrektur): a in eq. (2) defined (user)
 - "a is the gap after the step divided by dt" (phi = gap now, v_z = normal velocity). 6 pages, 0 overfull.
 
