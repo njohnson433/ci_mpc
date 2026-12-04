@@ -3,6 +3,9 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-04: paper (korrektur): abstract names the runs behind the four success rates
+- Abstract now gives counts and configuration: s from true mass + our weights 9/166 (S1) and 113/158 (robot); s 0.13 + released weights + 3 rounds 264/392 (S1, arm R1844s0.13 of the 12-03 S1 sweep, checked against this log) and 113/138 (robot). Caveats: base uses 16 rounds in S1 and 8 on the robot; robot success = graspable, S1 = 5 mm. 6 pages, 0 overfull.
+
 ## 2026-12-04: paper (korrektur): abstract names the two central failure modes
 - User asked which two modes the one-step example explains: F1 (scaling) and F2 (phantom plans). The abstract's next two sentences already describe them; marked them with "First," / "Second,". 6 pages, 0 overfull, content ends on page 5. Zip refreshed.
 
