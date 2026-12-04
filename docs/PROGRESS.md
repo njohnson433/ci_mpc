@@ -5,6 +5,10 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-12-04 Paper (korrektur): "start or round count" spelled out (user)
+- C4 closing sentence and H2 now say "number of ADMM rounds" and "initial values of the solver (cold, or from the
+  measured gaps)"; fixed a comma splice left in 50160d4 ("0.022 m/s, Whether"). 6 pages, 0 overfull.
+
 ### 2026-12-04 Paper (korrektur): term paragraph motivated (user: "why these 6, the point has not been established")
 - Sec. III: paragraph now starts from the reason (the QP drops complementarity, the robot tracks only the pusher path,
   so planned part motion may never reach the part) and groups the terms by the reference they compare the planned

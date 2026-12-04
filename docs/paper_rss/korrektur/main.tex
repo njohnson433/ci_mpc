@@ -87,7 +87,7 @@ the pusher forward, and the robot executes only the pusher motion. Three hypothe
 the model. For light models the mass acts on the plan mainly through $s$, so one parameter set does not generalize over object masses.
 
 \emph{H2 (artifact).} Phantom propulsion accounts for a large share of the planned motion and causes several distinct
-failures, but no setting of the released parameters (consensus weights, rounds, projection weights, start) removes it without
+failures, but no setting of the released parameters (consensus and projection weights, number of ADMM rounds, initial values of the solver) removes it without
 also stopping the push: the robot pushes only when the planned pusher
 advances, and the planned pusher advances only behind a planned part that moves far enough.
 
@@ -293,8 +293,8 @@ $\eta>\kappa\lam$ with $\kappa=\sqrt{U_\lam/U_\eta}$, and with $\eta=2\mu v$ on 
 v_{\mathrm{rel}}=\kappa\lam/(2\mu).\label{eq:vrel}
 \end{equation}
 For the released ratio $U_\lam{:}U_\eta=1000{:}1$ and our part resting on three support points with four edges each ($\lam=mg/12$) this is 0.70\,m/s,
-five times the planner's pusher speed limit (0.14\,m/s). Real sliding is therefore almost never selected (F3). At a ratio of $1{:}1$ the threshold is 0.022\,m/s, Whether any weight setting, start or round count gives a plan with little artifact travel that still pushes is
-what H2 tests. 
+five times the planner's pusher speed limit (0.14\,m/s). Real sliding is therefore almost never selected (F3). At a ratio of $1{:}1$ the threshold is 0.022\,m/s. Whether any setting of the weights, of the number of ADMM rounds or of the solver's
+initial values (cold, or from the measured gaps) gives a plan with little artifact travel that still pushes is what H2 tests. 
 
 The example has one step, one contact, a cold start and a pusher whose velocity is the input, whereas the
 planner's input is a force on the pusher. It therefore explains the direction of each effect, not its size, and it
