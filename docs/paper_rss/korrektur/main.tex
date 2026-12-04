@@ -440,8 +440,8 @@ Together these form a vector $\theta$. An ablation in S1 and S2 changes one entr
 We follow weights-varying
 MPC~\cite{zarrouki2026accelerating}, in which a small network sets the cost weights of an MPC online and is trained by
 reinforcement learning with the MPC in the loop. C3+ remains the controller; the policy only sets $\theta_t=\pi_\phi(o_t)$, squashed by a tanh into bounds that enclose the released and our hand-tuned values.
-\emph{Observation $o_t$.} The known mass of the part, a shape embedding from a pretrained encoder with frozen weights
-of its STL mesh, and a short history of goal error and pusher--part gap.
+\emph{Observation $o_t$.} The known mass of the part, a shape embedding of its STL mesh from a pretrained encoder with frozen
+weights, and a short history of goal error and pusher--part gap.
 \emph{Policy.} A multilayer perceptron that acts once per replanning cycle. A per-object variant sees only mass and shape and tests whether online adaptation is needed.
 \emph{Training.} PPO~\cite{schulman2017ppo} in S1 on the training objects with randomized mass, friction and pose noise; the reward is the progress of the part to its goal plus a bonus once it can be grasped.
 \emph{Deployment.} Zero-shot on the robot and on held-out objects.
