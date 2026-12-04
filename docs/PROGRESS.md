@@ -5,6 +5,10 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-12-04 Paper (korrektur): one-step sketch corrected (user: mu missing, support forces misplaced, weight obvious)
+- Support point at the middle of the bottom face; normal n and +-mu t drawn dashed, the two edges as their sums;
+  weight / mass legend removed. 6 pages, 0 overfull.
+
 ### 2026-12-04 Paper (korrektur): sketch of the one-step example + Anitescu citation there (user)
 - New Fig. 2 (TikZ, in main.tex): pusher, box on the table, pusher force, the two pyramid edges lam_+ / lam_-, v, v_p.
   Sec. V cites anitescu2006optimization for the edges.
