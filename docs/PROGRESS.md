@@ -5,6 +5,27 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-12-04 Paper (korrektur): abstract rewritten (user: decluttering use case, RL, four numbers base/adapted x sim/robot); robot success recounted from the logs
+- Recount over every ~/ci_mpc_runs/real/mpc_free/pinpush_*/push_*/summary.json (results[0].success, goal = graspable;
+  grouped by final c3.scale_fixed, admm, w_Q, LS sets):
+  | robot configuration | pushes ok | runs | mean s per push |
+  |---|---|---|---|
+  | our weights (Q 8000), 8 rounds, s from the 22.6 g model, plain C3+ | 113 / 158 (72 %) | 34 | 23.6 |
+  | same, LS stack | 56 / 77 (73 %) | 17 | 12 |
+  | PA weights, 3 rounds, s 0.043 (all runs) | 55 / 94 (59 %); R1844 family 33 / 46 | 22 | 38 |
+  | PA weights, 3 rounds, s 0.13 (12-02 / 12-03) | 113 / 138 (82 %) | 27 | 15.4 |
+- NEGATIVE for the stall story on hardware: with s from the true mass the robot still ends 72 % of its pushes
+  graspable. The base-to-adapted gap is 72 -> 82 % on the robot (unpaired, weights and rounds differ too) against
+  5 -> 67 % in S1 (5 mm goals). The stall shows in time (23.6 vs 15.4 s per push; 1.8 vs 3.2 goals per minute), not
+  in the success count. The paper had quoted only 33 / 46 (the final-settings subset of the s 0.043 runs).
+- Abstract: opens with decluttering and why CI-MPC / C3+ fits (plans motion and contact forces together, model only,
+  multi-object on hardware); four numbers 5 / 72 % (base sim / robot) and 67 / 82 % (adapted); proposal named as a
+  policy learned in simulation only vs C3+ with a residual policy trained by RL on the robot. 0 vs 35 goals left to
+  the body.
+- Body: hardware paragraph carries the recount; intro names decluttering and multi-object C3+; pi "trained by
+  reinforcement learning" (was: evolutionary search); parameter breakdown per group cut from the intro for space.
+  6 pages, 0 overfull, content ends on page 5. Not re-reviewed.
+
 ### 2026-12-04 Paper (korrektur): review round 3 after removing the consistent core -> official form Value 3/4, Feasibility 3/4 (conditional on text fixes, applied); independent review Weak Accept
 - Both: maths, numbers, format, references clean. Blocking points were wording mismatches, all fixed:
   H2 statement now = its rule (no setting of the released parameters removes the artifact without stopping the push;

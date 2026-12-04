@@ -46,25 +46,28 @@
 \maketitle
 
 \begin{abstract}
-Contact-implicit MPC plans the robot motion and the contact forces together, so it can push and move new objects from
-a model alone, without training data. C3+, the latest method of this kind, does this on hardware. Its released
-configuration, however, has 92 hand-set parameters, and how they act on the plan is not documented. We ask which of
-them decide whether the robot pushes. With light parts (22.6\,g) and their true mass in the model, the released code reaches no goal in simulation, and
-our implementation on the robot often stops next to the part. We trace this to six failure modes in four parameter groups: scaling,
-weights, sampling and scoring. A one-step example explains the two central ones in closed form. The planner lets the
-table push the planned part forward, which Coulomb friction forbids; we call this \emph{phantom propulsion}. How strongly it does so depends on a scale $s$ that a heuristic computes from the mass in the model; the mass acts mainly through this scale. The robot, in turn, pushes only when the planned part moves, and in our tests so far, suppressing the effect also stopped the push. Preliminary experiments agree. In the released code with a 22.6\,g object, the mass in the model decides between failure and success (0 against
-35 goals), and setting the scale directly largely reverses the result, and in our
-simulation the scale alone raises the goals reached per push from 5\,\% to 70\,\%. We propose to set these parameters
-in simulation only, as a function of object size and mass, and to test them without tuning on the robot, on
-decluttering and arranging tasks with several objects, against hand tuning, the released settings and learning on the
-robot.
+Decluttering, pushing touching parts apart until each can be grasped, needs many short pushes whose contacts cannot
+be scripted in advance. Contact-implicit MPC suits this task: it plans the robot motion
+and the contact forces together and needs only a model of each object, no training data. C3+, the latest method of this
+kind, pushes several objects at once on hardware. Its released configuration, however, has 92 hand-set parameters, and
+how they act on the plan is not documented. We ask which of them decide whether the robot pushes, using light parts
+(22.6\,g) with their true mass in the model. We trace the failures to six failure modes in four parameter groups:
+scaling, weights, sampling and scoring. A one-step example explains the two central ones in closed form. The planner
+lets the table push the planned part forward, which Coulomb friction forbids; we call this \emph{phantom propulsion}.
+Its size depends on a scale $s$ that a heuristic computes from the mass in the model, and the robot pushes only when
+the planned part moves; in our tests so far, suppressing the effect also stopped the push. Preliminary decluttering
+experiments agree. With $s$ from the true mass, 5\,\% of the pushes reach their goal in simulation and 72\,\% on the
+robot, where a push counts once the part can be grasped; with an adapted scale and the released weights, 67\,\% and
+82\,\% (robot runs unpaired). We propose to learn these parameters in simulation only, as a policy from object size and
+mass to the parameters, and to apply it on the robot without further tuning. On decluttering and arranging tasks we will compare it against hand tuning, the released settings, and C3+ with a residual policy trained
+by reinforcement learning on the robot.
 \end{abstract}
 
 \IEEEpeerreviewmaketitle
 
 % ---------------------------------------------------------------------------------------------------------------------
 \section{Introduction}\label{sec:intro}
-Parts that arrive in bulk must be separated before a robot can grasp them. Picking from clutter is complex to
+Parts that arrive in bulk touch each other and must be pushed apart before a robot can grasp them (decluttering). Picking from clutter is complex to
 commission~\cite{bogue2023binpicking}, and learned push--grasp policies need many
 trials~\cite{wang2024pushgrasp}. We want a planner that takes the dimensions and mass of a new part and reasons
 about the contacts itself.
@@ -73,10 +76,9 @@ Contact-implicit MPC (CI-MPC) is such a planner: contact forces are decision var
 complementarity conditions. Consensus complementarity control (C3)~\cite{aydinoglu2024c3} and its successors
 \cite{huang2024adaptive,venkatesh2025sampling,bui2026pushanything} split the problem with ADMM~\cite{boyd2011admm}: a
 quadratic program (QP) that ignores complementarity alternates with a projection that restores it. The latest
-variant, C3+, pushes new objects on hardware~\cite{bui2026pushanything}; we call its public code and
+variant, C3+, models pusher, part and table contacts and pushes several new objects at once on hardware~\cite{bui2026pushanything}; we call its public code and
 configuration the \emph{released} system. The released planner configuration has 92
-hand-set parameters (22 for the solver, 31 cost and consensus weights, 19 for sampling, 12 for switching, 8 for
-repositioning and the contact model; vectors counted once) and assumes one mass for every object (1\,kg in the code, while its simulated objects weigh 50\,g), which its
+hand-set parameters and assumes one mass for every object (1\,kg in the code, while its simulated objects weigh 50\,g), which its
 authors list as a limitation. How
 each parameter acts on the plan is not described.
 
@@ -363,9 +365,10 @@ in 166 pushes (5\,\%); $s$ of a 1\,kg model gives 80 of 114 (70\,\%); 6 and 14 o
 of one $s$ over 2.5 decades gives 27 to 71\,\% with a broad optimum between 0.13 and 0.4 and a decline on both sides
 (Fig.~\ref{fig:pasim}b). With other weights the optimum was at 0.043, so the best $s$ depends on the other parameters.
 
-\emph{Our parts on hardware.} With $s$ from the true mass, our weights and 8 rounds the pusher stalls (the released
-weights with this scale have not been run on hardware); with $s=0.043$ and the released settings
-33 of 46 pushes reached their goal (8 unpaired runs); with $s=1.49$, 2 of 6.
+\emph{Our parts on hardware.} A push counts once its part can be grasped; all runs are unpaired. With $s$ from the
+true mass, our weights and 8 rounds, 113 of 158 pushes succeed (72\,\%, 24\,s per push): the pusher stalls but most
+pushes end in time. With the released weights, 3 rounds and our sampling, $s=0.043$ gives 55 of 94 (33 of 46 with the
+final sampling settings), $s=0.13$ gives 113 of 138 (82\,\%, 15\,s per push), and $s=1.49$ gives 2 of 6.
 
 \subsection{How much motion comes from the artifact (H2)}
 \emph{Share of plans.} Phantom plans make up 32\,\% of 12{,}427 plans in S2 on the working Push-T case and 98\,\% in S2
@@ -392,7 +395,7 @@ example.
 On 317 logged contact phases the plan cost ranks a phase with real progress above one without in 59\,\% of pairs; our
 path rollout does so in 76\,\%. In S1, at the 5\,mm
 tolerance, the released settings with $s=0.043$ reach 2\,\% goals per push; with our sampling and ranking they reach 45\,\%; with candidates the arm cannot reach discarded, 58\,\%, and up to 71\,\% at
-$s=0.4$ (Fig.~\ref{fig:pasim}b). On hardware a push counts once its part can be grasped, so the 33 of 46 above are
+$s=0.4$ (Fig.~\ref{fig:pasim}b). On hardware a push counts once its part can be grasped, so the hardware rates above are
 not comparable with these numbers. 
 
 % ---------------------------------------------------------------------------------------------------------------------
@@ -418,7 +421,7 @@ ranking keeps it from deciding where to push (F6).
 can be grasped; switching thresholds as parameters.
 
 \emph{Simulation-only adaptation (H3).} The remedies leave a parameter vector $\theta$: the scales, the projection ratio, $r$ and $\rho$, the sampling bias, the ranking weights and the switching thresholds. We propose
-a map $\theta=\pi(\text{size},\text{mass})$, found by evolutionary search on
+a policy $\theta=\pi(\text{size},\text{mass})$, trained by reinforcement learning on
 \begin{equation}
 \max_\pi\;\mathbb{E}_{\text{object, scene}}\big[\text{goals reached per push}\mid\theta=\pi(\cdot)\big]
 \end{equation}
