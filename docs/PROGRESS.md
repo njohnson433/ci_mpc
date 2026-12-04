@@ -5,6 +5,42 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-12-04 Paper: restructured version in docs/paper_rss/korrektur/ (failure-mode storyline, user outline)
+- New folder `docs/paper_rss/korrektur/` (main.tex, refs.bib, IEEEtran.cls, figs/); `docs/paper_rss/main.tex` untouched.
+  5 pages + 1 page references, no overfull boxes. Build: `latexmk -pdf main.tex` in the folder.
+- Storyline: (i) C3+ has many hand-set parameters -> six failure modes F1-F6 (Table I) in four groups (scaling,
+  weights, sampling, scoring); (ii) one-step example for ALL weights; (iii) preliminary experiments = sensitivity
+  (S2 Push-T, S1 pins, HW pins) + share of motion from the artifact; (iv) remedies with ablations, then the proposed
+  experiment (decluttering + arranging; pins, nuts, cubes, cardboard box, Push Anything objects; arms A released,
+  B hand-tuned, C sim-only zero-shot, D C3+ with online residual RL).
+- Hypotheses now: H1 scale sensitivity / no generalisation over mass; H2 artifact is large but not removable (the
+  closed loop relies on it); H3 sim-only parameters, zero-shot, >= hand-tuned, released, online residual RL.
+- New closed form (position-tracked pusher, all positive weights; checked numerically on 3000 random weight sets,
+  median rel. error < 1e-11; scratch toy_num.py): support share of the forward force 2 mu^2 a_p/(a_t + 2 mu^2 a_p)
+  (26 % at a_p = a_t, mu 0.42); v* = Q dt q*/(Q(1+dt^2) + 2 mu^2 b_t + c_F m^2/dt^2 + c_p), c_F = a_p a_t/(a_t +
+  2 mu^2 a_p); v_p* = b_p v*/(Q_p + b_p); N* = k mg/(k + a_t), k = 4 b_t dt^2/m^2. m_c between 19 g (a_p -> inf) and
+  37 g (a_p = a_t).
+- Fig. 2b is now the S1 sweep of one s (0.27 / 0.34 / 0.58 / 0.67 / 0.71 / 0.58). Fig. 1 tags F1-F6.
+- Not backed by our logs, left out or marked: "1-3 mm per step" at s 0.043 (omitted); Push-T on our hardware (stated
+  as not run); arm D and the two-scale rule (untested). New reference: Johannink et al., ICRA 2019 (residual RL).
+
+### 2026-12-04 ~10:30 Phantom share recomputed with one definition per robot configuration + Isaac arm PASs0 (src-ci-mpc failure list)
+- Same definition for every row: all logged C3 plans, 0.9 s horizon, phantom = planned pin travel > 2 mm and tracked
+  pin < 1 mm along pin -> goal (plan_vs_actual.compare; scratch phantom_by_cfg.py, grouped by admm / final scale_fixed /
+  model mass / LS sets / final w_Q + g_scale):
+  | robot configuration | plans | runs | phantom | idle |
+  |---|---|---|---|---|
+  | PA weights, 3 rounds, s fixed 0.043 (R1844 family) | 6,709 | 24 | 67 % | 20 % |
+  | PA weights, 3 rounds, s fixed 0.13 | 4,397 | 30 | 70 % | 8 % |
+  | PA weights + PA 1 kg model, 3 rounds, s from model | 379 | 2 | 90 % | 0 % |
+  | our weights (Q 8000, g 0.1), 8 rounds, s from 22.6 g model | 18,567 | 36 | 74 % | 6 % |
+  | LS stack (rollout states), 8 rounds | 8,847 | 17 | 5 % | 87 % |
+  - The 17,778-plan "74 %" is the row with OUR weights and 8 rounds, not PA's settings. No robot run exists with PA
+    weights + s from the 22.6 g model. PA-sim rows (pa_mechanism, same definition, 0.75 s horizon): Push-T 1 kg model
+    32 % of 12,427, pin 98 %.
+- Isaac: new arm PDGc3pPASs0 = PDGc3pPAS with c3.scale_fixed=0 (PA's per-mass s from the true pin). PAS vs PASs0 =
+  the 11-26 A/B (9/166 vs 80/114, 16 rounds, our weights) with PA's released settings. Not run yet.
+
 ### 2026-12-04 S8 final (R1844T = R1844 with live neighbour poses, no --multi-static): touching starts 0.28 → 0.43, overall n.s.
 - Setup: s0-21 x 3 passes (~/ci_mpc_runs/isaac_euler/s8_p{1,2,3}), 66/66 runs, 0 failures, 0 truncated.
   R1844 is from S1, same pinned code tree but a different batch.
