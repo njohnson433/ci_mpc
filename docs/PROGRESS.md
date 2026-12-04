@@ -5,6 +5,11 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-12-04 Paper (korrektur): decluttering task introduced in the introduction (user: introduce the declutter properly)
+- Intro, setup paragraph: "The task is decluttering: a task planner picks one part at a time and a goal pose about
+  3 cm away at which it can be grasped." So the 3 cm goals in F5-F6 no longer come out of the blue. The stall
+  sentence after it shortened to hold 5 + 1 pages. 6 pages, 0 overfull.
+
 ### 2026-12-04 Paper (korrektur): F5-F6 paragraph reworded (user: 5 cm rule out of the blue; "is there a ranking of the object position?")
 - "Positions" were pusher positions, not object positions: now "candidate pusher positions". The 5 cm rule is
   introduced as what it is (cost penalises position error only beyond 5 cm from the goal, orientation too within).

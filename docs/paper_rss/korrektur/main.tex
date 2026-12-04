@@ -80,8 +80,9 @@ each parameter acts on the plan is not described.
 
 We implemented C3+ on a Franka FR3 (plans agree with the released C++ code within 0.03\,mm on 60 Push-T problems) and
 ran it with a \emph{minimal setup}: boxes and cylinders from the data sheet with the true mass, a geometric tracker on
-three cameras, and one computer (Fig.~\ref{fig:pipeline}). With 22.6\,g steel parts, our weights and 8 ADMM rounds the pusher frequently \emph{stalls} next to the part: the plan moves the part a few millimetres towards its goal, but it does not move
-the pusher forward, and the robot executes only the pusher motion. Three hypotheses follow from the failure modes (Table~\ref{tab:modes}).
+three cameras, and one computer (Fig.~\ref{fig:pipeline}). The task is decluttering: a task planner picks one part
+at a time and a goal pose about 3\,cm away at which it can be grasped. With 22.6\,g steel parts, our weights and 8 ADMM rounds the pusher often \emph{stalls}: the plan moves the part but not
+the pusher, and the robot tracks only the pusher. Three hypotheses follow (failure modes: Table~\ref{tab:modes}).
 
 \emph{H1 (scaling).} C3+ is sensitive to the complementarity scale $s$, which a heuristic computes from the mass in
 the model. For light models the mass acts on the plan mainly through $s$, so one parameter set does not generalize over object masses.
