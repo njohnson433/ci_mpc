@@ -66,10 +66,10 @@ robot.
 
 % ---------------------------------------------------------------------------------------------------------------------
 \section{Introduction}\label{sec:intro}
-In manufacturing, parts arrive in bulk and must be separated before a robot can grasp them. Picking from clutter is
-complex to commission~\cite{bogue2023binpicking}, and learned push--grasp policies need many
-trials~\cite{wang2024pushgrasp}. For a product change we want a planner that takes the dimensions and mass of the new
-part and reasons about the contacts itself.
+Parts that arrive in bulk must be separated before a robot can grasp them. Picking from clutter is complex to
+commission~\cite{bogue2023binpicking}, and learned push--grasp policies need many
+trials~\cite{wang2024pushgrasp}. We want a planner that takes the dimensions and mass of a new part and reasons
+about the contacts itself.
 
 Contact-implicit MPC (CI-MPC) is such a planner: contact forces are decision variables tied to the motion by
 complementarity conditions. Consensus complementarity control (C3)~\cite{aydinoglu2024c3} and its successors
@@ -78,16 +78,16 @@ quadratic program (QP) that ignores complementarity alternates with a projection
 variant, C3+, pushes new objects on hardware~\cite{bui2026pushanything}; we call its public code and
 configuration the \emph{released} system. The released planner configuration has 92
 hand-set parameters (22 for the solver, 31 cost and consensus weights, 19 for sampling, 12 for switching, 8 for
-repositioning and the contact model; vectors counted once) and models every object with 1\,kg, while its simulated objects weigh 50\,g. How
+repositioning and the contact model; vectors counted once) and assumes one mass for every object (1\,kg in the code, while its simulated objects weigh 50\,g), which its
+authors list as a limitation. How
 each parameter acts on the plan is not described.
 
 We implemented C3+ on a Franka FR3 (plans agree with the released C++ code within 0.03\,mm on 60 Push-T problems) and
 ran it with a \emph{minimal setup}: boxes and cylinders from the data sheet with the true mass, a geometric tracker on
 three cameras, and one computer (Fig.~\ref{fig:pipeline}). With 22.6\,g steel parts the pusher frequently
 \emph{stalls} next to the part: the plan moves the part a few millimetres towards its goal, but it does not move
-the pusher forward, and the robot executes only the pusher motion. We list the failure modes
-(Table~\ref{tab:modes}), explain them with a one-step example, and measure them on hardware and in two simulators.
-Three hypotheses follow.
+the pusher forward, and the robot executes only the pusher motion. We list the failure modes (Table~\ref{tab:modes}), explain them with a one-step example and measure them. Three
+hypotheses follow.
 
 \emph{H1 (scaling).} C3+ is sensitive to the complementarity scale $s$, and one parameter set does not generalize over
 object masses.
@@ -100,10 +100,8 @@ advances, and the planned pusher advances only behind a planned part that moves 
 applying them zero-shot performs as well as or better than hand tuning, the released C3+ settings, and C3+ with online
 residual learning on the robot.
 
-Our contributions are: (i) a list of six failure modes of C3+ with their parameters and measured effects; (ii) a
-closed-form one-step plan for all weights that explains phantom propulsion, its dependence on the scale and why it
-cannot be tuned away; (iii) preliminary evidence from hardware, our simulator and the released code; (iv) remedies with
-ablations and a proposed experiment on several objects.
+Our contributions are the list of failure modes with measured effects, a closed-form one-step plan for all weights,
+preliminary evidence from hardware and two simulators, and remedies with a proposed experiment.
 
 \begin{figure*}[t]
 \centering
@@ -124,8 +122,9 @@ surrogate~\cite{pang2023global,jin2025complementarityfree}. Pusher--slider MPC w
 modes by mixed-integer programming~\cite{hogan2020reactive}. Within the C3 family, Venkatesh et
 al.~\cite{venkatesh2025sampling} add end-effector sampling, Bui et al.~\cite{bui2026pushanything} a closed-form
 projection (C3+), and Huang et al.~\cite{huang2024adaptive} online model adaptation. Yang and
-Posa~\cite{yang2024onpalm} note that early-terminated C3 solutions need not satisfy the LCS dynamics. Residual
-reinforcement learning adds a learned correction to a model-based controller and trains it on the
+Posa~\cite{yang2024onpalm} note that early-terminated C3 solutions need not satisfy the LCS dynamics. Contact-invariant optimization~\cite{mordatch2012cio} deliberately allows non-physical contact forces to help find
+contacts, and \"Onol et al.~\cite{onol2020tuningfree} adjust the penalties of a relaxed contact model
+automatically. Residual reinforcement learning adds a learned correction to a model-based controller and trains it on the
 robot~\cite{johannink2019residual}.
 
 % ---------------------------------------------------------------------------------------------------------------------
@@ -194,8 +193,8 @@ penalised; time is lost repositioning & pair ranking 59\,\% (chance 50\,\%); pos
 \end{table*}
 
 \emph{F1, scaling.} $\|D\|_F$ is dominated by the inverse inertia of the object, so $s\propto m$:
-$s=9.7\cdot10^{-4}$ for our 22.6\,g part and $4.3\cdot10^{-2}$ for a 1\,kg model of the same geometry, a factor of
-about 1960 in the slip penalty $G/s^2$. The released system models every object with 1\,kg although its simulated
+$s=9.7\cdot10^{-4}$ for our 22.6\,g part and $4.3\cdot10^{-2}$ for a 1\,kg model of the same geometry, a factor of about 1960 in the slip penalty $G/s^2$. The scale also depends on the geometry (0.0064 for the T at
+22.6\,g). The released system models every object with 1\,kg although its simulated
 objects weigh 50\,g, so it runs with a scale 20 times larger than the heuristic would give for the true mass.
 
 \emph{F2, phantom plans.} The QP has none of the three conditions of~\eqref{eq:lcs}; the projection enforces them on
@@ -221,11 +220,12 @@ count gave a consistent push.
 from the position whose plan costs least, but because plans are phantom the cost barely ranks positions. The cost
 switches from position to pose at 5\,cm, set for larger objects, so our part, whose goals lie 3\,cm away, is always in the pose phase,
 where a real push is penalised for rotating the part; positions in front of the part then cost less than those behind.
-The thresholds for switching between pushing and repositioning are set by hand.
+
 
 % ---------------------------------------------------------------------------------------------------------------------
 \section{A One-Step Example}\label{sec:toy}
-The failure modes F1--F4 share one cause, which the smallest possible problem already shows.
+The failure modes F1 and F2 follow from the first QP of a solve alone, which the smallest possible problem already
+shows; F3 follows from the projection rule.
 Consider a pusher that tracks its planned position (velocity $v_p=\Delta t\,u$) and a box (mass $m$, velocity $v$) on
 a table, in one dimension, for one step $\Delta t$ from rest and in contact. The pusher force is $\lam$, the table
 carries the box with two cone edges $\lam_\pm$:
@@ -244,8 +244,7 @@ with the target displacement $q^\star$ of the box, and $\alpha=G_\lam/s^2$ and $
 and table ($t$). Write $N=\lp+\lm$ and
 $\Delta=\lp-\lm$, so that the support friction is $\mu\Delta$.
 
-This QP can be solved by hand. We state the solution as a proposition because the four consequences below, and
-with them H1 and H2, rest on it.
+This QP can be solved by hand. We state the solution as a proposition because the four consequences C1--C4 below, and with them H1 and H2, rest on it.
 \begin{proposition}[One-step plan for all weights]\label{prop:toy}
 For $q^\star>0$ and all positive weights the minimizer of~\eqref{eq:toyqp} satisfies
 \begin{align}
@@ -262,33 +261,36 @@ forces with $\lam+\mu\Delta=mv/\Delta t$ then cost $c_Fm^2v^2/\Delta t^2$, and m
 gives $v_p^\star$ and the term $c_pv^2$. With $\eta_+^2+\eta_-^2=2v_z^2+2\mu^2v^2$ the cost is a quadratic in $v$ with
 minimizer~\eqref{eq:vstar}; $N$ enters only through $\alpha_tN^2/2+2\beta_tv_z^2$. \hfill$\square$
 
-We checked~\eqref{eq:share}--\eqref{eq:vp} against a numerical solution of~\eqref{eq:toyqp} for 3000 random weight
-sets (median relative error below $10^{-11}$). Under exact contact, in contrast, the box moves only if the pusher
+We checked~\eqref{eq:share}--\eqref{eq:vp} numerically for 3000 random weight sets. Under exact contact, in contrast, the box moves only if the pusher
 force exceeds $\mu mg$, and friction opposes the motion. Four consequences follow.
 
-\emph{(a) The support always propels.} By~\eqref{eq:share} the support supplies a fixed positive share of the planned
+\emph{C1: the support always propels.} By~\eqref{eq:share} the support supplies a fixed positive share of the planned
 forward force for any weights: 26\,\% for $\alpha_p=\alpha_t$ and $\mu=0.42$, and more when the pusher force is
 weighted higher, as in the final QP. Friction acts along the motion, not against it.
 
-\emph{(b) The pusher follows instead of pushing.} By~\eqref{eq:vp} the planned pusher moves only because the gap
+\emph{C2: the pusher follows instead of pushing.} By~\eqref{eq:vp} the planned pusher moves only because the gap
 penalty $\beta_p$ drags it behind the planned part, at a fraction of $v^\star$. The plan the robot tracks therefore
-advances only as far as the phantom motion does (cases (b)--(d) of Sec.~\ref{sec:modes}).
+advances only as far as the phantom motion does (cases (b)--(d) of F2).
 
-\emph{(c) The scale sets the planned motion.} In~\eqref{eq:vstar} the mass enters through the slip term
+\emph{C3: the scale sets the planned motion.} In~\eqref{eq:vstar} the mass enters through the slip term
 $2\mu^2G_\eta/s^2$ and the force term $c_Fm^2/\Delta t^2\propto G_\lam m^2/s^2$. With the heuristic $s\propto m$ the
 force term is independent of the mass but the slip term grows as $1/m^2$: a light model sticks (F1). With a constant
 $s$ the slip term is constant but the force term grows as $m^2$. One scale cannot make both independent of the mass.
 This suggests a remedy of ours, the \emph{two-scale rule}: divide the forces $\lam$ by the heuristic's $s$, as
 before, but divide the gap variables $\eta$ by a constant that is the same for every object. Both terms of
-\eqref{eq:vstar} are then independent of the mass. It is derived from this example only and is not yet tested. With
+\eqref{eq:vstar} are then independent of the mass. It also changes the threshold of the projection to $\kappa s_\eta/s_\lam$. It is derived from this example only and
+is not yet tested. With
 one scale, the two terms are
 equal at $m_c=\mu\Delta t\sqrt{2G_\eta(\alpha_t+2\mu^2\alpha_p)/(G_\lam\alpha_p)}$, between 19 and 37\,g for the released $\Delta t=0.075$\,s, $\mu=0.42$ and $G_\eta/G_\lam=1/2$ (SI units;
 $\alpha_p\to\infty$ and $\alpha_p=\alpha_t$).
 
-\emph{(d) It cannot be tuned away.} Raising the force weight $\alpha_t$ to suppress $\Delta$ also lowers $N^\star$
-below the weight $mg$ in~\eqref{eq:vp}: the planned box sinks into the table. Raising the slip weight $\beta_t$, by a
-small $s$ or by more ADMM rounds, sends $v^\star\to0$, and then the tracking cost has no gradient with respect to $u$:
-the plan does not push (F4). The projection could
+\emph{C4: the weights do not restore friction.} Raising the table force weight $\alpha_t$ to suppress $\Delta$ also
+lowers $N^\star$ below the weight $mg$ in~\eqref{eq:vp}: the planned box sinks into the table. Raising the slip
+weight $\beta_t$, by a small $s$ or by the growth of $G$ over the ADMM rounds, sends $v^\star\to0$, and the planned
+pusher, which only follows, stays as well (F4). Lowering the pusher force weight $\alpha_p$ sends the share
+\eqref{eq:share} to zero without either effect, but $\Delta^\star$ stays positive: the plan is frictionless at best
+and never has friction opposing the motion. The released final QP goes the other way and weights the pusher force
+1000 times higher. The projection could
 still plan real sliding: under Coulomb friction a sliding support point carries force on one edge only, so the
 projection would have to set the force on the other edge to zero. By its rule (Sec.~\ref{sec:bg}) it does so only if
 $\eta>\kappa\lam$ with $\kappa=\sqrt{U_\lam/U_\eta}$, and with $\eta=2\mu v$ on that edge this needs a slip speed above
@@ -299,14 +301,14 @@ For the released ratio $U_\lam{:}U_\eta=1000{:}1$ and our part resting on three 
 five times the fastest motion the planner allows (0.14\,m/s). Real sliding is therefore never selected (F3). This is the trade-off behind H2: less phantom motion makes the plan consistent, but
 the pusher then has nothing to follow.
 
-The example has one step, one contact and a cold start; it explains the direction of each effect, not its size in the
-full planner.
+The example has one step, one contact, a cold start and a pusher whose velocity is the input, whereas the
+planner's input is a force on the pusher. It therefore explains the direction of each effect, not its size, and it
+cannot show that the planned inputs move nothing under exact contact (Sec.~\ref{sec:prelim}).
 
 % ---------------------------------------------------------------------------------------------------------------------
 \section{Preliminary Experiments}\label{sec:prelim}
 \emph{Setup.} The hardware (HW) is a Franka FR3 with a Cartesian impedance controller and a thin pusher, 22.6\,g steel
-parts, one external stereo camera and two wrist cameras, and one workstation (Intel Core i9-13900K, NVIDIA RTX~4090)
-for tracking, planning and control. S1 is our implementation in a physics simulator on 22 clutter scenes of the same
+parts, one external stereo camera and two wrist cameras, and one workstation for tracking, planning and control. S1 is our implementation in a physics simulator on 22 clutter scenes of the same
 parts (Fig.~\ref{fig:scenes}); a goal counts at 5\,mm, against 2\,cm in the released system. S2 is the released implementation~\cite{bui2026pushanything} with its own simulator on its Push-T task and on our
 part, in which we change one setting per run. The Push-T task has not been run on our hardware.
 
@@ -319,7 +321,7 @@ part, in which we change one setting per run. The Push-T task has not been run o
 
 \begin{figure*}[t]
 \centering
-\pgfplotsset{res/.style={paper, height=3.3cm, tick label style={font=\footnotesize}, label style={font=\footnotesize},
+\pgfplotsset{res/.style={paper, height=2.9cm, tick label style={font=\footnotesize}, label style={font=\footnotesize},
   title style={font=\footnotesize\bfseries, yshift=-3pt}, ymajorgrids, grid style={black!12, line width=0.3pt}}}
 \begin{tikzpicture}
 \begin{axis}[res, width=0.36\textwidth, xmin=-0.1, xmax=2.5, ymin=-3, ymax=42, ytick={0,20,40},
@@ -369,7 +371,8 @@ of one $s$ over 2.5 decades gives 27 to 71\,\% with an optimum at $s=0.4$ and a 
 \subsection{How much motion comes from the artifact (H2)}
 \emph{Share of plans.} Phantom plans make up 32\,\% of 12{,}427 plans in S2 on the working Push-T case and 98\,\% in S2
 on our part (0 goals in 7 runs). On hardware they make up 67\,\% of 6{,}709 plans with the released weights and
-$s=0.043$, and 74\,\% of 17{,}778 plans with our weights and $s$ from the model.
+$s=0.043$, and 74\,\% of 17{,}778 plans with our weights and $s$ from the model; these two configurations differ in weights and
+rounds as well as in $s$.
 
 \emph{Share of force and motion.} On 200 logged plans of S2 the support supplies about 87\,\% of the planned forward
 force in the first step of the horizon, and the exact rollout of the planned inputs moves the object 0.00\,mm in all of them. On 51
@@ -379,11 +382,11 @@ $0.009\,\mu N$, and the exact rollout moves the part 0.0\,mm in every plan.
 \emph{The pusher follows the planned part.} On 213 logged robot states with the true mass (8 rounds), $s$ from the
 model gives a planned part travel of 5.4\,mm and a planned pusher velocity of $-7.6$\,mm/s in the first step: the
 planned pusher retreats. With $s=0.043$ the planned travel is 28.5\,mm and the pusher velocity $+43.8$\,mm/s. The
-robot pushes in the second case and rests in the first, although both plans are inconsistent (consequences (b)
-and (c)).
+robot pushes in the second case and rests in the first, although both plans are inconsistent. C2 and C3 give the direction of this effect; the retreat is outside the
+example.
 
 \emph{Removing it stops the push.} From 3 to 32 ADMM rounds the planned travel falls from 23.3 to 0.00\,mm
-(Fig.~\ref{fig:pasim}c), as in consequence (d). The share of phantom plans does not separate working from failing configurations (32 and 67\,\% against 98 and
+(Fig.~\ref{fig:pasim}c), as in C4. The share of phantom plans does not separate working from failing configurations (32 and 67\,\% against 98 and
 74\,\%); the planned pusher advance does.
 
 \subsection{Sampling and scoring}
@@ -402,7 +405,7 @@ The remedies below are our changes to the released method. Each addresses one gr
 against the released settings, then combined.
 
 \emph{Scaling (F1).} (a) One fixed $s$ (tested: 5\,$\to$\,70\,\%). (b) The two-scale rule of Sec.~\ref{sec:toy}
-(untested). The ablation sweeps one $s$ per object mass; H1 predicts an optimum that is flat below $m_c$ and rises
+(untested). The ablation sweeps one $s$ per object mass and the pusher force weight $\alpha_p$; H1 predicts an optimum that is flat below $m_c$ and rises
 above.
 
 \emph{Weights (F3, F4).} $U_\lam{:}U_\eta=1{:}1$ on table contacts; a start from the measured gaps instead of all contacts
@@ -417,11 +420,10 @@ force and gap variables. We also discard the states of the final QP and replace 
 through this model. In
 S1 this core reaches 90 goals in 109 pushes (83\,\%, 16 rounds); on hardware 1--5\,\% of its plans are phantom, but
 with 8 rounds the pusher rests for 29--36\,\% of the push time (7\,\% with 16 rounds, where 20--24\,\% of the solves
-exceed the 70\,ms period). This is H2 on hardware: without the artifact the plan pushes only once the rounds resolve
-the contact mode.
+exceed the 70\,ms period). Without the artifact the plan pushes only once the rounds resolve the contact mode, so within the replanning period
+the phantom motion stands in for convergence. The rest share of the released QP on hardware is not yet measured.
 
-\emph{Sampling (F5).} Samples biased to the side of the part opposite the goal, with clearances from the pusher
-radius and the pose error instead of fixed distances.
+\emph{Sampling (F5).} Samples biased to the side opposite the goal; clearances from pusher radius and pose error.
 
 \emph{Scoring and switching (F6).} Ranking by the path rollout (Sec.~\ref{sec:prelim}); a graspability cost that ends a push once the part
 can be grasped, instead of the exact pose; switching thresholds as parameters.
@@ -436,14 +438,14 @@ in simulation with randomized mass, friction and pose noise, and applied zero-sh
 used in the search.
 
 \subsection{Proposed experiment: decluttering and arranging}
-\emph{Tasks.} (T1) Decluttering: push 4--8 touching objects apart until each can be grasped by a parallel gripper.
-(T2) Arranging: push each object to a given pose (5\,mm, 0.1\,rad).
+\emph{Tasks.} Decluttering: push 4--8 touching objects apart until each can be grasped. Arranging: push each object
+to a given pose (5\,mm, 0.1\,rad).
 
 \emph{Objects.} Steel pins (22.6\,g), hex nuts, wooden cubes (50\,g), a cardboard box, and the objects of Push
 Anything (T, letters, book, tape, eraser), from about 5\,g to 1\,kg, with the true mass in the model. Half of the
 objects are used for the search, half are held out.
 
-\emph{Arms.} (A) the released C3+ settings; (B) our hand-tuned remedies; (C) $\theta$ from simulation only, zero-shot;
+\emph{Arms.} (A) the released C3+ settings with the 1\,kg model, and (A$'$) with the true mass; (B) our hand-tuned remedies; (C) $\theta$ from simulation only, zero-shot;
 (D) C3+ with a residual policy~\cite{johannink2019residual} that adds a correction to the pusher set-point and is
 trained online on the robot with the same number of robot
 pushes as the test. All arms use the same perception, pusher and replanning period, on 20 paired layouts per object
@@ -455,12 +457,11 @@ repositioning; robot pushes needed for training.
 
 \emph{Decisions.} H1 is supported if, at fixed weights and rounds, the best fixed $s$ of the heaviest object is more than 3 times that
 of the lightest and no single $s$ comes within 10 points of the best on every object; it is rejected if one $s$
-does; otherwise undecided. H2 is supported if, over the arms that keep the released QP (scale, projection ratio, start, rounds), the goals per
+does; otherwise undecided. H2 is supported if, over the arms that keep the released QP (scale, force weights, projection ratio, start, rounds), the goals per
 push rise with the planned pusher advance in the first step (Spearman, one-sided); it is rejected if one of these
 arms has a phantom share below 5\,\% and comes within 10 points of the best of them at the same round count. H3 is supported if the lower bound of
-the scene-clustered bootstrap 95\,\% interval of C minus each of A, B and D exceeds $-10$ points on every held-out
-object (intersection--union test), and rejected if any upper bound at level $0.05/K$ ($K$ held-out objects) is below $-10$. Twenty layouts resolve
-about 15 points; wider intervals count as undecided.
+the scene-clustered bootstrap 95\,\% interval of C minus each of A, A$'$, B and D exceeds $-10$ points on every held-out
+object (intersection--union test), and rejected if any upper bound at level $0.05/K$ ($K$ held-out objects) is below $-10$. Wider intervals count as undecided.
 
 \emph{Limitations.} The analysis covers C3 and C3+ only. The hardware results are for one part and unpaired, the S2 results have two to seven runs per case, and the two-scale rule, arm D and Push-T on our hardware are untested.
 

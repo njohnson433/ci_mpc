@@ -5,6 +5,23 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-12-04 Paper (korrektur): independent review 1 -> Borderline (weak accept once B1-B4 fixed); confirmed points fixed
+- B1 (confirmed by the formula): "cannot be tuned away" was false in the toy: lowering alpha_p sends the support share
+  2 mu^2 a_p/(a_t + 2 mu^2 a_p) to 0 with N* and v* unchanged. C4 is now "the weights do not restore friction":
+  Delta* > 0 always, so the plan is frictionless at best; the released final QP weights the pusher force 1000x (wrong
+  direction). alpha_p added to the ablations.
+- B3: the toy's pusher is velocity-controlled (planner input is a force), so it cannot show "exact rollout 0.0 mm" or
+  the -7.6 mm/s retreat; both now stated as outside the example. F1/F2 follow from the first QP, F3 from the
+  projection rule, F4 is empirical.
+- B4: the two hardware phantom shares (67 %, 74 %) differ in weights and rounds as well as s (stated).
+- B6: intro cites Push Anything's own "same mass" limitation; arm A = released with the 1 kg model, A' = true mass.
+- Also: consequences are C1-C4 (cases stay (a)-(d)); two-scale rule changes the projection threshold to kappa
+  s_eta/s_lam; s depends on geometry too (T 0.0064 vs pin 9.7e-4 at 22.6 g); consistent-core sentence no longer
+  claims "H2 on hardware", says the released QP's rest share on hardware is unmeasured; related work + Mordatch 2012
+  (CIO), Onol 2020 (tuning-free CITO), both confirmed to exist by the reviewer.
+- Not applied (need data or a user decision): heuristic s = 9.7e-4 point in Fig. 3b for the R1844 stack (no run),
+  sign-test wins/losses/ties, arm D budget/alternative (theta tuned on the robot), H3 power.
+
 ### 2026-12-04 Paper (korrektur): official RSS form review 1 -> Value 3/4, Feasibility 2/4, 6 blocking (5 fixed, Paper-ID open)
 - Maths (Prop. 1, m_c 18.7-36.6 g, v_rel 0.6955 m/s) verified by the reviewer in exact rationals; all 17 cited references exist.
 - Fixed: (1) H2 rule contradicted our data (failing configs have the HIGHEST phantom share: 98 %, 74 % vs working 32 %,
