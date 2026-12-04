@@ -24,6 +24,10 @@ Read this before starting work (and before re-investigating something "new").
 - Parameter count (from session 'CI MPC C3 Plus heuristics'): 92 planner-tuning keys in the released Push Anything
   configs (dairlib 9d988c835, examples/sampling_c3/anything/parameters, 5 files; solver 22, weights 31, sampling 19,
   switching 12, repositioning 3, contact model 5; vectors once), 107 with limits, goal and scene keys. In intro + abstract.
+- User comments on the old text (undefined terms, missing transitions, ours vs. theirs) applied to korrektur: defined
+  'released', friction-cone edges, support point, exact rollout, rest share, glide / stick, path rollout; two-scale rule
+  and consistent core introduced as our changes with the reason; v_rel explained (why real sliding is never selected);
+  'knot' and 'pair' replaced by plain words; reason given for stating a proposition.
 - Not backed by our logs, left out or marked: "1-3 mm per step" at s 0.043 (omitted); Push-T on our hardware (stated
   as not run); arm D and the two-scale rule (untested). New reference: Johannink et al., ICRA 2019 (residual RL).
 

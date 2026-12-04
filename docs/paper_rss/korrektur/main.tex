@@ -75,7 +75,8 @@ Contact-implicit MPC (CI-MPC) is such a planner: contact forces are decision var
 complementarity conditions. Consensus complementarity control (C3)~\cite{aydinoglu2024c3} and its successors
 \cite{huang2024adaptive,venkatesh2025sampling,bui2026pushanything} split the problem with ADMM~\cite{boyd2011admm}: a
 quadratic program (QP) that ignores complementarity alternates with a projection that restores it. The latest
-variant, C3+, pushes new objects on hardware~\cite{bui2026pushanything}. The released planner configuration has 92
+variant, C3+, pushes new objects on hardware~\cite{bui2026pushanything}; we call its public code and
+configuration the \emph{released} system. The released planner configuration has 92
 hand-set parameters (22 for the solver, 31 cost and consensus weights, 19 for sampling, 12 for switching, 8 for
 repositioning and the contact model; vectors counted once) and models every object with 1\,kg, while its simulated objects weigh 50\,g. How
 each parameter acts on the plan is not described.
@@ -132,9 +133,10 @@ C3+ plans for the linear complementarity system (LCS)
 \begin{equation}
 x_{k+1}=Ax_k+Bu_k+D\lam_k+d,\quad 0\le\lam_k\perp\eta_k\ge 0,\label{eq:lcs}
 \end{equation}
-with $\eta_k=Ex_k+F\lam_k+Hu_k+c$. Each contact contributes polyhedral friction-cone edges with one force $\lam_j$ and
-one gap variable $\eta_j$ each~\cite{anitescu2006optimization}: a force acts only where the gap or slip is zero. For a
-support point with slip $v$ along $x$, the two edges $\pm x$ satisfy
+with $\eta_k=Ex_k+F\lam_k+Hu_k+c$. The friction cone of each contact is approximated by a pyramid~\cite{anitescu2006optimization}. Each of its
+\emph{edges} is one force direction, the normal plus $\mu$ times a tangent direction, with one force $\lam_j$ and one
+gap variable $\eta_j$; a force may act on an edge only if its gap variable is zero. A \emph{support point}, where
+the object rests on the table, that slips with speed $v$ along $x$ has the two edges $+x$ and $-x$ with
 \begin{equation}
 \eta_{\pm}=a\pm\mu v,\qquad a=\phi/\Delta t+v_z,\label{eq:etapm}
 \end{equation}
@@ -153,9 +155,11 @@ $\eta/s$ and the physical consensus weight is $G/s^2$. The plan sent to the robo
 rounds (3 in the released settings). Around this core, a sampling layer~\cite{venkatesh2025sampling} plans from
 several pusher positions, ranks them by cost and switches between pushing and repositioning.
 
-A plan is \emph{consistent} if it satisfies~\eqref{eq:lcs}: the planned part moves only as the planned pusher makes
-it move. A \emph{phantom plan} moves the part more than 2\,mm over the horizon while the tracked part moves less than
-1\,mm.
+We use four terms. A plan is \emph{consistent} if it satisfies~\eqref{eq:lcs}: the planned part moves only as the
+planned pusher makes it move. The \emph{exact rollout} of a plan applies its inputs to~\eqref{eq:lcs} with
+complementarity enforced. A \emph{phantom plan} moves the part more than 2\,mm over the horizon while the tracked
+part moves less than 1\,mm. The \emph{rest share} is the fraction of the push time in which the pusher is within
+25\,mm of the part and the part moves less than 1\,mm/s.
 
 % ---------------------------------------------------------------------------------------------------------------------
 \section{Failure Modes}\label{sec:modes}
@@ -203,10 +207,11 @@ and the pusher stalls. (c) Contact, $s$ of a 1\,kg model: the planned part glide
 part and pushes. (d) $s=1.49$: the planned part jumps 12--20\,mm in the first step and 2 of 6 pushes reached their
 goal.
 
-\emph{F3--F4, weights.} With $U_\lam{:}U_\eta=1000{:}1$ on pusher and table pairs, the projection declares almost
+\emph{F3--F4, weights.} With $U_\lam{:}U_\eta=1000{:}1$ on pusher and table contacts, the projection declares almost
 every table contact as sticking, which the QP then enforces only softly. Each round raises $G$ and accumulates the
-mismatch in $w$, so more rounds bring the QP closer to a consistent solution; that solution sticks. No round count gave
-a consistent push.
+mismatch in $w$, so more rounds bring the QP closer to the projected copy. With few rounds the planned part
+\emph{glides}: it moves without a pusher force. With many rounds it \emph{sticks}: it does not move at all. No round
+count gave a consistent push.
 
 \emph{F5--F6, sampling and scoring.} Samples are uniform over the outline and blind to the goal. The controller pushes
 from the position whose plan costs least, but because plans are phantom the cost barely ranks positions. The cost
@@ -216,6 +221,7 @@ The thresholds for switching between pushing and repositioning are set by hand.
 
 % ---------------------------------------------------------------------------------------------------------------------
 \section{A One-Step Example}\label{sec:toy}
+The failure modes F1--F4 share one cause, which the smallest possible problem already shows.
 Consider a pusher that tracks its planned position (velocity $v_p=\Delta t\,u$) and a box (mass $m$, velocity $v$) on
 a table, in one dimension, for one step $\Delta t$ from rest and in contact. The pusher force is $\lam$, the table
 carries the box with two cone edges $\lam_\pm$:
@@ -233,6 +239,8 @@ and $\eta_\pm=v_z\pm\mu v$. The first QP of C3+ (cold start, targets zero) is
 with $\alpha=G_\lam/s^2$ and $\beta=G_\eta/s^2$ for pusher ($p$) and table ($t$). Write $N=\lp+\lm$ and
 $\Delta=\lp-\lm$, so that the support friction is $\mu\Delta$.
 
+This QP can be solved by hand. We state the solution as a proposition because the four consequences below, and
+with them H1 and H2, rest on it.
 \begin{proposition}[One-step plan for all weights]\label{prop:toy}
 For $q^\star>0$ and all positive weights the minimizer of~\eqref{eq:toyqp} satisfies
 \begin{align}
@@ -264,21 +272,26 @@ advances only as far as the phantom motion does (cases (b)--(d) of Sec.~\ref{sec
 \emph{(c) The scale sets the planned motion.} In~\eqref{eq:vstar} the mass enters through the slip term
 $2\mu^2G_\eta/s^2$ and the force term $c_Fm^2/\Delta t^2\propto G_\lam m^2/s^2$. With the heuristic $s\propto m$ the
 force term is independent of the mass but the slip term grows as $1/m^2$: a light model sticks (F1). With a constant
-$s$ the slip term is constant but the force term grows as $m^2$. One scale cannot make both independent of the mass;
-two scales can, the heuristic's $s$ for $\lam$ and a constant for $\eta$ (\emph{two-scale rule}). The two terms are
+$s$ the slip term is constant but the force term grows as $m^2$. One scale cannot make both independent of the mass.
+This suggests a remedy of ours, the \emph{two-scale rule}: divide the forces $\lam$ by the heuristic's $s$, as
+before, but divide the gap variables $\eta$ by a constant that is the same for every object. Both terms of
+\eqref{eq:vstar} are then independent of the mass. It is derived from this example only and is not yet tested. With
+one scale, the two terms are
 equal at $m_c=\mu\Delta t\sqrt{2G_\eta(\alpha_t+2\mu^2\alpha_p)/(G_\lam\alpha_p)}$, between 19 and 37\,g for the
 released weights ($\alpha_p\to\infty$ and $\alpha_p=\alpha_t$).
 
 \emph{(d) It cannot be tuned away.} Raising the force weight $\alpha_t$ to suppress $\Delta$ also lowers $N^\star$
 below the weight $mg$ in~\eqref{eq:vp}: the planned box sinks into the table. Raising the slip weight $\beta_t$, by a
 small $s$ or by more ADMM rounds, sends $v^\star\to0$, and then the tracking cost has no gradient with respect to $u$:
-the plan does not push (F4). Coulomb sliding would require the projection to release one friction edge, which by
-$\eta>\kappa\lam$, $\kappa=\sqrt{U_\lam/U_\eta}$, needs a slip above
+the plan does not push (F4). The projection could
+still plan real sliding: under Coulomb friction a sliding support point carries force on one edge only, so the
+projection would have to set the force on the other edge to zero. By its rule (Sec.~\ref{sec:bg}) it does so only if
+$\eta>\kappa\lam$ with $\kappa=\sqrt{U_\lam/U_\eta}$, and with $\eta=2\mu v$ on that edge this needs a slip speed above
 \begin{equation}
-v_{\mathrm{rel}}=\kappa\lam/(2\mu),\label{eq:vrel}
+v_{\mathrm{rel}}=\kappa\lam/(2\mu).\label{eq:vrel}
 \end{equation}
-0.70\,m/s for the released $\kappa=\sqrt{1000}$ and our part on three support points, five times the planner's
-velocity limit of 0.14\,m/s (F3). This is the trade-off behind H2: less phantom motion makes the plan consistent, but
+For the released ratio $U_\lam{:}U_\eta=1000{:}1$ and our part resting on three support points this is 0.70\,m/s,
+five times the fastest motion the planner allows (0.14\,m/s). Real sliding is therefore never selected (F3). This is the trade-off behind H2: less phantom motion makes the plan consistent, but
 the pusher then has nothing to follow.
 
 The example has one step, one contact and a cold start; it explains the direction of each effect, not its size in the
@@ -356,12 +369,12 @@ on our part (0 goals in 7 runs). On hardware they make up 67\,\% of 6{,}709 plan
 $s=0.043$, and 74\,\% of 17{,}778 plans with our weights and $s$ from the model.
 
 \emph{Share of force and motion.} On 200 logged plans of S2 the support supplies about 87\,\% of the planned forward
-force at the first knot, and the exact rollout of the planned inputs moves the object 0.00\,mm in all of them. On 51
-logged robot states both friction edges are loaded on all sliding knots, the friction opposing the slip is
+force in the first step of the horizon, and the exact rollout of the planned inputs moves the object 0.00\,mm in all of them. On 51
+logged robot states both edges carry force at every sliding support point, the friction opposing the slip is
 $0.009\,\mu N$, and the exact rollout moves the part 0.0\,mm in every plan.
 
 \emph{The pusher follows the planned part.} On 213 logged robot states with the true mass (8 rounds), $s$ from the
-model gives a planned part travel of 5.4\,mm and a planned pusher velocity of $-7.6$\,mm/s at the first knot: the
+model gives a planned part travel of 5.4\,mm and a planned pusher velocity of $-7.6$\,mm/s in the first step: the
 planned pusher retreats. With $s=0.043$ the planned travel is 28.5\,mm and the pusher velocity $+43.8$\,mm/s. The
 robot pushes in the second case and rests in the first, although both plans are inconsistent (consequences (b)
 and (c)).
@@ -371,8 +384,9 @@ and (c)).
 released Push-T case (32\,\%) and our hardware runs at $s=0.043$ (67\,\%).
 
 \subsection{Sampling and scoring}
-On 317 logged contact phases the plan cost ranks a phase with real progress above one without in 59\,\% of pairs; the
-part position after a quasi-static rollout of the planned pusher path does so in 76\,\%. In S1, at the 5\,mm
+On 317 logged contact phases the plan cost ranks a phase with real progress above one without in 59\,\% of pairs; our
+\emph{path rollout} does so in 76\,\%. It moves the pusher along the planned pusher path in a quasi-static model with
+Coulomb friction and scores where the part ends up, instead of where the plan says it ends up. In S1, at the 5\,mm
 tolerance, the released settings with $s=0.043$ reach 2\,\% goals per push; with our sampling and ranking they reach
 45\,\%, and the sweep of Fig.~\ref{fig:pasim}b up to 71\,\%. This agrees with our reading of the failure modes; it is not a comparison on the
 released system's own objects.
@@ -380,18 +394,23 @@ released system's own objects.
 % ---------------------------------------------------------------------------------------------------------------------
 \section{Proposed Remedies and Experiments}\label{sec:plan}
 \subsection{Remedies and ablations}
-Each remedy addresses one group and is tested alone in S1 and S2 against the released settings, then combined.
+The remedies below are our changes to the released method. Each addresses one group and is tested alone in S1 and S2
+against the released settings, then combined.
 
 \emph{Scaling (F1).} (a) One fixed $s$ (tested: 5\,$\to$\,70\,\%). (b) The two-scale rule of Sec.~\ref{sec:toy}
 (untested). The ablation sweeps one $s$ per object mass; H1 predicts an optimum that is flat below $m_c$ and rises
 above.
 
-\emph{Weights (F3, F4).} $U_\lam{:}U_\eta=1{:}1$ on table pairs; a start from the measured gaps instead of all contacts
+\emph{Weights (F3, F4).} $U_\lam{:}U_\eta=1{:}1$ on table contacts; a start from the measured gaps instead of all contacts
 closed; rounds $r\in\{3,8,16\}$ at a fixed replanning period.
 
-\emph{Consistent core (F2).} We discard the states of the final QP, roll the planned inputs through a quasi-dynamic
-model~\cite{pang2023global}, and replace the support pairs by a planar limit
-surface~\cite{goyal1991planar,lynch1996stable,hogan2020reactive}, so that no support variables are left for the QP. In
+\emph{Consistent core (F2), our change to the solver.} The released QP can propel the part because the table forces
+$\lam_\pm$ of every support point are free variables. We remove them: the table friction is no longer a contact
+with complementarity but a fixed law, the planar limit
+surface~\cite{goyal1991planar,lynch1996stable,hogan2020reactive}, which gives the part velocity that results from a
+pusher force in a quasi-dynamic model~\cite{pang2023global}. Only the contacts between pusher and part keep their
+force and gap variables. We also discard the states of the final QP and replace them by a rollout of its inputs
+through this model. In
 S1 this core reaches 90 goals in 109 pushes (83\,\%, 16 rounds); on hardware 1--5\,\% of its plans are phantom, but
 with 8 rounds the pusher rests for 29--36\,\% of the push time (7\,\% with 16 rounds, where 20--24\,\% of the solves
 exceed the 70\,ms period). This is H2 on hardware: without the artifact the plan pushes only once the rounds resolve
@@ -400,11 +419,11 @@ the contact mode.
 \emph{Sampling (F5).} Samples biased to the side of the part opposite the goal, with clearances from the pusher
 radius and the pose error instead of fixed distances.
 
-\emph{Scoring and switching (F6).} Ranking by the path rollout; a graspability cost that ends a push once the part
+\emph{Scoring and switching (F6).} Ranking by the path rollout (Sec.~\ref{sec:prelim}); a graspability cost that ends a push once the part
 can be grasped, instead of the exact pose; switching thresholds as parameters.
 
 \emph{Simulation-only adaptation (H3).} The remedies leave a parameter vector $\theta$: the scales, the projection
-ratio per pair class, $r$ and $\rho$, the sampling bias, the ranking weights and the switching thresholds. We propose
+ratio for pusher, table and part--part contacts, $r$ and $\rho$, the sampling bias, the ranking weights and the switching thresholds. We propose
 a map $\theta=\pi(\text{size},\text{mass},\mu)$, found by evolutionary search on
 \begin{equation}
 \max_\pi\;\mathbb{E}_{\text{object, scene}}\big[\text{goals reached per push}\mid\theta=\pi(\cdot)\big]
@@ -426,7 +445,7 @@ pushes as the test. All arms use the same perception, pusher and replanning peri
 in simulation and hardware.
 
 \emph{Metrics.} Goals reached per push; scenes solved; time per goal; final position and angle error; share of
-graspable parts; phantom share and \emph{rest share} (pusher within 25\,mm, part slower than 1\,mm/s); share of time
+graspable parts; phantom share and rest share; share of time
 repositioning; robot pushes needed for training.
 
 \emph{Decisions.} H1 is supported if, per object, the best fixed $s$ beats the released 1\,kg scale by more than 10
