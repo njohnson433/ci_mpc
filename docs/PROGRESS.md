@@ -5,6 +5,11 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-12-04 Paper (korrektur): F5-F6 paragraph reworded (user: 5 cm rule out of the blue; "is there a ranking of the object position?")
+- "Positions" were pusher positions, not object positions: now "candidate pusher positions". The 5 cm rule is
+  introduced as what it is (cost penalises position error only beyond 5 cm from the goal, orientation too within).
+  Same length as before (7 printed lines); 6 pages, 0 overfull.
+
 ### 2026-12-04 Paper (korrektur): four cases of F2 rewritten (user: "incomprehensible")
 - Each case now reads situation -> plan -> robot: (a) gap at the start, (b) contact and planned part moves too
   little, (c) far enough, (d) too far. Lead-in: what the robot does depends on where the real pusher is and how far

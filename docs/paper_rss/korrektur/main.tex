@@ -212,10 +212,9 @@ every table contact as sticking, which the QP then enforces only softly. Each ro
 mismatch in $w$, so more rounds bring the QP closer to the projected copy. With few rounds the planned part \emph{glides} (moves without a pusher force), with many it \emph{sticks} (does not
 move). No round count gave a consistent push.
 
-\emph{F5--F6, sampling and scoring.} Samples are uniform over the outline and blind to the goal. The controller pushes
-from the position whose plan costs least, but because plans are phantom the cost barely ranks positions. The cost
-switches from position to pose at 5\,cm, set for larger objects, so our part, whose goals lie 3\,cm away, is always in the pose phase, where a real push is penalised for rotating
-the part.
+\emph{F5--F6, sampling and scoring.} Candidate pusher positions are sampled uniformly around the part, blind to the
+goal (F5). The controller pushes from the candidate whose plan costs least, but phantom plans make that cost a poor guide (F6). The released cost penalises only the position error beyond 5\,cm from the goal and
+also the orientation error within; our goals lie 3\,cm away, so a real push is penalised for rotating the part.
 
 
 % ---------------------------------------------------------------------------------------------------------------------
