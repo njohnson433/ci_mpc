@@ -3,6 +3,9 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-04: paper (korrektur): Table I evidence column in full statements
+- User: readers must understand the evidence. Each cell now says what was measured and against what (e.g. F1: 22.6 g against 1 kg model; F3: share of plans that push, logged HW states replanned offline; F4: the planned part closes 75-79 % of the gap; F6: cost prefers the better of two positions in 59 % of pairs). Meanings checked against pa_issues_and_fixes.md (P3, P5, lines 186, 210). No number changed. Column widths rebalanced, Effect cells of F1/F4 shortened so the table keeps its 12 lines; 13-15 lines gave 7 pages. 6 pages, 0 overfull.
+
 ## 2026-12-04: paper (korrektur): F2 case (d) removed (user decision)
 - Case (d) rested on 6 robot pushes in two runs with model and scale changed together. Removed; "three cases"; C2 now refers to cases (b) and (c). The too-large-scale side stays with the S1 sweep (58 % at s 1.49 vs 71 % at 0.4). 6 pages, 0 overfull.
 

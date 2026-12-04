@@ -189,23 +189,18 @@ released implementation in its own simulator; HW: hardware; $h$: half object wid
 \label{tab:modes}
 \centering
 \footnotesize\setlength{\tabcolsep}{3pt}
-\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}l>{\raggedright\arraybackslash}p{0.13\textwidth}>{\raggedright\arraybackslash}p{0.17\textwidth}>{\raggedright\arraybackslash}p{0.27\textwidth}>{\raggedright\arraybackslash}p{0.33\textwidth}@{}}
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}l>{\raggedright\arraybackslash}p{0.055\textwidth}>{\raggedright\arraybackslash}p{0.165\textwidth}>{\raggedright\arraybackslash}p{0.245\textwidth}>{\raggedright\arraybackslash}p{0.455\textwidth}@{}}
 \toprule
- & Group & Parameter & Effect & Evidence \\
+ & Group & Parameter & Effect & Evidence (what we measured) \\
 \midrule
-F1 & scaling & $s=\|A\|_F/\|D\|_F\propto m$ & slip penalty $G/s^2\propto1/m^2$; with a light model the planned part
-hardly moves & first step $0.01\,h$ against 0.34--0.66\,$h$ (S2); goals 0 vs.\ 35, 36 (S2); 5 vs.\ 70\,\% (S1) \\
-F2 & (all) & split into QP and projection & support forces move the planned part: phantom plans & 32\,\% of plans (S2,
-Push-T), 98\,\% (S2, our part), 67\,\% and 74\,\% (HW) \\
-F3 & weights & $U_\lam{:}U_\eta=1000{:}1$ & table contacts are projected as sticking & 0--1\,\% projected as sliding;
-at $1{:}1$ pushing plans 23\,$\to$\,49\,\% (HW states, offline) \\
-F4 & weights & rounds $r$, $\rho$; cold start & few rounds glide, many rounds stick; the gap closes by moving the planned
-part & planned travel 23.3\,$\to$\,0.00\,mm from 3 to 32 rounds; 75--79\,\% of the gap closing (HW states) \\
-F5 & sampling & 4 uniform samples per step & good push positions are rarely offered & 9.8\,\% of samples; offered in
-19--27\,\% of steps (HW) \\
+F1 & scaling & $s=\|A\|_F/\|D\|_F\propto m$ & slip penalty $G/s^2\propto1/m^2$: a light model hardly moves the planned part & 22.6\,g against 1\,kg model: first planned step $0.01\,h$ against 0.34--0.66\,$h$, goals per run 0 against 35, 36 (S2); pushes at goal 5 against 70\,\% (S1). \\
+F2 & (all) & split into QP and projection & support forces move the planned part: phantom plans & Share of phantom plans among all plans: 32\,\% (S2,
+Push-T), 98\,\% (S2, our part), 67\,\% and 74\,\% (HW, two configurations). \\
+F3 & weights & $U_\lam{:}U_\eta=1000{:}1$ & table contacts are projected as sticking & Table contacts projected as sliding: 0--1\,\%. At $1{:}1$ the share of plans that push rises from 23 to 49\,\% (logged HW states, replanned offline). \\
+F4 & weights & rounds $r$, $\rho$; cold start & few rounds glide, many stick; the planned part closes the gap & Planned part travel falls from 23.3\,mm at 3 rounds to 0.00\,mm at 32. The planned part closes 75--79\,\% of the gap to the pusher (HW plans). \\
+F5 & sampling & 4 uniform samples a step & good push positions are rarely offered & 9.8\,\% of samples are good; one is offered in 19--27\,\% of steps (HW). \\
 F6 & scoring & plan cost; 5\,cm cost switch; switching thresholds & cost does not rank positions; pushing is
-penalised; time is lost repositioning & pair ranking 59\,\% (chance 50\,\%); pose phase in 1289 of 1289 steps;
-55--77\,\% of the time repositioning (HW) \\
+penalised; time is lost repositioning & Of two positions the cost prefers the better one in 59\,\% of pairs (chance 50\,\%). The orientation cost is active in 1289 of 1289 steps. 55--77\,\% of the time goes to repositioning (HW). \\
 \bottomrule
 \end{tabular*}
 \end{table*}
