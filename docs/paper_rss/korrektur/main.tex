@@ -52,10 +52,10 @@ configuration, however, has 92 hand-set parameters, and how they act on the plan
 them decide whether the robot pushes. With light parts (22.6\,g) and their true mass in the model, the robot often
 stops next to the part instead of pushing it. We trace this to six failure modes in four parameter groups: scaling,
 weights, sampling and scoring. A one-step example explains the two central ones in closed form. The planner lets the
-table push the planned part forward, which Coulomb friction forbids; we call this \emph{phantom propulsion}. How
-strongly it does so depends on a scaling heuristic that follows the mass in the model. The robot, in turn, pushes only when the planned part moves, so suppressing the effect with the solver's weights or
-rounds also stops the push. Preliminary experiments agree. In the released code with a 22.6\,g object, the mass in the model alone decides between failure and success (0
-against 35 goals), and in our
+table push the planned part forward, which Coulomb friction forbids; we call this \emph{phantom propulsion}. How strongly it does so depends on a scale $s$ that a heuristic computes from the mass in the model; the mass acts
+through this scale. The robot, in turn, pushes only when the planned part moves, so suppressing the effect with the solver's weights or
+rounds also stops the push. Preliminary experiments agree. In the released code with a 22.6\,g object, the mass in the model decides between failure and success (0 against
+35 goals), and setting the scale directly reverses the result, and in our
 simulation the scale alone raises the goals reached per push from 5\,\% to 70\,\%. We propose to set these parameters
 in simulation only, as a function of object size and mass, and to test them without tuning on the robot, on
 decluttering and arranging tasks with several objects, against hand tuning, the released settings and learning on the
@@ -89,8 +89,8 @@ three cameras, and one computer (Fig.~\ref{fig:pipeline}). With 22.6\,g steel pa
 the pusher forward, and the robot executes only the pusher motion. We list the failure modes (Table~\ref{tab:modes}), explain them with a one-step example and measure them. Three
 hypotheses follow.
 
-\emph{H1 (scaling).} C3+ is sensitive to the complementarity scale $s$, and one parameter set does not generalize over
-object masses.
+\emph{H1 (scaling).} C3+ is sensitive to the complementarity scale $s$, which a heuristic computes from the mass in
+the model. The mass acts on the plan through $s$, so one parameter set does not generalize over object masses.
 
 \emph{H2 (artifact).} Phantom propulsion accounts for a large share of the planned motion and causes several distinct
 failures, but it cannot be removed by the weights or rounds of the released QP: the robot pushes only when the planned pusher
