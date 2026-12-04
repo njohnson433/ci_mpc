@@ -3,6 +3,9 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-04: paper (korrektur): abstract names the two central failure modes
+- User asked which two modes the one-step example explains: F1 (scaling) and F2 (phantom plans). The abstract's next two sentences already describe them; marked them with "First," / "Second,". 6 pages, 0 overfull, content ends on page 5. Zip refreshed.
+
 ## Where to resume
 
 ### 2026-12-04 Paper (korrektur): H2 measurements in a table; background symbol table undone (misread request)
