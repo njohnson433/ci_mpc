@@ -5,6 +5,24 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-12-04 Paper (korrektur): official form re-review -> Value 3/4, Feasibility 2/4 (3 if H2 rule + arms fixed); 3 blocking, all fixed
+- Maths, format, references (incl. Onol 2020, Mordatch 2012) verified clean by the reviewer.
+- B1: H2 rule used the phantom share, which depends on the outcome (a plan is phantom only if the real part does not
+  move). New outcome-independent measure "artifact travel" = planned part travel - exact-rollout travel. H2 rejected if
+  a released-QP arm has median artifact travel < 2 mm and is within 10 points of the best at equal rounds; supported
+  otherwise; the 1:1 projection ratio is the named candidate.
+- B2: stall with the true-mass scale now stated with its condition (our weights, 8 rounds); released weights with
+  that scale were never run on hardware (stated). Fig. 3c caption says "our weights".
+- B3: abstract / H2 / C4 say "consensus weights or rounds"; at U ratio 1:1 v_rel = 0.022 m/s (< 0.14 m/s limit), so
+  the projection weights are the open case H2 tests.
+- Also: B and C share the solver changes (C vs B primary contrast), D uses A' settings, A also scored at 2 cm;
+  goals per minute at the large s: 1.0-1.8 (22.6 g model) vs 2.3-2.4 (1 kg); abstract and H1 both say the mass acts
+  through s (user question); H3 on 4 held-out objects x 40 layouts on hardware; contributions sentence cut for space.
+- src-88 partial (8/44 runs): released settings at 3 rounds, s 0.043 vs heuristic 9.7e-4: 0/32 vs 0/32 goals, both
+  at the floor; does not separate s. Not in the paper.
+- Open (needs runs): rest share of the released QP on hardware; S2 mass x scale cross with full-length runs; power
+  analysis for H3; heuristic s in the Fig. 3b sweep.
+
 ### 2026-12-04 Paper (korrektur): independent review 1 -> Borderline (weak accept once B1-B4 fixed); confirmed points fixed
 - B1 (confirmed by the formula): "cannot be tuned away" was false in the toy: lowering alpha_p sends the support share
   2 mu^2 a_p/(a_t + 2 mu^2 a_p) to 0 with N* and v* unchanged. C4 is now "the weights do not restore friction":
@@ -77,7 +95,11 @@ Read this before starting work (and before re-investigating something "new").
     weights + s from the 22.6 g model. PA-sim rows (pa_mechanism, same definition, 0.75 s horizon): Push-T 1 kg model
     32 % of 12,427, pin 98 %.
 - Isaac: new arm PDGc3pPASs0 = PDGc3pPAS with c3.scale_fixed=0 (PA's per-mass s from the true pin). PAS vs PASs0 =
-  the 11-26 A/B (9/166 vs 80/114, 16 rounds, our weights) with PA's released settings. Not run yet.
+  the 11-26 A/B (9/166 vs 80/114, 16 rounds, our weights) with PA's released settings.
+- Local batch ~/ci_mpc_runs/isaac_c3plus/pas_s0_ab (started 10:20, PID 2169848). Partial at 12:10 (s0-s3, 8/44 runs):
+  PAS 0/32 goals, final graspable 5/23 pins; PASs0 0/32, 1/23; every push ends on the 90 s timeout. Both arms at the
+  floor (as PASR 0.02 in pas_p1-3), so the released 3-round stack does not separate s; the 16-round A/B stays the only
+  clean s-only comparison. Partial sent to ci-mpc-6d.
 
 ### 2026-12-04 S8 final (R1844T = R1844 with live neighbour poses, no --multi-static): touching starts 0.28 → 0.43, overall n.s.
 - Setup: s0-21 x 3 passes (~/ci_mpc_runs/isaac_euler/s8_p{1,2,3}), 66/66 runs, 0 failures, 0 truncated.
