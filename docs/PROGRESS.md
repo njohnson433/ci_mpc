@@ -5,6 +5,20 @@ Read this before starting work (and before re-investigating something "new").
 
 ## Where to resume
 
+### 2026-12-04 Paper (korrektur): official RSS form review 1 -> Value 3/4, Feasibility 2/4, 6 blocking (5 fixed, Paper-ID open)
+- Maths (Prop. 1, m_c 18.7-36.6 g, v_rel 0.6955 m/s) verified by the reviewer in exact rationals; all 17 cited references exist.
+- Fixed: (1) H2 rule contradicted our data (failing configs have the HIGHEST phantom share: 98 %, 74 % vs working 32 %,
+  67 %). H2 now: artifact cannot be removed by weights or rounds of the released QP; robot pushes only when the planned
+  pusher advances. Decision: goals per push rise with the planned pusher advance in the first step over the
+  released-QP arms; rejected if such an arm has phantom < 5 % and is within 10 points of the best at equal rounds.
+  (2) pi(size, mass) without mu. (3) 45 % vs 58 % at s 0.043: the sweep stack also has reachability checks.
+  (4) defined K, q*, U_lam/U_eta, mu, phi, v_z; half width is h (w is the dual). (5) Fig. 1 label "Planner".
+- Also: lam = mg/12 (3 points x 4 edges), dt 0.075 s and G_eta/G_lam = 1/2 stated; H1 rule at fixed weights and rounds
+  with an undecided zone; hardware goal = graspable, so 33/46 not comparable with S1; S2 includes our part; arm D
+  specified; abstract says "with a 22.6 g object"; abstract rewritten along one thread (user comment).
+- Open from this review: Feasibility 2 mainly from H3 (hardware effort ~1600 scenes, power at 20 layouts, no sim-to-real
+  calibration result); Table I numbers without n in Sec. VI; bibliography volumes/pages; Paper-ID (user).
+
 ### 2026-12-04 Paper: restructured version in docs/paper_rss/korrektur/ (failure-mode storyline, user outline)
 - New folder `docs/paper_rss/korrektur/` (main.tex, refs.bib, IEEEtran.cls, figs/); `docs/paper_rss/main.tex` untouched.
   5 pages + 1 page references, no overfull boxes. Build: `latexmk -pdf main.tex` in the folder.
