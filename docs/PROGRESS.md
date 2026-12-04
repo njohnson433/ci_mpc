@@ -3,6 +3,10 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-04: paper (korrektur): sketch for the measured quantities (user: not understandable without a picture)
+- "What we measure": inline TikZ sketch (part travel of plan / path rollout / exact rollout / robot, artifact travel = plan minus path rollout) below shortened definitions.
+- Negative: as a numbered float it gave 7 pages even without the scenes photo; inline before the definitions it left a column gap. It only fits inline after the definitions and with the S1 scenes photo (Fig. scenes) removed (photo at 0.5 or 0.4 width still gave 7 pages). Scenes photo and its reference removed. 6 pages, 0 overfull.
+
 ## 2026-12-04: paper (korrektur): repositioning criterion stated in the background
 - "cheaper by a margin" replaced by the released rule (progress_params_c3plus.yaml, same in c3plus/controller.py): reposition if another candidate costs < 0.4 x the current one (hyst_c3_to_repos_frac 0.6; 0.3 in the position phase, not stated for space) or the object configuration cost has not dropped 50 % over 16 control loops. The longer wordings gave 7 pages; the final one fits (6 pages, 0 overfull).
 
