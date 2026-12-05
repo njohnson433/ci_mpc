@@ -3,6 +3,18 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-05: paper (korrektur), repo synced to the user's Overleaf main.tex
+
+- The user pasted their full Overleaf `main.tex`; the repo file is now that text (new abstract and introduction,
+  no "Remedies as parameters" subsection, long "Sampling and scoring" subsection, pipeline figure back).
+- Found in their file and fixed in the repo: (1) the LCS definition (Eq. 1, `eq:lcs`) was missing from the
+  Background, 10 references printed "??"; restored. (2) stray "a" after "(82 %, 15 s)". (3) "Porposed".
+  (4) theta was no longer defined after the Remedies subsection was removed; one defining sentence added to the
+  policy subsection, arm B now "our hand-tuned theta".
+- With these: 6 pages (5 + references), 0 overfull, 0 undefined. Zip refreshed.
+- Not changed, flagged to the user: abstract/intro slips, the unfinished H1 sentence, the claim that the task
+  cost rewards the total distance between pins.
+
 ## 2026-12-05: paper (korrektur), "our sampling and ranking" defined where the 45 % is reported
 
 - User: what is "our ranking"; reference it or define it before. Looked up the arm behind the 45 % (RSOCL, Isaac
