@@ -3,6 +3,15 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-05: paper (korrektur), path rollout and artifact travel in plain sentences
+
+- User: the sentence defining "consistent", path rollout and artifact travel was not understandable. Now three
+  sentences: what the path rollout asks (how far the part would really move if the pusher followed its planned
+  path), how it is computed, and the artifact travel as "the distance the plan moves the part without the
+  pusher". The term "consistent" is dropped (used once; now "both plans violate (1)").
+- For space: Table I caption on one line (dropped "with the minimal setup", "22 clutter scenes").
+- 6 pages, 0 overfull, 0 undefined, zip refreshed.
+
 ## 2026-12-05: paper (korrektur), phantom propulsion as a matter of degree
 
 - User: the phantom-plan thresholds are only our definition; there can be more or less phantom propulsion.

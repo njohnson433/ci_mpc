@@ -142,7 +142,9 @@ several positions around the object, repositioning if a lower cost starting poin
 \\
 The QP (i) drops the complementarity conditions, so a plan may move the part without any pusher force on it, whether or not the pusher moves, which~\eqref{eq:lcs} forbids. The robot tracks only the pusher path, so the real part does not follow.
 We compare the planned part travel with the tracked part and two rollouts (sketch below).
-The \emph{exact rollout} applies the planned inputs to~\eqref{eq:lcs} with complementarity enforced; a plan that satisfies~\eqref{eq:lcs} is \emph{consistent}. The \emph{path rollout} moves the pusher along its planned path in a quasi-static pusher--slider model, where the part moves only if pushed; the \emph{artifact travel}, planned minus path-rollout travel, is our graded measure.
+The \emph{exact rollout} applies the planned inputs to~\eqref{eq:lcs} with complementarity enforced.
+The \emph{path rollout} asks how far the part would really move if the pusher followed its planned path: we move the pusher along that path in a quasi-static pushing model, in which the part moves only while the pusher pushes it.
+The \emph{artifact travel} is the planned part travel minus that of the path rollout, i.e.\ the distance the plan moves the part without the pusher. It measures how strong the phantom propulsion is.
 For counting, a \emph{phantom plan} moves the part over 2\,mm while the tracked part moves under 1\,mm.
 
 \smallskip
@@ -167,8 +169,7 @@ For counting, a \emph{phantom plan} moves the part over 2\,mm while the tracked 
 % ---------------------------------------------------------------------------------------------------------------------
 \section{Failure Modes}\label{sec:modes}
 \begin{table*}[t]
-\caption{Failure modes of C3+ with the minimal setup. S1: our implementation in simulation, 22 clutter scenes; S2:
-released implementation in its own simulator; HW: hardware; $h$: half object width.}
+\caption{Failure modes of C3+. S1: our implementation in simulation; S2: released code in its simulator; HW: hardware; $h$: half object width.}
 \label{tab:modes}
 \centering
 \footnotesize\setlength{\tabcolsep}{3pt}
@@ -390,7 +391,7 @@ Pusher velocity & same & $-7.6$; $+43.8$\,mm/s\\
 Phantom plans (Table~\ref{tab:h2}) are frequent in every configuration, even in successful ones; the two hardware rows differ in weights and rounds as well as in $s$. In the first step the support supplies most
 of the planned forward force, and the exact rollout of the planned inputs moves the part by nothing. With $s$ from the
 model (true mass, 8 ADMM iterations) the planned pusher retreats and the robot rests; with $s=0.043$ it advances and the robot
-pushes, although both plans are inconsistent. C2 and C3 give the direction of this effect; the retreat is outside the
+pushes, although both plans violate~\eqref{eq:lcs}. C2 and C3 give the direction of this effect; the retreat is outside the
 example. More rounds stop the planned motion: with $s$ from the model the planned travel falls from 23.3 to 0.00\,mm
 between 3 and 32 ADMM rounds (Fig.~\ref{fig:pasim}c), as in C4. The share of phantom plans separates working from
 failing configurations poorly and depends on the outcome, so Sec.~\ref{sec:plan} uses the artifact travel.
