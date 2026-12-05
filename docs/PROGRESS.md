@@ -3,6 +3,14 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-05: paper (korrektur), LCS and the three ADMM steps moved into the introduction
+
+- User request: show the QP with the three ADMM steps in the introduction. The LCS (Eq. 1) and the steps
+  (i) QP, (ii) projection, (iii) dual and weight update are now a displayed block (Eq. 2) in the introduction;
+  the Background no longer repeats them and only adds the per-edge projection rule, the weights and the scaling.
+- Synced: the user removed the sentence on "rewarding total distance between pins".
+- 6 pages (5 + references), 0 overfull, 0 undefined. Zip refreshed.
+
 ## 2026-12-05: paper (korrektur), intro sentence: four hypotheses, pointer to the one-step section
 
 - With the user's new H4 the intro still said "three hypotheses". Now "from which four hypotheses follow;
