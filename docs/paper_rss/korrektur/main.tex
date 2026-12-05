@@ -390,7 +390,7 @@ true mass, our weights and 8 rounds, 113 of 158 pushes succeed (72\,\%, 24\,s pe
 
 \subsection{How much motion comes from the artifact (H2)}
 \begin{table}[t]
-\caption{Artifact measurements. HW: robot logs (6{,}709; 17{,}778 plans). State: logged robot situation, replanned offline.}\label{tab:h2}
+\caption{Artifact measurements. HW: robot logs (6{,}709; 17{,}778 plans). Offline: planned again from logged robot poses.}\label{tab:h2}
 \centering\footnotesize
 \begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}l@{\hspace{0.4em}}l@{\hspace{0.2em}}r@{}}
 \toprule
@@ -401,9 +401,9 @@ Phantom plans & S2 Push-T, 12{,}427 plans & 32\,\%\\
  & HW, released weights, $s=0.043$ & 67\,\%\\
  & HW, our weights, model $s$ & 74\,\%\\
 Support force share & S2 Push-T, 200 plans & 87\,\%\\
-Exact-rollout travel & S2, 200 plans; HW, 51 states & 0.00; 0.0\,mm\\
-Friction against slip & HW, 51 states & $0.009\,\mu N$\\
-Planned travel & HW, 213 states: model $s$; 0.043 & 5.4; 28.5\,mm\\
+Exact-rollout travel & S2, 200 plans; HW, 51 offline & 0.00; 0.0\,mm\\
+Friction against slip & HW, 51 offline & $0.009\,\mu N$\\
+Planned travel & HW, 213 offline: model $s$; 0.043 & 5.4; 28.5\,mm\\
 Pusher velocity & same & $-7.6$; $+43.8$\,mm/s\\
 \bottomrule
 \end{tabular*}

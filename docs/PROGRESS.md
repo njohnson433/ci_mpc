@@ -3,6 +3,13 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-05: paper (korrektur), Table II without the term "state"
+
+- User asked whether the "states" are needed. The rows are (5.4 vs 28.5 mm, -7.6 mm/s, exact rollout 0.0 mm are
+  cited in F2, C3 and H2); the word is not. Cells now read "HW, 51 offline" / "HW, 213 offline", caption:
+  "Offline: planned again from logged robot poses."
+- 6 pages, 0 overfull, zip refreshed.
+
 ## 2026-12-05: paper (korrektur), Table II caption defines "state"
 
 - User: "51 states" / "213 states" in Table II are not explained. A state is a robot situation logged during a run
