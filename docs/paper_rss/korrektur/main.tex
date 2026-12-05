@@ -295,10 +295,8 @@ $2\mu^2G_\eta/s^2$ and the force term $c_Fm^2/\Delta t^2\propto G_\lam m^2/s^2$.
 force term is independent of the mass but the slip term grows as $1/m^2$: a light model sticks (F1). With a constant
 $s$ the slip term is constant but the force term grows as $m^2$. One scale cannot make both independent of the mass.
 This suggests a remedy of ours, the \emph{two-scale rule}: divide the forces $\lam$ by the heuristic's $s$, as
-before, but divide the gap variables $\eta$ by a constant that is the same for every object. Both terms of \eqref{eq:vstar} are then independent of the mass, and the structure of the QP is unchanged. It also multiplies the threshold of the projection rule by $s_\eta/s_\lam$. It is derived from this example only and
-is not yet tested. With one scale, the two terms are equal at
-$m_c=\mu\Delta t\sqrt{2G_\eta(\alpha_t+2\mu^2\alpha_p)/(G_\lam\alpha_p)}$. For the released $\Delta t=0.075$\,s, $\mu=0.42$ and
-$G_\eta/G_\lam=1/2$ this is 37\,g at $\alpha_p=\alpha_t$ and 19\,g at $\alpha_p=1000\,\alpha_t$ (the final QP).
+before, but divide the gap variables $\eta$ by a constant that is the same for every object. Both terms of \eqref{eq:vstar} are then independent of the mass, and the structure of the QP is unchanged. It is derived from this example only and
+is not yet tested.
 
 \emph{C4: the consensus weights do not restore friction.} Raising the table force weight $\alpha_t$ to suppress $\Delta$ also
 lowers $N^\star$ below the weight $mg$ in~\eqref{eq:vp}: the planned box sinks into the table. The slip
@@ -359,10 +357,9 @@ part; it checks our findings on the released code.
 \end{axis}
 \end{tikzpicture}
 \caption{Sensitivity to the parameters. (a) Released implementation, 22.6\,g T, goals per run of up to 15\,min, one dot
-per run; grey $s=0.0064$, blue $s=0.278$ (the heuristic's values for the T at 22.6\,g and 1\,kg); open: run ended
-after 6.2--8.7\,min. (b) Goals per push for one fixed $s$ (released weights, 3 rounds, our sampling, ranking and reachability checks; 22 scenes $\times$ 3 passes; the heuristic's $9.7\cdot10^{-4}$ was not
-run in this configuration). (c) Our implementation with our weights and $s$ from the model on 51 logged robot states: median planned
-part travel per horizon; the exact rollout of the planned inputs moves the part 0.0\,mm.}
+per run; grey $s=0.0064$, blue $s=0.278$; open: run ended
+after 6.2--8.7\,min. (b) Goals per push for one fixed $s$ (released weights, 3 rounds, our sampling, ranking and reachability checks; 22 scenes $\times$ 3 passes). (c) Our implementation with our weights and $s$ from the model on 51 logged robot states: median planned
+part travel per horizon.}
 \label{fig:pasim}
 \end{figure*}
 
@@ -423,30 +420,66 @@ We refer to (i)--(iv) as \emph{our sampling and ranking}. Discarding candidates 
 \section{Further Proposed Methods and Experiments}\label{sec:plan}
 
 \subsection{Learned parameter policy (H3)}
-Let $\theta$ collect the parameters of Table~\ref{tab:modes}: the scale $s$, the projection and consensus weights, the rounds, the sampling distances, the weight on positions behind the part and the switching thresholds.
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm,>={Stealth[length=4pt,width=3.5pt]},font=\scriptsize,
+  box/.style={draw, line width=0.5pt, rounded corners=1.5pt, align=center, inner sep=2pt, minimum height=0.5cm},
+  inp/.style={box, fill=black!6},
+  net/.style={box, fill=cplan!14, draw=cplan},
+  frz/.style={box, fill=black!14, densely dashed},
+  ctl/.style={box, fill=creal!12, draw=creal, minimum height=0.8cm},
+  sig/.style={->, line width=0.6pt}]
+  % inputs
+  \node[inp, minimum width=1.3cm] (stl) at (0.65,2.9) {STL mesh};
+  \node[inp, minimum width=2.25cm] (mass) at (1.13,2.3) {known mass $m$, size};
+  \node[inp, minimum width=2.25cm] (hist) at (1.13,1.7) {history: goal error,\\[-1pt]pusher--part gap};
+  % encoder
+  \node[frz, minimum width=2.1cm] (enc) at (3.45,2.9) {point-cloud encoder\\[-1pt]\cite{zhou2024uni3d}, frozen};
+  \draw[sig] (stl) -- (enc) node[midway, above=-1pt] {points};
+  % concat
+  \draw[line width=1.6pt, black!70] (5.0,1.5) -- (5.0,3.05);
+  \node[rotate=90, anchor=north, inner sep=2pt, font=\tiny] at (5.02,1.86) {concat};
+  \draw[sig] (enc) -- (5.0,2.9) node[midway, above=-1pt] {$e$};
+  \draw[sig] (mass) -- (5.0,2.3);
+  \draw[sig] (hist) -- (5.0,1.7);
+  % policy
+  \node[net, minimum width=0.95cm] (mlp) at (6.05,2.3) {MLP\\[-1pt]$\pi_\phi$};
+  \node[net, minimum width=0.95cm] (sat) at (7.6,2.3) {tanh\\[-1pt]bounds};
+  \draw[sig] (5.0,2.3) -- (mlp) node[midway, above=-1pt] {$o_t$};
+  \draw[sig] (mlp) -- (sat) node[midway, above=-1pt] {$q_t$};
+  % controller and plant
+  \node[ctl, minimum width=2.9cm] (c3) at (6.7,0.5) {C3+ with parameters $\theta_t$\\[-1pt]sampling, ADMM rounds};
+  \node[box, fill=black!6, minimum width=2.3cm, minimum height=0.8cm] (plant) at (1.6,0.5) {robot or simulator S1};
+  \draw[sig] (sat.east) -- (8.6,2.3) -- (8.6,0.5) node[pos=0.45, left=-1pt] {$\theta_t$} -- (c3.east);
+  \draw[sig] ([yshift=5pt]c3.west) -- ([yshift=5pt]plant.east) node[midway, above=-1pt] {pusher target};
+  \draw[sig] ([yshift=-5pt]plant.east) -- ([yshift=-5pt]c3.west) node[midway, below=-1pt] {state $x_t$};
+  \draw[sig] (0.6,0 |- plant.north) -- (0.6,0 |- hist.south);
+  % training
+  \draw[sig, densely dashed, cgoal] (2.3,0 |- plant.north) -- (2.3,1.15) -- (6.05,1.15) node[pos=0.48, above=-1pt] {reward $r_t$, PPO update of $\phi$} -- (mlp.south);
+\end{tikzpicture}
+\caption{Learned parameter policy, after~\cite{zarrouki2026accelerating}. Dashed green: training, in S1 only.}
+\label{fig:policy}
+\end{figure}
+Let $\theta$ collect the parameters of Table~\ref{tab:modes}: scale, weights, rounds, sampling distances, the weight on positions behind the part and the switching thresholds.
 We follow weights-varying
-MPC~\cite{zarrouki2026accelerating}, in which a small network sets the cost weights of an MPC online and is trained by
-reinforcement learning with the MPC in the loop. C3+ remains the controller; the policy only sets $\theta_t=\pi_\phi(o_t)$, squashed by a tanh into bounds that enclose the released and our hand-tuned values.
-\emph{Observation $o_t$.} The known mass of the part, a shape embedding of its STL mesh from a pretrained encoder with frozen
-weights, and a short history of goal error and pusher--part gap.
-\emph{Policy.} A multilayer perceptron that acts once per replanning cycle. A per-object variant sees only mass and shape and tests whether online adaptation is needed.
-\emph{Training.} PPO~\cite{schulman2017ppo} in S1 on the training objects with randomized mass, friction and pose noise; the reward is the progress of the part to its goal plus a bonus once it can be grasped.
-\emph{Deployment.} Zero-shot on the robot and on held-out objects.
+MPC~\cite{zarrouki2026accelerating}: a small network sets $\theta_t$ online and is trained by
+reinforcement learning with the controller in the loop (Fig.~\ref{fig:policy}); C3+ remains the controller.
+\emph{Observation $o_t$.} Mass and size of the part, a shape embedding $e$, and a short history of goal error and pusher--part gap. For $e$, points sampled from the STL mesh pass through the pretrained encoder Uni3D~\cite{zhou2024uni3d} with frozen weights; it normalises size, so size is a separate input.
+\emph{Policy.} A multilayer perceptron acts once per replanning cycle; a tanh keeps $\theta_t$ within bounds around the released and our hand-tuned values. A variant without the history tests whether online adaptation is needed.
+\emph{Training.} PPO~\cite{schulman2017ppo} in S1 with randomized mass, friction and pose noise; reward: progress of the part to its goal plus a bonus once it can be grasped. Deployment is zero-shot.
 
 \subsection{Proposed experiment: decluttering and arranging}
-\emph{Tasks.} Decluttering: push 4--8 touching objects apart until each can be grasped. Arranging: push each object
-to a given pose (5\,mm, 0.1\,rad).
+\emph{Tasks.} Decluttering (push 4--8 touching objects apart until each can be grasped) and arranging (each object to a given pose; 5\,mm, 0.1\,rad).
 
 \emph{Objects.} Steel pins (22.6\,g), hex nuts, wooden cubes (50\,g), a cardboard box, and the objects of Push
-Anything (T, letters, book, tape, eraser), about 5\,g to 1\,kg. Half are used for training, half are held out.
+Anything (T, letters, book, tape, eraser), 5\,g to 1\,kg; half are held out.
 
-\emph{Arms.} (A) the released C3+ settings with the 1\,kg model, and (A$'$) with the true mass; (B) our hand-tuned $\theta$; (C) the learned policy, zero-shot, and (C$_0$) its per-object variant;
+\emph{Arms.} (A) the released C3+ settings with the 1\,kg model, and (A$'$) with the true mass; (B) our hand-tuned $\theta$; (C) the learned policy, zero-shot, and (C$_0$) its variant without history;
 (D) C3+ with a residual policy~\cite{johannink2019residual} on the pusher set-point, trained online on the robot until its goals per push stop improving. B and C differ only in how $\theta$ is set, so C against B is the primary contrast;
 D uses the settings of A. A is also scored at its own 2\,cm tolerance. In simulation every object gets 20 paired
 layouts; on hardware four held-out objects get 40 paired layouts each.
 
-\emph{Metrics.} Goals reached per push; scenes solved; time per goal; share of graspable parts;
-artifact travel and phantom share; robot pushes used for training.
+\emph{Metrics.} Goals per push; scenes solved; time per goal; graspable parts; artifact travel; robot pushes used for training.
 
 \emph{Decisions.} H1 is supported if, at fixed weights and rounds, the best fixed $s$ of the heaviest object is more than 3 times that
 of the lightest and no single $s$ comes within 10 points of the best on every object; it is rejected if one $s$

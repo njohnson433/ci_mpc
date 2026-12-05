@@ -3,6 +3,22 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-05: paper (korrektur), architecture figure of the learned parameter policy + encoder citation
+
+- New Fig. 4 (TikZ, one column): STL mesh -> points -> frozen point-cloud encoder -> e; mass, size; history ->
+  concat -> MLP pi_phi -> q_t -> tanh bounds -> theta_t -> C3+ <-> robot / S1; dashed: reward, PPO update.
+  Follows Figs. 2 and 3 of Zarrouki et al. (arXiv 2609.01061; read from the PDF: observation stack -> MLP ->
+  smooth saturation -> weights in [theta_min, theta_max]; actor -> MPC -> plant, PPO baseline).
+- Encoder: Uni3D (Zhou et al., ICLR 2024, arXiv 2310.06773), smallest released model Uni3D-Ti 6.2 M parameters,
+  1024-d global embedding, MIT licence, works without colour. Verified by a subagent from arXiv and the repo.
+  Its loaders normalise each shape, so absolute size is lost -> "size" added as a separate policy input (my
+  addition; H3 already says "function of object size and mass").
+- No published work was found that uses one of the large pretrained encoders frozen for an RL policy; precedent
+  uses small PointNet encoders trained on the task objects (Huang et al. 2111.03062, AutoMate 2407.08028).
+- To keep 5 pages, trimmed: the m_c sentences and the projection-threshold remark in C3, the policy text now
+  shown by the figure, Fig. 3 caption (heuristic values, "exact rollout" remark), Tasks / Objects / Metrics wording.
+- 6 pages (5 + references), 0 overfull, 0 undefined. Zip refreshed.
+
 ## 2026-12-05: paper (korrektur), repo synced to the user's Overleaf main.tex
 
 - The user pasted their full Overleaf `main.tex`; the repo file is now that text (new abstract and introduction,
