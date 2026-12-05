@@ -3,6 +3,19 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-05: paper (korrektur), sync to the user's "current final version"; back to 5 content pages
+
+- The pasted file compiled to 5 pages + 17 lines of content (7 pages with the reference page). Without `\clearpage`
+  it is 6 pages in total, but the content still ends on page 6, so the cut is needed either way.
+- Errors fixed: stray "a" after "(82 %, 15 s).", "Porposed", placeholder "[aydfinoglu residual grasp]" ->
+  `\cite{huang2024adaptive}`, `\ref` -> `\eqref` in H1, "both plans are inconsistent" -> "violate (1)".
+- Trims (all handed to the user): Background first sentence and the repeated definition of w; "Under exact
+  contact, in contrast ..."; C3 threshold remark and m_c sentences; Table I and Fig. 3 captions; Setup; S2 run
+  description; ranking and sampling items; Metrics; Decisions; "A is also scored at its own 2 cm tolerance".
+- Open: "artifact travel" is used in H2/Decisions but defined only by the sketch label in this version.
+- Two reviewer agents are checking the 20 cited references against primary sources (results in the next entry).
+- 6 pages, 0 overfull, 0 undefined, zip refreshed.
+
 ## 2026-12-05: paper (korrektur), failure-mode paragraphs F1-F6 qualitative, numbers left to the tables
 
 - User request: describe what happens without the numbers. Removed from the running text: the two scale values
