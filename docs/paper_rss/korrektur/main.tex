@@ -55,9 +55,6 @@ mass, and to apply it on the robot without further tuning. We hypothesize that t
 
 % ---------------------------------------------------------------------------------------------------------------------
 \section{Introduction}\label{sec:intro}
-Unloaded, small bulk parts may not be immediately graspable, requiring a reordering(decluttering) to free enough clearance for the gripper fingers.
-Decluttering is usually learned from many trials~\cite{wang2024pushgrasp}. C3+~\cite{bui2026pushanything} can instead
-solve it from a model of the parts. 
 C3+ is a contact-implicit MPC (CI-MPC) method: contact forces are decision variables tied to the motion by
 complementarity conditions. Consensus complementarity control (C3)~\cite{aydinoglu2024c3} and its successors
 \cite{huang2024adaptive,venkatesh2025sampling,bui2026pushanything} plan for the linear complementarity system (LCS)
@@ -72,6 +69,7 @@ with contact forces $\lam$ and gap variables $\eta_k=Ex_k+F\lam_k+Hu_k+c$, and s
 &\text{(iii)}\; w\leftarrow(w+z-\delta)/\rho,\qquad G\leftarrow\rho G.\notag
 \end{align}
 The quadratic program (QP) in (i) ignores complementarity ($\lam\ge0$, $\eta\ge0$, $\lam\perp\eta$); the projection (ii) restores it on a copy $\delta$.
+
 However, settings that work in one regime do not transfer to another: the released goal tolerance of 2\,cm,
 for instance, is too coarse for separating screws or pins. Adapting the parameters is a difficult task, due to their sheer number and their interactions. Additionally, there is little work on the method compared to learning, which makes experience value rare and the workings of the algorithm opaque.
 To make further comparisons clearer,
@@ -84,41 +82,40 @@ Using the \textit{released} settings we observe frequent stalling and hyperparam
 The plan moves the part but not
 the pusher, and the robot tracks only the pusher. We traced the stall to six failure modes (Table~\ref{tab:modes}), from which four hypotheses follow; Sec.~\ref{sec:toy} gives the derivation.
 
-\emph{H1 (scaling).} C3+ is sensitive to the \textit{complementarity scale} which denotes the relative impact of the state dynamics through $A$ and the force dynamics through $D$ in the LCS~\eqref{eq:lcs}. Small masses will act through $A$ and cause numerical problems. Thus, how one chooses the rescaling factor ($s$) of the cost to account for this is crucial. 
+\emph{H1)} C3+ is sensitive to the \textit{complementarity scale} which denotes the relative impact of the state dynamics through $A$ and the force dynamics through $D$ in the LCS~\eqref{eq:lcs}. Small masses will act through $A$ and cause numerical problems. Thus, how one chooses the rescaling factor ($s$) of the cost to account for this is crucial. 
 
-\emph{H2 (artifact).} Phantom propulsion accounts for a large share of the planned motion and causes several distinct
+\emph{H2)} Phantom propulsion accounts for a large share of the planned motion and causes several distinct
 failures, but is nearly impossible to remove without also stopping the push. Since the planner does not differentiate physical from nonphysical contact modes, it tends to use forward friction to propel the object. 
 
-\emph{H3 (remedy).} Learning the hyperparameters in simulation only, as a function of object size and mass, and
+\emph{H3)} Learning the hyperparameters in simulation only, as a function of object size and mass, and
 applying them zero-shot performs as well as or better than hand tuning or the released C3+ settings. 
 
-\emph{H4} Following from the structural nature of the problem, we also expect learning the hyperparameters in simulation will outperform C3+ with online
+\emph{H4)} Following from the structural nature of the problem, we also expect learning the hyperparameters in simulation will outperform C3+ with online
 residual learning of the model \cite{huang2024adaptive} on the robot, as the model accuracy is not the limiting factor. 
-
-
-
 
 
 
 \begin{figure*}[t]
 \centering
 \input{figs/pipeline.tex}
-\caption{Setup and pipeline. Per push, a task planner picks
+\caption{Preliminary Setup and pipeline. 22.6\,g parts, modelled as two boxes with the true mass. Per push, a task planner picks
 the next part and its target pose; per control step, pusher candidates are sampled, C3+ plans each in $r$
 rounds, and the best plan is pushed or the pusher repositions. F1--F6: failure modes of Table~\ref{tab:modes}. Inset, a logged plan: part now (grey), planned (blue), real (dashed), pusher (orange), its planned path (magenta), goal (green).}
 \label{fig:pipeline}
 \end{figure*}
-
-% ---------------------------------------------------------------------------------------------------------------------
+% ---------------------------------------------
 \section{Related Work}
-Mixed-integer MPC chooses the contact modes exactly, with one binary variable per contact~\cite{hogan2016pusher,marcucci2019warm}. Inverse dynamics trajectory optimization~\cite{kurtz2023idto} uses compliant contact with regularized friction instead. We study the family that keeps exact complementarity, where a contact is on or off.
-Other CI-MPC families relax complementarity with a central-path or penalty
+Planning through contact means deciding which contacts are active; methods differ in how they treat this discrete choice.
+Mixed-integer MPC makes it exactly, with one binary variable per contact~\cite{hogan2016pusher,marcucci2019warm}.
+Other methods remove the choice by smoothing the contact model: inverse dynamics trajectory optimization~\cite{kurtz2023idto} uses compliant contact with regularized friction, and further CI-MPC families relax complementarity with a central-path or penalty
 parameter~\cite{posa2014direct,lecleach2024fast} or use a smooth
-surrogate~\cite{pang2023global,jin2025complementarityfree}. Within the C3 family, Venkatesh et
+surrogate~\cite{pang2023global,jin2025complementarityfree}.
+The C3 family, which we study, keeps exact complementarity, where a contact is on or off, and approximates the solution with ADMM. Within it, Venkatesh et
 al.~\cite{venkatesh2025sampling} add end-effector sampling, Bui et al.~\cite{bui2026pushanything} a closed-form
-projection (C3+), and Huang et al.~\cite{huang2024adaptive} combine C3 with a residual of the LCS model learned online. Yang and
-Posa~\cite{yang2024onpalm} note that early-terminated C3 solutions need not satisfy the LCS dynamics. Contact-invariant optimization~\cite{mordatch2012cio} allows non-physical contact forces on purpose; \"Onol
-et al.~\cite{onol2020tuningfree} tune relaxation penalties automatically. Residual reinforcement learning trains a correction to a model-based controller on the robot~\cite{johannink2019residual}.
+projection (C3+), and Huang et al.~\cite{huang2024adaptive} a residual of the LCS model learned online. Yang and
+Posa~\cite{yang2024onpalm} note that early-terminated C3 solutions need not satisfy the LCS dynamics.
+Contact-invariant optimization~\cite{mordatch2012cio} allows non-physical contact forces on purpose, and \"Onol
+et al.~\cite{onol2020tuningfree} tune relaxation penalties automatically. For our comparison, residual reinforcement learning trains a correction to a model-based controller on the robot~\cite{johannink2019residual}.
 
 % ---------------------------------------------------------------------------------------------------------------------
 \section{Background: LCS and C3+}\label{sec:bg}
@@ -131,18 +128,19 @@ the object rests on the table, that slips with speed $v$ along $x$ has the two e
 \end{equation}
 where $a$ is the gap after the step divided by $\Delta t$, $\mu$ the friction
 coefficient, $\phi$ the gap now and $v_z$ the normal velocity; the tangential force is $f=\mu(\lp-\lm)$. Under~\eqref{eq:lcs}, sliding at $v>0$ forces $\lp=0$ and
-$f=-\mu N$: Coulomb friction.
+$f=-\mu N$: Coulomb friction. 
 
 In step (i) of~\eqref{eq:admm} the consensus weights $G$ act on $(\lam,\eta)$ only; $w$ is the scaled dual variable and $\rho>1$. Step (ii) keeps $\eta_j$ and sets $\lam_j=0$ if $\eta_j\sqrt{U_\eta}>\lam_j\sqrt{U_\lam}$, otherwise it
 keeps $\lam_j$ and sets $\eta_j=0$, with projection weights $U_\lam$, $U_\eta$. Every solve starts cold with
 $\delta=w=0$. Before solving, the LCS is rescaled by $s=\|A\|_F/\|D\|_F$: the solver works in $\tilde\lam=\lam/s$ and
 $\tilde\eta=\eta/s$.
-$G$ acts on $\tilde\lam,\tilde\eta$, so the physical consensus weight is $G/s^2$. The robot receives the $x,u$ of a final QP after $r$ rounds (3 as released), which weights the force and gap of
-the pusher--part contact 1000 times higher. A sampling layer from~\cite{venkatesh2025sampling} chooses where to push: it solves C3+ from
-several pusher positions around the object. The pusher lifts and repositions if another position
-costs under 0.4 times the current one, or if the object cost has not halved in 16 replans.
-
-The QP (i) drops the complementarity conditions, so the planned part can move without being pushed,
+$G$ acts on $\tilde\lam,\tilde\eta$, so the physical consensus weight is $G/s^2$. The robot receives the $x,u$ of a final QP after $r$ rounds, which weights the force and gap of
+the pusher--part contact 1000 times higher to enforce complementarity. 
+\\
+A sampling layer from~\cite{venkatesh2025sampling} chooses where to push: it solves C3+ from
+several positions around the object, repositioning if a lower cost starting point can be found or if the pusher has been stalling longer than some threshold. 
+\\
+The QP in (i) drops the complementarity conditions, so the planned part can move without being pushed,
 which~\eqref{eq:lcs} forbids. The robot tracks only the planned pusher path, so the real part does not follow.
 To measure this difference, we compare the planned part travel over the horizon with three references (sketch below).
 The \emph{exact rollout} applies the planned inputs to~\eqref{eq:lcs} with complementarity enforced; a plan that satisfies~\eqref{eq:lcs} is \emph{consistent}. The \emph{path rollout} moves the pusher along the planned path in a quasi-static model with Coulomb
@@ -207,7 +205,7 @@ the robot does therefore depends on where the real pusher is and how far the pla
 retreats ($-7.6$\,mm/s in the first step), and the real pusher rests at the part.
 (c) Contact, planned part moves far enough and the planned pusher follows it into
 the real part, thus the robot pushes.
-(d) Planned part moves far (12--20\,mm in the first step 2.4--4 half widths, with the released 1\,kg model and $s=1.49$): the planned pusher follows the planned part, not the real one.
+(d) Planned part moves far (12--20\,mm in the first step, 2.4--4 half widths, with the released 1\,kg model and $s=1.49$): the planned pusher follows the planned part, not the real one.
 
 \emph{F3--F4, dependency on weights.} With $U_\lam{:}U_\eta=1000{:}1$ on pusher and table contacts, the projection declares almost
 every table contact as sticking, which the QP then enforces only softly. Each round raises $G$ and accumulates the

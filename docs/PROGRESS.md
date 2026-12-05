@@ -3,6 +3,19 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-05: paper (korrektur), third sync to the user's Overleaf text; Related Work with a lead-in
+
+- The pasted file (first intro paragraph removed by the user, ADMM block in the intro, placeholder
+  "[aydfinoglu residual grasp]" in H4, none of the earlier trims) compiled to 7 pages (5 pages + ~19 lines).
+- Related Work now opens with the question all methods answer (which contacts are active) and orders the
+  literature by how they treat that choice: exact (mixed-integer), smoothed (IDTO, relaxations, surrogates),
+  C3 family (exact complementarity + ADMM), then non-physical forces and residual RL.
+- Re-applied to their text: H4 cites huang2024adaptive, \eqref for the LCS, typos, and the trims of the earlier
+  entries (m_c, captions, Tasks/Objects/Arms/Metrics, C4 sentences, Background scaling clause, "exact contact"
+  sentence, speed-limit sentence). Removed their "The base LCS system is introduced in Equation 1." (the next
+  paragraph refers to it anyway).
+- 6 pages (5 + references), 0 overfull, 0 undefined. Zip refreshed.
+
 ## 2026-12-05: paper (korrektur), Related Work: mixed-integer MPC, IDTO, C3 with residual learning
 
 - User request. Added: mixed-integer MPC with one binary per contact (Hogan and Rodriguez, arXiv 1611.08268;
