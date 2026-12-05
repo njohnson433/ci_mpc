@@ -3,6 +3,19 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-05: paper (korrektur), "our sampling and ranking" defined where the 45 % is reported
+
+- User: what is "our ranking"; reference it or define it before. Looked up the arm behind the 45 % (RSOCL, Isaac
+  7-arm batch 12-02; `scripts/isaac/c3plus_batch.py`): released settings + s 0.043 plus, cumulatively, neighbours
+  in the model (PASM1R, 33/465 = 7 %), candidate cost weight that prefers positions behind the part (policy_s,
+  x0.28 behind, x3.5 in front; 17 %), object-object contacts seeded at the measured gap (seed_oo, 19 %), sample
+  clearance 7.5 mm (24 %), landing distance 8 mm instead of 35 mm (45 %).
+- Finding: the ranking in this arm is the "prefer behind" cost weight, NOT the path-rollout ranking that Sec. VII
+  lists as the F6 remedy. The 76 % pair ranking of the path rollout is an offline result on logs.
+- Paper sentence now names three of the changes in a parenthesis; seed_oo (+2 points) and the split per step are
+  left out for space.
+- 6 pages, 0 overfull, zip refreshed.
+
 ## 2026-12-05: paper (korrektur), Table II without the term "state"
 
 - User asked whether the "states" are needed. The rows are (5.4 vs 28.5 mm, -7.6 mm/s, exact rollout 0.0 mm are
