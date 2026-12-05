@@ -3,6 +3,12 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-05: paper (korrektur), friction pyramid cited to Anitescu & Potra 1997
+
+- User decision. Entry verified on Crossref (Nonlinear Dynamics 14(3):231-247, 1997, DOI 10.1023/A:1008292328909);
+  it is ref. [35] of Push Anything for the "4-sided polyhedral friction cone". Background cites 1997 + 2006,
+  the one-step section 1997. 6 pages, 0 overfull, zip refreshed.
+
 ## 2026-12-05: paper (korrektur), reference check by two reviewer agents; refs.bib completed
 
 - 20 cited entries checked against Crossref / arXiv: no wrong author, title, venue or year.

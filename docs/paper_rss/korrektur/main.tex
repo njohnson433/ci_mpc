@@ -119,7 +119,7 @@ et al.~\cite{onol2020tuningfree} tune relaxation penalties automatically. For ou
 
 % ---------------------------------------------------------------------------------------------------------------------
 \section{Background: LCS and C3+}\label{sec:bg}
-The friction cone of each contact is approximated by a pyramid~\cite{anitescu2006optimization}. Each of its
+The friction cone of each contact is approximated by a pyramid~\cite{anitescu1997formulating,anitescu2006optimization}. Each of its
 \emph{edges} is one force direction, the normal plus $\mu$ times a tangent direction, with one force $\lam_j$ and one
 gap variable $\eta_j$; a force may act on an edge only if its gap variable is zero. A \emph{support point}, where
 the object rests on the table, that slips with speed $v$ along $x$ has the two edges $+x$ and $-x$ with
@@ -216,7 +216,7 @@ goal (F5). The controller pushes from the one whose plan costs least, but phanto
 F1 and F2 follow from the first QP of a solve and F3 from the projection rule; the smallest possible problem shows both.
 Consider a pusher that tracks its planned position (velocity $v_p=\Delta t\,u$) and a box (mass $m$, velocity $v$) on
 a table, in one dimension, for one step $\Delta t$ from rest and in contact. The pusher force is $\lam$, and the table
-carries the box with the two edges $\lam_\pm$ of the friction pyramid~\cite{anitescu2006optimization} (Fig.~\ref{fig:toy}):
+carries the box with the two edges $\lam_\pm$ of the friction pyramid~\cite{anitescu1997formulating} (Fig.~\ref{fig:toy}):
 \begin{equation}
 \begin{aligned}
 v&=\tfrac{\Delta t}{m}\big(\lam+\mu(\lp-\lm)\big), &\eta&=v-v_p,\\
