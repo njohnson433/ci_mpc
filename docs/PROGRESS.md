@@ -3,6 +3,16 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-05: paper (korrektur), ADMM block written as in the Push Anything paper
+
+- User: where does the division of w by rho come from. Checked `docs/research/push_anything_ci_mpc.pdf`
+  (Eqs. 7-12): z-update with rho ||z - delta + w||_G^2, projection of z + w (Eq. 12), dual update
+  w <- w + z - delta. The division by rho and G <- rho G are not in the paper; they are in the released code
+  (`rho_scale: 3` in sampling_c3plus_options.yaml; our port c3plus.py: w = (w + z - delta) / rho_scale, G *= rho_scale).
+- Also wrong before: step (ii) said "projection of z"; the paper projects z + w.
+- Block now follows the paper; one sentence states what the released code adds (G times rho = 3 per round,
+  w divided by it). F4 and C4 keep referring to this rho. 6 pages, 0 overfull, zip refreshed.
+
 ## 2026-12-05: paper (korrektur), leaner measurement paragraph
 
 - The Background now defines only what the preliminary results use: exact rollout, path rollout, phantom plan.
