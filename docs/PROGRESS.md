@@ -3,6 +3,15 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-05: paper (korrektur), Table II caption defines "state"
+
+- User: "51 states" / "213 states" in Table II are not explained. A state is a robot situation logged during a run
+  (pusher and part poses) on which the planner was solved again offline. Caption now: "Artifact measurements. HW:
+  robot logs (6,709; 17,778 plans). State: logged robot situation, replanned offline."
+- Dropped from the caption for space: "Force share and velocity: first step" (the text states it for both:
+  F2 case (b) and the H2 paragraph). Longer captions gave 7 pages.
+- 6 pages, 0 overfull, zip refreshed.
+
 ## 2026-12-05: paper (korrektur), setup paragraph states the task and the role of S2
 
 - User: the setup does not say what is pushed where, and the S2 sentence ("in which we change one setting per
