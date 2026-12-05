@@ -3,6 +3,20 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-05: paper (korrektur), Related Work: mixed-integer MPC, IDTO, C3 with residual learning
+
+- User request. Added: mixed-integer MPC with one binary per contact (Hogan and Rodriguez, arXiv 1611.08268;
+  Marcucci and Tedrake, arXiv 1910.08251); inverse dynamics trajectory optimization (Kurtz et al., arXiv
+  2309.01813: "compliant contact with regularized friction", forces a function of the state, verified in its
+  Sec. 4.2); our scope: exact complementarity, contact on or off. Huang et al. now described as C3 with a
+  residual of the LCS model learned online (the paper the user meant by "Aydinoglu with C3 + residual learning";
+  Aydinoglu is second author).
+- Bib entries cite arXiv ids only; journal data were not shown on the arXiv pages.
+- Trimmed for space: "for which (1) holds with sD ..." in the Background, "The released final QP goes the other
+  way ..." and the Coulomb explanation before v_rel in C4, wording in case (d), Onol sentence, "add changes
+  cumulatively".
+- 6 pages (5 + references), 0 overfull, 0 undefined. Zip refreshed.
+
 ## 2026-12-05: paper (korrektur), LCS and the three ADMM steps moved into the introduction
 
 - User request: show the QP with the three ADMM steps in the introduction. The LCS (Eq. 1) and the steps
