@@ -3,6 +3,22 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-05: robot runs re-checked with src-88; paper gets one clarifying clause only
+
+- src-88 (recount from summary.json): newest robot runs are 12-03, last pinpush_1706; none since.
+  - 113/158 (72 %, 23.6 s): our weights, 8 rounds, s from model. 55/94 (59 %, 38.3 s): s 0.043, PA weights, 3 rounds.
+  - 113/138 (82 %, 15.4 s) at s 0.13 pools 65/77 (84 %, 18.2 s) without and 48/61 (79 %, 11.9 s) with online
+    ranking of the candidates by the quasi-static path rollout (cp.rank_rollout=qs, since pinpush_1402,
+    commit 778253e). Unpaired, other changes at the same time: shorter pushes, no measured gain in success.
+  - Best run pinpush_1508: 8/8 graspable in 7 pushes. Pushes without a results entry (24 / 14 / 20) are in no
+    denominator.
+  - Correction of my earlier statement: the quasi-static model IS used online on the robot (ranking only; C3+
+    still makes and executes every plan), not only offline.
+- A fuller version in the paper (split numbers, aborted pushes, best run) was drafted and withdrawn: the user
+  found it adds things that do not fit the rest. Kept: one clause in the hardware paragraph, "61 of them with
+  candidates ranked by the path rollout".
+- 6 pages, 0 overfull, zip refreshed.
+
 ## 2026-12-05: paper (korrektur), path rollout and artifact travel in plain sentences
 
 - User: the sentence defining "consistent", path rollout and artifact travel was not understandable. Now three
