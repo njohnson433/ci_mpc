@@ -3,6 +3,16 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-05: paper (korrektur), measurement paragraph: what the plan may do, which model the path rollout uses
+
+- User: "the planned part can move without being pushed" is unclear (the plan can move the part with the pusher
+  at rest, or both without contact); which model is the path rollout; is the phantom-plan definition with numbers
+  needed. New wording: "a plan may move the part without any pusher force on it, whether or not the pusher
+  moves"; path rollout = quasi-static pusher-slider model "in which the part moves only where the pusher pushes
+  it" (code: ellipsoidal limit surface, `scripts/real/clean_model_eval.py` qs model); phantom-plan thresholds
+  kept in one sentence because the shares in Tables I and II are counted with them.
+- 6 pages, 0 overfull, zip refreshed.
+
 ## 2026-12-05: paper (korrektur), third sync to the user's Overleaf text; Related Work with a lead-in
 
 - The pasted file (first intro paragraph removed by the user, ADMM block in the intro, placeholder
