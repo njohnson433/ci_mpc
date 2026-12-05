@@ -188,30 +188,27 @@ penalised; time is lost repositioning & Of two positions the cost prefers the be
 \end{tabular*}
 \end{table*}
 
-\emph{F1, scaling: the robot rests at the part.} $\|D\|_F$ is dominated by the inverse inertia of the object, so $s\propto m$:
-$s=9.7\cdot10^{-4}$ for our 22.6\,g part and $4.3\cdot10^{-2}$ for a 1\,kg model, a factor of 1960 in the slip penalty $G/s^2$.
-A light model makes slip at the table expensive: the planned part sticks and the planned pusher stays (C3, Sec.~\ref{sec:toy}).
-With its 1\,kg model for 50\,g objects, the released system runs at 20 times the true-mass scale.
+\emph{F1, scaling: the robot rests at the part.} $\|D\|_F$ is dominated by the inverse inertia of the object, so the scale $s$ grows in proportion to the mass in the model, and the slip penalty $G/s^2$ falls with its square.
+A light model therefore makes slip at the table expensive: the planned part sticks and the planned pusher stays with it (C3, Sec.~\ref{sec:toy}).
+The released system models its objects as much heavier than they are and so runs at a much larger scale than their true mass would give.
 
-\emph{F2, phantom plans: the pusher hovers or rests.} The QP does not enforce the complementarity conditions in ~\eqref{eq:lcs}; the projection enforces them on
-a copy, towards which the QP is only pulled by $G$. The projection keeps both friction edges of a table contact loaded, so the support can push the planned part forward without the pusher touching it: \emph{phantom propulsion}. The robot executes only the
+\emph{F2, phantom plans: the pusher hovers or rests.} The QP does not enforce the complementarity conditions in~\eqref{eq:lcs}; the projection enforces them only in the copy $\delta$, towards which the QP is merely pulled by $G$. The projection keeps both friction edges of a table contact loaded, so the table can push the planned part forward without the pusher touching it: \emph{phantom propulsion}. The robot executes only the
 planned pusher positions. Each plan first closes the gap between pusher and part, mostly by moving the planned part
 towards the pusher; afterwards the final QP ties the planned pusher to the planned part. What
-the robot does therefore depends on where the real pusher is and how far the planned part moves; we observed four cases.
-(a) Gap at the start: in the plan the part comes to the pusher, so the real pusher never closes the gap.
-(b) Contact, planned part moves little (5.4\,mm over the horizon with $s$ from the true mass): the planned pusher
-retreats ($-7.6$\,mm/s in the first step), and the real pusher rests at the part.
-(c) Contact, planned part moves far enough and the planned pusher follows it into
-the real part, thus the robot pushes.
-(d) Planned part moves far (12--20\,mm in the first step, 2.4--4 half widths, with the released 1\,kg model and $s=1.49$): the planned pusher follows the planned part, not the real one.
+the robot does then depends on where the real pusher is and on how far the planned part moves. We observed four cases.
+(a) The pusher starts with a gap: in the plan the part comes to the pusher, so the real pusher never closes the gap.
+(b) In contact, the planned part moves little: the planned pusher
+retreats slightly, and the real pusher rests at the part.
+(c) In contact, the planned part moves farther: the planned pusher follows it into
+the real part, and the robot pushes.
+(d) The planned part moves much farther than the real one: the planned pusher follows the planned part, not the real one.
 
-\emph{F3--F4, dependency on weights.} With $U_\lam{:}U_\eta=1000{:}1$ on pusher and table contacts, the projection declares almost
+\emph{F3--F4, dependency on weights.} The released projection weights favour force over gap so strongly that the projection declares almost
 every table contact as sticking, which the QP then enforces only softly. Each round raises $G$ and accumulates the
 mismatch in $w$, so more rounds bring the QP closer to the projected copy. With few rounds the planned part \emph{glides} (moves without a pusher force), with many it \emph{sticks}. No round count gave a consistent push.
 
 \emph{F5--F6, sampling and scoring: the pusher keeps repositioning.} Pusher positions are sampled uniformly around the part, blind to the
-goal (F5). The controller pushes from the one whose plan costs least, but phantom plans make this cost a poor guide (F6). The released cost penalises only the position error beyond 5\,cm from the goal and
-also the orientation error within; our goals often only lie 3\,cm away, so a push that rotates the part is penalised initially.
+goal (F5). The controller pushes from the one whose plan costs least, but phantom plans make this cost a poor guide (F6). In addition, the released cost penalises the position error only far from the goal and the orientation error near it; our goals lie in the near range from the start, so a push that rotates the part is penalised.
 
 
 % ---------------------------------------------------------------------------------------------------------------------

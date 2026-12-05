@@ -3,6 +3,16 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-05: paper (korrektur), failure-mode paragraphs F1-F6 qualitative, numbers left to the tables
+
+- User request: describe what happens without the numbers. Removed from the running text: the two scale values
+  and the factor 1960 (F1), "20 times the true-mass scale", 5.4 mm / -7.6 mm/s (case b), 12-20 mm and 2.4-4 half
+  widths (case d), 1000:1 (F3), 5 cm / 3 cm (F6).
+- Still in the paper elsewhere: 5.4 mm and -7.6 mm/s (Table II), 1000:1 and the 5 cm switch (Table I).
+  No longer anywhere: the scale of the true-mass model (9.7e-4), the factor 1960, the 12-20 mm of case (d),
+  the 3 cm goal distance.
+- 6 pages, 0 overfull, zip refreshed.
+
 ## 2026-12-05: paper (korrektur), ADMM block written as in the Push Anything paper
 
 - User: where does the division of w by rho come from. Checked `docs/research/push_anything_ci_mpc.pdf`
