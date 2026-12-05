@@ -75,16 +75,16 @@ Using the \textit{released} settings we observe frequent stalling and hyperparam
 The plan moves the part but not
 the pusher, and the robot tracks only the pusher. We traced the stall to six failure modes (Table~\ref{tab:modes}), from which three hypotheses follow.
 
-\emph{H1 (scaling).} C3+ is sensitive to the \textit{complementarity scale} which denotes the relative weight . For light models the mass acts on the plan mainly through $s$, so one parameter set does not generalize over object masses.
+\emph{H1 (scaling).} C3+ is sensitive to the \textit{complementarity scale} which denotes the relative impact of the state dynamics through $A$ and the force dynamics through $D$ in the LCS~\eqref{eq:lcs}. Small masses will act through $A$ and cause numerical problems. Thus, how one chooses the rescaling factor ($s$) of the cost to account for this is crucial. 
 
 \emph{H2 (artifact).} Phantom propulsion accounts for a large share of the planned motion and causes several distinct
-failures, but no setting of the released parameters (consensus weights, rounds, projection weights, start) removes it without
-also stopping the push: the robot pushes only when the planned pusher
-advances, and the planned pusher advances only behind a planned part that moves far enough.
+failures, but is nearly impossible to remove without also stopping the push. Since the planner does not differentiate physical from nonphysical contact modes, it tends to use forward friction to propel the object. 
 
-\emph{H3 (remedy).} Setting the named parameters in simulation only, as a function of object size and mass, and
-applying them zero-shot performs as well as or better than hand tuning, the released C3+ settings, and C3+ with online
-residual learning on the robot.
+\emph{H3 (remedy).} Learning the hyperparameters in simulation only, as a function of object size and mass, and
+applying them zero-shot performs as well as or better than hand tuning or the released C3+ settings. 
+
+\emph{H4} Following from the structural nature of the problem, we also expect learning the hyperparameters in simulation will outperform C3+ with online
+residual learning of the model \cite{huang2024adaptive} on the robot, as the model accuracy is not the limiting factor. 
 
 
 
@@ -94,7 +94,7 @@ residual learning on the robot.
 \begin{figure*}[t]
 \centering
 \input{figs/pipeline.tex}
-\caption{Setup and pipeline. 22.6\,g parts, modelled as two boxes with the true mass. Per push, a task planner picks
+\caption{Setup and pipeline. Per push, a task planner picks
 the next part and its target pose; per control step, pusher candidates are sampled, C3+ plans each in $r$
 rounds, and the best plan is pushed or the pusher repositions. F1--F6: failure modes of Table~\ref{tab:modes}. Inset, a logged plan: part now (grey), planned (blue), real (dashed), pusher (orange), its planned path (magenta), goal (green).}
 \label{fig:pipeline}
@@ -116,7 +116,8 @@ C3+ plans for the linear complementarity system (LCS)
 \begin{equation}
 x_{k+1}=Ax_k+Bu_k+D\lam_k+d,\quad 0\le\lam_k\perp\eta_k\ge 0,\label{eq:lcs}
 \end{equation}
-with $\eta_k=Ex_k+F\lam_k+Hu_k+c$. The friction cone of each contact is approximated by a pyramid~\cite{anitescu2006optimization}. Each of its
+with $\eta_k=Ex_k+F\lam_k+Hu_k+c$.
+The friction cone of each contact is approximated by a pyramid~\cite{anitescu2006optimization}. Each of its
 \emph{edges} is one force direction, the normal plus $\mu$ times a tangent direction, with one force $\lam_j$ and one
 gap variable $\eta_j$; a force may act on an edge only if its gap variable is zero. A \emph{support point}, where
 the object rests on the table, that slips with speed $v$ along $x$ has the two edges $+x$ and $-x$ with
@@ -249,8 +250,7 @@ and $\eta_\pm=v_z\pm\mu v$.
   \draw[->, line width=0.9pt, creal] (1.6,0) -- (0.8,0.8) node[left=0pt, pos=0.5] {$\lm$};
   \fill (1.6,0) circle (0.035);
 \end{tikzpicture}
-\caption{One-step example. The support acts along two edges, the normal $n$ plus or minus $\mu$ times the tangent
-$t$. For $v>0$ Coulomb friction allows force only on $\lm$; the plan puts more on $\lp$.}
+\caption{One-step example with the support edges $n\pm\mu t$. For $v>0$ Coulomb friction allows force only on $\lm$; the plan puts more on $\lp$.}
 \label{fig:toy}
 \end{figure}
 
@@ -281,8 +281,7 @@ minimizes $Q_pv_p^2+\beta_p(v-v_p)^2$; this gives $v_p^\star$ and the cost $c_pv
 $\beta_t(\eta_+^2+\eta_-^2)=2\beta_t(v_z^2+\mu^2v^2)$. What remains is a quadratic in $v$ with
 minimizer~\eqref{eq:vstar} and $\alpha_tN^2/2+2\beta_tv_z^2$ in $N$ alone. \hfill$\square$
 
-Under exact contact, in contrast, the box moves only if the pusher
-force exceeds $\mu mg$, and friction opposes the motion. Four consequences follow.
+Four consequences follow.
 
 \emph{C1: the support always propels.} By~\eqref{eq:vstar} $v^\star>0$, so $F^\star=mv^\star/\Delta t>0$, and by~\eqref{eq:share} a fixed share of it is support
 friction, $\mu\Delta^\star>0$: 26\,\% for $\alpha_p=\alpha_t$ and $\mu=0.42$. Under~\eqref{eq:lcs} friction opposes the motion ($\Delta\le0$ for $v>0$). The QP thus violates~\eqref{eq:lcs} for any positive weights, and always towards the goal.
@@ -311,8 +310,7 @@ $\eta>\kappa\lam$ with $\kappa=\sqrt{U_\lam/U_\eta}$, and with $\eta=2\mu v$ on 
 \begin{equation}
 v_{\mathrm{rel}}=\kappa\lam/(2\mu).\label{eq:vrel}
 \end{equation}
-For the released ratio $U_\lam{:}U_\eta=1000{:}1$ and our part resting on three support points with four edges each ($\lam=mg/12$) this is 0.70\,m/s, which is unrealistically high for our use case.
-In the original implementation of \cite{bui2026pushanything} a speed limit of  0.14\,m/s was set and made this effect apparent as well. Real sliding is therefore almost never selected (F3). 
+For the released ratio $U_\lam{:}U_\eta=1000{:}1$ and our part resting on three support points with four edges each ($\lam=mg/12$) this is 0.70\,m/s, five times the released speed limit of 0.14\,m/s. Real sliding is therefore almost never selected (F3). 
 
 % ---------------------------------------------------------------------------------------------------------------------
 \section{Preliminary Experiments}\label{sec:prelim}
@@ -396,7 +394,7 @@ Pusher velocity & same & $-7.6$; $+43.8$\,mm/s\\
 \bottomrule
 \end{tabular*}
 \end{table}
-Table~\ref{tab:h2} collects the measurements. Phantom plans are frequent in every configuration, even in successful ones; the two hardware rows differ in weights and rounds as well as in $s$. In the first step the support supplies most
+Phantom plans (Table~\ref{tab:h2}) are frequent in every configuration, even in successful ones; the two hardware rows differ in weights and rounds as well as in $s$. In the first step the support supplies most
 of the planned forward force, and the exact rollout of the planned inputs moves the part by nothing. With $s$ from the
 model (true mass, 8 ADMM iterations) the planned pusher retreats and the robot rests; with $s=0.043$ it advances and the robot
 pushes, although both plans are inconsistent. C2 and C3 give the direction of this effect; the retreat is outside the
@@ -472,7 +470,7 @@ reinforcement learning with the controller in the loop (Fig.~\ref{fig:policy}); 
 \emph{Tasks.} Decluttering (push 4--8 touching objects apart until each can be grasped) and arranging (each object to a given pose; 5\,mm, 0.1\,rad).
 
 \emph{Objects.} Steel pins (22.6\,g), hex nuts, wooden cubes (50\,g), a cardboard box, and the objects of Push
-Anything (T, letters, book, tape, eraser), 5\,g to 1\,kg; half are held out.
+Anything, 5\,g to 1\,kg; half are held out.
 
 \emph{Arms.} (A) the released C3+ settings with the 1\,kg model, and (A$'$) with the true mass; (B) our hand-tuned $\theta$; (C) the learned policy, zero-shot, and (C$_0$) its variant without history;
 (D) C3+ with a residual policy~\cite{johannink2019residual} on the pusher set-point, trained online on the robot until its goals per push stop improving. B and C differ only in how $\theta$ is set, so C against B is the primary contrast;
@@ -486,8 +484,8 @@ of the lightest and no single $s$ comes within 10 points of the best on every ob
 does; otherwise undecided. H2 concerns the ablation arms (scale, force weights, projection ratio, start, rounds). Its first part is supported
 if the median artifact travel in arm A exceeds half of the planned travel. Its second part is rejected if one arm
 has a median artifact travel below 2\,mm, reaches at least 20\,\% goals per push and comes within 10 points of the
-best arm at the same round count; it is supported otherwise. H3 is supported if the lower bound of
-the scene-clustered bootstrap 95\,\% interval of C minus each of A, A$'$, B and D exceeds $-10$ points on every held-out
+best arm at the same round count; it is supported otherwise. H3 and H4 are supported if the lower bound of
+the scene-clustered bootstrap 95\,\% interval of C minus each of A, A$'$, B (H3) and D (H4) exceeds $-10$ points on every held-out
 object (intersection--union test), and rejected if any upper bound at level 0.05 divided by the number of comparisons is below $-10$; otherwise undecided.
 
 \emph{Limitations.} Hardware results are for one part and unpaired, S2 has two to

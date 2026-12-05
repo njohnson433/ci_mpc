@@ -3,6 +3,21 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-05: paper (korrektur), second sync to the user's Overleaf text (new H1-H4), back to 5 pages
+
+- The pasted file compiled to 7 pages (5 pages + ~20 lines), with `eq:lcs` defined twice (introduction and
+  Background), an empty `\cite{}` in H4, and the earlier trims / typo fixes not applied.
+- Repo = their text plus: LCS equation only in the Background; H1 refers to it with \eqref; H4 cites
+  huang2024adaptive (online model adaptation; my choice of reference, to be confirmed); typos (".a", "Porposed");
+  the trims of the previous entry (m_c, Fig. 3 caption, Tasks/Objects/Arms/Metrics).
+- Further cuts to reach 5 pages: intro sentence "The mathematical reasoning is explained is section ..." (pointed
+  to the wrong section); "Under exact contact, in contrast ..." before C1 (C1 says the same); the sentence
+  "unrealistically high ... made this effect apparent as well" -> "five times the released speed limit of
+  0.14 m/s"; pipeline caption without "22.6 g parts, modelled as two boxes with the true mass"; toy caption
+  shortened; list of Push Anything objects; "Table II collects the measurements".
+- Decisions: "H3 and H4 are supported if ... C minus each of A, A', B (H3) and D (H4)".
+- 6 pages (5 + references), 0 overfull, 0 undefined, 0 multiply defined. Zip refreshed.
+
 ## 2026-12-05: paper (korrektur), architecture figure of the learned parameter policy + encoder citation
 
 - New Fig. 4 (TikZ, one column): STL mesh -> points -> frozen point-cloud encoder -> e; mass, size; history ->
