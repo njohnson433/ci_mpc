@@ -3,6 +3,14 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-05: paper (korrektur), C2 rewritten (why the pusher only follows)
+
+- User: meaning of C2 unclear. New text gives the reason: in the QP (4) the pusher speed does not act on the box
+  (lambda is a free variable), so only the gap penalty beta_p moves the pusher, at beta_p/(Q_p+beta_p) of v*.
+- Correction: C2 cited cases (b) and (c) of F2. Eq. (7) gives v_p* >= 0, so it does not explain the planned
+  retreat of case (b) (-7.6 mm/s); the reference is now case (c) only.
+- 6 pages, 0 overfull, zip refreshed.
+
 ## 2026-12-05: paper (korrektur), C1 states what the example adds beyond "the QP is unphysical"
 
 - User objection: the "impossible under (1)" sentence in C1 is moot because the QP drops complementarity anyway.

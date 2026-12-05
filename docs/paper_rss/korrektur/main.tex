@@ -297,9 +297,8 @@ minimizer~\eqref{eq:vstar} and $\alpha_tN^2/2+2\beta_tv_z^2$ in $N$ alone. \hfil
 \emph{C1: the support always propels.} By~\eqref{eq:vstar} $v^\star>0$, so $F^\star=mv^\star/\Delta t>0$, and by~\eqref{eq:share} a fixed share of it is support
 friction, $\mu\Delta^\star>0$: 26\,\% for $\alpha_p=\alpha_t$ and $\mu=0.42$. Under~\eqref{eq:lcs} friction opposes the motion ($\Delta\le0$ for $v>0$). The QP thus violates~\eqref{eq:lcs} for any positive weights, and always towards the goal.
 
-\emph{C2: the pusher follows instead of pushing.} By~\eqref{eq:vp} the planned pusher moves only because the gap
-penalty $\beta_p$ drags it behind the planned part, at a fraction of $v^\star$. The plan the robot tracks therefore
-advances only as far as the phantom motion does (cases (b) and (c) of F2).
+\emph{C2: the pusher follows instead of pushing.} In~\eqref{eq:toyqp} the pusher speed does not act on the box ($\lam$ is free). Only the gap
+penalty $\beta_p$ pulls the pusher after the planned part, by~\eqref{eq:vp} at a fraction of $v^\star$. The robot tracks this pusher path, so it advances at most as far as the planned part (case (c) of F2).
 
 \emph{C3: the scale sets the planned motion.} In~\eqref{eq:vstar} the mass enters through the slip term
 $2\mu^2G_\eta/s^2$ and the force term $c_Fm^2/\Delta t^2\propto G_\lam m^2/s^2$. With the heuristic $s\propto m$ the
