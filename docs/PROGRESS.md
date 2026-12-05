@@ -3,6 +3,13 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-05: paper (korrektur), abstract sentence on the failure modes
+
+- "six failure modes in four parameter groups" was off: F2 belongs to no group (Table I: "(all)"). Now "six failure
+  modes: one in the method itself, five in its scaling, weights, sampling and scoring."
+- Tried a lead-in for C1-C4 ("Four consequences (C1--C4) follow." / "Consequence C1"): both give 7 pages, not applied.
+- 6 pages, 0 overfull, zip refreshed.
+
 ## 2026-12-05: paper (korrektur), C4 names the term that stops the plan
 
 - User: is "raising beta_t sends v* -> 0" obvious, can it be explained exactly. It follows from Eq. (6): the slip

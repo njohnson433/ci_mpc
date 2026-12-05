@@ -51,7 +51,7 @@ table that cannot be scripted in advance. Contact-implicit MPC fits this task: i
 a model alone, without training data. C3+, the latest method of this kind, does this with several objects on hardware. Its released
 configuration, however, has 92 hand-set parameters, and how they act on the plan is not documented. We ask which of
 them decide whether the robot pushes. With light parts (22.6\,g) and their true mass in the model, the released code reaches no goal in simulation, and
-our implementation on the robot often stops next to the part. We trace this to six failure modes in four parameter groups: scaling,
+our implementation on the robot often stops next to the part. We trace this to six failure modes: one in the method itself, five in its scaling,
 weights, sampling and scoring. A one-step example explains the two central ones in closed form. First, the planner lets the
 table push the planned part forward, which Coulomb friction forbids; we call this \emph{phantom propulsion}. Second, how strongly it does so depends on a scale $s$ that a heuristic computes from the mass in the model; the mass acts mainly through this scale. The robot, in turn, pushes only when the planned part moves, and in our tests so far, suppressing the effect also stopped the push. Preliminary decluttering experiments agree. With $s$ from the true mass and our weights, 5\,\% of the pushes reach their goal in simulation (9 of 166) and
 72\,\% on the robot (113 of 158); with $s=0.13$, the released C3+ weights and 3 ADMM rounds, 67\,\% (264 of 392) and
