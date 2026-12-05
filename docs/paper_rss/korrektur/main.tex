@@ -141,11 +141,10 @@ A sampling layer from~\cite{venkatesh2025sampling} chooses where to push: it sol
 several positions around the object, repositioning if a lower cost starting point can be found or if the pusher has been stalling longer than some threshold. 
 \\
 The QP (i) drops the complementarity conditions, so a plan may move the part without any pusher force on it, whether or not the pusher moves, which~\eqref{eq:lcs} forbids. The robot tracks only the pusher path, so the real part does not follow.
-We compare the planned part travel with the tracked part and two rollouts (sketch below).
+We check a plan in two ways (sketch below).
 The \emph{exact rollout} applies the planned inputs to~\eqref{eq:lcs} with complementarity enforced.
-The \emph{path rollout} asks how far the part would really move if the pusher followed its planned path: we move the pusher along that path in a quasi-static pushing model, in which the part moves only while the pusher pushes it.
-The \emph{artifact travel} is the planned part travel minus that of the path rollout, i.e.\ the distance the plan moves the part without the pusher. It measures how strong the phantom propulsion is.
-For counting, a \emph{phantom plan} moves the part over 2\,mm while the tracked part moves under 1\,mm.
+The \emph{path rollout} moves the pusher along its planned path in a quasi-static pushing model, in which the part moves only while the pusher pushes it.
+We call a plan a \emph{phantom plan} if it moves the part over 2\,mm while the tracked part moves under 1\,mm.
 
 \smallskip
 {\centering
@@ -161,7 +160,7 @@ For counting, a \emph{phantom plan} moves the part over 2\,mm while the tracked 
   \draw[->,very thick,black!60] (0,-2)--(0.35,-2);
   \draw[->,very thick,green!45!black] (0,-3)--(1.1,-3);
   \draw[dashed,gray] (4.6,0)--(4.6,-1.25);
-  \draw[<->,red!75!black] (1.5,-1)--(4.6,-1) node[midway,above=-1.5pt] {artifact travel};
+  \draw[<->,red!75!black] (1.5,-1)--(4.6,-1) node[midway,above=-1.5pt] {phantom motion};
   \node[anchor=west,gray] at (0.45,-2) {planned inputs applied to~\eqref{eq:lcs}};
   \node[anchor=west,gray] at (1.2,-3) {measured by the tracker};
 \end{tikzpicture}\par}
@@ -394,7 +393,7 @@ model (true mass, 8 ADMM iterations) the planned pusher retreats and the robot r
 pushes, although both plans violate~\eqref{eq:lcs}. C2 and C3 give the direction of this effect; the retreat is outside the
 example. More rounds stop the planned motion: with $s$ from the model the planned travel falls from 23.3 to 0.00\,mm
 between 3 and 32 ADMM rounds (Fig.~\ref{fig:pasim}c), as in C4. The share of phantom plans separates working from
-failing configurations poorly and depends on the outcome, so Sec.~\ref{sec:plan} uses the artifact travel.
+failing configurations poorly and depends on the outcome. Sec.~\ref{sec:plan} uses the \emph{artifact travel} instead: planned part travel minus that of the path rollout.
 
 \subsection{Sampling and scoring}
 \emph{Scoring on logs.} On 317 logged contact phases the plan cost ranks a phase with real progress above one without in 59\,\% of pairs; the path rollout does so in 76\,\%.

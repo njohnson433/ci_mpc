@@ -3,6 +3,13 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-05: paper (korrektur), leaner measurement paragraph
+
+- The Background now defines only what the preliminary results use: exact rollout, path rollout, phantom plan.
+  The artifact travel is defined where it is first needed, at the end of the H2 results paragraph ("Sec. VII
+  uses the artifact travel instead: planned part travel minus that of the path rollout"). Sketch arrow relabelled
+  "phantom motion". 6 pages, 0 overfull, zip refreshed.
+
 ## 2026-12-05: paper (korrektur), delta, w and G defined before the ADMM block
 
 - User: the intro block used delta without saying it is a copy of z. Now: "With the plan z = (x,u,lambda,eta),
