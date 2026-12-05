@@ -214,13 +214,13 @@ With its 1\,kg model for 50\,g objects, the released system runs at 20 times the
 a copy, towards which the QP is only pulled by $G$. The projection keeps both friction edges of a table contact loaded, so the support can push the planned part forward without the pusher touching it: \emph{phantom propulsion}. The robot executes only the
 planned pusher positions. Each plan first closes the gap between pusher and part, mostly by moving the planned part
 towards the pusher; afterwards the final QP ties the planned pusher to the planned part. What
-the robot does therefore depends on where the real pusher is and how far the planned part moves; we observed three cases.
-(a) Gap at the start: in the plan the part comes to the pusher, so the real pusher never closes the gap (142 of 186
-push phases started 3--8\,mm away and moved the part by a median of 0\,mm).
+the robot does therefore depends on where the real pusher is and how far the planned part moves; we observed four cases.
+(a) Gap at the start: in the plan the part comes to the pusher, so the real pusher never closes the gap.
 (b) Contact, planned part moves little (5.4\,mm over the horizon with $s$ from the true mass): the planned pusher
 retreats ($-7.6$\,mm/s in the first step), and the real pusher rests at the part.
-(c) Contact, planned part moves far enough (28.5\,mm with $s$ of a 1\,kg model): the planned pusher follows it into
-the real part, and the robot pushes.
+(c) Contact, planned part moves far enough and the planned pusher follows it into
+the real part, thus the robot pushes.
+(d) Planned part moves far (12--20\,mm in the first step, 2.4--4 half widths, with the released 1\,kg model and $s=1.49$): the planned pusher follows the planned part, not the real one.
 
 \emph{F3--F4, weights: why the plan does this.} With $U_\lam{:}U_\eta=1000{:}1$ on pusher and table contacts, the projection declares almost
 every table contact as sticking, which the QP then enforces only softly. Each round raises $G$ and accumulates the
@@ -298,7 +298,7 @@ minimizer~\eqref{eq:vstar} and $\alpha_tN^2/2+2\beta_tv_z^2$ in $N$ alone. \hfil
 friction, $\mu\Delta^\star>0$: 26\,\% for $\alpha_p=\alpha_t$ and $\mu=0.42$. Under~\eqref{eq:lcs} friction opposes the motion ($\Delta\le0$ for $v>0$). The QP thus violates~\eqref{eq:lcs} for any positive weights, and always towards the goal.
 
 \emph{C2: the pusher follows instead of pushing.} In~\eqref{eq:toyqp} the pusher speed does not act on the box ($\lam$ is free). Only the gap
-penalty $\beta_p$ pulls the pusher after the planned part, by~\eqref{eq:vp} at a fraction of $v^\star$. The robot tracks this pusher path, so it advances at most as far as the planned part (case (c) of F2).
+penalty $\beta_p$ pulls the pusher after the planned part, by~\eqref{eq:vp} at a fraction of $v^\star$. The robot tracks this pusher path, so it advances at most as far as the planned part (cases (c), (d) of F2).
 
 \emph{C3: the scale sets the planned motion.} In~\eqref{eq:vstar} the mass enters through the slip term
 $2\mu^2G_\eta/s^2$ and the force term $c_Fm^2/\Delta t^2\propto G_\lam m^2/s^2$. With the heuristic $s\propto m$ the

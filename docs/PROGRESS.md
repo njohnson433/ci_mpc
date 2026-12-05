@@ -3,6 +3,14 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-05: paper (korrektur), F2 cases synced with the user's Overleaf text (case (d) back)
+
+- The user's Overleaf keeps case (d) without the push count and drops the numbers in (a) and (c). Repo adopted
+  that text; "four cases"; C2 now refers to cases (c), (d).
+- (d) shortened to fit: "12--20 mm in the first step, 2.4--4 half widths" (source: pa_issues_and_fixes.md table,
+  "2.4-4 w (robot, PA model)"). The user's longer wording gave 7 pages in the repo layout.
+- 6 pages, 0 overfull, zip refreshed.
+
 ## 2026-12-05: paper (korrektur), C2 rewritten (why the pusher only follows)
 
 - User: meaning of C2 unclear. New text gives the reason: in the QP (4) the pusher speed does not act on the box
