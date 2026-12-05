@@ -3,6 +3,11 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-05: paper (korrektur), intro sentence: four hypotheses, pointer to the one-step section
+
+- With the user's new H4 the intro still said "three hypotheses". Now "from which four hypotheses follow;
+  Sec. VI gives the derivation." (the earlier pointer went to the Background). 6 pages, 0 overfull, zip refreshed.
+
 ## 2026-12-05: paper (korrektur), second sync to the user's Overleaf text (new H1-H4), back to 5 pages
 
 - The pasted file compiled to 7 pages (5 pages + ~20 lines), with `eq:lcs` defined twice (introduction and

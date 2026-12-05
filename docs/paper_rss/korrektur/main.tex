@@ -73,7 +73,7 @@ We implemented C3+ on a Franka Robotics FR3 and ran it on a decluttering task (F
 \\
 Using the \textit{released} settings we observe frequent stalling and hyperparameter-sensitivity, which indicates also sensitivity to the object mass and goal distance (which in our case is in the range of few centimeters). 
 The plan moves the part but not
-the pusher, and the robot tracks only the pusher. We traced the stall to six failure modes (Table~\ref{tab:modes}), from which three hypotheses follow.
+the pusher, and the robot tracks only the pusher. We traced the stall to six failure modes (Table~\ref{tab:modes}), from which four hypotheses follow; Sec.~\ref{sec:toy} gives the derivation.
 
 \emph{H1 (scaling).} C3+ is sensitive to the \textit{complementarity scale} which denotes the relative impact of the state dynamics through $A$ and the force dynamics through $D$ in the LCS~\eqref{eq:lcs}. Small masses will act through $A$ and cause numerical problems. Thus, how one chooses the rescaling factor ($s$) of the cost to account for this is crucial. 
 
