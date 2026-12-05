@@ -3,6 +3,14 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-05: paper (korrektur), setup paragraph states the task and the role of S2
+
+- User: the setup does not say what is pushed where, and the S2 sentence ("in which we change one setting per
+  run") has no visible purpose. Now: "One part at a time is pushed to a goal pose (S1: reached at 5 mm)" and
+  "S2 ... checks our findings on the released code".
+- Dropped for space: "against 2 cm in the released system" (the 2 cm stays in the introduction).
+- 6 pages, 0 overfull, zip refreshed.
+
 ## 2026-12-05: paper (korrektur), abstract sentence on the failure modes
 
 - "six failure modes in four parameter groups" was off: F2 belongs to no group (Table I: "(all)"). Now "six failure

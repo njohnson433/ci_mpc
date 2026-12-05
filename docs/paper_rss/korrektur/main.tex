@@ -335,8 +335,8 @@ cannot show that the planned inputs move nothing under exact contact (Sec.~\ref{
 \section{Preliminary Experiments}\label{sec:prelim}
 \emph{Setup.} The hardware (HW) is a Franka FR3 with a Cartesian impedance controller and a thin pusher, 22.6\,g steel
 parts, one external stereo camera and two wrist cameras, and one workstation for tracking, planning and control. S1 is our implementation in a physics simulator on 22 clutter scenes of the same
-parts; a goal counts at 5\,mm, against 2\,cm in the released system. S2 is the released implementation~\cite{bui2026pushanything} with its own simulator on its Push-T task and on our
-part, in which we change one setting per run. 
+parts. One part at a time is pushed to a goal pose (S1: reached at 5\,mm). S2 is the released implementation~\cite{bui2026pushanything} with its simulator, on its Push-T task and our
+part; it checks our findings on the released code. 
 
 
 \begin{figure*}[t]
