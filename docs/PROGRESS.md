@@ -3,6 +3,21 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-05: paper (korrektur), reference check by two reviewer agents; refs.bib completed
+
+- 20 cited entries checked against Crossref / arXiv: no wrong author, title, venue or year.
+- refs.bib: peer-reviewed versions instead of arXiv for Marcucci & Tedrake (IEEE TAC 66(6):2433-2448, 2021),
+  Hogan & Rodriguez (WAFR 2016, Springer 2020, pp. 800-815), Kurtz et al. (IJRR 45(1):23-40); volume/pages added
+  for C3, Le Cleac'h, Pang, Onol, Push Anything, Huang, Anitescu; Yang & Posa title capitalised.
+- main.tex: "one binary variable per contact" -> "binary variables for the contact modes" (Hogan uses three
+  mode binaries per step); residual RL "model-based controller" -> "conventional controller" (paper's wording).
+- Not changed, open: (1) the friction pyramid is cited to Anitescu 2006; Push Anything cites Anitescu & Potra
+  1997 for it, and the reviewers could not read the 2006 paper. (2) Step (i) omits the factor rho of the paper's
+  QP while saying "as in". (3) rho = 3 and 0.14 m/s are in the released config, not in the paper.
+  (4) Uni3D takes point clouds; the mesh-to-points step is only in the figure.
+- Not verified from the paper text: Mordatch (CIO), Pang, Posa 2014 claims (judged from title / memory).
+- 6 pages, 0 overfull, 0 undefined, zip refreshed.
+
 ## 2026-12-05: paper (korrektur), sync to the user's "current final version"; back to 5 content pages
 
 - The pasted file compiled to 5 pages + 17 lines of content (7 pages with the reference page). Without `\clearpage`

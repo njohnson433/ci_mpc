@@ -106,7 +106,7 @@ rounds, and the best plan is pushed or the pusher repositions. F1--F6: failure m
 % ---------------------------------------------
 \section{Related Work}
 Planning through contact means deciding which contacts are active; methods differ in how they treat this discrete choice.
-Mixed-integer MPC makes it exactly, with one binary variable per contact~\cite{hogan2016pusher,marcucci2019warm}.
+Mixed-integer MPC makes it exactly, with binary variables for the contact modes~\cite{hogan2016pusher,marcucci2019warm}.
 Other methods remove the choice by smoothing the contact model: inverse dynamics trajectory optimization~\cite{kurtz2023idto} uses compliant contact with regularized friction, and further CI-MPC families relax complementarity with a central-path or penalty
 parameter~\cite{posa2014direct,lecleach2024fast} or use a smooth
 surrogate~\cite{pang2023global,jin2025complementarityfree}.
@@ -115,7 +115,7 @@ al.~\cite{venkatesh2025sampling} add end-effector sampling, Bui et al.~\cite{bui
 projection (C3+), and Huang et al.~\cite{huang2024adaptive} a residual of the LCS model learned online. Yang and
 Posa~\cite{yang2024onpalm} note that early-terminated C3 solutions need not satisfy the LCS dynamics.
 Contact-invariant optimization~\cite{mordatch2012cio} allows non-physical contact forces on purpose, and \"Onol
-et al.~\cite{onol2020tuningfree} tune relaxation penalties automatically. For our comparison, residual reinforcement learning trains a correction to a model-based controller on the robot~\cite{johannink2019residual}.
+et al.~\cite{onol2020tuningfree} tune relaxation penalties automatically. For our comparison, residual reinforcement learning trains a correction to a conventional controller on the robot~\cite{johannink2019residual}.
 
 % ---------------------------------------------------------------------------------------------------------------------
 \section{Background: LCS and C3+}\label{sec:bg}
