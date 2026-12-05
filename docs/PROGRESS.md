@@ -3,6 +3,12 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-05: paper (korrektur), phantom propulsion as a matter of degree
+
+- User: the phantom-plan thresholds are only our definition; there can be more or less phantom propulsion.
+  The paragraph now names the artifact travel as the graded measure and the 2 mm / 1 mm rule as a counting
+  convention ("For counting, a phantom plan ..."). 6 pages, 0 overfull, zip refreshed.
+
 ## 2026-12-05: paper (korrektur), measurement paragraph: what the plan may do, which model the path rollout uses
 
 - User: "the planned part can move without being pushed" is unclear (the plan can move the part with the pusher

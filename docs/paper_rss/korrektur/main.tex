@@ -142,8 +142,8 @@ several positions around the object, repositioning if a lower cost starting poin
 \\
 The QP (i) drops the complementarity conditions, so a plan may move the part without any pusher force on it, whether or not the pusher moves, which~\eqref{eq:lcs} forbids. The robot tracks only the pusher path, so the real part does not follow.
 We compare the planned part travel with the tracked part and two rollouts (sketch below).
-The \emph{exact rollout} applies the planned inputs to~\eqref{eq:lcs} with complementarity enforced; a plan that satisfies~\eqref{eq:lcs} is \emph{consistent}. The \emph{path rollout} moves the pusher along its planned path in a quasi-static pusher--slider model, in which the part moves only where the pusher pushes it; the \emph{artifact travel} is the planned travel minus that of the path rollout.
-A \emph{phantom plan} moves the part more than 2\,mm while the tracked part moves less than 1\,mm.
+The \emph{exact rollout} applies the planned inputs to~\eqref{eq:lcs} with complementarity enforced; a plan that satisfies~\eqref{eq:lcs} is \emph{consistent}. The \emph{path rollout} moves the pusher along its planned path in a quasi-static pusher--slider model, where the part moves only if pushed; the \emph{artifact travel}, planned minus path-rollout travel, is our graded measure.
+For counting, a \emph{phantom plan} moves the part over 2\,mm while the tracked part moves under 1\,mm.
 
 \smallskip
 {\centering
