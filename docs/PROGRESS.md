@@ -3,6 +3,14 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-05: paper (korrektur), C1 states what the example adds beyond "the QP is unphysical"
+
+- User objection: the "impossible under (1)" sentence in C1 is moot because the QP drops complementarity anyway.
+- Change: last sentence of C1 now reads "Under (1) friction opposes the motion (Delta <= 0 for v > 0). The QP thus
+  violates (1) for any positive weights, and always towards the goal." The point is the sign and the fixed share,
+  not the possibility of a violation.
+- 6 pages, 0 overfull, zip refreshed.
+
 ## 2026-12-04: paper (korrektur): S2 paragraph defines a run and states that runs are stochastic
 - User: what are "the 2 runs", and the runs are probabilistic through the sampling. S2 run = one closed-loop session of the released simulator, up to 15 min, goals in sequence (pa_issues_and_fixes.md: 0/843 s and 0/865 s with the 22.6 g model; 35/887 s and 36/895 s with 1 kg). Paragraph now defines the run, says runs differ through random sampling and that there are two or three per setting. To fit: wording trims in the S1 and hardware paragraphs (no number changed; second time-per-push now "15 s"). 6 pages, 0 overfull.
 
