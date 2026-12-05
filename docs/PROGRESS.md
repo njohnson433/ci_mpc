@@ -3,6 +3,15 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-05: paper (korrektur), C4 names the term that stops the plan
+
+- User: is "raising beta_t sends v* -> 0" obvious, can it be explained exactly. It follows from Eq. (6): the slip
+  penalty beta_t(eta_+^2+eta_-^2) = 2 beta_t (v_z^2 + mu^2 v^2) puts 2 mu^2 beta_t into the denominator of v*.
+  beta_t = G_eta/s^2 rises with a small s and with G <- rho G per round. The sentence now says this.
+- Limit: the formula is the first QP (cold start, targets zero). For later rounds the support is the measurement
+  in Table I (23.3 mm at 3 rounds, 0.00 mm at 32), not the formula.
+- 6 pages, 0 overfull, zip refreshed.
+
 ## 2026-12-05: paper (korrektur), F2 cases synced with the user's Overleaf text (case (d) back)
 
 - The user's Overleaf keeps case (d) without the push count and drops the numbers in (a) and (c). Repo adopted

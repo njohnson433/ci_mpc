@@ -311,9 +311,9 @@ $m_c=\mu\Delta t\sqrt{2G_\eta(\alpha_t+2\mu^2\alpha_p)/(G_\lam\alpha_p)}$. For t
 $G_\eta/G_\lam=1/2$ this is 37\,g at $\alpha_p=\alpha_t$ and 19\,g at $\alpha_p=1000\,\alpha_t$ (the final QP).
 
 \emph{C4: the consensus weights do not restore friction.} Raising the table force weight $\alpha_t$ to suppress $\Delta$ also
-lowers $N^\star$ below the weight $mg$ in~\eqref{eq:vp}: the planned box sinks into the table. Raising the slip
-weight $\beta_t$, by a small $s$ or by the growth of $G$ over the ADMM rounds, sends $v^\star\to0$, and the planned
-pusher, which only follows, stays as well (F4). Lowering the pusher force weight $\alpha_p$ sends the share
+lowers $N^\star$ below the weight $mg$ in~\eqref{eq:vp}: the planned box sinks into the table. The slip
+weight $\beta_t=G_\eta/s^2$ penalises any box speed ($2\mu^2\beta_t$ in the denominator of~\eqref{eq:vstar}). A small $s$ or the factor $\rho$ per round raises it, so $v^\star\to0$; the planned
+pusher, which only follows, stays too (F4). Lowering the pusher force weight $\alpha_p$ sends the share
 \eqref{eq:share} to zero without either effect, but $\Delta^\star$ stays positive: the plan is frictionless at best
 and never has friction opposing the motion. The released final QP goes the other way and weights the pusher force
 1000 times higher. The projection could
