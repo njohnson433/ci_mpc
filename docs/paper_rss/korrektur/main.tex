@@ -61,14 +61,14 @@ complementarity conditions. Consensus complementarity control (C3)~\cite{aydinog
 \begin{equation}
 x_{k+1}=Ax_k+Bu_k+D\lam_k+d,\quad 0\le\lam_k\perp\eta_k\ge 0,\label{eq:lcs}
 \end{equation}
-with contact forces $\lam$ and gap variables $\eta_k=Ex_k+F\lam_k+Hu_k+c$, and split the problem with ADMM~\cite{boyd2011admm}. With $z=(x,u,\lam,\eta)$, C3+ repeats for $r$ rounds
+with contact forces $\lam$ and gap variables $\eta_k=Ex_k+F\lam_k+Hu_k+c$, and split the problem with ADMM~\cite{boyd2011admm}. With the plan $z=(x,u,\lam,\eta)$, a copy $\delta$ of $z$ that obeys complementarity, a scaled dual variable $w$ and consensus weights $G$, C3+ repeats for $r$ rounds
 \begin{align}
 &\text{(i)}\;\; z\leftarrow\argmin_z\ \textstyle\sum_k\|x_k-x^{\mathrm d}_k\|_Q^2+\|u_k\|_R^2\notag\\[-2pt]
 &\hspace{5.5em}+\|z-(\delta-w)\|_G^2\quad\text{s.t. the equalities of~\eqref{eq:lcs}},\notag\\
 &\text{(ii)}\;\, \delta\leftarrow\text{projection of $z$: per edge } \lam_j=0\text{ or }\eta_j=0,\label{eq:admm}\\
 &\text{(iii)}\; w\leftarrow(w+z-\delta)/\rho,\qquad G\leftarrow\rho G.\notag
 \end{align}
-The quadratic program (QP) in (i) ignores complementarity ($\lam\ge0$, $\eta\ge0$, $\lam\perp\eta$); the projection (ii) restores it on a copy $\delta$.
+The quadratic program (QP) in (i) ignores complementarity ($\lam\ge0$, $\eta\ge0$, $\lam\perp\eta$); (ii) restores it in $\delta$ only.
 
 However, settings that work in one regime do not transfer to another: the released goal tolerance of 2\,cm,
 for instance, is too coarse for separating screws or pins. Adapting the parameters is a difficult task, due to their sheer number and their interactions. Additionally, there is little work on the method compared to learning, which makes experience value rare and the workings of the algorithm opaque.
@@ -130,7 +130,7 @@ where $a$ is the gap after the step divided by $\Delta t$, $\mu$ the friction
 coefficient, $\phi$ the gap now and $v_z$ the normal velocity; the tangential force is $f=\mu(\lp-\lm)$. Under~\eqref{eq:lcs}, sliding at $v>0$ forces $\lp=0$ and
 $f=-\mu N$: Coulomb friction. 
 
-In step (i) of~\eqref{eq:admm} the consensus weights $G$ act on $(\lam,\eta)$ only; $w$ is the scaled dual variable and $\rho>1$. Step (ii) keeps $\eta_j$ and sets $\lam_j=0$ if $\eta_j\sqrt{U_\eta}>\lam_j\sqrt{U_\lam}$, otherwise it
+In step (i) of~\eqref{eq:admm} $G$ acts on $(\lam,\eta)$ only, and $\rho>1$. Step (ii) keeps $\eta_j$ and sets $\lam_j=0$ if $\eta_j\sqrt{U_\eta}>\lam_j\sqrt{U_\lam}$, otherwise it
 keeps $\lam_j$ and sets $\eta_j=0$, with projection weights $U_\lam$, $U_\eta$. Every solve starts cold with
 $\delta=w=0$. Before solving, the LCS is rescaled by $s=\|A\|_F/\|D\|_F$: the solver works in $\tilde\lam=\lam/s$ and
 $\tilde\eta=\eta/s$.

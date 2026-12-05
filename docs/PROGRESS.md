@@ -3,6 +3,13 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-05: paper (korrektur), delta, w and G defined before the ADMM block
+
+- User: the intro block used delta without saying it is a copy of z. Now: "With the plan z = (x,u,lambda,eta),
+  a copy delta of z that obeys complementarity, a scaled dual variable w and consensus weights G, C3+ repeats
+  for r rounds"; after the block "(ii) restores it in delta only". Background no longer repeats the definition
+  of w. 6 pages, 0 overfull, zip refreshed.
+
 ## 2026-12-05: robot runs re-checked with src-88; paper gets one clarifying clause only
 
 - src-88 (recount from summary.json): newest robot runs are 12-03, last pinpush_1706; none since.
