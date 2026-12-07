@@ -41,7 +41,7 @@
 
 \title{Toward Object-Independent Contact-Implicit MPC\\with a Minimal Setup}
 
-\author{Author Names Omitted for Anonymous Review. Paper-ID [add your ID here]}
+\author{Author Names Omitted for Anonymous Review. Paper-ID 1622}
 
 \maketitle
 
@@ -460,27 +460,17 @@ reinforcement learning with the C3+ controller in the loop in simulation (Fig.~\
 \emph{Tasks.} Decluttering: push 4--8 touching objects apart until each can be grasped. Arranging: push each object
 to a given pose (5\,mm, 0.1\,rad).
 
-\emph{Objects.} Steel pins (22.6\,g), hex nuts, wooden cubes (50\,g), a cardboard box, and the objects of Push
-Anything (T, letters, book, tape, eraser), about 5\,g to 1\,kg. Half are used for training, half are held out.
+\emph{Objects.} Steel pins (22.6\,g), hex nuts, wooden cubes (50\,g), cardboard box, and the objects of Push
+Anything (T, letters, book, tape, eraser), about 5\,g to 1\,kg. We compare a generalist policy trained on half of the objects and evaluated on the other half, and a specialist policy per object. 
 
-\emph{Arms.} (A) the released C3+ settings with the 1\,kg model, and (A$'$) with the true mass; (B) our hand-tuned $\theta$; (C) the learned policy, zero-shot, and (C$_0$) its per-object variant;
+\emph{Ablations} (A) the released C3+ settings with the 1\,kg model, and (A$'$) with the true mass; (B) our hand-tuned $\theta$; (C) the learned policy, zero-shot, and (C$_0$) its per-object variant;
 (D) C3+ with a residual policy~\cite{johannink2019residual} on the pusher set-point, trained online on the robot until its goals per push stop improving. B and C differ only in how $\theta$ is set, so C against B is the primary contrast;
 D uses the settings of A. In simulation every object gets 20 paired
 layouts; on hardware four held-out objects get 40 paired layouts each.
 
-\emph{Metrics.} Goals per push; scenes solved; time per goal; graspable parts; artifact travel; robot pushes used for training.
+\emph{Metrics.} Scenes solved; time per goal; graspable parts; artifact travel; training steps and time (sim), training samples and time (real).
 
-\emph{Decisions.} H1 is supported if, at fixed weights and rounds, the best fixed $s$ of the heaviest object is more than 3 times that
-of the lightest and no single $s$ comes within 10 points of the best on every object; it is rejected if one $s$
-does; otherwise undecided. H2 concerns the ablation arms (scale, weights, start, rounds). Its first part is supported
-if the median artifact travel in arm A exceeds half of the planned travel. Its second part is rejected if one arm
-has a median artifact travel below 2\,mm, reaches at least 20\,\% goals per push and comes within 10 points of the
-best arm at the same round count; it is supported otherwise. H3 is supported if the lower bound of
-the scene-clustered bootstrap 95\,\% interval of C minus each of A, A$'$, B and D exceeds $-10$ points on every held-out
-object, and rejected if any upper bound at level 0.05 divided by the number of comparisons is below $-10$; otherwise undecided.
-
-\emph{Limitations.} Hardware results are for one part and unpaired, S2 has two to
-seven runs per case, and the two-scale rule, the policy and arm D are untested.
+\emph{Decisions.} To confirm H1 we require no fixed $s$ to outperform the per-part scaled or learned parameter configuration significantly. H2 is supported if the most successful method on all experiments has an average artifact travel over 5\% and is statistically significant (non-zero). H3 and H4 are confirmed, if the proposed learning-based system outperforms significantly (p <0.05) the heuristic baselines (H3) and the residual RL baseline (H4) in terms of scenes solved (success rate). 
 
 \emph{Use of AI tools.} A language model assisted with writing and code; the authors verified all content.
 

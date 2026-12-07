@@ -3,6 +3,15 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-07: paper (korrektur), repo set to the user's final version (Paper-ID 1622)
+
+- main.tex replaced verbatim by the user's pasted final text; no edits of mine on top. Changes against the last
+  repo state are theirs: Paper-ID, Objects (generalist vs. specialist policy), "Ablations" instead of "Arms",
+  Metrics, new Decisions (H1-H4 by significance), Limitations paragraph removed.
+- Builds to 6 pages (5 content + 1 references), 0 overfull, 0 undefined. Zip refreshed.
+- Noted to the user, not changed: abstract slips ("from, without", "parameter that affect", "learned real robot
+  rollouts"); "5 %" in the H2 decision has no stated reference; artifact travel defined only by the sketch label.
+
 ## 2026-12-05: paper (korrektur), friction pyramid cited to Anitescu & Potra 1997
 
 - User decision. Entry verified on Crossref (Nonlinear Dynamics 14(3):231-247, 1997, DOI 10.1023/A:1008292328909);
