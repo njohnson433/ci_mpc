@@ -59,6 +59,9 @@ class C3Options:
     # has v_rel ~ m). scale_eta = s_lam reproduces the single-s solve exactly. 0 = off (default, unchanged behaviour).
     # A former version (c3.scale_split, 12-01, eta at scale_fixed) was removed after two robot runs (PROGRESS 12-01).
     scale_eta: float = 0.0
+    # ablation of the threshold choice above (2026-12-07): True = compensate the projection, U_lam *= (s_lam / s_eta)^2,
+    # so its physical rule stays eta > sqrt(U_lam / U_eta) lam as with one scale; only the G weights see two scales.
+    scale_eta_comp: bool = False
     # seed_oo (src-pa 2026-12-01, re-added after the policy_s robot runs): the cold start (delta = 0 = eta 0 = "pair closed")
     # also asked the pin-NEIGHBOUR pair to close, so the first QP moved the forecast pin toward the neighbour (1604 push 1:
     # knot-1 forecast toward the neighbour cos +1.00, toward the goal -0.51). True: object-object / object-obstacle pairs
@@ -343,6 +346,8 @@ class C3Plus:
         if o.u_lam_ground > 0 and getattr(lcs, "kinds", None):
             per = nl // len(lcs.kinds)
             ul[np.repeat(np.array([k_ == "ground" for k_ in lcs.kinds]), per)[:nl]] = o.u_lam_ground
+        if s_eta is not None and getattr(o, "scale_eta_comp", False):
+            ul = ul * (s / s_eta) ** 2
         if o.u_lam_mode == "F":
             ul = o.u_lam_kappa * o.u_eta * np.maximum(np.abs(np.diag(F)), 1e-9) ** 2
         nc = len(cons)

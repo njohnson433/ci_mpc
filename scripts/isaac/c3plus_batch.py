@@ -536,6 +536,8 @@ CONFIGS["PDGc3pR1844s0"], CONFIG_ENV["PDGc3pR1844s0"] = CONFIGS["PDGc3pR1844"] +
 for _s in ("0.015", "0.043", "0.13", "0.4", "1.49"):
     _k = "PDGc3pR1844e" + _s.replace(".", "")
     CONFIGS[_k], CONFIG_ENV[_k] = CONFIGS["PDGc3pR1844s0"] + ["--set", "c3.scale_eta=" + _s], R1844_ENV
+# ablation: projection compensated (c3.scale_eta_comp, U_lam x (s_lam / s_eta)^2): only the G weights see two scales
+CONFIGS["PDGc3pR1844e04C"], CONFIG_ENV["PDGc3pR1844e04C"] = CONFIGS["PDGc3pR1844e04"] + ["--set", "c3.scale_eta_comp=True"], R1844_ENV
 for _k in [k for k in list(CONFIGS) if k.startswith("PDGc3pR1844s") or k.startswith("PDGc3pR1844e")]:
     CONFIGS[_k.replace("R1844", "R1844M1")], CONFIG_ENV[_k.replace("R1844", "R1844M1")] = CONFIGS[_k] + ["--mass", "1.0"], R1844_ENV
 # S8 (touching neighbours, robot 0 / 3 on 12-01: 1812 p5, 1829 p4, 1854 p2): T = neighbours tracked (drop --multi-static:
