@@ -39,6 +39,7 @@ def _check_opts(items):
     assert o.u_lam_oo == 0 or not any(k_ in ("oo", "obs") for it in items for k_ in (getattr(it["lcs"], "kinds", None) or [])), \
         "batched C3+: no per-type projection weight (u_lam_oo) with object-object / -obstacle pairs"
     assert o.lam_off_gap <= 0 and not o.face_slab and not getattr(o, "scale_fixed", 0.0)
+    assert not getattr(o, "scale_eta", 0.0), "batched C3+: c3.scale_eta (two-scale rule) is CPU-only (C3Plus.solve)"
     return o
 
 

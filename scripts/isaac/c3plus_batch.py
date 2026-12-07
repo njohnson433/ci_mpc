@@ -527,6 +527,17 @@ CONFIGS["PDGc3pR1844"], CONFIG_ENV["PDGc3pR1844"] = (CONFIGS["PDGc3pPASM1RSOCL"]
 for _s in ("0.005", "0.015", "0.13", "0.4", "1.49"):
     _k = "PDGc3pR1844s" + _s.replace(".", "")
     CONFIGS[_k], CONFIG_ENV[_k] = CONFIGS["PDGc3pR1844"] + ["--set", "c3.scale_fixed=" + _s], R1844_ENV
+# TWO-SCALE RULE (2026-12-07, paper C3; c3.scale_eta): forces lam at the per-mass heuristic s_lam = ||A|| / ||D||, gap
+# variables eta at a constant s_eta. Same released weights / 3 rounds / sampling as the R1844 s window:
+#   R1844s0 = heuristic s for both (the per-mass rule), R1844eX = two-scale with s_eta X. Offline: the plan's tip / pin
+#   path changes <= 0.54 mm over a 5 g .. 1 kg model (heuristic 21 mm, s 0.043 19 mm, s 0.4 5 mm).
+# M1 = the same arms with a 1 kg planner model of the same pin (--mass is the planner's model; the Isaac pin stays 22.6 g).
+CONFIGS["PDGc3pR1844s0"], CONFIG_ENV["PDGc3pR1844s0"] = CONFIGS["PDGc3pR1844"] + ["--set", "c3.scale_fixed=0.0"], R1844_ENV
+for _s in ("0.015", "0.043", "0.13", "0.4", "1.49"):
+    _k = "PDGc3pR1844e" + _s.replace(".", "")
+    CONFIGS[_k], CONFIG_ENV[_k] = CONFIGS["PDGc3pR1844s0"] + ["--set", "c3.scale_eta=" + _s], R1844_ENV
+for _k in [k for k in list(CONFIGS) if k.startswith("PDGc3pR1844s") or k.startswith("PDGc3pR1844e")]:
+    CONFIGS[_k.replace("R1844", "R1844M1")], CONFIG_ENV[_k.replace("R1844", "R1844M1")] = CONFIGS[_k] + ["--mass", "1.0"], R1844_ENV
 # S8 (touching neighbours, robot 0 / 3 on 12-01: 1812 p5, 1829 p4, 1854 p2): T = neighbours tracked (drop --multi-static:
 # the planner / sampler see the clutter's live true poses = perfect neighbour tracking, PA's full object state).
 CONFIGS["PDGc3pR1844T"], CONFIG_ENV["PDGc3pR1844T"] = [x for x in CONFIGS["PDGc3pR1844"] if x != "--multi-static"], R1844_ENV

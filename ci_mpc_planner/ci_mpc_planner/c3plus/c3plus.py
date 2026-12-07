@@ -50,6 +50,15 @@ class C3Options:
     # s ∝ object mass, so the ADMM weights act as 1/s^2 ∝ 1/m^2 physically (pin ~1900x stiffer than 1 kg). 0.043 = the
     # pin LCS's s at a 1 kg model (PROGRESS 11-24) = 1 kg penalty weighting with the true pin mass. 0 = off (default).
     scale_fixed: float = 0.0
+    # two-scale rule (2026-12-07, paper Sec. "A One-Step Example", consequence C3): > 0 = the gap variables eta are solved
+    # in units of 1 / scale_eta (a constant, the same for every object) while the forces lam keep s_lam = ||A|| / ||D||
+    # (or scale_fixed if set): lam = s_lam lam~, eta = s_eta eta~ -> D s_lam, E / s_eta, F s_lam / s_eta, H / s_eta,
+    # c / s_eta. Physical weights: G_lam / s_lam^2 on forces (mass-free with s_lam ~ m), G_eta / s_eta^2 on gaps (constant).
+    # The projection weights U_lam, U_eta are NOT compensated: its physical threshold becomes
+    # eta > (s_eta / s_lam) sqrt(U_lam / U_eta) lam; with lam ~ m and s_lam ~ m that is mass-free too (the single-s rule
+    # has v_rel ~ m). scale_eta = s_lam reproduces the single-s solve exactly. 0 = off (default, unchanged behaviour).
+    # A former version (c3.scale_split, 12-01, eta at scale_fixed) was removed after two robot runs (PROGRESS 12-01).
+    scale_eta: float = 0.0
     # seed_oo (src-pa 2026-12-01, re-added after the policy_s robot runs): the cold start (delta = 0 = eta 0 = "pair closed")
     # also asked the pin-NEIGHBOUR pair to close, so the first QP moved the forecast pin toward the neighbour (1604 push 1:
     # knot-1 forecast toward the neighbour cos +1.00, toward the goal -0.51). True: object-object / object-obstacle pairs
@@ -152,7 +161,9 @@ class C3Plus:
         nl = lcs.D.shape[1]
         A, B, D, d, E, F, H, c = (lcs.A, lcs.B, lcs.D, lcs.d, lcs.E, lcs.F, lcs.H, lcs.c)
         s = 1.0
+        s_eta = None                      # None = eta at the same scale as lam (single-scale paths)
         if o.scale_vec is not None:
+            assert not getattr(o, "scale_eta", 0.0) > 0, "scale_eta is not defined together with scale_vec"
             s = np.asarray(o.scale_vec, float)
             assert s.shape == (nl,) and np.all(s > 0), "scale_vec must be a positive (n_lam,) vector"
             D, E, F, c, H = D * s[None, :], E / s[:, None], F * s[None, :] / s[:, None], c / s, H / s[:, None]
@@ -160,7 +171,14 @@ class C3Plus:
             s = np.linalg.norm(A) / np.linalg.norm(D)
             if getattr(o, "scale_fixed", 0.0) > 0:           # diagnostics / multi-object: a fixed LCS scale
                 s = o.scale_fixed
-            D, E, c, H = D * s, E / s, c / s, H / s
+            if getattr(o, "scale_eta", 0.0) > 0:              # two-scale rule: lam at s, eta at scale_eta
+                s_eta = float(o.scale_eta)
+                D, E, F, c, H = D * s, E / s_eta, F * (s / s_eta), c / s_eta, H / s_eta
+            else:
+                D, E, c, H = D * s, E / s, c / s, H / s
+        elif getattr(o, "scale_eta", 0.0) > 0:
+            raise ValueError("scale_eta needs scale_lcs")
+        s_e = s if s_eta is None else s_eta
         nb = nu + 2 * nl
         nX = (N + 1) * nx
         n = nX + N * nb
@@ -439,7 +457,7 @@ class C3Plus:
         return {**out_extra, "ok": ok, "X": X, "U": U, "Lam": Lam, "Eta": Eta, "cost": float(cost), "viol": viol,
                 "warm": (delta.copy(), w.copy()),
                 "X_full": X_full, "U_full": u_full, "Lam_full": lam_full,
-                "comp": float(np.abs(Lam / s * Eta).max()), "scale": s, "time": t,
+                "comp": float(np.abs(Lam / s * Eta).max()), "scale": s, "scale_eta": s_e, "time": t,
                 "dec_contact": dec_contact, "dec_k0": dec_k0}
 
 

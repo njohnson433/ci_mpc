@@ -47,7 +47,7 @@ def curve(c, x, u_goal, n_d=13):
                     Gf[k, 0, j] *= o.final_scaling
                 else:
                     Gf[k, 1, j] *= o.final_scaling
-        z = np.stack([np.asarray(plan["Lam"]) / s, np.asarray(plan["Eta"])], axis=1)
+        z = np.stack([np.asarray(plan["Lam"]) / s, np.asarray(plan["Eta"])], axis=1)   # Eta: solver units (any scale_eta)
         X, U = np.asarray(plan["X"]), np.asarray(plan["U"])
         task = float(sum((X[i] - xg) @ Q @ (X[i] - xg) + U[i] @ R @ U[i] for i in range(N)) + (X[N] - xg) @ Q @ (X[N] - xg))
         pen = float(np.sum(Gf * (z - delta) ** 2))

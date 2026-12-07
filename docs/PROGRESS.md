@@ -3,6 +3,40 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-07: two-scale rule (c3.scale_eta) implemented opt-in; offline checks pass; Isaac S1 not yet run
+
+- History first: the rule was implemented once already as c3.scale_split (6d9f172, 12-01: lam at ||A||/||D||, eta at
+  scale_fixed), robot runs 1524 (3/8 graspable) / 1544 (1/5), removed in bb22945 (outcome not better than 1459's 3/6).
+  It had only an Isaac smoke test (PASM1RSS: real-pin reach 40 %), never the S1 sweep or a mass sweep.
+- New option C3Options.scale_eta (> 0; 0 = unchanged). lam = s_lam lam~ (s_lam = ||A||/||D||, or scale_fixed if set),
+  eta = s_eta eta~ -> D s_lam, E / s_eta, F s_lam / s_eta, H / s_eta, c / s_eta. Places that used the single s, checked:
+  scaled LCS (changed), G (unchanged: acts on the scaled variables, physical G_lam / s_lam^2 and G_eta / s_eta^2),
+  projection (unchanged code, see threshold), final QP / final_scaling (unchanged: scaled-unit weights), un-scaling
+  (Lam, Lam_full times s_lam; Eta stays in solver units 1 / s_eta as before; new output key "scale_eta"), seed_oo
+  (uses the scaled E, c: right units), u_lam_mode "F" (reads the scaled F: now F s_lam / s_eta; not used by any arm).
+  Batched solver (batched_c3.py) asserts scale_eta off (CPU only). Diagnostics propulsion_costs.py /
+  propulsion_proof.py now unscale eta by scale_eta.
+- Projection threshold: NOT compensated (U_lam, U_eta unchanged). Physical rule becomes eta > (s_eta / s_lam) kappa lam.
+  Reason: lam scales with m and s_lam ~ m, so the physical threshold v_rel = (s_eta / s_lam) kappa lam / (2 mu) is
+  mass-free, while the single-s rule's v_rel = kappa lam / (2 mu) grows with m (0.70 m/s for the pin, Eq. vrel). A
+  compensated U_lam would bring the mass dependence back into the projection. With s_eta = s_lam nothing changes.
+- Check 1, regression (scripts/derivations/two_scale_regression.py, every 5th stored solve of ~/ci_mpc_runs/c3gpu/regset,
+  1883 solves): scale_eta = s_lam vs off max |diff| 0.0 (X, U, Lam, Eta, X_full, U_full, Lam_full, cost) on the heuristic
+  and on the scale_fixed 0.043 path; current code also reproduces the stored outputs exactly (0.0).
+- Check 2, one-step toy of the paper as an LCS (two_scale_onestep.py; real C3Plus.solve, admm 0 + final_scaling 1 =
+  first QP; dt 0.1, mu 0.42, Q 1, R 0.01, q* 10 mm, G 0.4 / 0.2): v* matches Eq. (6) with alpha = G_lam / s_lam^2,
+  beta = G_eta / s_eta^2 to <= 3e-11 relative. Mass 5 g .. 1 kg, v* max / min: heuristic 21.4, s 0.043 386, s 0.4 84,
+  two-scale (s_eta 0.043 / 0.13 / 0.4) 1.000 (0.024 / 0.14 / 0.405 mm/s at every mass). The toy's heuristic s
+  (0.25 at 22.6 g) is not the pin LCS's (8e-4): its s_eta values do not transfer.
+- Check 3, real pin LCS + neighbour, PA solver settings (two_scale_pin_mass.py): planned tip + pin path differs over
+  5 g .. 1 kg by max 21.4 mm (heuristic), 18.5 (s 0.043), 5.2 (s 0.4), 0.26 / 0.41 / 0.53 mm (two-scale 0.043 / 0.13 /
+  0.4). Not exactly zero: the 57 g pusher's rows in D do not scale with the part mass (the toy's pusher is kinematic).
+  Planned pin travel per plan: heuristic 0.02 mm at 22.6 g vs 21 mm at 1 kg; two-scale 26.5 / 50 / 61 mm at s_eta
+  0.043 / 0.13 / 0.4 for every mass. Large planned travel is NOT success: these are plans, the closed loop decides.
+- Isaac arms added (c3plus_batch.py): PDGc3pR1844s0 (heuristic), PDGc3pR1844e{0015,0043,013,04,149} (two-scale),
+  and M1 variants of all R1844s* / R1844e* with a 1 kg planner model (--mass 1.0; the Isaac pin stays 22.6 g).
+  Not run yet (waiting for the robot-free confirmation).
+
 ## 2026-12-07: paper (korrektur), repo set to the user's final version (Paper-ID 1622)
 
 - main.tex replaced verbatim by the user's pasted final text; no edits of mine on top. Changes against the last

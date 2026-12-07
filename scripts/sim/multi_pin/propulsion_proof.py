@@ -71,9 +71,10 @@ def analyse(c, x, goal_dir):
     N = len(plan["U"])
     s = float(plan["scale"])
     Lam = np.asarray(plan["Lam"])                 # unscaled [N]
-    Eta = np.asarray(plan["Eta"]) * s             # unscaled [m/s]
+    s_e = float(plan.get("scale_eta", s))         # two-scale rule (c3.scale_eta)
+    Eta = np.asarray(plan["Eta"]) * s_e           # unscaled [m/s]
     dl = np.asarray(plan["warm"][0]).reshape(N, 2, nl)
-    kap = math.sqrt(o.u_lam / o.u_eta)
+    kap = math.sqrt(o.u_lam / o.u_eta) * s_e / s   # physical projection threshold (uncompensated two-scale rule)
     X = np.asarray(plan["X"])
     mu = c.pp.mu_ground
     slide = []                                    # rows: |v_slip|, both_lam, r, fric_ratio

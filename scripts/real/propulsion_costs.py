@@ -33,6 +33,7 @@ def cost_info(c, x, u_goal):
     N = len(plan["U"])
     nl = L.D.shape[1]
     s = plan["scale"]
+    s_e = plan.get("scale_eta", s)                 # two-scale rule (c3.scale_eta): eta in units of 1 / s_e
     G = np.tile(np.r_[np.full(nl, o.g_lam), np.full(nl, o.g_eta)], N) * o.rho_scale ** o.admm_iter
     delta = np.asarray(plan["warm"][0]).reshape(N, 2, nl)
     Gf = G.reshape(N, 2, nl).copy()
@@ -47,7 +48,7 @@ def cost_info(c, x, u_goal):
         return float(sum((X[i] - xg) @ Q @ (X[i] - xg) + U[i] @ R @ U[i] for i in range(N)) + (X[N] - xg) @ Q @ (X[N] - xg))
 
     def penalty(Lam, Eta):
-        z = np.stack([np.asarray(Lam) / s, np.asarray(Eta) / s], axis=1)
+        z = np.stack([np.asarray(Lam) / s, np.asarray(Eta) / s_e], axis=1)
         return float(np.sum(Gf * (z - delta) ** 2))
 
     def rollout(U):
@@ -61,7 +62,7 @@ def cost_info(c, x, u_goal):
         return np.array(X), np.array(Lm), np.array(Et)
 
     Xp, Up = np.asarray(plan["X"]), np.asarray(plan["U"])
-    out = dict(qp_plan=task(Xp, Up) + penalty(plan["Lam"], np.asarray(plan["Eta"]) * s), qp_plan_task=task(Xp, Up),
+    out = dict(qp_plan=task(Xp, Up) + penalty(plan["Lam"], np.asarray(plan["Eta"]) * s_e), qp_plan_task=task(Xp, Up),
                true_plan=task(rollout(Up)[0], Up))
     grid = []
     for F in FGRID:
