@@ -3,6 +3,33 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-07/08: two-scale rule, Isaac S1 round 1 (PRELIMINARY: 8 infra re-runs pending) -> two-scale 0.51-0.56 vs fixed s 0.4 0.63
+
+- Euler, R1844 base (released weights, 3 rounds, PA sampling + reach map), 22 scenes x 3 passes, goals per push 5 mm,
+  out ~/ci_mpc_runs/isaac_euler/ts_p{1,2,3}; code 2s-tree = afbb101. Counted with scripts/isaac/arm_table.py (new) and
+  pool_ab.py --base PDGc3pR1844s04. 8 runs failed at startup (controller manager not up, sim 0.0 s, Euler scratch
+  stall 14:45 + one in p3) and were resubmitted alone; runs truncated at 90 min are counted as they stand (12-03 protocol).
+  | arm | runs | trunc. 90 min | reached / pushes | scenes done |
+  |---|---|---|---|---|
+  | heuristic s (s0, 22.6 g model) | 60 | 6 | 78/464 = 0.17 | 2/60 |
+  | fixed s 0.4 (s04) | 64 | 1 | 256/404 = 0.63 | 31/64 |
+  | two-scale s_eta 0.043 (e0043) | 63 | 1 | 226/442 = 0.51 | 22/63 |
+  | two-scale s_eta 0.13 (e013) | 65 | 0 | 245/441 = 0.56 | 28/65 |
+  | two-scale s_eta 0.4 (e04) | 65 | 0 | 241/439 = 0.55 | 26/65 |
+- Paired vs s04 (pooled scene pairs): s0 -0.504 reach rate (se 0.038), done 2 vs 30 (sign p < 0.001); e0043 -0.142
+  (0.041), done 22 vs 31 (8 better / 17 worse, p 0.11); e013 -0.103 (0.034), 26 vs 30 (6 / 10, p 0.45); e04 -0.102
+  (0.036), 25 vs 30 (6 / 11, p 0.33).
+- Same-batch fixed s 0.4 is 0.63 here vs 283/400 = 0.71 on 12-03 (other code tree / days): read arms only against
+  their own batch.
+- Reading so far: the rule removes most of the heuristic's failure (0.17 -> 0.55, the slip-term stall, consistent with
+  C3) but stays ~0.10 below fixed s 0.4; e013 and e04 are a plateau. Candidate mechanism (not yet tested): with
+  s_lam ~ 8e-4 the two-scale arm keeps the heuristic's force weight (G / s_lam^2, ~1e5 x that of s 0.4) and its
+  uncompensated projection threshold is ~500 x higher toward "contact active" (s_eta / s_lam).
+- Round 2 submitted (jobs 23991558 / 63 / 65): e149 (sweep +1), e04C (= e04 + c3.scale_eta_comp: projection
+  compensated, only G sees two scales; offline it loses mass independence, path differs 33.5 mm over 5 g .. 1 kg, and
+  at 22.6 g plans the pin 56 mm ahead of a 10 mm tip motion), and the 1 kg planner model: M1s0, M1s04, M1e013, M1e04,
+  M1e149. Commit 97cea0b.
+
 ## 2026-12-07: two-scale rule (c3.scale_eta) implemented opt-in; offline checks pass; Isaac S1 not yet run
 
 - History first: the rule was implemented once already as c3.scale_split (6d9f172, 12-01: lam at ||A||/||D||, eta at
