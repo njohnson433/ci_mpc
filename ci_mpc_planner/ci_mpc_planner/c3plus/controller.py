@@ -195,6 +195,11 @@ class ControllerParams:
     buffer_ang_tol: float = 0.05
     unsucc_size: int = 10
     unsucc_radius: float = 0.01
+    # planner integration (2026-12-08, PROGRESS step B): > 0 = contact samples only where the push through the pin
+    # centre points within this many degrees of the goal direction (pin centre -> goal_xy), i.e. the sampling layer
+    # pushes the way the high level's target implies instead of re-deciding the side (logs: executed contact within
+    # 30 deg of the planned direction 22 % of the time). Off within 10 mm of the goal (yaw corrections). 0 = off.
+    sample_cone: float = 0.0
     # switching
     c3_to_repos_frac: float = 0.6        # pose phase (progress_params_c3plus hyst_*_frac)
     repos_to_c3_frac: float = 0.9
@@ -638,6 +643,12 @@ class SamplingC3:
 
     def _acceptable(self, pw, x, check_clearance=True):
         cp = self.cp
+        if cp.sample_cone > 0 and getattr(self, "goal_xy", None) is not None:
+            po = x[IPO][:2]
+            dg, ds = self.goal_xy - po, po - pw[:2]
+            ng, ns = np.linalg.norm(dg), np.linalg.norm(ds)
+            if ng > 0.01 and ns > 1e-6 and dg @ ds < ng * ns * np.cos(np.radians(cp.sample_cone)):
+                return False
         if check_clearance:
             for b, g in enumerate([self.geom] + self.extras):     # too close to any object (Push Anything)
                 sq, sp_, _, _ = body_slices(b)

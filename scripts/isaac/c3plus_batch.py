@@ -550,6 +550,10 @@ for _k in ("PDGc3pR1844s0", "PDGc3pR1844s04", "PDGc3pR1844e013", "PDGc3pR1844e04
     CONFIGS[_k.replace("R1844", "R1844A1")], CONFIG_ENV[_k.replace("R1844", "R1844A1")] = CONFIGS[_k] + _A1, R1844_ENV
 # s_eta one step above the 22.6 g sweep's best (1.49)
 CONFIGS["PDGc3pR1844e447"], CONFIG_ENV["PDGc3pR1844e447"] = CONFIGS["PDGc3pR1844s0"] + ["--set", "c3.scale_eta=4.47"], R1844_ENV
+# PLANNER INTEGRATION (2026-12-08, PROGRESS step B): contact sampling restricted to the high level's push direction
+# (cp.sample_cone deg around pin centre -> goal), on the best fixed s (R1844s04). K = cone in degrees.
+for _c in ("30", "60", "90"):
+    CONFIGS["PDGc3pR1844s04K" + _c], CONFIG_ENV["PDGc3pR1844s04K" + _c] = CONFIGS["PDGc3pR1844s04"] + ["--set", "cp.sample_cone=" + _c + ".0"], R1844_ENV
 # S8 (touching neighbours, robot 0 / 3 on 12-01: 1812 p5, 1829 p4, 1854 p2): T = neighbours tracked (drop --multi-static:
 # the planner / sampler see the clutter's live true poses = perfect neighbour tracking, PA's full object state).
 CONFIGS["PDGc3pR1844T"], CONFIG_ENV["PDGc3pR1844T"] = [x for x in CONFIGS["PDGc3pR1844"] if x != "--multi-static"], R1844_ENV
