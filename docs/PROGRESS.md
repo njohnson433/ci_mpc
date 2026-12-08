@@ -3,6 +3,53 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-08: S1 object set (session "objset"): 9 objects, assets, layouts, configs built; NO runs yet (robot-free check)
+
+- Task (user): extend S1 from the pin to an object set (paper Sec. VII Objects / Tasks / Ablations), baseline per object
+  with the hand-tuned pin config and the released settings, same layouts. Branch perception-3b, commits 696012f, e16420c.
+- Inventory before building: objects.py kinds box / box:LxWxH / rect / T / L / pusht / cylinder / mug / tool / pin, built
+  identically in Isaac (_compound_slider = planner primitives, no meshes); pushers fingers (box / shape configs) and rod
+  (all pin configs); scenes configs_combo (single object, reset per goal), clutter_tasks, declutter_scene (pin JSONs);
+  the declutter loop / grasp test were pin-only (declutter.py HEAD_* / SHANK_* constants). Old shape configs (D+rect /
+  T / L, 11-09: fingers, rho 1.73, no fixed s) and R+cube5* (11-16, killed before any result) are on the old stack;
+  whether they still run needs Isaac -> deferred to the first run batch. Push Anything's released files are local
+  (~/ext/dairlib_pa @ 9d988c8): meshes + 10 convex pieces for book / tape / eraser / T / 19 letters ..., simulated mass
+  0.05 kg for EVERY object, controller model 1 kg / diag(0.003, 0.003, 0.006), mu 0.3.
+- Object set (ci_mpc_planner/ci_mpc_planner/c3plus/object_set.py; sources there):
+  | object | mass | source of mass / size | planner model | sim body | split |
+  |---|---|---|---|---|---|
+  | pin | 22.6 g | CAD x steel | 2 boxes (unchanged) | primitives | train |
+  | nut_m8 | 5.96 g | COMPUTED from ISO 4032 M8 nominal dims x 7.85 g/cm^3 | cylinder r_eq 6.83 mm | 12 convex sectors (hex + bore) | train |
+  | cube_wood | 50 g | paper; 40 mm edge ASSUMED | box | primitives | train |
+  | box_card | 1.0 kg | ASSUMED; 10 x 10 x 6 cm = combo_box | box | primitives | train |
+  | pa_T | 50 g | PA release (push_t_white) | 2 boxes, footprint IoU 0.99 | released convex pieces | train |
+  | pa_book | 50 g | PA release | 1 box, IoU 0.99 | released convex pieces | held-out |
+  | pa_tape | 50 g | PA release | 3 boxes, IoU 0.86 (ring) | released convex pieces | held-out |
+  | pa_eraser | 50 g | PA release | 1 box, IoU 0.94 | released convex pieces | held-out |
+  | pa_H | 50 g | PA release (H_shape_texture) | 3 boxes, IoU 0.90 | released convex pieces | held-out |
+  Check: planner inertia of pa_T (primitives, true mass) 6.42e-5 / 1.88e-4 / 2.39e-4 vs released sim 6.29e-5 / 1.88e-4 /
+  2.38e-4. Not in the set: the other PA objects and letters (could be added the same way), a weighed hex nut / cube /
+  box. Held-out objects are all 50 g: the split tests SHAPE, not mass (flagged to the user).
+- Per-object task geometry (one rule, not tuned): z_push = clip(H/2, 5.1 mm, 25 mm), pin keeps 8 mm; yaw symmetry of
+  the nominal shape; pusher mu 0.2 steel / 0.3 others (PA's released mu; assumed); table mu 0.46 for all (sim default).
+- Code (all opt-in, defaults unchanged): objects.make_object "os_<name>"; push_scene convex-mesh colliders for os_* with
+  collision_*.obj; declutter.set_shape / set_shape_object (generic footprint + grasps; no-grasp objects = "free" when
+  every other object >= finger_t + gap + margin away; pivots off; plan_push rings + (R - R_pin)); push_c3plus
+  --declutter-shape. Pin path regression: 14 pin scenes, graspable / clearances / plan_push identical; the pin through
+  the generic path: clearance diff 1e-16.
+- Layouts (scripts/isaac/object_set_scenes.py -> object_set_layouts.json): 20 per object and task, seeded by
+  crc32(task:object:seed); arranging = start + goal (5-15 cm, yaw change +-90 deg); declutter = 4-8 touching copies
+  (true footprints, gap 1-2 mm), packed outward; region 0.30-0.70 x +-0.30, 0.32-0.70 m from the base, 3 cm clear of
+  the pusher start. Mean N: pin 5.5, nut 6.0, cube 5.5, box 7.0, T 5.4, book 4.5, tape 6.1, eraser 6.2, H 5.8.
+- Configs (marked OBJECT SET block in c3plus_batch.py, scripts/isaac/object_set_configs.py): OS_<arr|dec><B|A|Ap>_<obj>;
+  B = PDGc3pR1844s04 (best hand-tuned of the PASM1RSOCL family), A = PDGc3pPASM1R + PA's 1 kg model + per-mass s
+  (released), Ap = PASM1R true mass + per-mass s (defined, not in the first baseline). Arranging = config minus
+  --declutter / pin goal list, plus --goal-seq. Table: scripts/objset/objset_table.py (arranging: controller success,
+  pos <= 5 mm, pos <= 5 mm + yaw <= 0.1 rad, s / goal; declutter: reached / pushes, scenes done, s / goal; failures).
+- Open: no Isaac / MPC run yet (an offline closed-loop planner smoke, scripts/objset/planner_smoke.py, was blocked as an
+  MPC run until the robot-free confirmation). Next: smoke of old D+rect / D+T / R+cube5S + one OS_ run per object, then
+  the baseline batch (2 arms x 2 tasks x 9 objects x 20 seeds = 720 runs).
+
 ## 2026-12-08: live Isaac GUI run (R1844e04 scene 0, local) + declutter path_clear hole (finding, not fixed)
 
 - Local GUI run of PDGc3pR1844e04 s0 (user asked to watch one; FR3 idle): 1 -> 5/5 graspable in 5 pushes (4 reached,
