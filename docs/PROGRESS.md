@@ -50,6 +50,27 @@ Read this before starting work (and before re-investigating something "new").
   MPC run until the robot-free confirmation). Next: smoke of old D+rect / D+T / R+cube5S + one OS_ run per object, then
   the baseline batch (2 arms x 2 tasks x 9 objects x 20 seeds = 720 runs).
 
+## 2026-12-08: planner integration step B: planned-push rollout does NOT predict outcomes; execution leaves the plan
+
+- scripts/sim/multi_pin/decision_rollout.py, 600 logged R1844 Euler decisions (3 x 200, seeds 1-3; out
+  ~/ci_mpc_runs/rollout_val/b{1,2,3}.json): the step-A model rolled out on the PLANNED primitive (tip 1 mm behind the
+  pin opposite the push direction, straight to the target), outcome = poses at the next decision.
+  | predictor of "a neighbour shoved > 3 mm" (67-69 % of decisions) | AUC b1 / b2 / b3 |
+  | rollout max predicted neighbour displacement | 0.63 / 0.61 / 0.63 |
+  | straight-sweep gap (today's geometry) | 0.63 / 0.69 / 0.64 |
+  | push length | 0.70 / 0.65 / 0.65 |
+  Pushed-pin end pose predicted vs actual 20 mm median (step A with the executed tip path: 4-5 mm). Graspable change:
+  rollout corr 0.30-0.46, teleport 0.29-0.36; pins lost (59) predicted by the rollout in 8, by teleport in 0.
+- Mechanism (logs, 546 decisions with tool contact, 66k contact samples: tip at push height within 2 mm of the pushed
+  pin's outline): the direction tip -> pin centre is within 30 deg of the PLANNED push direction in 22 % of contact
+  samples (30-60: 22 %, 60-90: 19 %, > 90: 38 %); median decision spends 19 % of its contact time on-plan; median 5
+  lift-offs per push. The sampling layer pushes from contacts the high level never intended (proxy caveat: centre
+  direction is crude for a 39 mm pin when rotating), so no prediction from the plan can be good while the low level
+  re-decides the contact. The model is fine (step A); the two global layers disagree (user's point, 12-08).
+- Consequence: next lever = make execution follow the high level's primitive: opt-in restriction of the C3+ contact
+  sampling to the planned face / direction (one lever), then re-run B on its logs (planned-push prediction should
+  approach step A) and Isaac A/B against the current sampler.
+
 ## 2026-12-08: planner integration step A: multi-pin rollout predicts neighbour shoves (replay of executed tip paths)
 
 - User direction (12-08): combine high level (declutter targets), sampling layer and multi-object C3+ with ONE model.
