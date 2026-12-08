@@ -3,6 +3,37 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-08: two-scale round 2 (near-final) + the M1 "1 kg" arms were not a 1 kg model -> round 3 (A1) submitted
+
+- Round 1 re-runs done; round 2 all but 1 array task (ts_p3 _11). arm_table.py over ts_p1..3 (22.6 g Isaac pin always):
+  | arm | runs | trunc. | reached / pushes | done | vs s04 same mass (pool_ab, reach diff, se; done paired) |
+  |---|---|---|---|---|---|
+  | s0 heuristic | 62 | 6 | 79/473 = 0.17 | 3/62 | -0.50 |
+  | s04 | 66 | 1 | 261/410 = 0.64 | 33/66 | base |
+  | e0043 | 65 | 1 | 233/450 = 0.52 | 24/65 | -0.14 |
+  | e013 | 66 | 0 | 247/446 = 0.55 | 29/66 | -0.10 |
+  | e04 | 66 | 0 | 245/446 = 0.55 | 27/66 | -0.10 |
+  | e149 | 64 | 0 | 245/420 = 0.58 | 31/64 | -0.088 (0.040); 31 vs 33, sign p 0.84 |
+  | e04C (threshold compensated) | 62 | 2 | 139/466 = 0.30 | 6/62 | -0.378 (0.044); 6 vs 31, better 0 / worse 25 |
+  | M1s0 | 65 | 0 | 282/390 = 0.72 | 40/65 | -0.010 (0.033) vs M1s04 |
+  | M1s04 | 64 | 1 | 259/355 = 0.73 | 38/64 | base |
+  | M1e013 | 63 | 0 | 244/350 = 0.70 | 45/63 | -0.043 (0.032); p 0.12 |
+  | M1e04 | 61 | 0 | 253/351 = 0.72 | 44/61 | -0.012 (0.033); p 0.08 |
+  | M1e149 | 61 | 1 | 252/387 = 0.65 | 31/61 | -0.089 (0.036) |
+- Compensating the projection threshold (e04C) is far worse: the uncompensated threshold is not why two-scale trails s04.
+- Two-scale is NOT mass-free in closed loop (e04 0.55 vs M1e04 0.72) although first-QP/ADMM paths are (< 0.6 mm).
+  Checked: executed command = planned pusher path only (--ff-force off, U not sent); predict_x0 kinematic. Offline probe
+  scripts/derivations/two_scale_rank_mass.py: the plan's U is far below ground friction (1 kg: 0.92 N vs 4.5 N; 22.6 g:
+  0.064 vs 0.10 N), so the cost_roll rollout moves a 1 kg pin ~0 for every candidate in the toy scene. NOT the closed-loop
+  mechanism: in the logs the candidate costs are not flat at 1 kg (median rel. spread 7-10) and c3->repos switch rates
+  are equal (40-45 / 1000 steps). Finding kept, explanation dropped.
+- ROOT ISSUE OF M1: --mass sets only the TARGET model; push_c3plus models each neighbour with its own mass (22.6 g)
+  unless pp.inertia is set (obj_model, line ~230). So M1 = a 1 kg pin among 22.6 g neighbours, not "a 1 kg model of
+  the same part"; the two-scale invariance needs every mass scaled. M1 results stand as what they are (a heavy target
+  among light neighbours does well for every s rule) but do not test mass independence.
+- Round 3 (jobs 24055065/69/73, ts_p1..3, commit fbd62f4): A1 arms = every object at 1 kg (pp.inertia = pin geometric
+  inertia at 1 kg) for s0, s04, e013, e04, e149; and e447 (one step above the 22.6 g best e149).
+
 ## 2026-12-07/08: two-scale rule, Isaac S1 round 1 (PRELIMINARY: 8 infra re-runs pending) -> two-scale 0.51-0.56 vs fixed s 0.4 0.63
 
 - Euler, R1844 base (released weights, 3 rounds, PA sampling + reach map), 22 scenes x 3 passes, goals per push 5 mm,
