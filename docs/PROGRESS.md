@@ -3,6 +3,21 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-08: live Isaac GUI run (R1844e04 scene 0, local) + declutter path_clear hole (finding, not fixed)
+
+- Local GUI run of PDGc3pR1844e04 s0 (user asked to watch one; FR3 idle): 1 -> 5/5 graspable in 5 pushes (4 reached,
+  goal 0 timeout), 198 s sim; out ~/ci_mpc_runs/isaac_live. The Euler run of the same arm/scene: 3/5 at the 90 min cap.
+- User saw a pin pushed back through the pile. Goal 2: pin 2 at (0.535, -0.021) on the far side -> target (0.438, 0.004),
+  straight through pins 1 / 3 (neighbours shoved 22 / 16 mm). Replayed exactly from summary.json declutter.states[2]
+  (DECLUTTER_REACH_MAP + avoid list): plan_push picks it with score 261 (1 pin left) over pin 3 outward (312, 2 left).
+- Hole in declutter.path_clear: need = min(clear 2 mm, start gap) - 0.5 mm; pin 2 started touching (gap 0.07 mm) so
+  need < 0, and min_pin_dist floors at 0 for overlapping polygons, so the check can never fail: a pin that starts in
+  contact may be planned straight through its neighbours (swept path: min dist 0.0 over 10-20 % of the path). Affects
+  every arm equally (high level, not the scale rule). Not changed (outside the two-scale task); candidate fix: measure
+  penetration (signed distance) or require the path to not come closer than the start gap after the first few mm.
+- "err" in the push_c3plus goal lines = remaining distance when the push stopped; with --stop-graspable a push ends as
+  "reached" once the pin is graspable (stop reason "graspable"), so reached pushes can show 20-30 mm.
+
 ## 2026-12-08: two-scale round 2 (near-final) + the M1 "1 kg" arms were not a 1 kg model -> round 3 (A1) submitted
 
 - Round 1 re-runs done; round 2 all but 1 array task (ts_p3 _11). arm_table.py over ts_p1..3 (22.6 g Isaac pin always):
