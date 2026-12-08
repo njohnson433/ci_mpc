@@ -129,6 +129,8 @@ def grasp_shortfall_fn(spec):
     other pins at their poses from the push start. spec: dict(others [(x, y, yaw)], margin, stop_buffer, need
     [indices into others]). A pin with no grasp candidate (clearance -inf) counts as cap (5 cm)."""
     from ci_mpc_planner import declutter as DC
+    if spec.get("shape"):                        # S1 object set (opt-in --declutter-shape): this worker's footprint
+        DC.set_shape_object(spec["shape"])
     others = [np.asarray(o, float) for o in spec["others"]]
     g = DC.Gripper(margin=float(spec["margin"]))
     need, sb, cap = list(spec.get("need", [])), float(spec.get("stop_buffer", 0.0)), 0.05
@@ -890,6 +892,9 @@ def main():
                     "residuals (ci_mpc_planner/data/landing_residuals_isaac.json); plan_push scores the EXPECTED pins "
                     "left over them instead of assuming the pin lands exactly on the target")
     ap.add_argument("--keep-free", action="store_true")
+    ap.add_argument("--declutter-shape", action="store_true", help="declutter (S1 object set, 2026-12-08, opt-in): the "
+                    "grasp / clearance / push-target geometry from --object (declutter.set_shape_object: its footprint "
+                    "rectangles and grasps) instead of the pin; off = the pin geometry (unchanged)")
     ap.add_argument("--grasp-margin", type=float, default=0.004)
     ap.add_argument("--declutter-region", default="0.30,0.70,-0.30,0.30", help="x0,x1,y0,y1 pins that may be pushed / "
                     "targets (the real runner's region)")
@@ -1055,6 +1060,8 @@ def main():
         from ci_mpc_planner import declutter as DC
         dreg = [float(v_) for v_ in a.declutter_region.split(",")]
         dgrip = DC.Gripper(margin=a.grasp_margin)
+        if a.declutter_shape:
+            DC.set_shape_object(a.object)
     LANDING, LANDING_YAW = None, "target"
     if a.declutter and a.declutter_landing:
         import json as _json
@@ -1075,6 +1082,7 @@ def main():
         others_ = [q_.tolist() for j_, q_ in enumerate(P_) if j_ != k_]
         need_ = [j_ if j_ < k_ else j_ - 1 for j_ in dc.get("need_idx", [])]
         pool.submit(w_set_progress, dict(others=others_, margin=a.grasp_margin, stop_buffer=a.stop_buffer,
+                                         **({"shape": a.object} if a.declutter_shape else {}),
                                          need=need_)).result()
 
     def declutter_plan():

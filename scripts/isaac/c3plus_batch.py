@@ -263,6 +263,8 @@ def declutter_scene(s):
 
 def seed_extra(c, s):
     """(extra args, extra env) for config c, seed s: per-seed goal sets / clutter layouts."""
+    if c.startswith("OS_"):          # S1 object set (2026-12-08): object_set_configs.py layouts
+        return object_set_configs.seed_extra(c, s)
     if c.startswith("PD"):
         return declutter_scene(s)
     if c in ("D+far", "D+clutter", "D+clutterR", "D+clutterRA", "D+clutterM1", "D+clutterRxy"):
@@ -635,6 +637,14 @@ CONFIGS["PDG8b"], CONFIG_ENV["PDG8b"] = PDG + ["--admm", "8", "--set", "cp.eval_
 # both winners (Isaac clr06 11/16 vs base 8/16 on seeds 0-1; fake prog32 held-out 21/24)
 CONFIGS["P+pin_clr06_prog32"], CONFIG_ENV["P+pin_clr06_prog32"] = \
     PIN + ["--set", "cp.sample_clearance=0.006", "--set", "cp.progress_loops=32"], PIN_ENV
+
+# ============================== OBJECT SET (S1 object-set baseline, 2026-12-08; session "objset") ==============================
+# OS_<arr|dec><B|A|Ap>_<object>: 9 objects x 2 tasks x 3 arms, seeds 0-19 = object_set_layouts.json; built in
+# object_set_configs.py (B = PDGc3pR1844s04, A = PASM1R + Push Anything's 1 kg model / per-mass s, Ap = PASM1R true mass).
+import object_set_configs  # noqa: E402
+
+object_set_configs.add_configs(CONFIGS, CONFIG_ENV, R1844_ENV)
+# ============================== END OBJECT SET ==============================
 
 COMMON = ["--goals-from", "configs_combo", "--reset-per-goal", "--timeout", "60",
           "--set", "cp.pos_tol=0.005", "--set", "cp.ang_tol=0.05"]

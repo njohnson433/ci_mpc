@@ -28,6 +28,37 @@ import numpy as np
 NEAR = 0.075                                  # [m] pins farther apart than this cannot interact in the grasp check
 HEAD_C, HEAD_H = 0.006, (0.010, 0.005)        # centre x, half extents (x along the axis, y)
 SHANK_C, SHANK_H = -0.0135, (0.0095, 0.004)
+# GENERIC FOOTPRINT (S1 object set, 2026-12-08, opt-in via set_shape / set_shape_object): None = the pin above, every
+# function unchanged. Otherwise dict(rects=[(cx, cy, hx, hy)] body-frame rectangles, grasps=[(cx, cy, axis_yaw,
+# half_width, slide)] (empty: "free" = every other object >= finger_t + gap + margin away), radii=plan_push rings).
+# Pivots (pin-specific rotation about the head) are off for generic shapes; tool access = behind the whole outline.
+SHAPE = None
+_PIN_NEAR = 0.075
+_PIN_RADII = (0.03, 0.05, 0.07, 0.10)
+
+
+def set_shape(rects=None, grasps=(), near=None, radii=None):
+    """rects None: back to the pin. near: centre distance beyond which objects cannot interact (default 2 R + 4 cm,
+    R = footprint circumradius); radii: plan_push target rings (default the pin's rings + (R - R_pin))."""
+    global SHAPE, NEAR
+    if rects is None:
+        SHAPE, NEAR = None, _PIN_NEAR
+        return
+    R = max(math.hypot(abs(cx) + hx, abs(cy) + hy) for cx, cy, hx, hy in rects)
+    r_pin = math.hypot(abs(SHANK_C) + SHANK_H[0], SHANK_H[1])
+    SHAPE = dict(rects=[tuple(map(float, r)) for r in rects], grasps=[tuple(map(float, gq)) for gq in grasps], R=R,
+                 radii=tuple(radii) if radii is not None else tuple(r + max(0.0, R - r_pin) for r in _PIN_RADII))
+    NEAR = near if near is not None else 2 * R + 0.04
+
+
+def set_shape_object(kind):
+    """footprint of an object_set kind ('os_<name>'); 'pin' / None = the pin (unchanged)."""
+    if kind in (None, "", "pin", "os_pin"):
+        set_shape(None)
+        return
+    from .c3plus import object_set as OSET
+    n = OSET.name_of(kind)
+    set_shape(OSET.footprint_rects(n), OSET.grasp_parts(n))
 
 
 @dataclass
@@ -50,6 +81,8 @@ def rect(cx, cy, hx, hy, yaw):
 def pin_polys(p):
     x, y, yaw = p
     c, s = math.cos(yaw), math.sin(yaw)
+    if SHAPE is not None:
+        return [rect(x + c * cx - s * cy, y + s * cx + c * cy, hx, hy, yaw) for cx, cy, hx, hy in SHAPE["rects"]]
     return [rect(x + c * HEAD_C, y + s * HEAD_C, *HEAD_H, yaw), rect(x + c * SHANK_C, y + s * SHANK_C, *SHANK_H, yaw)]
 
 
@@ -171,7 +204,32 @@ def _near_quads(i, poses):
     return _pin_quads([p for j, p in enumerate(poses) if j != i and np.linalg.norm(np.asarray(p[:2]) - pi) < NEAR])
 
 
+def _generic_fingers(p, gq, slide, g):
+    """finger footprints of grasp gq = (cx, cy, axis_yaw, half_width, slide_max) of pose p, centre shifted by slide."""
+    x, y, yaw = p
+    cx, cy, ax, hw, _ = gq
+    c, s = math.cos(yaw), math.sin(yaw)
+    gx, gy = x + c * cx - s * cy, y + s * cx + c * cy
+    th = yaw + ax                                  # closing direction (world)
+    u = np.array([math.cos(th), math.sin(th)])
+    v = np.array([-u[1], u[0]])                    # along the pad
+    d = hw + g.gap + g.finger_t / 2
+    out = []
+    for side in (-1, 1):
+        q = np.array([gx, gy]) + side * d * u + slide * v
+        out.append(rect(q[0], q[1], g.pad_half, g.finger_t / 2, th - math.pi / 2))
+    return out
+
+
 def _grasp_candidates(p, g):
+    if SHAPE is not None:
+        out = []
+        for k, gq in enumerate(SHAPE["grasps"]):
+            if 2 * (gq[3] + g.gap) > g.max_open:
+                continue
+            for sl in np.linspace(-gq[4], gq[4], 5) if gq[4] > 0 else [0.0]:
+                out.append(((k, float(sl)), _generic_fingers(p, gq, float(sl), g)))
+        return out
     out = []
     for part, sl_max in (("head", g.slide),) + ((("shank", 0.0),) if g.shank_grasp else ()):
         hy = HEAD_H[1] if part == "head" else SHANK_H[1]
@@ -187,6 +245,10 @@ def grasp_clearance(i, poses, g: Gripper = Gripper()):
     # only pins whose centre is within NEAR can touch a finger footprint (pin half-length 25 mm + finger reach ~30 mm)
     O = _near_quads(i, poses)
     cands = _grasp_candidates(poses[i], g)
+    if SHAPE is not None and not SHAPE["grasps"]:
+        # no grasp across any part (wider than the hand): "free" when every other object keeps finger_t + gap + margin
+        return ((np.inf if len(O) == 0 else float(poly_dist_matrix(_pin_quads([poses[i]]), O).min())
+                 - g.finger_t - g.gap), None)
     if not cands:
         return (-np.inf, None)
     if len(O) == 0:
@@ -334,6 +396,8 @@ def pivot_pose(p, dyaw):
 
 def is_pivot(p, t, tol=0.003):
     """t is (close to) a pivot of p about its head: the head centre stays and the yaw changes > ~6 deg."""
+    if SHAPE is not None:
+        return False
     dyaw = math.atan2(math.sin(t[2] - p[2]), math.cos(t[2] - p[2]))
     return abs(dyaw) > 0.1 and np.linalg.norm(pivot_pose(p, dyaw)[:2] - np.asarray(t[:2])) < tol
 
@@ -385,7 +449,7 @@ def access_ok(p, target, poses, i, access=0.025, tool_r=0.004, head_only=True, s
         return True
     d /= n
     yaw = math.atan2(d[1], d[0])
-    if head_only:
+    if head_only and SHAPE is None:
         H, S = pin_polys(p)
         hc = H.mean(0)
         back = ((H - hc) @ (-d)).max()
@@ -562,6 +626,8 @@ def plan_push(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35))
     yaw). "Pins left" in the score becomes its EXPECTATION over n_land residuals (same draws for every candidate), so
     targets that are graspable only by a hair (62-69 % of the pushes that freed fewer pins than planned) lose to ones
     that stay graspable where the pin really lands."""
+    if SHAPE is not None and tuple(radii) == _PIN_RADII:
+        radii = SHAPE["radii"]
     if select == "centroid":
         P = [np.asarray(p, float) for p in poses]
         ok0 = graspable(P, g)

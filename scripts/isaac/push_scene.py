@@ -84,6 +84,33 @@ def _compound_slider(stage, obj_kind, xy, top, yaw_deg, surface, path=None, colo
     op = UsdGeom.Xformable(xf.GetPrim())
     op.AddTranslateOp().Set(Gf.Vec3d(xy[0], xy[1], top + spec.half_height))
     op.AddRotateZOp().Set(float(yaw_deg))
+    # S1 object set (2026-12-08, opt-in: os_<name> kinds with collision_*.obj): the simulated body = convex collision
+    # pieces of the real shape (Push Anything meshes, the hexagonal nut), the planner keeps its primitives (spec.parts)
+    meshes = None
+    if obj_kind.startswith("os_"):
+        from ci_mpc_planner.c3plus import object_set as OSET
+        meshes = OSET.collision_meshes(obj_kind[3:])
+    if meshes is not None:
+        vols, cents = [], []
+        for i, (V, F) in enumerate(meshes):
+            m = UsdGeom.Mesh.Define(stage, f"{path}/part{i}")
+            m.CreatePointsAttr([Gf.Vec3f(*map(float, v)) for v in V])
+            m.CreateFaceVertexCountsAttr([3] * len(F))
+            m.CreateFaceVertexIndicesAttr([int(k) for k in F.ravel()])
+            m.CreateDisplayColorAttr([Gf.Vec3f(*color)])
+            UsdPhysics.CollisionAPI.Apply(m.GetPrim())
+            UsdPhysics.MeshCollisionAPI.Apply(m.GetPrim()).CreateApproximationAttr("convexHull")
+            _bind(m.GetPrim(), surface)
+            a, b, c = V[F[:, 0]], V[F[:, 1]], V[F[:, 2]]
+            v6 = np.einsum("ij,ij->i", a, np.cross(b, c)) / 6
+            vols.append(v6.sum())
+            cents.append((v6[:, None] * (a + b + c) / 4).sum(0) / v6.sum())
+        com = (np.array(cents) * np.array(vols)[:, None]).sum(0) / sum(vols)
+        com = com.tolist()
+        if is_slider:
+            OBJECT_COM = com
+        spec.com = com
+        return xf.GetPrim(), spec
     vols = []
     for i, part in enumerate(spec.parts):
         ppath = f"{path}/part{i}"
