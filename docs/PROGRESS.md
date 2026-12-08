@@ -70,10 +70,16 @@ Read this before starting work (and before re-investigating something "new").
   `artifact_travel` (aggregate + cost of the calculation). Computed in the runner loop from the solve result that is
   logged anyway; nothing goes back to the controller; cost 0.7-1.1 ms mean, 9 ms max per replan on the loaded machine.
   Check without a simulator: the runner's block fed with the stored solves of s1_p1 R1844s04/s0 (215 plans) and
-  R1844/s0 (1106 plans) = offline script, max difference 0, aggregate identical. NOT yet run live in Isaac (needs the
-  robot-free confirmation); a live run additionally uses the planned tip height (ez) instead of cp.z_push.
-- Open: live Isaac run with the flag; the robot runner (push_c3plus_real.py) has no flag (offline script covers it);
-  phantom share is offline only.
+  R1844/s0 (1106 plans) = offline script, max difference 0, aggregate identical.
+- Live Isaac check 15:40-16:22 (robot free per user; local, next to objset_p1; R1844s04 + --artifact-travel, scene 0,
+  out ~/ci_mpc_runs/isaac_c3plus/artifact_live, arm added in memory only, c3plus_batch.py untouched): rc 0, 3/8 pushes,
+  5/5 graspable. 1132 C3 plans, online log.jsonl `art` = offline script per plan (max difference 0.0), summary.json
+  aggregate identical: artifact 28.3 mm mean / 22.5 median, share 97 %, 0 metric errors. Calculation 1.3 ms mean,
+  22 ms max per replan (load ~60). Planned tip height (ez) vs fixed cp.z_push on the same plans: artifact 28.28 vs
+  28.23 mm, share 96.6 vs 96.5 %: the fixed push height used for the old logs is a sound stand-in. One run, one scene:
+  a wiring check, not a result (the 12-03 run of this arm / scene ended 3/4).
+- Open: the robot runner (push_c3plus_real.py) has no flag (offline script covers its logs); phantom share is offline
+  only.
 
 ## 2026-12-08 14:35: S1 object set: Isaac smoke 9/9 ok; grasp rule fixed; baseline batch objset_p1 running (720 runs)
 
