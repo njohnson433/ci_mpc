@@ -23,7 +23,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 sys.path.insert(0, os.path.join(ROOT, "ci_mpc_planner"))
 from ci_mpc_planner.c3plus import object_set as OS  # noqa: E402
 
-ERR = re.compile(r"(Traceback|Error|error:|FAIL|Killed|nan)", re.I)
+ERR = re.compile(r"(Traceback|\w+Error\b|error:|Killed|Segmentation fault|out of memory)")
+BENIGN = re.compile(r"Failed to startup plugin|\[Warning\]")
 
 
 def fail_reason(rd):
@@ -31,10 +32,15 @@ def fail_reason(rd):
         p = os.path.join(rd, f)
         if os.path.exists(p):
             lines = open(p, errors="ignore").read().splitlines()
-            hits = [ln.strip() for ln in lines if ERR.search(ln)]
+            hits = [ln.strip() for ln in lines if ERR.search(ln) and not BENIGN.search(ln)]
             if hits:
                 return hits[-1][:160]
     return "no summary.json (no error line; truncated / killed?)"
+
+
+def finished(d, key):
+    log = os.path.join(d, "batch.log")
+    return os.path.exists(log) and re.search(rf"(done|FAIL) {re.escape(key)} ", open(log, errors="ignore").read())
 
 
 def runs(dirs, cfg):
@@ -45,7 +51,10 @@ def runs(dirs, cfg):
             if s in out and out[s][0] is not None:
                 continue
             p = os.path.join(rd, "summary.json")
-            out[s] = (json.load(open(p)), rd) if os.path.exists(p) else (None, rd)
+            if os.path.exists(p):
+                out[s] = (json.load(open(p)), rd)
+            elif finished(d, f"{cfg}/s{s}"):             # ended without summary: a failure; still running: skipped
+                out[s] = (None, rd)
     return out
 
 
