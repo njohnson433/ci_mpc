@@ -10,6 +10,10 @@ the best K by plan_push's own score rolled out as a straight push primitive (tip
 the push direction, at push height, straight along it for the push length), re-scored on the PREDICTED end state:
     100 x pins left (predicted poses) + 1000 x push length [m] + w_yaw x |yaw change| + inner cost
     + w_shove x total predicted neighbour displacement [mm]
+    + w_miss x max(0, predicted distance pushed pin -> target - miss_tol) [mm]
+The miss term (2026-12-08): C3+ drives the pin to the TARGET, not to the rollout's end pose. Without it the score
+credited pushes that glance off a neighbour and stop 41 mm short (median, 19 % of replayed decisions) as if the deflected
+end pose were the outcome, while the controller would keep pushing through the neighbour.
 Opt-in; nothing calls it by default.
 """
 from __future__ import annotations
@@ -92,7 +96,8 @@ def predict(poses, i, target, tip_r=0.0031):
     return out
 
 
-def plan_push_rollout(poses, g=D.Gripper(), K=12, w_shove=10.0, path_check=False, info=None, **kw):
+def plan_push_rollout(poses, g=D.Gripper(), K=12, w_shove=10.0, w_miss=5.0, miss_tol=0.005, path_check=False, info=None,
+                      **kw):
     """Best push by the rollout score among plan_push's top-K candidates. info: dict -> candidates with their terms."""
     cands = []
     kw = dict(kw, collect=cands, path_check=path_check, select="score")
@@ -106,9 +111,10 @@ def plan_push_rollout(poses, g=D.Gripper(), K=12, w_shove=10.0, path_check=False
         Pp = predict(P, c.pin, c.target, kw.get("tool_r", 0.0031))
         left = sum(1 for ok in D.graspable(Pp, g) if not ok)
         shove = 1e3 * sum(float(np.linalg.norm(Pp[j][:2] - P[j][:2])) for j in range(len(P)) if j != c.pin)
-        sc = c.score + 100.0 * (left - c.n_left) + w_shove * shove
+        miss = 1e3 * max(0.0, float(np.linalg.norm(Pp[c.pin][:2] - np.asarray(c.target[:2]))) - miss_tol)
+        sc = c.score + 100.0 * (left - c.n_left) + w_shove * shove + w_miss * miss
         rows.append(dict(pin=c.pin, target=np.asarray(c.target).tolist(), base=c.score, n_left_tele=c.n_left,
-                         n_left_pred=left, shove_mm=shove, score=sc))
+                         n_left_pred=left, shove_mm=shove, miss_mm=miss, score=sc))
         if best is None or sc < best[0]:
             best = (sc, D.Push(c.pin, np.asarray(c.target), sc, left))
     if info is not None:

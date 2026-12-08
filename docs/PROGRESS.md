@@ -139,6 +139,14 @@ Read this before starting work (and before re-investigating something "new").
 
 ## 2026-12-08: rollout-scored high level (declutter_rollout, opt-in): offline replay + Isaac arms submitted
 
+- UPDATE (flaw found, arms cancelled): 400-decision replay (d2/d3) old vs new: new differs in 46-51 %; path through a pin
+  18-21 % -> 23 %; predicted pins left 3.30/3.44 -> 2.90/3.02; predicted shove 3.6/2.8 -> 2.0/1.1 mm. The 76 decisions
+  where new picks a crossing path (old does not): planned 70 mm, straight sweep overlaps a neighbour for 22 mm, rollout
+  pin travels 37 mm, misses the target by 41 mm, turns 46 deg, neighbour moves 1.7 mm (medians). Mechanism: the score
+  credited the DEFLECTED end pose, but C3+ drives the pin to the target, i.e. would keep pushing through the neighbour.
+  Fix: w_miss x max(0, predicted miss - 5 mm) [per mm, default 5] in plan_push_rollout. HR / HR30 jobs (24072736/49/51)
+  cancelled before they started; sequence replays with the flawed score stopped; replay re-running with the fix (m2/m3/ms1).
+
 - ci_mpc_planner/declutter_rollout.py (896cfb7): plan_push's candidates (same checks; hard path_clear off), top 12 by
   plan_push's score rolled out as a straight push in the step-A multi-pin model, re-scored = 100 x predicted pins left +
   length + yaw + inner + w_shove x predicted neighbour displacement [mm] (w 10: 10 mm shove = 1 pin). plan_push gained

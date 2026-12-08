@@ -51,7 +51,8 @@ def judge(P, pu):
     left = sum(1 for ok in D.graspable(Pp, G) if not ok)
     shove = 1e3 * sum(float(np.linalg.norm(Pp[j][:2] - P[j][:2])) for j in range(len(P)) if j != pu.pin)
     gap = sweep_gap(pu.pin, P, pu.target)
-    return dict(pin=pu.pin, target=np.asarray(pu.target).tolist(), left=left, shove=shove, gap=gap, cross=gap <= 1e-6,
+    miss = 1e3 * float(np.linalg.norm(Pp[pu.pin][:2] - np.asarray(pu.target[:2])))
+    return dict(pin=pu.pin, target=np.asarray(pu.target).tolist(), left=left, shove=shove, gap=gap, cross=gap <= 1e-6, miss=miss,
                 L=float(np.linalg.norm(np.asarray(pu.target[:2]) - P[pu.pin][:2]))), Pp
 
 
@@ -79,7 +80,7 @@ def run_decisions(a):
         kw = kw_for(P, st.get("z"), avoid)
         old = D.plan_push(P, G, **kw)
         info = {}
-        new = DR.plan_push_rollout(P, G, K=a.K, w_shove=a.w_shove, info=info, **kw)
+        new = DR.plan_push_rollout(P, G, K=a.K, w_shove=a.w_shove, w_miss=a.w_miss, info=info, **kw)
         if old is None or new is None:
             continue
         jo, _ = judge(P, old)
@@ -102,7 +103,8 @@ def report_decisions(rows):
         print(f"  {k}: path through a pin {np.mean([x['cross'] for x in X]):.2f}; sweep gap < 4 mm {np.mean([x['gap'] < 0.004 for x in X]):.2f}; "
               f"length median {1e3 * np.median([x['L'] for x in X]):.0f} mm; predicted pins left mean {np.mean([x['left'] for x in X]):.2f}; "
               f"predicted neighbour shove mean {np.mean([x['shove'] for x in X]):.1f} mm (median {np.median([x['shove'] for x in X]):.1f}, "
-              f"> 3 mm {np.mean([x['shove'] > 3 for x in X]):.2f})")
+              f"> 3 mm {np.mean([x['shove'] > 3 for x in X]):.2f}); predicted miss of target median {np.median([x['miss'] for x in X]):.1f} mm, "
+              f"> 10 mm {np.mean([x['miss'] > 10 for x in X]):.2f}")
 
 
 def run_seq(a):
@@ -118,7 +120,7 @@ def run_seq(a):
             P, n_p, shove, gap_min, cross = list(P0), 0, 0.0, np.inf, 0
             while n_p < 10:
                 kw = kw_for(P, None, [])
-                pu = D.plan_push(P, G, **kw) if name == "old" else DR.plan_push_rollout(P, G, K=a.K, w_shove=a.w_shove, **kw)
+                pu = D.plan_push(P, G, **kw) if name == "old" else DR.plan_push_rollout(P, G, K=a.K, w_shove=a.w_shove, w_miss=a.w_miss, **kw)
                 if pu is None:
                     break
                 j, Pp = judge(P, pu)
@@ -153,6 +155,7 @@ def main():
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--K", type=int, default=12)
     ap.add_argument("--w-shove", type=float, default=10.0)
+    ap.add_argument("--w-miss", type=float, default=5.0)
     ap.add_argument("--seq", action="store_true")
     ap.add_argument("--out", default="")
     a = ap.parse_args()
