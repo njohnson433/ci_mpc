@@ -3,6 +3,41 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-08 22:00: two-scale rule FINAL (rounds 1-3, 3 passes x 22 scenes) + sample-cone diagnostic; nothing beats fixed s 0.4
+
+- All Euler jobs done (12 rc=2 startup failures over the 3 rounds; truncations listed). Tables: arm_table.py / pool_ab.py
+  over ~/ci_mpc_runs/isaac_euler/ts_p1..3. Paired = per scene vs the base, se over scenes.
+- 22.6 g pins (true model), base fixed s 0.4 (R1844s04):
+  | arm | reached / pushes | scenes done | paired reach diff (se) | better / worse scenes |
+  |---|---|---|---|---|
+  | s04 (fixed s 0.4, base) | 261/410 = 0.64 | 33/66 | - | - |
+  | s0 (no scaling) | 79/473 = 0.17 | 3/62 | -0.498 (0.040) | 1 / 30 |
+  | e0043 | 233/450 = 0.52 | 24/65 | -0.137 (0.040) | 8 / 17 |
+  | e013 | 247/446 = 0.55 | 29/66 | -0.110 (0.034) | 6 / 10 |
+  | e04 | 245/446 = 0.55 | 27/66 | -0.113 (0.035) | 6 / 12 |
+  | e149 | 247/428 = 0.58 | 31/65 | -0.088 (0.040) | 11 / 13 |
+  | e447 | 264/410 = 0.64 | 37/66 | -0.019 (0.038) | 12 / 8 |
+  | e04C (threshold compensated) | 144/482 = 0.30 | 6/64 | -0.375 (0.043) | 0 / 26 |
+- 1 kg model on every pin (A1 arms, pp.inertia set), base A1s04:
+  | arm | reached / pushes | scenes done | paired reach diff (se) | better / worse |
+  |---|---|---|---|---|
+  | A1s04 (base) | 290/405 = 0.72 | 42/66 | - | - |
+  | A1s0 | 287/412 = 0.70 | 36/66 | -0.015 (0.040) | 10 / 16 |
+  | A1e013 | 253/407 = 0.62 | 40/65 | -0.099 (0.037) | 10 / 12 |
+  | A1e04 | 278/410 = 0.68 | 41/66 | -0.045 (0.038) | 12 / 13 |
+  | A1e149 | 281/370 = 0.76 | 46/66 | +0.023 (0.035) | 17 / 13 |
+- Verdict: the two-scale rule does not beat fixed s 0.4 at either mass. At 22.6 g it improves monotonically with s_eta
+  and only ties at the largest (4.47), i.e. it is best when it behaves most like a large fixed scale. At 1 kg all
+  scalings are within noise of each other, including none (A1s0 0.70): with the 1 kg model ||A||/||D|| is ~1 and the
+  conditioning problem the rule targets is gone. Compensating the projection threshold (e04C) is strongly worse.
+  Mechanism (from rounds 1-2): what fixes the 22.6 g case is the eta scale (gap residual weight), not the lam scale; a
+  large constant scale already provides it. Rule stays opt-in, defaults untouched; the user decides on the paper.
+- Sample cone (cp.sample_cone, diagnostic only; user rejected a hard cone, detours are sometimes better), base s04:
+  K30 250/387 = 0.65, done 37/65, +0.026 (0.035); K60 275/391 = 0.70, done 42/65, +0.050 (0.033), better 15 / worse 6
+  (sign p 0.078); K90 254/387 = 0.66, done 36/65, +0.002 (0.034). Read: the sampler's off-goal contacts cost something
+  on average (non-monotone, best at 60 deg), consistent with step B (on-plan share predicts reach). Not adopted (switch
+  rule); the target is a sampler ranking that prices the full remaining push (fix-ranking rule, 12-03).
+
 ## 2026-12-08 16:00: artifact travel as a metric (session "artifact"): offline on S1 + robot logs, runner flag; H2 threshold met everywhere, but it does NOT separate working from failing
 
 - Task (user): make the paper's "artifact travel" (planned part travel minus path-rollout travel) a logged, reported
