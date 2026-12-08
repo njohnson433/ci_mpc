@@ -50,6 +50,26 @@ Read this before starting work (and before re-investigating something "new").
   MPC run until the robot-free confirmation). Next: smoke of old D+rect / D+T / R+cube5S + one OS_ run per object, then
   the baseline batch (2 arms x 2 tasks x 9 objects x 20 seeds = 720 runs).
 
+## 2026-12-08: planner integration step A: multi-pin rollout predicts neighbour shoves (replay of executed tip paths)
+
+- User direction (12-08): combine high level (declutter targets), sampling layer and multi-object C3+ with ONE model.
+  Agreed design: keep target poses (C3+ goal, metric); high level scores candidate targets by a multi-pin rollout from
+  the contacts that reach them (end pose, neighbour shoves, time; soft costs, no hard path rule), beam search for
+  multi-push; sampler keeps sampling contacts toward the target but ranked by the same rollout. Context: 18 % of the
+  4944 R1844 high-level goals have a straight path through another pin (all start touching = path_clear hole);
+  reached 0.49 vs 0.61 for paths >= 4 mm clear (confounded with length 70 vs 30 mm median).
+- Step A, scripts/sim/multi_pin/rollout_validate.py: 300 random R1844 Isaac pushes (3 x 100, seeds 1-3; ground-truth
+  poses, measured tip path replayed as commanded displacement, 50 ms steps), honest quasi-static model (quasi_dynamic +
+  limit_surface, ls_v_nom 0.1, mu_oo 0.3), all pins free bodies; out ~/ci_mpc_runs/rollout_val/v{1,2,3}.json.
+  | seed | pushed pin end err multi / single / static (median mm) | yaw err | neighbours | shoved > 3 mm | AUC | corr |
+  | 1 | 5.1 / 4.5 / 19.5 | 16 deg | 626 | 97 | 0.99 | 0.92 |
+  | 2 | 3.9 / 4.2 / 20.2 | 14 deg | 651 | 110 | 0.98 | 0.81 |
+  | 3 | 5.4 / 5.6 / 23.4 | 18 deg | 655 | 108 | 0.98 | 0.86 |
+  Shoved neighbours predicted > 1 mm 96-99 %; untouched predicted > 3 mm 2 %. 12-15 ms per model step (5 pins).
+- Caveat: the replayed tip path is the EXECUTED one, which already reacts to what happened (upper bound). Step B must
+  use planned tip paths (primitive: contact behind the pin, straight toward the target) and logged decisions: does the
+  planned-path rollout predict the shoves / failures that happened, and which other targets it would have picked.
+
 ## 2026-12-08: live Isaac GUI run (R1844e04 scene 0, local) + declutter path_clear hole (finding, not fixed)
 
 - Local GUI run of PDGc3pR1844e04 s0 (user asked to watch one; FR3 idle): 1 -> 5/5 graspable in 5 pushes (4 reached,
