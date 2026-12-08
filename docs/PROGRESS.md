@@ -3,6 +3,21 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-08 14:35: S1 object set: Isaac smoke 9/9 ok; grasp rule fixed; baseline batch objset_p1 running (720 runs)
+
+- Isaac smoke (~/ci_mpc_runs/isaac_c3plus/objset_smoke, seed 0, local, FR3 free per user): every run started and
+  finished (rc 0). New objects: mesh colliders build (book / tape / H / nut); OS_arrB_nut_m8 reached (2.4 mm / 0.17 rad,
+  52 s), OS_arrB_box_card reached, OS_arrB_pa_book timeout at 1.3 mm / 0.26 rad (yaw tol 0.2), OS_arrA_pa_tape timeout
+  14.5 mm, OS_decB_cube_wood 4/4 pushes reached. OLD configs still run on the current stack: D+rect 10/10 (11-09 s0:
+  10/10), D+T 3/10 (11-09: 4/10), R+cube5S 5/10 (first result; the 11-16 batch was killed). One seed each: not results.
+- Found in the smoke: OS_decB_pa_H s0 started 3/4 graspable, done after one push. Offline over all layouts: T / H started
+  ALL graspable in 17 / 18 of 20 layouts (the rule allowed a grasp on any narrow bar with full slide; a free spot always
+  remained). Fix (f81ba66): grasp only across the part nearest the COM, slide <= 1 cm; declutter layouts redrawn when
+  > 50 % start graspable. Start-graspable mean now pin 0.08, cube 0.21, eraser 0.18, T 0.42, H 0.38, rest 0. Arranging
+  layouts unchanged (bit-identical).
+- Baseline launched 14:34: c3plus_batch --out ~/ci_mpc_runs/isaac_c3plus/objset_p1 --parallel 4 --seeds 0-19 --configs
+  OS_{arr,dec}{B,A}_<9 objects>; code = HEAD 5eb0243 + worktree.diff in the out dir (c3plus.py clean at launch).
+
 ## 2026-12-08: S1 object set (session "objset"): 9 objects, assets, layouts, configs built; NO runs yet (robot-free check)
 
 - Task (user): extend S1 from the pin to an object set (paper Sec. VII Objects / Tasks / Ablations), baseline per object
