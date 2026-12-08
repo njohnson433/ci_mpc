@@ -540,6 +540,14 @@ for _s in ("0.015", "0.043", "0.13", "0.4", "1.49"):
 CONFIGS["PDGc3pR1844e04C"], CONFIG_ENV["PDGc3pR1844e04C"] = CONFIGS["PDGc3pR1844e04"] + ["--set", "c3.scale_eta_comp=True"], R1844_ENV
 for _k in [k for k in list(CONFIGS) if k.startswith("PDGc3pR1844s") or k.startswith("PDGc3pR1844e")]:
     CONFIGS[_k.replace("R1844", "R1844M1")], CONFIG_ENV[_k.replace("R1844", "R1844M1")] = CONFIGS[_k] + ["--mass", "1.0"], R1844_ENV
+# M1 caveat (12-08): --mass models only the TARGET at 1 kg; the modelled neighbour keeps its own 22.6 g (push_c3plus
+# clutter geoms), so M1 = a 1 kg pin among 22.6 g neighbours. A1 = EVERY object at 1 kg: an explicit pp.inertia (the
+# pin's geometric inertia at 1 kg) makes push_c3plus model all objects with it (obj_model), as PAMR does.
+_A1 = ["--mass", "1.0", "--set", "pp.inertia=(0.0000143980,0.000128716,0.000128716)"]
+for _k in ("PDGc3pR1844s0", "PDGc3pR1844s04", "PDGc3pR1844e013", "PDGc3pR1844e04", "PDGc3pR1844e149"):
+    CONFIGS[_k.replace("R1844", "R1844A1")], CONFIG_ENV[_k.replace("R1844", "R1844A1")] = CONFIGS[_k] + _A1, R1844_ENV
+# s_eta one step above the 22.6 g sweep's best (1.49)
+CONFIGS["PDGc3pR1844e447"], CONFIG_ENV["PDGc3pR1844e447"] = CONFIGS["PDGc3pR1844s0"] + ["--set", "c3.scale_eta=4.47"], R1844_ENV
 # S8 (touching neighbours, robot 0 / 3 on 12-01: 1812 p5, 1829 p4, 1854 p2): T = neighbours tracked (drop --multi-static:
 # the planner / sampler see the clutter's live true poses = perfect neighbour tracking, PA's full object state).
 CONFIGS["PDGc3pR1844T"], CONFIG_ENV["PDGc3pR1844T"] = [x for x in CONFIGS["PDGc3pR1844"] if x != "--multi-static"], R1844_ENV
