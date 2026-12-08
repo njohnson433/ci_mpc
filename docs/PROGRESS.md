@@ -70,6 +70,9 @@ Read this before starting work (and before re-investigating something "new").
 - Consequence: next lever = make execution follow the high level's primitive: opt-in restriction of the C3+ contact
   sampling to the planned face / direction (one lever), then re-run B on its logs (planned-push prediction should
   approach step A) and Isaac A/B against the current sampler.
+- Submitted (f0b98a5): cp.sample_cone (opt-in, ControllerParams; _acceptable rejects samples whose push through the
+  pin centre is > cone deg off pin -> goal; off within 10 mm of the goal), arms PDGc3pR1844s04K30 / K60 / K90 on fixed s
+  0.4, jobs 24063754/66/69, Euler tree ci_mpc_pl (= ci_mpc_2s + this controller.py only), ts_p1..3 next to s04.
 
 ## 2026-12-08: planner integration step A: multi-pin rollout predicts neighbour shoves (replay of executed tip paths)
 
