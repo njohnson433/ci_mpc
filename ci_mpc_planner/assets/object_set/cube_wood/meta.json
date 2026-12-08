@@ -1,0 +1,21 @@
+{
+ "source": "planner primitives (object_set.py)",
+ "extent_mm": [
+  40.0,
+  40.0,
+  40.0
+ ],
+ "footprint_iou_planner": 1.0,
+ "object": "cube_wood",
+ "mass_g": 50.0,
+ "shape": "cube 40 mm",
+ "split": "train",
+ "height_mm": 40.0,
+ "z_push_mm": 20.0,
+ "mu_ee": 0.3,
+ "sym_deg": 90.0,
+ "sim": "primitives",
+ "mass_src": "paper Sec. VII (50 g)",
+ "size_src": "ASSUMED 40 mm edge",
+ "n_grasps": 1
+}

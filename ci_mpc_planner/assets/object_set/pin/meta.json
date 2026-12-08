@@ -1,0 +1,21 @@
+{
+ "source": "planner primitives (object_set.py)",
+ "extent_mm": [
+  39.0,
+  10.0,
+  10.0
+ ],
+ "footprint_iou_planner": 1.0,
+ "object": "pin",
+ "mass_g": 22.6,
+ "shape": "square-head pin (2 boxes)",
+ "split": "train",
+ "height_mm": 10.0,
+ "z_push_mm": 8.0,
+ "mu_ee": 0.2,
+ "sym_deg": 0.0,
+ "sim": "primitives",
+ "mass_src": "CAD volume x steel density",
+ "size_src": "CAD (docs/assembly_8fd9acc_bolts.step)",
+ "n_grasps": 1
+}

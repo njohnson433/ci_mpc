@@ -1,0 +1,23 @@
+{
+ "source": "ISO 4032 M8 nominal (s 13, m 6.8 mm; bore 6.647 mm), 12 convex prisms (bore as a 12-gon)",
+ "extent_mm": [
+  15.0,
+  13.0,
+  6.8
+ ],
+ "mesh_volume_cm3": 0.7699,
+ "mass_from_volume_g": 6.044,
+ "footprint_iou_planner": "cylinder r_eq vs hexagon",
+ "object": "nut_m8",
+ "mass_g": 5.96,
+ "shape": "hex nut M8 (hexagonal ring)",
+ "split": "train",
+ "height_mm": 6.8,
+ "z_push_mm": 5.1,
+ "mu_ee": 0.2,
+ "sym_deg": 60.0,
+ "sim": "mesh",
+ "mass_src": "computed: ISO 4032 nominal dims x steel 7.85 g/cm^3",
+ "size_src": "ISO 4032 M8 nominal",
+ "n_grasps": 1
+}

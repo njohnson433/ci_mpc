@@ -1,0 +1,35 @@
+{
+ "source": "DAIRLab/dairlib examples/sampling_c3/urdf/tape @ 9d988c835d6e99330397701487fce5ce4ceafa3c",
+ "transform": {
+  "origin_in_source": [
+   0.0035506884633361054,
+   -0.001959864016699659,
+   -0.0025871950000000005
+  ],
+  "yaw_deg": -89.35127353379495,
+  "note": "p_obj = Rz(-yaw) (p_src - origin) (z: minus origin z)"
+ },
+ "extent_mm": [
+  161.2,
+  114.2,
+  78.6
+ ],
+ "mesh_volume_cm3": 404.82,
+ "convex_pieces": 10,
+ "convex_volume_cm3": 204.73,
+ "footprint_iou_planner": 0.8552,
+ "released_sim_mass_kg": 0.05,
+ "released_controller_mass_kg": 1.0,
+ "object": "pa_tape",
+ "mass_g": 50.0,
+ "shape": "tape roll (ring)",
+ "split": "held-out",
+ "height_mm": 78.6,
+ "z_push_mm": 25.0,
+ "mu_ee": 0.3,
+ "sym_deg": 0.0,
+ "sim": "mesh",
+ "mass_src": "Push Anything release (sim mass)",
+ "size_src": "Push Anything mesh",
+ "n_grasps": 0
+}

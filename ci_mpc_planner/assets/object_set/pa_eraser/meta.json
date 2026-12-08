@@ -1,0 +1,35 @@
+{
+ "source": "DAIRLab/dairlib examples/sampling_c3/urdf/eraser @ 9d988c835d6e99330397701487fce5ce4ceafa3c",
+ "transform": {
+  "origin_in_source": [
+   -7.4273614638958e-05,
+   -0.00040644853732216106,
+   0.004270655000000002
+  ],
+  "yaw_deg": 77.84189662403665,
+  "note": "p_obj = Rz(-yaw) (p_src - origin) (z: minus origin z)"
+ },
+ "extent_mm": [
+  254.5,
+  62.5,
+  88.0
+ ],
+ "mesh_volume_cm3": 949.16,
+ "convex_pieces": 10,
+ "convex_volume_cm3": 362.72,
+ "footprint_iou_planner": 0.9443,
+ "released_sim_mass_kg": 0.05,
+ "released_controller_mass_kg": 1.0,
+ "object": "pa_eraser",
+ "mass_g": 50.0,
+ "shape": "eraser (long bar, standing)",
+ "split": "held-out",
+ "height_mm": 88.0,
+ "z_push_mm": 25.0,
+ "mu_ee": 0.3,
+ "sym_deg": 180.0,
+ "sim": "mesh",
+ "mass_src": "Push Anything release (sim mass)",
+ "size_src": "Push Anything mesh",
+ "n_grasps": 1
+}

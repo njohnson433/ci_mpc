@@ -1,0 +1,21 @@
+{
+ "source": "planner primitives (object_set.py)",
+ "extent_mm": [
+  100.0,
+  100.0,
+  60.0
+ ],
+ "footprint_iou_planner": 1.0,
+ "object": "box_card",
+ "mass_g": 1000.0,
+ "shape": "box 10 x 10 x 6 cm",
+ "split": "train",
+ "height_mm": 60.0,
+ "z_push_mm": 25.0,
+ "mu_ee": 0.3,
+ "sym_deg": 90.0,
+ "sim": "primitives",
+ "mass_src": "ASSUMED 1.0 kg (filled box)",
+ "size_src": "existing combo_box geometry (objects 'box')",
+ "n_grasps": 0
+}

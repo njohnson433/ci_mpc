@@ -1,0 +1,200 @@
+"""Object set of the push benchmark S1 (2026-12-08): paper Sec. VII "Objects" (pins, nuts, wooden cube, cardboard box,
+Push Anything objects; ~5 g .. 1 kg; half for training, half held out).
+
+Every entry has
+  (a) the SIMULATED body: the planner primitives (pin, cube, box) or convex collision pieces on disk (nut, Push Anything
+      objects: assets/object_set/<name>/collision_*.obj, built by scripts/objset/build_object_set.py),
+  (b) the PLANNER model: box / cylinder parts (objects.Part) with the TRUE mass,
+  (c) an STL mesh on disk (assets/object_set/<name>/<name>.stl; input of the learned policy),
+  (d) a train / held-out label.
+Object kinds are "os_<name>" (objects.make_object; no ':' so they also work in PUSH_CLUTTER "kind:x,y,yaw:mass").
+
+Frames: object origin at mid height (objects.ObjectSpec convention). Push Anything meshes: origin xy = the mesh's volume
+centroid, x = the major principal axis of the footprint (transform in meta.json).
+
+Sources (mass / size). "assumed" = no measurement or citation; change it here when the object is weighed / measured.
+  pin       CAD docs/assembly_8fd9acc_bolts.step, 2.88 cm^3 x steel 7.85 g/cm^3 = 22.6 g (user, 2026-11-17); planner
+            parts = objects.make_object("pin") (unchanged); STL = those two boxes (the CAD is not converted).
+  nut_m8    ISO 4032 M8 nominal: across flats s 13 mm, height m 6.8 mm, bore at the M8x1.25 minor diameter 6.647 mm;
+            mass COMPUTED from those dimensions x steel 7.85 g/cm^3 = 5.96 g (no nut weighed). Planner: cylinder of the
+            hexagon's equal-area radius 6.83 mm (true flats 6.5 / corners 7.22 mm); sim: 6 convex trapezoid prisms
+            (12 convex 30-deg sectors, bore as a 12-gon: 0.770 cm^3 vs 0.759 nominal; the body mass is set to 5.96 g).
+  cube_wood 50 g from the paper (Sec. VII, "wooden cubes (50 g)"); edge 40 mm ASSUMED (50 g -> 0.78 g/cm^3, beech-like).
+  box_card  10 x 10 x 6 cm = the existing combo_box geometry (objects "box"); 1.0 kg ASSUMED (a cardboard box with
+            content: the paper's 1 kg end of the range).
+  pa_*      Push Anything released files, DAIRLab/dairlib examples/sampling_c3/urdf (local clone ~/ext/dairlib_pa,
+            commit 9d988c835d6e, 2026-06-18): mesh <obj>.obj, 10 convex pieces <obj>_convex_*.obj, simulated mass 0.05 kg
+            (<obj>.sdf; every object; their controller models 1 kg, <obj>_controller.sdf), mu 0.3. Planner primitives =
+            axis-aligned boxes fitted to the top-down footprint (hole filled) by IoU (meta.json "iou"):
+            pa_T (push_t_white) 0.998, pa_book 0.987, pa_eraser 0.944, pa_H (H_shape_texture) 0.895, pa_tape 0.856.
+Friction (sim truth = planner value): table 0.46 for every object (the sim's single table material, as in all pin runs;
+  NOT object-specific); pusher (steel screwdriver rod) 0.2 on steel (pin, nut: textbook steel-steel, as the pin runs), 0.3
+  on everything else (= Push Anything's released mu; assumed for our rod).
+Push height z_push (task geometry, one rule, not tuned): pin keeps its 8 mm (PIN config); others clip(H / 2, rod radius
+  3.1 mm + 2 mm, 25 mm).
+Yaw symmetry: of the nominal shape (pin / T / tape none, H / book / eraser pi, cube / box pi/2, nut pi/3); used by the
+  planner goal (cp.yaw_symmetry) and by the 0.1 rad score.
+Grasp (declutter): top-down parallel grasp across a part narrower than the Franka hand's 80 mm opening minus 2 x 6 mm
+  pre-grasp gap (declutter.Gripper); tape: none (its parts approximate one ring outline); objects without a grasp
+  (box_card, pa_book, pa_tape) count as "free" when every
+  other object is at least finger thickness + gap + margin away (declutter generic shape).
+Split (proposal, one place to change): train = pin, nut_m8, cube_wood, box_card, pa_T (5.96 g .. 1 kg; the tuned pin
+  is train by construction); held-out = pa_book, pa_tape, pa_eraser, pa_H (all 50 g: held-out tests SHAPE, not mass).
+"""
+from __future__ import annotations
+
+import json
+import math
+import os
+
+from .objects import ObjectSpec, Part
+
+ASSETS = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "assets", "object_set"))
+ROD_RADIUS = 0.0031
+STEEL_MU_EE, OTHER_MU_EE, TABLE_MU = 0.2, 0.3, 0.46
+
+
+def _box(cx, cy, hx, hy, hz):
+    return Part("box", (hx, hy, hz), (cx, cy, 0.0))
+
+
+_HZ = {"pa_T": 0.020, "pa_book": 0.041055 / 2, "pa_tape": 0.078637 / 2, "pa_eraser": 0.087965 / 2,
+       "pa_H": 0.047356 / 2}
+_NUT_R_EQ = math.sqrt(math.sqrt(3) / 2 * 0.013 ** 2 / math.pi)       # equal-area radius of the 13 mm hexagon
+
+OBJECTS = {
+    "pin": dict(kind="pin", mass=0.0226, shape="square-head pin (2 boxes)", split="train", mu_ee=STEEL_MU_EE,
+                sym=0.0, z_push=0.008, sim="primitives", mass_src="CAD volume x steel density",
+                size_src="CAD (docs/assembly_8fd9acc_bolts.step)"),
+    "nut_m8": dict(parts=[Part("cylinder", (_NUT_R_EQ, 0.0034))], mass=0.00596, shape="hex nut M8 (hexagonal ring)",
+                   split="train", mu_ee=STEEL_MU_EE, sym=math.pi / 3, sim="mesh",
+                   mass_src="computed: ISO 4032 nominal dims x steel 7.85 g/cm^3", size_src="ISO 4032 M8 nominal"),
+    "cube_wood": dict(parts=[_box(0, 0, 0.020, 0.020, 0.020)], mass=0.050, shape="cube 40 mm", split="train",
+                      mu_ee=OTHER_MU_EE, sym=math.pi / 2, sim="primitives", mass_src="paper Sec. VII (50 g)",
+                      size_src="ASSUMED 40 mm edge"),
+    "box_card": dict(parts=[_box(0, 0, 0.050, 0.050, 0.030)], mass=1.0, shape="box 10 x 10 x 6 cm", split="train",
+                     mu_ee=OTHER_MU_EE, sym=math.pi / 2, sim="primitives", mass_src="ASSUMED 1.0 kg (filled box)",
+                     size_src="existing combo_box geometry (objects 'box')"),
+    # Push Anything objects: boxes fitted to the released meshes (mm, object frame of meta.json), true (released) mass
+    "pa_T": dict(parts=[_box(0.0500, 0.0, 0.0800, 0.0200, _HZ["pa_T"]), _box(-0.0500, 0.0, 0.0200, 0.0805, _HZ["pa_T"])],
+                 mass=0.05, shape="T (Push-T)", split="train", mu_ee=OTHER_MU_EE, sym=0.0, sim="mesh",
+                 src="push_t_white", mass_src="Push Anything release (sim mass)", size_src="Push Anything mesh"),
+    "pa_book": dict(parts=[_box(0.0001, 0.0001, 0.0940, 0.0690, _HZ["pa_book"])], mass=0.05, shape="book (flat slab)",
+                    split="held-out", mu_ee=OTHER_MU_EE, sym=math.pi, sim="mesh", src="book",
+                    mass_src="Push Anything release (sim mass)", size_src="Push Anything mesh"),
+    "pa_tape": dict(parts=[_box(-0.0369, 0.0016, 0.0486, 0.0132, _HZ["pa_tape"]),
+                           _box(0.0086, -0.0002, 0.0462, 0.0526, _HZ["pa_tape"]),
+                           _box(-0.0088, 0.0023, 0.0741, 0.0235, _HZ["pa_tape"])],
+                    mass=0.05, shape="tape roll (ring)", split="held-out", mu_ee=OTHER_MU_EE, sym=0.0, sim="mesh",
+                    grasp="none",       # the 3 parts approximate one ring outline: no physical bar to grasp across
+                    src="tape", mass_src="Push Anything release (sim mass)", size_src="Push Anything mesh"),
+    "pa_eraser": dict(parts=[_box(0.0004, -0.0003, 0.1258, 0.0293, _HZ["pa_eraser"])], mass=0.05,
+                      shape="eraser (long bar, standing)", split="held-out", mu_ee=OTHER_MU_EE, sym=math.pi, sim="mesh",
+                      src="eraser", mass_src="Push Anything release (sim mass)", size_src="Push Anything mesh"),
+    "pa_H": dict(parts=[_box(-0.0478, 0.0002, 0.0117, 0.0764, _HZ["pa_H"]), _box(0.0473, 0.0002, 0.0117, 0.0764, _HZ["pa_H"]),
+                        _box(-0.0002, 0.0004, 0.0475, 0.0121, _HZ["pa_H"])],
+                 mass=0.05, shape="letter H", split="held-out", mu_ee=OTHER_MU_EE, sym=math.pi, sim="mesh",
+                 src="H_shape_texture", mass_src="Push Anything release (sim mass)", size_src="Push Anything mesh"),
+}
+NAMES = list(OBJECTS)
+
+
+def name_of(kind: str) -> str:
+    return kind[3:] if kind.startswith("os_") else kind
+
+
+def spec(name: str, mass: float | None = None) -> ObjectSpec:
+    """planner ObjectSpec of object `name` (mass default = its true mass)."""
+    from .objects import make_object
+    o = OBJECTS[name]
+    m = o["mass"] if mass is None else mass
+    if "kind" in o:
+        return make_object(o["kind"], m)
+    return ObjectSpec("os_" + name, list(o["parts"]), mass=m, mu_ground=TABLE_MU, mu_ee=o["mu_ee"])
+
+
+def height(name: str) -> float:
+    return 2 * spec(name).half_height
+
+
+def z_push(name: str) -> float:
+    o = OBJECTS[name]
+    return o["z_push"] if "z_push" in o else min(max(height(name) / 2, ROD_RADIUS + 0.002), 0.025)
+
+
+def asset_dir(name: str) -> str:
+    return os.path.join(ASSETS, name)
+
+
+def stl_path(name: str) -> str:
+    return os.path.join(asset_dir(name), f"{name}.stl")
+
+
+def collision_meshes(name: str):
+    """[(V (n, 3), F (m, 3))] convex collision pieces in the object frame, or None (sim uses the planner primitives)."""
+    if OBJECTS[name]["sim"] != "mesh":
+        return None
+    d = asset_dir(name)
+    files = sorted(f for f in os.listdir(d) if f.startswith("collision_") and f.endswith(".obj"))
+    if not files:
+        raise FileNotFoundError(f"{d}: no collision_*.obj (run scripts/objset/build_object_set.py)")
+    return [read_obj(os.path.join(d, f)) for f in files]
+
+
+def read_obj(path):
+    import numpy as np
+    V, F = [], []
+    for line in open(path):
+        if line.startswith("v "):
+            V.append([float(x) for x in line.split()[1:4]])
+        elif line.startswith("f "):
+            idx = [int(t.split("/")[0]) - 1 for t in line.split()[1:]]
+            F += [[idx[0], idx[k], idx[k + 1]] for k in range(1, len(idx) - 1)]
+    return np.array(V, float), np.array(F, int)
+
+
+def meta(name: str) -> dict:
+    p = os.path.join(asset_dir(name), "meta.json")
+    return json.load(open(p)) if os.path.exists(p) else {}
+
+
+def grasp_parts(name: str, max_open=0.080, gap=0.006):
+    """body-frame grasps [(cx, cy, axis_yaw, half_width, slide)] across parts narrower than max_open - 2 gap: closing
+    along the part's short side (axis_yaw = direction of the finger travel), the grasp centre may slide along the long
+    side by +-slide (half the long side minus the finger pad half width 8.8 mm, >= 0). Pin: the head only (declutter)."""
+    if name == "pin":
+        return [(0.006, 0.0, math.pi / 2, 0.005, 0.004)]
+    if OBJECTS[name].get("grasp") == "none":
+        return []
+    out = []
+    for p in spec(name).parts:
+        if p.kind == "cylinder":
+            r = p.size[0]
+            if 2 * (r + gap) <= max_open:
+                out.append((p.pos[0], p.pos[1], math.pi / 2, r, 0.0))
+            continue
+        hx, hy = p.size[0], p.size[1]
+        hw, hl, ax = (hy, hx, math.pi / 2) if hy <= hx else (hx, hy, 0.0)
+        if 2 * (hw + gap) <= max_open:
+            out.append((p.pos[0], p.pos[1], ax, hw, max(0.0, hl - 0.0088)))
+    return out
+
+
+def footprint_rects(name: str):
+    """body-frame footprint as rectangles [(cx, cy, hx, hy)]: box parts as they are, a cylinder as its bounding square
+    (declutter clearance checks; conservative by <= r (1 - pi / 4) in area)."""
+    out = []
+    for p in spec(name).parts:
+        if p.kind == "cylinder":
+            out.append((p.pos[0], p.pos[1], p.size[0], p.size[0]))
+        else:
+            out.append((p.pos[0], p.pos[1], p.size[0], p.size[1]))
+    return out
+
+
+def table_row(name: str) -> dict:
+    o = OBJECTS[name]
+    return dict(object=name, mass_g=round(o["mass"] * 1e3, 2), shape=o["shape"], split=o["split"],
+                height_mm=round(height(name) * 1e3, 1), z_push_mm=round(z_push(name) * 1e3, 1), mu_ee=o["mu_ee"],
+                sym_deg=round(math.degrees(o["sym"]), 1), sim=o["sim"], mass_src=o["mass_src"], size_src=o["size_src"],
+                n_grasps=len(grasp_parts(name)))

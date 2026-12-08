@@ -1,0 +1,35 @@
+{
+ "source": "DAIRLab/dairlib examples/sampling_c3/urdf/push_t_white @ 9d988c835d6e99330397701487fce5ce4ceafa3c",
+ "transform": {
+  "origin_in_source": [
+   -0.05003457167373145,
+   -1.2638081269627633e-08,
+   0.0
+  ],
+  "yaw_deg": 0.0,
+  "note": "p_obj = Rz(-yaw) (p_src - origin) (z: minus origin z)"
+ },
+ "extent_mm": [
+  200.0,
+  160.0,
+  40.0
+ ],
+ "mesh_volume_cm3": 508.95,
+ "convex_pieces": 10,
+ "convex_volume_cm3": 277.3,
+ "footprint_iou_planner": 0.9865,
+ "released_sim_mass_kg": 0.05,
+ "released_controller_mass_kg": 1.0,
+ "object": "pa_T",
+ "mass_g": 50.0,
+ "shape": "T (Push-T)",
+ "split": "train",
+ "height_mm": 40.0,
+ "z_push_mm": 20.0,
+ "mu_ee": 0.3,
+ "sym_deg": 0.0,
+ "sim": "mesh",
+ "mass_src": "Push Anything release (sim mass)",
+ "size_src": "Push Anything mesh",
+ "n_grasps": 2
+}

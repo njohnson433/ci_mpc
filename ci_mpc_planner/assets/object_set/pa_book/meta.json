@@ -1,0 +1,35 @@
+{
+ "source": "DAIRLab/dairlib examples/sampling_c3/urdf/book @ 9d988c835d6e99330397701487fce5ce4ceafa3c",
+ "transform": {
+  "origin_in_source": [
+   0.0005020751703806797,
+   -0.0003480558363923267,
+   -0.0001944299999999989
+  ],
+  "yaw_deg": 87.38247746047105,
+  "note": "p_obj = Rz(-yaw) (p_src - origin) (z: minus origin z)"
+ },
+ "extent_mm": [
+  189.4,
+  140.7,
+  41.1
+ ],
+ "mesh_volume_cm3": 882.1,
+ "convex_pieces": 10,
+ "convex_volume_cm3": 357.76,
+ "footprint_iou_planner": 0.987,
+ "released_sim_mass_kg": 0.05,
+ "released_controller_mass_kg": 1.0,
+ "object": "pa_book",
+ "mass_g": 50.0,
+ "shape": "book (flat slab)",
+ "split": "held-out",
+ "height_mm": 41.1,
+ "z_push_mm": 20.5,
+ "mu_ee": 0.3,
+ "sym_deg": 180.0,
+ "sim": "mesh",
+ "mass_src": "Push Anything release (sim mass)",
+ "size_src": "Push Anything mesh",
+ "n_grasps": 0
+}

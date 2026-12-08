@@ -32,6 +32,10 @@ class ObjectSpec:
 
 
 def make_object(kind: str, mass: float = 0.4) -> ObjectSpec:
+    if kind.startswith("os_"):
+        # S1 object set (2026-12-08, object_set.py): planner primitives of the benchmark objects, mass as given
+        from .object_set import spec
+        return spec(kind[3:], mass)
     if kind.startswith("box:"):
         # measured box, "box:LxWxH" full extents in metres (real FR3 runner, 2026-11-16), e.g. box:0.10x0.10x0.06
         L, W, H = (float(v) for v in kind[4:].split("x"))
