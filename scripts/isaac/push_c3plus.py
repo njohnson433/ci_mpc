@@ -929,7 +929,12 @@ def main():
     # pushes it, then re-plan from where everything ended up (no reset: knocked neighbours stay knocked) until every pin
     # is graspable / --declutter pushes / --declutter-budget sim s
     ap.add_argument("--declutter", type=int, default=0, help="max pushes of the declutter loop (0 = off)")
-    ap.add_argument("--declutter-select", choices=["score", "centroid"], default="score")
+    ap.add_argument("--declutter-select", choices=["score", "centroid", "rollout"], default="score",
+                    help="rollout (opt-in, 2026-12-08): declutter_rollout.plan_push_rollout - plan_push's top-K candidates "
+                    "re-scored on a multi-pin rollout (predicted pins left + --rollout-w-shove per mm of neighbour shove), "
+                    "hard path_clear off")
+    ap.add_argument("--rollout-k", type=int, default=12)
+    ap.add_argument("--rollout-w-shove", type=float, default=10.0)
     ap.add_argument("--declutter-landing", default="", help="declutter goal (opt-in, 2026-11-26): JSON of measured landing "
                     "residuals (ci_mpc_planner/data/landing_residuals_isaac.json); plan_push scores the EXPECTED pins "
                     "left over them instead of assuming the pin lands exactly on the target")
@@ -1138,10 +1143,14 @@ def main():
         movable = [i_ for i_, p_ in enumerate(P) if dreg[0] <= p_[0] <= dreg[1] and dreg[2] <= p_[1] <= dreg[3]
                    and Z[i_] - a.table_z > -0.01]
         why = {}
-        plan = DC.plan_push(list(P), dgrip, reach=((dreg[0], dreg[1]), (dreg[2], dreg[3])), why=why, movable=movable,
-                            tool_r=a.ee_radius, select=a.declutter_select, keep_free=a.keep_free,
-                            avoid=[(e["pin"], e["target"][:2]) for e in dc["log"] if not e.get("success")],
-                            w_sep=a.w_sep, r_cap=a.sep_cap, landing=LANDING, landing_yaw=LANDING_YAW)
+        _pkw = dict(reach=((dreg[0], dreg[1]), (dreg[2], dreg[3])), why=why, movable=movable, tool_r=a.ee_radius,
+                    keep_free=a.keep_free, avoid=[(e["pin"], e["target"][:2]) for e in dc["log"] if not e.get("success")],
+                    w_sep=a.w_sep, r_cap=a.sep_cap, landing=LANDING, landing_yaw=LANDING_YAW)
+        if a.declutter_select == "rollout":
+            from ci_mpc_planner import declutter_rollout as DRO
+            plan = DRO.plan_push_rollout(list(P), dgrip, K=a.rollout_k, w_shove=a.rollout_w_shove, **_pkw)
+        else:
+            plan = DC.plan_push(list(P), dgrip, select=a.declutter_select, **_pkw)
         if plan is not None:
             dc["gap0"] = DC.min_pin_dist(plan.pin, list(P))
             dc["need_idx"] = [j_ for j_ in range(len(P)) if j_ != plan.pin and j_ in

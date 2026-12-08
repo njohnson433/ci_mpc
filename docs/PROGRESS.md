@@ -137,6 +137,22 @@ Read this before starting work (and before re-investigating something "new").
   MPC run until the robot-free confirmation). Next: smoke of old D+rect / D+T / R+cube5S + one OS_ run per object, then
   the baseline batch (2 arms x 2 tasks x 9 objects x 20 seeds = 720 runs).
 
+## 2026-12-08: rollout-scored high level (declutter_rollout, opt-in): offline replay + Isaac arms submitted
+
+- ci_mpc_planner/declutter_rollout.py (896cfb7): plan_push's candidates (same checks; hard path_clear off), top 12 by
+  plan_push's score rolled out as a straight push in the step-A multi-pin model, re-scored = 100 x predicted pins left +
+  length + yaw + inner + w_shove x predicted neighbour displacement [mm] (w 10: 10 mm shove = 1 pin). plan_push gained
+  opt-in collect / path_check hooks (defaults unchanged; old planner reproduces the logged choices in the replay).
+- Offline replay (scripts/sim/multi_pin/plan_replay.py, logged R1844 states; out ~/ci_mpc_runs/plan_replay), partial:
+  sequences from the first state of 32 runs (predicted end states applied; same layout repeats across arms, not yet
+  de-duplicated): old 5.91 pushes, all graspable 15/32, graspable 7.03, predicted shove 0.9 mm / scene | new 5.81,
+  25/32, 7.22, 5.2 mm; per scene graspable better 13 / worse 4 / equal 15. CAVEAT: graded by the model the new planner
+  optimises (optimistic for it, as the 12-03 mode comparison noted) and on straight pushes the low level does not
+  execute (step B); only closed loop can show a gain. 600-decision comparison still running.
+- Runner: push_c3plus --declutter-select rollout (+ --rollout-k, --rollout-w-shove). Isaac arms on R1844s04:
+  PDGc3pR1844s04HR (w 10) and HR30 (w 30), jobs 24072736/49/51, ts_p1..3, Euler tree ci_mpc_pl (2s tree + controller
+  sample_cone + declutter collect/path_check + declutter_rollout.py + runner option; all opt-in).
+
 ## 2026-12-08: planner integration step B: planned-push rollout does NOT predict outcomes; execution leaves the plan
 
 - scripts/sim/multi_pin/decision_rollout.py, 600 logged R1844 Euler decisions (3 x 200, seeds 1-3; out
