@@ -45,6 +45,28 @@ def make_model(kind, mass, ee_radius, mu_ee):
     return model_from_geom(geom, ee_radius, mu_ee)
 
 
+def last_set(sets, key, default=None):
+    """--set KEY=VAL list of the runners: the last one wins."""
+    out = default
+    for s in sets or []:
+        if s.startswith(key + "="):
+            out = s.split("=", 1)[1]
+    return out
+
+
+def model_from_args(args, extra_sets=()):
+    """The rollout model from a runner's argument dict (vars(args) online, summary.json "args" offline; extra_sets =
+    the robot runner's planner_sets, applied first). One function for both, so online and offline numbers agree.
+    Adds z_push (tip height for tip knots without z) and dt (knot spacing) to the model dict."""
+    from .controller import ControllerParams
+    sets = list(extra_sets or []) + list(args.get("set") or [])
+    f = lambda k, d: float(last_set(sets, k, d))  # noqa: E731
+    m = make_model(args.get("object", "box"), float(args.get("mass", 0.05)),
+                   f("pp.ee_radius", args.get("ee_radius") or 0.0031), f("pp.mu_ee", args.get("mu_ee", 0.42)))
+    m.update(z_push=f("cp.z_push", ControllerParams().z_push), dt=f("pp.dt", PlannerParams().dt))
+    return m
+
+
 def model_from_geom(geom, ee_radius, mu_ee):
     rb = 0.0                # bounding radius of the footprint about the body origin (early exit: no contact possible)
     for p in geom.obj.parts:

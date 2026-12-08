@@ -493,6 +493,48 @@ def _ehz(r):
         return None
 
 
+# ==== ARTIFACT TRAVEL begin (opt-in --artifact-travel, 2026-12-08). Logging only: reads the solve result that is
+# logged anyway, feeds nothing back to the controller. Off (default): no import, no extra field, files as before. ====
+_ART = dict(model=None, rows=[], ms=[])
+
+
+def _art_init(args):
+    from ci_mpc_planner.c3plus import artifact_travel as AT   # same function + model as scripts/metrics/artifact_travel.py
+    _ART.update(AT=AT, model=AT.model_from_args(args))
+
+
+def _art_fields(r, goal_xy):
+    """extra log.jsonl fields of this replan: ez = planned tip height per knot (ehz holds x, y only), art = artifact
+    travel of a C3 plan [mm] (plan / roll / art / share / ..., c3plus/artifact_travel.plan_metrics; None otherwise)."""
+    if _ART["model"] is None:
+        return {}
+    w0 = time.perf_counter()
+    out = dict(ez=None, art=None)
+    try:
+        hz, ehz = _hz(r), _ehz(r)
+        if hz is not None and ehz is not None:
+            out["ez"] = np.round(np.asarray(r["viz"]["ee"])[:, 2], 4).tolist()
+            if r.get("mode") == "c3":
+                out["art"] = _ART["AT"].plan_metrics(_ART["model"], hz, np.c_[np.asarray(ehz), np.asarray(out["ez"])],
+                                                     _ART["model"]["z_push"], goal_xy=[float(v) for v in goal_xy[:2]])
+                if out["art"] is not None:
+                    _ART["rows"].append(out["art"])
+    except Exception as e:  # noqa: BLE001  (a metric must never stop a run)
+        out["art_err"] = f"{type(e).__name__}: {e}"
+    _ART["ms"].append(1e3 * (time.perf_counter() - w0))
+    return out
+
+
+def _art_summary():
+    """summary.json "artifact_travel": aggregate over the run's C3 plans + the cost of computing it in the loop."""
+    if _ART["model"] is None:
+        return {}
+    ms = np.array(_ART["ms"] or [0.0])
+    return dict(artifact_travel=dict(_ART["AT"].aggregate(_ART["rows"]), calc_ms_mean=float(ms.mean()),
+                                     calc_ms_max=float(ms.max())))
+# ==== ARTIFACT TRAVEL end ====
+
+
 def _viz_fields(inf, pl):
     """what the live viewer draws (scripts/real/c3_viz.py, 2026-11-16): the C3+ state plan (object / pusher knots,
     planner frame = table-relative z), the candidate pusher spots with their rollout costs and the lookahead goal.
@@ -948,8 +990,12 @@ def main():
                     "over the box, robot + estimate frozen 68 s). 0 = off; > contact coast (2 s), e.g. 4")
     ap.add_argument("--max-speed-z", type=float, default=0.0, help="vertical set-point speed limit of the streamed plan "
                     "[m/s sim]; 0 = off (default, as before). Mirrors push_c3plus_real.py --max-speed-z 0.05 (db98003)")
+    ap.add_argument("--artifact-travel", action="store_true", help="ARTIFACT TRAVEL (opt-in, logging only): per C3 plan "
+                    "the planned part travel minus the path-rollout travel -> log.jsonl art / ez, summary.json artifact_travel")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
+    if a.artifact_travel:
+        _art_init(vars(a))
 
     over = {"cp": {}, "c3": {}, "pp": {}}
     for s in a.set:
@@ -1507,7 +1553,7 @@ def main():
                                              psi=psi, dec_contact=r["dec_contact"], dec_k0=r["dec_k0"],
                                              viol=r["viol"], lam_ee0=r["lam_ee0"], route_left=r.get("route_left"),
                                              n_route=r.get("n_route"), sw=r.get("sw"), ref=r.get("ref"),
-                                             hz=_hz(r), ehz=_ehz(r))) + "\n")
+                                             hz=_hz(r), ehz=_ehz(r), **_art_fields(r, goals[gi][0]))) + "\n")
                 log_fh.flush()       # a job killed at its time limit kept 0 bytes (PASM1R smoke 2026-12-01)
         # a held (stale-track) run must still reach its goal timeout: the timeout is evaluated on a solve result, and
         # with no solves while held a run hung until the batch job limit (ovn_b1 ON/s0, src-eb 2026-11-16)
@@ -1593,7 +1639,7 @@ def main():
               f"{dsum['n_pushes']} pushes ({sum(bool(e.get('success')) for e in dc['log'])} reached), "
               f"{dsum['sim_time']:.0f} s sim, stop: {dsum['stop']}, off table {dsum['off_table']}", flush=True)
     json.dump(dict(args=vars(a), results=results, reset_events=reset_events, n_retreat=n_retreat,
-                   perception=obs.stats if a.obs_source == "perception" else None, declutter=dsum),
+                   perception=obs.stats if a.obs_source == "perception" else None, declutter=dsum, **_art_summary()),
               open(os.path.join(a.out, "summary.json"), "w"), indent=1, default=float)
     for pr in procs:
         pr.terminate()

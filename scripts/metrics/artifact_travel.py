@@ -40,50 +40,22 @@ from ci_mpc_planner.c3plus import artifact_travel as AT  # noqa: E402
 
 COLS = ("t", "push", "plan", "roll", "art", "plan_g", "roll_g", "art_g", "act", "act_g", "z0", "gap0", "tip",
         "plan_yaw", "roll_yaw")
-Z_PUSH_DEFAULT, DT_DEFAULT = None, None
 HEIGHT_TOL = 0.003            # --at-height: measured tip within this of cp.z_push at the solve
 
 
-def _defaults():
-    global Z_PUSH_DEFAULT, DT_DEFAULT
-    if Z_PUSH_DEFAULT is None:
-        from ci_mpc_planner.c3plus.controller import ControllerParams
-        from ci_mpc_planner.c3plus.lcs import PlannerParams
-        Z_PUSH_DEFAULT, DT_DEFAULT = float(ControllerParams().z_push), float(PlannerParams().dt)
-    return Z_PUSH_DEFAULT, DT_DEFAULT
-
-
-def last_set(sets, key, default=None):
-    """--set KEY=VAL list: the last one wins (as the runners apply them)."""
-    out = default
-    for s in sets or []:
-        if s.startswith(key + "="):
-            out = s.split("=", 1)[1]
-    return out
-
-
 def run_config(args, planner_sets=None):
-    """What the rollout needs + the configuration key used to group runs."""
-    zd, dtd = _defaults()
+    """The rollout model (AT.model_from_args, as the runner builds it online) + the configuration key to group runs."""
     sets = list(planner_sets or []) + list(args.get("set") or [])
-    f = lambda k, d: float(last_set(sets, k, d))  # noqa: E731
+    model = AT.model_from_args(args, planner_sets)
+    f = lambda k, d: float(AT.last_set(sets, k, d))  # noqa: E731
     sf = f("c3.scale_fixed", 0.0)
     ls = any(("limit_surface" in s) or ("x_from_rollout" in s) for s in sets)
-    return dict(object=args.get("object", "box"), mass=float(args.get("mass", 0.05)), mu_ee=float(args.get("mu_ee", 0.42)),
-                ee_radius=float(args.get("ee_radius") or 0.0031), z_push=f("cp.z_push", zd), dt=f("pp.dt", dtd),
-                admm=args.get("admm"), scale_fixed=sf if sf else None, m_model=f("pp.m_obj", args.get("mass", 0.05)),
-                w_Q=f("cp.w_Q", float("nan")), g_scale=args.get("g_scale"), ls=ls,
-                rank=last_set(sets, "cp.rank_rollout", "lcs"))
-
-
-_MODELS = {}
-
-
-def model_for(cfg):
-    k = (cfg["object"], cfg["mass"], cfg["ee_radius"], cfg["mu_ee"])
-    if k not in _MODELS:
-        _MODELS[k] = AT.make_model(*k)
-    return _MODELS[k]
+    cfg = dict(object=args.get("object", "box"), mass=float(args.get("mass", 0.05)), mu_ee=model["mu_ee"],
+               ee_radius=model["ee_radius"], z_push=model["z_push"], dt=model["dt"],
+               admm=args.get("admm"), scale_fixed=sf if sf else None, m_model=f("pp.m_obj", args.get("mass", 0.05)),
+               w_Q=f("cp.w_Q", float("nan")), g_scale=args.get("g_scale"), ls=ls,
+               rank=AT.last_set(sets, "cp.rank_rollout", "lcs"))
+    return cfg, model
 
 
 def _row(model, cfg, t, push, hz, ehz, goal, act_fn, z0, H=None):
@@ -116,8 +88,7 @@ def isaac_plans(d, modes=("c3",)):
     s = json.load(open(os.path.join(d, "summary.json"))) if os.path.exists(os.path.join(d, "summary.json")) else None
     if s is None:
         return None, []
-    cfg = run_config(s["args"])
-    model = model_for(cfg)
+    cfg, model = run_config(s["args"])
     dc = s.get("declutter") or {}
     targets = [p.get("target") for p in dc.get("pushes", [])]
     if not targets and not s["args"].get("goals_from"):
@@ -160,8 +131,7 @@ def robot_push_plans(pd, modes=("c3",)):
     if not (os.path.exists(sf) and os.path.exists(os.path.join(pd, "dash.jsonl"))):
         return None, []
     s = json.load(open(sf))
-    cfg = run_config(s["args"], s.get("planner_sets"))
-    model = model_for(cfg)
+    cfg, model = run_config(s["args"], s.get("planner_sets"))
     res = s.get("results") or []
     cfg["pushes"], cfg["reached"] = (1, int(bool(res[0].get("success")))) if res else (0, 0)
     goal = None
