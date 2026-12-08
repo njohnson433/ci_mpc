@@ -26,6 +26,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import rollout_validate as RV  # noqa: E402
 from ci_mpc_planner import declutter as D  # noqa: E402
+from ci_mpc_planner import declutter_rollout as DR  # noqa: E402
 
 Z_PUSH, TIP_R, STEP = 0.008, 0.0031, 0.001
 
@@ -54,6 +55,7 @@ def main():
     ap.add_argument("--max", type=int, default=300)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--out", default="")
+    ap.add_argument("--reaim", action="store_true", help="predict with declutter_rollout.rollout_reaim (closed-loop re-aiming push)")
     a = ap.parse_args()
     cand = []
     for f in sorted(glob.glob(os.path.join(a.runs, "summary.json"))):
@@ -80,11 +82,15 @@ def main():
         n = len(P0)
         if n not in facs:
             facs[n] = RV.model(n)
-        tip = primitive(P0[i], t)
-        Pm = RV.rollout(*facs[n], np.array([P0[j] for j in order]), tip)
-        Ppred = [None] * n
-        for b, j in enumerate(order):
-            Ppred[j] = Pm[b]
+        ri = {}
+        if a.reaim:
+            Ppred = DR.predict(P0, i, t, reaim=True, info=ri)
+        else:
+            tip = primitive(P0[i], t)
+            Pm = RV.rollout(*facs[n], np.array([P0[j] for j in order]), tip)
+            Ppred = [None] * n
+            for b, j in enumerate(order):
+                Ppred[j] = Pm[b]
         nb = [j for j in range(n) if j != i]
         act = [float(np.linalg.norm(P1[j][:2] - P0[j][:2])) for j in nb]
         prd = [float(np.linalg.norm(Ppred[j][:2] - P0[j][:2])) for j in nb]
@@ -95,7 +101,8 @@ def main():
                         gr_pred=int(sum(D.graspable(Ppred, g))), gr_tele=int(sum(D.graspable(teleport, g))),
                         end_err_pred=float(np.linalg.norm(Ppred[i][:2] - t[:2])),
                         end_err_act=float(np.linalg.norm(P1[i][:2] - t[:2])),
-                        pred_vs_act=float(np.linalg.norm(Ppred[i][:2] - P1[i][:2]))))
+                        pred_vs_act=float(np.linalg.norm(Ppred[i][:2] - P1[i][:2])), lifts=ri.get("lifts", 0),
+                        reached_pred=ri.get("reached")))
         if (n_ + 1) % 50 == 0:
             print(f"  {n_ + 1}/{len(cand)}  {(time.time() - t0) / 60:.1f} min", flush=True)
     if a.out:

@@ -3,6 +3,42 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-08 23:59: re-aiming push rollout (declutter_rollout.rollout_reaim): replay with the controller-like push; HR / HRA arms on Euler
+
+- Why: the straight push primitive stops where the push ends. C3+ keeps re-aiming at the target, so a push that glances
+  off a neighbour was scored as "deflected, 20 mm short, small shove" when the controller would drive through the
+  neighbour. w_miss only priced that indirectly (a 15 mm miss = 75 < one stuck pin = 100).
+- rollout_reaim: every 1 mm step the tip moves onto the line pushed pin centre -> target and advances 1 mm (same depth as
+  the primitive); > 3 mm off the line or past the pin centre -> lift-off, re-placed 1 mm behind the outline. Stops at
+  5 mm from the target, after 2 L / 1 mm + 60 steps, 10 lift-offs, or 40 steps without progress. Isolated pin: reaches
+  30-40 mm targets in 51-56 steps (the straight push misses by 10-25 mm). On the replayed crossing choices the re-aiming
+  push reaches the target and the neighbour shove is 14-86 mm (straight: 1-31 mm with a 16-46 mm miss).
+- Step B again (200 decisions, seed 1; predicted vs the next logged Isaac state), straight vs re-aim:
+  neighbour shoved > 3 mm AUC 0.64 / 0.64; per-neighbour corr 0.51 / 0.57; graspable change exact 0.36 / 0.51, corr
+  0.26 / 0.41 (teleport 0.46 / 0.37); pushed pin end vs actual 18.6 / 18.4 mm (Isaac stops at stop-graspable, short of the
+  target). Better for pins left; shove still poorly predicted, because execution leaves the plan (step B).
+- Replay, both planners scored AND judged with the re-aiming push (seeds 2 / 3, 200 decisions each; old reproduces the log
+  1.00), old -> new:
+  | | seed 2 old | seed 2 new | seed 3 old | seed 3 new |
+  |---|---|---|---|---|
+  | different push | - | 0.44 | - | 0.49 |
+  | path through a pin | 0.16 | 0.26 | 0.20 | 0.24 |
+  | predicted pins left | 3.02 | 2.56 | 2.90 | 2.47 |
+  | predicted shove mean / > 10 mm | 5.8 / 0.10 | 3.2 / 0.10 | 6.8 / 0.13 | 2.8 / 0.09 |
+  | crossing choices: shove median / > 10 mm | 13.7 / 0.59 | 6.1 / 0.41 | 23.0 / 0.62 | 4.0 / 0.35 |
+  | push length median | 30 mm | 50 mm | 30 mm | 50 mm |
+  Sequences (16 runs, layouts repeat): old 5.06 pushes, all graspable 14/16, 0 crossings, 0 mm; new 4.44, 16/16, 0.5
+  crossings / scene, 6 mm total shove.
+- Read: the new planner does NOT push harder into pins. It crosses more often (+5-10 points) but picks crossings the
+  model predicts to be gentle (shove median 4-6 vs 14-23 mm), lowers total predicted shove by half, and leaves ~0.45
+  fewer pins per decision. Caveat: those crossings are chosen by a model whose shove prediction is weak in closed loop
+  (AUC 0.64), so Isaac is the test.
+- Isaac S1 (Euler, CODE_DIR=ci_mpc_pl, 22 scenes x 3 passes, ts_p1..3, base R1844s04): PDGc3pR1844s04HR (straight + w_miss
+  5) and PDGc3pR1844s04HRA (+ --rollout-reaim), jobs 24121278/79/81. Both opt-in; defaults unchanged.
+  Code: declutter_rollout.rollout_reaim / predict(reaim=) / plan_push_rollout(reaim=, w_lift=); push_c3plus
+  --rollout-reaim, --rollout-w-miss; plan_replay.py / decision_rollout.py --reaim. Logs ~/ci_mpc_runs/plan_replay/r2, r3,
+  rs1; ~/ci_mpc_runs/rollout_val/br1, bs1.
+
 ## 2026-12-08 22:00: two-scale rule FINAL (rounds 1-3, 3 passes x 22 scenes) + sample-cone diagnostic; nothing beats fixed s 0.4
 
 - All Euler jobs done (12 rc=2 startup failures over the 3 rounds; truncations listed). Tables: arm_table.py / pool_ab.py

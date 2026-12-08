@@ -72,6 +72,83 @@ def rollout(fac, h, poses, tip):
     return np.array(out)
 
 
+def _state(fac, h, poses, tip):
+    nb = len(fac.geoms())
+    x = np.zeros(NX + 13 * (nb - 1))
+    x[IPE] = tip
+    for b in range(nb):
+        sq, sp = body_slices(b)[:2]
+        x[sq] = quat_yaw(poses[b][2])
+        x[sp] = [poses[b][0], poses[b][1], h]
+    return x
+
+
+def _poses(x, nb):
+    out = []
+    for b in range(nb):
+        sq, sp = body_slices(b)[:2]
+        q = x[sq]
+        out.append([x[sp][0], x[sp][1], 2 * math.atan2(q[3], q[0])])
+    return np.array(out)
+
+
+def _behind(pose, target, tip_r):
+    """tip position 1 mm behind the pin's outline, on the line pin centre -> target; and the push direction."""
+    p, t = np.asarray(pose[:2], float), np.asarray(target[:2], float)
+    d = (t - p) / max(float(np.linalg.norm(t - p)), 1e-9)
+    V = np.concatenate(D.pin_polys(tuple(pose)))
+    return p + d * (float(((V - p) @ d).min()) - tip_r - 0.001), d
+
+
+def rollout_reaim(fac, h, poses, target, tip_r=0.0031, tol=0.005, max_steps=None, relift=0.003, max_lifts=10):
+    """closed-loop push like C3+ does it: every step the tip moves onto the line pushed pin (body 0) centre -> target
+    and advances 1 mm along it (same commanded depth as the straight primitive); if it is > relift off that line or
+    has passed the pin centre (pin turned / slid off) it lifts and is re-placed 1 mm behind the pin's outline on the
+    line (a lift-off; it pushes through anything in the way on the next steps).
+    Runs until the pin is within tol of the target, or max_steps / max_lifts / no progress for 40 steps.
+    -> (end poses (n, 3), dict(steps, lifts, reached))."""
+    nb = len(fac.geoms())
+    t = np.asarray(target[:2], float)
+    L0 = float(np.linalg.norm(t - poses[0][:2]))
+    max_steps = max_steps or int(2 * L0 / STEP) + 60
+    b, _ = _behind(poses[0], t, tip_r)
+    x = _state(fac, h, poses, [b[0], b[1], Z_PUSH])
+    lifts, best, stall, k = 0, L0, 0, 0
+    for k in range(max_steps):
+        P0 = _poses(x, 1)[0]
+        dist = float(np.linalg.norm(t - P0[:2]))
+        if dist < tol:
+            break
+        if dist < best - 1e-4:
+            best, stall = dist, 0
+        else:
+            stall += 1
+            if stall > 40:
+                break
+        b, d = _behind(P0, t, tip_r)
+        r = x[IPE][:2] - P0[:2]
+        sd = float(r @ d)
+        if float(np.linalg.norm(r - sd * d)) > relift or sd > -0.002:
+            if lifts >= max_lifts:
+                break
+            lifts += 1
+            x[IPE] = [b[0], b[1], Z_PUSH]
+            sd = float((b - P0[:2]) @ d)
+        goal = np.r_[P0[:2] + d * (sd + STEP), Z_PUSH]
+        u = goal - x[IPE]
+        n = float(np.linalg.norm(u[:2]))
+        if n > 1.5 * STEP:
+            u[:2] *= 1.5 * STEP / n
+        L = fac.build(x)
+        lam = solve_lcp(L.F, L.E @ x + L.H @ u + L.c)
+        x = L.A @ x + L.B @ u + L.D @ lam + L.d
+        for bb in range(nb):
+            sq = body_slices(bb)[0]
+            x[sq] /= np.linalg.norm(x[sq])
+    Pe = _poses(x, nb)
+    return Pe, dict(steps=k, lifts=lifts, reached=bool(np.linalg.norm(t - Pe[0][:2]) < tol))
+
+
 def primitive(pose, target, tip_r=0.0031):
     """straight push tip path (T, 3) for the pin at `pose` toward `target`."""
     p, t = np.asarray(pose[:2], float), np.asarray(target[:2], float)
@@ -85,11 +162,19 @@ def primitive(pose, target, tip_r=0.0031):
     return np.c_[start[0] + s * d[0], start[1] + s * d[1], np.full(n, Z_PUSH)]
 
 
-def predict(poses, i, target, tip_r=0.0031):
-    """predicted poses of every pin after pushing pin i straight toward target."""
+def predict(poses, i, target, tip_r=0.0031, reaim=False, info=None):
+    """predicted poses of every pin after pushing pin i toward target: straight primitive, or (reaim) the closed-loop
+    re-aiming push of rollout_reaim (info dict <- steps, lifts, reached)."""
     P = [np.asarray(q, float) for q in poses]
     order = [i] + [j for j in range(len(P)) if j != i]
-    Pm = rollout(*model(len(P), ee_radius=tip_r), np.array([P[j] for j in order]), primitive(P[i], target, tip_r))
+    fac, h = model(len(P), ee_radius=tip_r)
+    Po = np.array([P[j] for j in order])
+    if reaim:
+        Pm, inf = rollout_reaim(fac, h, Po, target, tip_r)
+        if info is not None:
+            info.update(inf)
+    else:
+        Pm = rollout(fac, h, Po, primitive(P[i], target, tip_r))
     out = [None] * len(P)
     for b, j in enumerate(order):
         out[j] = Pm[b]
@@ -97,7 +182,7 @@ def predict(poses, i, target, tip_r=0.0031):
 
 
 def plan_push_rollout(poses, g=D.Gripper(), K=12, w_shove=10.0, w_miss=5.0, miss_tol=0.005, path_check=False, info=None,
-                      **kw):
+                      reaim=False, w_lift=0.0, **kw):
     """Best push by the rollout score among plan_push's top-K candidates. info: dict -> candidates with their terms."""
     cands = []
     kw = dict(kw, collect=cands, path_check=path_check, select="score")
@@ -108,13 +193,14 @@ def plan_push_rollout(poses, g=D.Gripper(), K=12, w_shove=10.0, w_miss=5.0, miss
     P = [np.asarray(q, float) for q in poses]
     best, rows = None, []
     for c in cands[:K]:
-        Pp = predict(P, c.pin, c.target, kw.get("tool_r", 0.0031))
+        ri = {}
+        Pp = predict(P, c.pin, c.target, kw.get("tool_r", 0.0031), reaim=reaim, info=ri)
         left = sum(1 for ok in D.graspable(Pp, g) if not ok)
         shove = 1e3 * sum(float(np.linalg.norm(Pp[j][:2] - P[j][:2])) for j in range(len(P)) if j != c.pin)
         miss = 1e3 * max(0.0, float(np.linalg.norm(Pp[c.pin][:2] - np.asarray(c.target[:2]))) - miss_tol)
-        sc = c.score + 100.0 * (left - c.n_left) + w_shove * shove + w_miss * miss
+        sc = c.score + 100.0 * (left - c.n_left) + w_shove * shove + w_miss * miss + w_lift * ri.get("lifts", 0)
         rows.append(dict(pin=c.pin, target=np.asarray(c.target).tolist(), base=c.score, n_left_tele=c.n_left,
-                         n_left_pred=left, shove_mm=shove, miss_mm=miss, score=sc))
+                         n_left_pred=left, shove_mm=shove, miss_mm=miss, score=sc, **ri))
         if best is None or sc < best[0]:
             best = (sc, D.Push(c.pin, np.asarray(c.target), sc, left))
     if info is not None:

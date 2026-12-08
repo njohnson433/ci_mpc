@@ -935,6 +935,9 @@ def main():
                     "hard path_clear off")
     ap.add_argument("--rollout-k", type=int, default=12)
     ap.add_argument("--rollout-w-shove", type=float, default=10.0)
+    ap.add_argument("--rollout-w-miss", type=float, default=5.0)
+    ap.add_argument("--rollout-reaim", action="store_true",
+                    help="score with the closed-loop re-aiming push (declutter_rollout.rollout_reaim) instead of a straight one")
     ap.add_argument("--declutter-landing", default="", help="declutter goal (opt-in, 2026-11-26): JSON of measured landing "
                     "residuals (ci_mpc_planner/data/landing_residuals_isaac.json); plan_push scores the EXPECTED pins "
                     "left over them instead of assuming the pin lands exactly on the target")
@@ -1148,7 +1151,8 @@ def main():
                     w_sep=a.w_sep, r_cap=a.sep_cap, landing=LANDING, landing_yaw=LANDING_YAW)
         if a.declutter_select == "rollout":
             from ci_mpc_planner import declutter_rollout as DRO
-            plan = DRO.plan_push_rollout(list(P), dgrip, K=a.rollout_k, w_shove=a.rollout_w_shove, **_pkw)
+            plan = DRO.plan_push_rollout(list(P), dgrip, K=a.rollout_k, w_shove=a.rollout_w_shove, w_miss=a.rollout_w_miss,
+                                         reaim=a.rollout_reaim, **_pkw)
         else:
             plan = DC.plan_push(list(P), dgrip, select=a.declutter_select, **_pkw)
         if plan is not None:
