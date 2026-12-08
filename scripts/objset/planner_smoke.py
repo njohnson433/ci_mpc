@@ -42,7 +42,7 @@ def main():
     ap.add_argument("--T", type=float, default=20.0)
     a_ = ap.parse_args()
     xargs, xenv = B.seed_extra(a_.config, a_.seed)
-    argv = ["--out", "/tmp/planner_smoke_unused"] + B.COMMON[2:] + B.CONFIGS[a_.config] + xargs
+    argv = ["--out", "/tmp/planner_smoke_unused", "--sync-dir", "/tmp/planner_smoke_unused"] + B.COMMON[2:] + B.CONFIGS[a_.config] + xargs
     a, cfg, over = parse_cfg(argv)
     cfg["over"]["cp"].pop("reach_min", None)          # the reach-map sample check needs Isaac's arm state; off here
     W.w_init(cfg)

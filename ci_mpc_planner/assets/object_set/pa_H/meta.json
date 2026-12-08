@@ -31,5 +31,5 @@
  "sim": "mesh",
  "mass_src": "Push Anything release (sim mass)",
  "size_src": "Push Anything mesh",
- "n_grasps": 3
+ "n_grasps": 1
 }

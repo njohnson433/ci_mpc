@@ -34,8 +34,8 @@ Push height z_push (task geometry, one rule, not tuned): pin keeps its 8 mm (PIN
   3.1 mm + 2 mm, 25 mm).
 Yaw symmetry: of the nominal shape (pin / T / tape none, H / book / eraser pi, cube / box pi/2, nut pi/3); used by the
   planner goal (cp.yaw_symmetry) and by the 0.1 rad score.
-Grasp (declutter): top-down parallel grasp across a part narrower than the Franka hand's 80 mm opening minus 2 x 6 mm
-  pre-grasp gap (declutter.Gripper); tape: none (its parts approximate one ring outline); objects without a grasp
+Grasp (declutter): top-down parallel grasp across the part nearest the centre of mass (stable lift; slide <= 1 cm),
+  if narrower than the Franka hand's 80 mm opening minus 2 x 6 mm pre-grasp gap (declutter.Gripper); tape: none (its parts approximate one ring outline); objects without a grasp
   (box_card, pa_book, pa_tape) count as "free" when every
   other object is at least finger thickness + gap + margin away (declutter generic shape).
 Split (proposal, one place to change): train = pin, nut_m8, cube_wood, box_card, pa_T (5.96 g .. 1 kg; the tuned pin
@@ -158,26 +158,31 @@ def meta(name: str) -> dict:
     return json.load(open(p)) if os.path.exists(p) else {}
 
 
-def grasp_parts(name: str, max_open=0.080, gap=0.006):
-    """body-frame grasps [(cx, cy, axis_yaw, half_width, slide)] across parts narrower than max_open - 2 gap: closing
-    along the part's short side (axis_yaw = direction of the finger travel), the grasp centre may slide along the long
-    side by +-slide (half the long side minus the finger pad half width 8.8 mm, >= 0). Pin: the head only (declutter)."""
+def grasp_parts(name: str, max_open=0.080, gap=0.006, com_slide=0.010):
+    """body-frame grasp [(cx, cy, axis_yaw, half_width, slide)] for the declutter "graspable" test: across the part
+    whose centre is nearest the centre of mass (a stable top-down lift), if it is narrower than max_open - 2 gap; closing
+    along the part's short side (axis_yaw = finger travel direction), the grasp centre may slide +-min(com_slide, half
+    the long side minus the 8.8 mm pad half width). Empty: no grasp (object counts as free when isolated).
+    2026-12-08: first version allowed every narrow part with full slide -> T / H started all-graspable in 17 / 18 of 20
+    declutter layouts (a free spot on some bar always remained), so the task was empty. Pin: the head (declutter.py rule)."""
     if name == "pin":
         return [(0.006, 0.0, math.pi / 2, 0.005, 0.004)]
     if OBJECTS[name].get("grasp") == "none":
         return []
-    out = []
+    from .lcs import ObjectGeometry
+    com = ObjectGeometry(spec(name), 3).com
+    best = None
     for p in spec(name).parts:
         if p.kind == "cylinder":
-            r = p.size[0]
-            if 2 * (r + gap) <= max_open:
-                out.append((p.pos[0], p.pos[1], math.pi / 2, r, 0.0))
-            continue
-        hx, hy = p.size[0], p.size[1]
-        hw, hl, ax = (hy, hx, math.pi / 2) if hy <= hx else (hx, hy, 0.0)
-        if 2 * (hw + gap) <= max_open:
-            out.append((p.pos[0], p.pos[1], ax, hw, max(0.0, hl - 0.0088)))
-    return out
+            hw, hl, ax = p.size[0], p.size[0], math.pi / 2
+        else:
+            hx, hy = p.size[0], p.size[1]
+            hw, hl, ax = (hy, hx, math.pi / 2) if hy <= hx else (hx, hy, 0.0)
+        d = math.hypot(p.pos[0] - com[0], p.pos[1] - com[1])
+        if best is None or d < best[0]:
+            best = (d, (p.pos[0], p.pos[1], ax, hw, min(com_slide, max(0.0, hl - 0.0088))))
+    g = best[1]
+    return [g] if 2 * (g[3] + gap) <= max_open else []
 
 
 def footprint_rects(name: str):

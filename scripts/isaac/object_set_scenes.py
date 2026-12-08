@@ -32,6 +32,9 @@ REGION = (0.30, 0.70, -0.30, 0.30)
 R_BASE = (0.32, 0.70)
 EE_START, EE_CLEAR = (0.38, 0.0), 0.03
 N_SEEDS = 20
+# declutter layouts with more than this share of objects graspable at the start are redrawn (the task must need pushes;
+# 2026-12-08: T / H chains otherwise started mostly graspable). Grasp rule = declutter generic shape (object_set).
+MAX_START_GRASPABLE = 0.5
 _FP = {}
 
 
@@ -110,6 +113,15 @@ def pose_ok(name, pose):
     return all(DC.poly_dist(P, DC.rect(ee[0], ee[1], EE_CLEAR, EE_CLEAR, 0.0)) > 0 for P in A)
 
 
+def start_graspable(name, poses):
+    DC.set_shape_object("pin" if name == "pin" else "os_" + name)
+    try:
+        ok = DC.graspable([np.asarray(p, float) for p in poses], DC.Gripper(margin=0.012))
+    finally:
+        DC.set_shape(None)
+    return sum(ok) / len(ok)
+
+
 def rng(task, name, seed):
     return np.random.default_rng(zlib.crc32(f"{task}:{name}:{seed}".encode()))
 
@@ -131,7 +143,7 @@ def arrange(name, seed):
 def declutter(name, seed, gap_lo=0.001, gap_hi=0.002):
     g = rng("declutter", name, seed)
     n_req = int(g.integers(4, 9))
-    for attempt in range(200):
+    for attempt in range(3000):
         c0 = (0.52 + g.uniform(-0.03, 0.03), g.uniform(-0.05, 0.05), g.uniform(-math.pi, math.pi))
         if not pose_ok(name, c0):
             continue
@@ -166,8 +178,12 @@ def declutter(name, seed, gap_lo=0.001, gap_hi=0.002):
             poses.append(q)
             placed.append(A)
         if len(poses) >= 4:
-            return dict(n_requested=n_req, poses=[[round(v, 5) for v in p] for p in poses])
-    raise RuntimeError(f"declutter {name} s{seed}: fewer than 4 objects fit")
+            frac = start_graspable(name, poses)
+            if frac > MAX_START_GRASPABLE:
+                continue
+            return dict(n_requested=n_req, poses=[[round(v, 5) for v in p] for p in poses],
+                        start_graspable=round(frac, 3))
+    raise RuntimeError(f"declutter {name} s{seed}: no layout (>= 4 objects, <= {MAX_START_GRASPABLE} graspable)")
 
 
 def layouts(names=None, seeds=range(N_SEEDS)):
