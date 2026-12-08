@@ -3,6 +3,78 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-08 16:00: artifact travel as a metric (session "artifact"): offline on S1 + robot logs, runner flag; H2 threshold met everywhere, but it does NOT separate working from failing
+
+- Task (user): make the paper's "artifact travel" (planned part travel minus path-rollout travel) a logged, reported
+  metric and measure it on the runs behind the paper's numbers. Commits 8dffca8, 3e4b326 + this one. No simulator used.
+- Code: `ci_mpc_planner/c3plus/artifact_travel.py` (plan_metrics, aggregate, model_from_args, selftest),
+  `scripts/metrics/artifact_travel.py RUN_DIR...` (Isaac log.jsonl or robot push_N/dash.jsonl; per plan + per run),
+  `scripts/metrics/artifact_table.py compute | table | bias` (cache ~/ci_mpc_runs/artifact_travel/cache, output
+  ~/ci_mpc_runs/artifact_travel/tables_2026-12-08.txt).
+- Measure (decided): NET displacement of the part position over the horizon (first to last knot, x / y only, no yaw),
+  the same for plan and rollout; artifact = plan - rollout, signed. Not path length (plans move out and back; knots are
+  logged at 0.1 mm). Share = sum(artifact) / sum(planned); per-plan median share over plans > 2 mm also reported.
+  Only mode "c3" plans (the executed ones). Tip height is not in the old logs: cp.z_push for every knot; 21-55 % of S1
+  C3 plans start with the tip > 3 mm above push height (descending); restricting to plans at push height changes the
+  artifact by <= 1.8 mm and the share by <= 6 points (table --at-height), so all plans are kept.
+- Checks (selftest, logged precision): contact push 10 mm with the part planned rigidly with the tip -> artifact 0.00 mm;
+  tip at a 20 mm gap / at rest in contact / retreating, part planned 10 mm -> 10.00 mm (share 1.0); plan 20 mm with a
+  10 mm contact push -> 10 mm, 0.5; plan still + 10 mm contact push -> -10 mm. On real data the LS stack (plan states
+  from a rollout) gives 0.3 mm / 16 %: the measure can be small on robot logs.
+- Robot grouping reproduces the paper's counts exactly (113/158, 55/94, 65/77 + 48/61 = 113/138) and the phantom shares
+  (74 % / 67 %). S1 counts differ slightly from the 12-02 / 12-03 tables where reruns were added later (PASM1R 37/481 was
+  33/465; s 0.13 268/396 was 264/392; s 0.4 286/408 was 283/400; s 1.49 243/419 was 238/413).
+- Result (C3 plans; mm = mean over plans, CI = bootstrap over scenes (S1) / runs (HW)):
+  | configuration | pushes ok | phantom plans | planned mm | path rollout mm | artifact mm mean [95 % CI] / median | artifact share |
+  |---|---|---|---|---|---|---|
+  | S1 released settings s 0.043 (PASR) | 8/496 = 0.02 | 85 % | 15.4 | 0.3 | 15.1 [14.0, 16.4] / 15.6 | 98 % |
+  | S1 PASM1R | 37/481 = 0.08 | 80 % | 11.5 | 0.2 | 11.3 [10.8, 11.8] / 10.2 | 98 % |
+  | S1 RS | 81/491 = 0.16 | 61 % | 8.7 | 0.3 | 8.4 [7.7, 9.2] / 6.9 | 96 % |
+  | S1 RSO | 84/446 = 0.19 | 83 % | 10.3 | 0.3 | 10.1 [9.3, 10.8] / 8.8 | 97 % |
+  | S1 RSOC | 111/460 = 0.24 | 83 % | 9.9 | 0.3 | 9.6 [8.9, 10.3] / 8.5 | 97 % |
+  | S1 RSOCL | 204/450 = 0.45 | 79 % | 11.8 | 0.9 | 10.9 [10.0, 11.8] / 9.7 | 93 % |
+  | S1 R1844 s 0.043 | 243/422 = 0.58 | 75 % | 8.2 | 0.9 | 7.3 [6.7, 7.9] / 6.1 | 89 % |
+  | S1 R1844 s 0.005 | 126/481 = 0.26 | 0 % | 0.8 | 0.1 | 0.7 [0.6, 0.8] / 0.4 | 84 % |
+  | S1 R1844 s 0.015 | 157/468 = 0.34 | 20 % | 1.9 | 0.3 | 1.6 [1.4, 1.8] / 1.3 | 84 % |
+  | S1 R1844 s 0.13 | 268/396 = 0.68 | 81 % | 21.1 | 2.0 | 19.1 [17.1, 21.1] / 17.1 | 91 % |
+  | S1 R1844 s 0.4 | 286/408 = 0.70 | 84 % | 26.8 | 1.9 | 24.9 [22.8, 26.6] / 26.2 | 93 % |
+  | S1 R1844 s 1.49 | 243/419 = 0.58 | 84 % | 26.6 | 1.8 | 24.8 [23.4, 26.3] / 26.2 | 93 % |
+  | S1 ref FIX (our weights, 16 rounds) | 259/347 = 0.75 | 42 % | 11.7 | 1.5 | 10.1 [8.3, 11.8] / 3.1 | 87 % |
+  | HW our weights, 8 rounds, s from model | 113/158 = 0.72 | 74 % | 5.5 | 0.9 | 4.6 [4.1, 5.2] / 3.8 | 83 % |
+  | HW released weights, 3 rounds, s 0.043 | 55/94 = 0.59 | 67 % | 8.6 | 0.6 | 7.9 [6.4, 9.8] / 7.3 | 93 % |
+  | HW s 0.13, ranked by the LCS rollout | 65/77 = 0.84 | 74 % | 14.8 | 1.8 | 13.0 [11.0, 16.1] / 10.4 | 88 % |
+  | HW s 0.13, ranked by the path rollout | 48/61 = 0.79 | 65 % | 13.1 | 2.4 | 10.7 [9.6, 12.9] / 8.7 | 82 % |
+  | HW ref LS stack, 8 rounds | 56/77 = 0.73 | 5 % | 2.0 | 1.7 | 0.3 [0.1, 0.6] / 0.0 | 16 % |
+- H2 decision ("most successful method has an average artifact travel over 5 %"): met under either reading. Most
+  successful plain-C3+ configuration: S1 s 0.4 24.9 mm = 93 % of the planned travel; HW s 0.13 13.0 / 10.7 mm = 88 / 82 %.
+  Every plain C3+ configuration is at 82-98 %; all CIs exclude 0. A 5 % threshold cannot fail on this stack.
+- Separation (NEGATIVE for the mm value): over the 13 S1 configurations, Spearman with goals per push: phantom share
+  -0.12, mean artifact mm +0.28 (wrong sign: it follows the planned travel, which grows with s), artifact share -0.64.
+  Working (>= 0.5, 5 configs) vs failing (8): AUC phantom 0.40, artifact mm 0.23, artifact share 0.70. The share orders
+  the add-one-change chain (98 -> 89 %) but spans only 84-98 % and fails on the scale sweep (s 0.005: 84 %, 0.26 goals
+  per push). So the artifact share is somewhat better than the phantom share, the artifact in mm is worse, neither is a
+  usable separator. Outcome dependence is not removed either: within a configuration, runs with more goals have less
+  artifact (Spearman -0.3 ... -0.6 in 8 of 13).
+  Post hoc (not a pre-set test, 13 non-independent configs): the path-rollout travel itself, i.e. how far the planned
+  pusher path really pushes the part, orders them best: Spearman +0.75 (+0.95 at push height), no overlap between
+  working (>= 0.9 mm) and failing (<= 0.9 mm). HW (4 configs): +0.90.
+- Bias of the path rollout (table bias; along part -> goal, plans with a tracked horizon): the known under-forecast is
+  there for plans whose part did move (tracked >= 2 mm): rollout < 1 mm in 39 / 41 / 29 / 34 % on the four HW
+  configurations (12-03 audit: 34 / 53 %), tracked vs rollout 5.2 / 2.2, 4.7 / 2.9, 6.3 / 6.4, 6.3 / 4.4 mm; S1 50-99 %.
+  But those are 2-21 % of the plans, and on the others the rollout forecasts slightly MORE than the part moved, so
+  over all plans tracked - rollout = -0.04 ... -1.4 mm (S1) and -0.08 ... -0.41 mm (HW): 0-7 % of the artifact, and
+  downward, not upward. Using the tracked motion instead of the rollout would change no row by more than 1.4 mm.
+  Caveat: the tracked motion over a horizon comes from several replans, not from this plan alone.
+- Runner: `push_c3plus.py --artifact-travel` (opt-in; marked block "ARTIFACT TRAVEL"; off = files as before). Per replan
+  log.jsonl `ez` (planned tip height per knot) and `art` (plan / roll / art / share / ... for C3 plans), summary.json
+  `artifact_travel` (aggregate + cost of the calculation). Computed in the runner loop from the solve result that is
+  logged anyway; nothing goes back to the controller; cost 0.7-1.1 ms mean, 9 ms max per replan on the loaded machine.
+  Check without a simulator: the runner's block fed with the stored solves of s1_p1 R1844s04/s0 (215 plans) and
+  R1844/s0 (1106 plans) = offline script, max difference 0, aggregate identical. NOT yet run live in Isaac (needs the
+  robot-free confirmation); a live run additionally uses the planned tip height (ez) instead of cp.z_push.
+- Open: live Isaac run with the flag; the robot runner (push_c3plus_real.py) has no flag (offline script covers it);
+  phantom share is offline only.
+
 ## 2026-12-08 14:35: S1 object set: Isaac smoke 9/9 ok; grasp rule fixed; baseline batch objset_p1 running (720 runs)
 
 - Isaac smoke (~/ci_mpc_runs/isaac_c3plus/objset_smoke, seed 0, local, FR3 free per user): every run started and

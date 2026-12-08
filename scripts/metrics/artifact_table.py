@@ -58,8 +58,8 @@ def s1_runs():
 
 def hw_label(cfg):
     pa = cfg["w_Q"] == 80.0 and cfg["g_scale"] in (1.0, None)
-    if cfg["ls"]:
-        return None
+    if cfg["ls"]:              # plan states taken from a rollout (x_from_rollout): reference with little artifact by design
+        return "HW ref: LS stack (plan states from a rollout), 8 rounds, s from the model" if cfg["admm"] == 8 and not pa else None
     if not pa and cfg["admm"] == 8 and cfg["scale_fixed"] is None and cfg["w_Q"] == 8000.0 and abs(cfg["m_model"] - 0.0226) < 1e-6:
         return "HW our weights, 8 rounds, s from the 22.6 g model"
     if pa and cfg["admm"] == 3 and cfg["scale_fixed"] == 0.043:
@@ -245,22 +245,26 @@ def cmd_table(a):
 
 
 def cmd_bias(a):
-    """Path rollout of the PLANNED tip path vs the tracked part over the same horizon (along part -> goal and net)."""
+    """Path rollout of the PLANNED tip path vs the tracked part over the same horizon. Along part -> goal (signed), as
+    the tracked pose is noisy (S1: 0.7 mm observation noise per sample, which a net length would count as travel)."""
     G = groups()
-    print("| configuration | plans tracked | tracked mm mean | path rollout mm mean | plan - rollout (artifact) | plan - tracked | "
-          "bias = tracked - rollout | moving plans (tracked >= 2 mm) | rollout < 1 mm among them | their tracked / rollout mean mm |")
-    print("|---|---|---|---|---|---|---|---|---|---|")
+    print("| configuration | plans tracked | planned | path rollout | tracked | artifact (plan - rollout) | plan - tracked | "
+          "bias = tracked - rollout | bias / artifact | moving plans (tracked >= 2 mm) | rollout < 1 mm among them | "
+          "their tracked / rollout |")
+    print("|---|---|---|---|---|---|---|---|---|---|---|---|")
     for lab, runs in G.items():
-        C = {k: np.concatenate([L["C"][k] for L in runs]) if runs else np.zeros(0) for k in ("plan", "roll", "act", "art")}
-        m = np.isfinite(C["act"]) & np.isfinite(C["plan"])
+        C = {k: np.concatenate([L["C"][k] for L in runs]) if runs else np.zeros(0) for k in ("plan_g", "roll_g", "act_g")}
+        m = np.isfinite(C["act_g"]) & np.isfinite(C["plan_g"])
         if not m.sum():
             continue
-        pl, ro, ac = C["plan"][m], C["roll"][m], C["act"][m]
+        pl, ro, ac = C["plan_g"][m], C["roll_g"][m], C["act_g"][m]
         mv = ac >= 2.0
-        print(f"| {lab} | {m.sum()} | {ac.mean():.2f} | {ro.mean():.2f} | {(pl - ro).mean():.2f} | {(pl - ac).mean():.2f} | "
-              f"{(ac - ro).mean():+.2f} | {mv.sum()} ({100 * mv.mean():.0f} %) | "
+        art, bias = (pl - ro).mean(), (ac - ro).mean()
+        print(f"| {lab} | {m.sum()} | {pl.mean():.2f} | {ro.mean():.2f} | {ac.mean():.2f} | {art:.2f} | {(pl - ac).mean():.2f} | "
+              f"{bias:+.2f} | {100 * bias / art if abs(art) > 1e-9 else float('nan'):+.0f} % | {mv.sum()} ({100 * mv.mean():.0f} %) | "
               f"{'-' if not mv.any() else f'{100 * np.mean(ro[mv] < 1):.0f} %'} | "
               f"{'-' if not mv.any() else f'{ac[mv].mean():.1f} / {ro[mv].mean():.1f}'} |")
+    print("all values mean mm along part -> goal over the C3 plans with a tracked horizon")
 
 
 def main():
