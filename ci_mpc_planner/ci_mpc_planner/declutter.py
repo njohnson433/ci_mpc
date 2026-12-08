@@ -603,7 +603,7 @@ def push_risk(poses, i, t):
 def plan_push(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35)), radii=(0.03, 0.05, 0.07, 0.10),
               n_dir=24, yaw_opts=(0.0, math.radians(30), -math.radians(30)), w_yaw=10.0, why=None, avoid=(),
               movable=None, tool_r=0.004, select="score", keep_free=False, w_out=0.5, w_dir=20.0, w_sep=0.0,
-              r_cap=0.03, w_in=W_IN, landing=None, n_land=16, landing_yaw="target"):
+              r_cap=0.03, w_in=W_IN, landing=None, n_land=16, landing_yaw="target", collect=None, path_check=True):
     """Best single push (greedy). Returns None when every pin is already graspable (done) or no valid push exists.
     why: a dict -> filled with rejection counts per reason (diagnose dead ends).
     avoid: [(pin, target_xy)] pushes that already failed (timed out without progress): targets within 15 mm of one
@@ -625,7 +625,10 @@ def plan_push(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35))
     target, in the push frame (Isaac declutter pushes: they stop ~2.7 mm short inside pos_tol, +-2 mm across, ~22 deg
     yaw). "Pins left" in the score becomes its EXPECTATION over n_land residuals (same draws for every candidate), so
     targets that are graspable only by a hair (62-69 % of the pushes that freed fewer pins than planned) lose to ones
-    that stay graspable where the pin really lands."""
+    that stay graspable where the pin really lands.
+    collect (opt-in, 2026-12-08 planner integration): a list -> every valid candidate that counts as progress is appended
+    as a Push (the caller re-ranks them, declutter_rollout.plan_push_rollout). path_check=False drops the hard
+    path_clear test (the rollout prices the path instead). Defaults: unchanged."""
     if SHAPE is not None and tuple(radii) == _PIN_RADII:
         radii = SHAPE["radii"]
     if select == "centroid":
@@ -685,7 +688,7 @@ def plan_push(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35))
                     for name, bad in (("overlap", lambda: min_pin_dist(i, new) < g.margin),
                                       ("not graspable at target", lambda: not is_graspable(i, new, g)),
                                       ("no tool access", lambda: not access_ok(p, t, poses, i, tool_r=tool_r)),
-                                      ("path blocked", lambda: not path_clear(i, p, t, poses)),
+                                      ("path blocked", lambda: path_check and not path_clear(i, p, t, poses)),
                                       ("close start", lambda: not close_start_ok(i, p, t, poses))):
                         if bad():
                             why[name] = why.get(name, 0) + 1
@@ -734,6 +737,8 @@ def plan_push(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35))
                                                    for j_, q_ in enumerate(poses) if j_ != i)
                     why["valid"] = why.get("valid", 0) + 1
                     if n_left < n_bad0 or not ok[i]:
+                        if collect is not None:
+                            collect.append(Push(i, t, score, n_left))
                         if best is None or score < best.score:
                             best = Push(i, t, score, n_left)
     return best
