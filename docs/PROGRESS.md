@@ -3,6 +3,89 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-09 (night, 5): Euler layout applied, render-off test (job 24236991), robot plan latency, H1 / PPO estimates
+- User decisions (after "night, 3"): (1) no vectorized build here; the vec-env session works on branch vec-env (jobs
+  vec_*, results isaac_runs/vec_env/, docs/VEC_ENV.md are theirs); the H1 sweep has priority on the per-user caps.
+  (2) apply the result-neutral fixes: 1 run per task, 6 CPUs, 16 GB, any RT-capable GPU, --time <= 3 h; flush the
+  shader cache once; cap carb/TBB threads. (3) one render-off test; default only if result-neutral and faster.
+  (4) lockstep belongs to the setup-rebuild session; fixed latency 0.317 s unless the robot logs measure one.
+  (5) no CPU PhysX / fewer substeps; H1 keeps the current physics. (6) confirm the H1 sweep takes hours, not days.
+  (7) PPO fallback estimate only (no build).
+- Applied: run_batch.sh defaults CPUS=6, PAR=1, MEM_PER_CPU=2731M (16 GB; Euler rejects --mem), TIME=03:00:00, GPU_TYPE
+  empty = any, A100 nodes auto-excluded (no RT cores; EXCLUDE_A100=0 off), SHARD_BY=run opt-in (c3plus_batch
+  --shard-by, committed with 8ac8a9e). headless_impedance_sim.py --cpu-threads (default min(16, CPUs in the affinity
+  mask); Isaac's own default counted the node: 16 Kit + 16 TBB threads on 6 CPUs) and --no-render
+  (disable_viewport_updates; ignored with cameras / video); run_impedance_test.sh NO_RENDER / KIT_THREADS. Shader
+  cache moved aside to isaac_home/kit/cache/nv_shadercache.flushed_20261209 (4.0 GB, over its 4 GB limit; restorable).
+  The H1 sweep 24239762 (other session) already runs on this layout, render ON.
+- Per-user caps CORRECTION to "night, 3": sacctmgr now gives es_meboldt/gpu/4 = gpuhe/4 = 230 CPUs / 48 GPUs / 664 GB
+  (gpu/24 = gpuhe/24: 121 / 25 / 349 GB). At 6 CPUs per task the CPU cap binds: 38 concurrent tasks
+  (the sweep shows exactly 38 running, the rest QOSMaxCpuPerUserLimit).
+- Render-off test (job 24236991, eu-lo-g3-051, Quadro RTX 6000 (a 3090 was requested), PDGc3pR1844TS04 seeds 0, 1,
+  Kit threads 6; RTF = median of the 5 s windows after startup):
+
+  | phase | instances / CPUs | render | RTF per run | sim-s/s per GPU | GPU util | VRAM | RSS per Isaac |
+  |---|---|---|---|---|---|---|---|
+  | A | 2 / 12 | on | 0.18 | 0.36 | 86 % (155 W) | 2.8 GB | 9.5 GB |
+  | B | 2 / 12 | off | 0.40 / 0.44 | 0.84 | 74 % (113 W) | 1.1 GB | 9.8 GB |
+  | C | 1 / 6 | off | 0.48 | 0.48 | 36 % | 0.5 GB | 9.4 GB |
+  | D | 3 / 18 | off | 0.30 each | 0.90 | 90 % | 1.5 GB | 9.7 GB |
+  | H1 sweep (ref.) | 1 / 6 | on | 0.25-0.35, median ~0.28 | ~0.28 | - | - | - |
+
+  - Render off = 2.2x per GPU at 2 instances, 1.7x per run in the 1-run / 6-CPU layout (0.48 vs the sweep's ~0.28).
+    Rendering costs CPU as well as GPU. GPU PhysX alone still loads the GPU (36 % at 1 instance, saturated at 3).
+    RAM does not change (~9.5 GB per Isaac instance): 16 GB per task is enough for 1 run, not for 2.
+  - Phase C's 6 CPUs were 84-94 % busy: the 1-run / 6-CPU layout is CPU-bound. Planner wall p50 368 ms (p99 694)
+    vs ~210 ms with 12 CPUs shared by 2 runs.
+  - Result-neutrality:
+    (a) Frames per sim-s stay 60 (12600 frames / 211.9 s off; 21240 / 354.0 on).
+    (b) Sim-time plan latency equals the 0.317 s floor in >= 99 % of cycles both on and off.
+    (c) Trajectory divergence, aligned on goal-0 start: the pushed pin first diverges at the same instant in every pair
+        (s0: 14.3 s prof vs on2, 14.3 on2 vs off2, 14.6 prof vs off2; s1: 38.4 / 38.0 / 38.0). Off is as close to on as
+        two render-on runs are to each other.
+    (d) Push outcomes differ as much on vs on (prof 3090 vs on2 Quadro: s0 5/6 vs 4/6 pushes ok, s1 6/8 vs 3/4) as on
+        vs off (off2: 3/5, 4/7). This is the async coupling (ROS and file I/O timing), not rendering.
+    A bit-exact check needs lockstep.
+  - One RTF side effect, not a rendering effect: with async coupling a faster sim turns the same wall-clock solve into
+    more sim time. In phase C (CPU-starved, RTF 0.48) 4.0 % of plans were later than 0.33 s sim (p99 0.387) vs 0.4-0.7 %
+    in the render-on sweep at RTF 0.28 and 0.3-1.2 % in phases B / D. 7 or 8 CPUs per run, or lockstep, removes it.
+  - Startup:
+    - Warm cache: 127-200 s from launch to controller (B / C / D).
+    - Cold cache after the flush: 471 s (A).
+    - The running sweep measures 417 s mean (86-530 s, 50 tasks, render on, mixed GPU types). Kit itself is ready at
+      40-120 s; the rest goes to scene, shader and controller bring-up.
+  - Decision per (3): NO_RENDER=1 is now the run_batch.sh default (NO_RENDER=0 renders). The running sweep is not
+    touched. CPUS stays 6 as decided; open choice for the user: 8 CPUs (28 concurrent tasks) avoids the late plans.
+- Robot plan latency, measured (real pinpush logs since 12-01, log.jsonl 'solve' = wall plan latency): the robot config
+  (multi-object, ADMM 3, cp.eval_workers=4; 143 pushes, 12,498 cycles) gives p10 / p50 / p90 / p99 0.138 / 0.181 /
+  0.245 / 0.334 s. Without workers (12-01; 101 pushes, 13,299 cycles): 0.216 / 0.275 / 0.358 / 0.456 s. So 0.317 s ~
+  the robot's p97 (conservative). Isaac R1844 / PDH1 configs use cp.eval_workers=2 vs 4 on the robot. Options for
+  lockstep: fixed 0.317 (as decided), fixed median 0.18, or a seeded per-cycle draw from the robot distribution.
+  The user picks; the setup-rebuild session implements.
+- Hardware pairing caveat: SHARD_BY=run puts configs of one scene on different GPU / CPU types. Under async coupling
+  ~1 % of plans (more when CPU-starved) carry RTF-dependent latency until lockstep lands.
+- H1 sweep time (decision 6), measured on the running sweep (744 runs, 38 concurrent):
+  - Mean task 40 min = ~7 min startup + ~34 min Isaac at RTF ~0.28. Longest so far 57 min (< 2 h limit).
+  - 744 x 41 min / 38 = ~13.5 h if nothing else takes the caps.
+  - Worst case 5e5 sim-s:
+    - render on: 5e5 / (38 x 0.28) = 13 h + startup 900 x 7 min / 38 = 2.8 h -> ~16 h.
+    - render off: 5e5 / (38 x 0.48) = 7.6 h + 1-2.8 h -> 9-10 h.
+  - Hours, not days, as long as vec_ jobs leave the 230 CPUs free (half the cap doubles it).
+- PPO fallback (decision 7, estimate only): 48 persistent instances do not fit the 230-CPU cap at 6 CPUs; ~37 do
+  (plus 4-8 CPUs for the learner).
+  - Throughput:
+    - render off: 37 x 0.48 x 3 = ~53 policy steps/s -> 1e6 steps 5.2 h, 5e6 26 h.
+    - render on: ~31 steps/s -> 9 / 45 h.
+    - 2 runs per GPU on 12 CPUs gives the same per-CPU rate.
+  - Restarts at the 4 h limit cost 1-3 % (startup 2-7 min); the 24 h tier (121 CPUs) would halve the workers.
+  - Persistence: push_c3plus loops over episodes with the existing reset_box / home_robot handshakes; the reset has to
+    carry the clutter poses (it restores the fixed initial layout today); a fixed superset of objects, unused ones
+    parked, for varying counts.
+  - Policy hook: in the main loop before pool.submit(w_cycle, ...), a CPU torch MLP maps the observation to theta,
+    passed into w_cycle (e.g. sets c.c3.o.scale_fixed); weights pulled from the learner between episodes (scratch files
+    or ZeroMQ); synchronous PPO, or APPO / V-trace if asynchronous.
+  - Needs lockstep for well-defined timing. Effort 1.5-3 weeks.
+
 ## 2026-12-09 (night, 4): S1 rebuilt under the new protocol; smoke run ok; tuning sweep submitted (Euler 24239762)
 - User decisions: grasp areas approved (14 objects) -> ci_mpc_planner/config/grasp_areas.yaml, FIXED; a pin delivered
   flipped by 180 deg is NOT a failure (goal symmetry 180 in the config; the planner's cp.yaw_symmetry stays 2 pi); the
