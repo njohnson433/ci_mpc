@@ -225,8 +225,14 @@ class S1VecScene:
         self.D = len(self.dof_names)
         self.org = self.origins.to(self.device, torch.float32)
         self._warp = not isinstance(self.art.get_dof_positions(), torch.Tensor)
-        # the FIRST simulate after sim.reset() turns the next joint-state write into a joint-velocity impulse (home pose:
-        # 0.73 rad/s on joint 2; a second write is exact, dq 0 like the pipeline): warm up before any state is written
+        # GPU PhysX: the FIRST joint-state write after sim.reset() becomes a joint-velocity impulse on the next simulate
+        # (home pose, zero torque: 0.69-0.73 rad/s on joint 2); later writes are exact (dq 0, like the pipeline). Zero-
+        # torque steps alone do not help: burn the first write here (home pose), then 4 steps.
+        from cic_torch import Q_HOME
+        ids = torch.arange(self.n)
+        qh = torch.zeros(self.n, self.D, dtype=torch.float64)
+        qh[:, :7] = torch.tensor(Q_HOME, dtype=torch.float64)
+        self.set_arm_state(ids, qh, torch.zeros(self.n, self.D, dtype=torch.float64))
         for _ in range(4):
             self.set_effort(torch.zeros(self.n, 7))
             self.sim.step(render=False)

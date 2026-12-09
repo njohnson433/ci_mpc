@@ -73,7 +73,8 @@ class Decoder:
         c = self.ctrl
         c.activate(torch.arange(R), torch.as_tensor(self.q[ka - 1]).repeat(R, 1),
                    torch.as_tensor(self.dq[ka - 1]).repeat(R, 1))
-        hyps = [({a: getattr(c, a)[0].clone() for a in STATE}, 0)]   # (state, next command not yet delivered)
+        hs = {a: getattr(c, a)[:1].clone() for a in STATE}      # hypothesis states, stacked (H, ...)
+        hn = np.zeros(1, dtype=np.int64)                          # next command not yet delivered, per hypothesis
         par = np.zeros((K, B), dtype=np.int32)
         arr = np.full((K, B), -1, dtype=np.int64)
         resid = np.full(K, np.nan)
@@ -86,14 +87,13 @@ class Decoder:
             dqk = torch.as_tensor(self.dq[k - self.lag]).repeat(R, 1)
             mo = self.model.compute(self.q[k - self.lag][None], self.dq[k - self.lag][None])
             mo = tuple(np.repeat(x, R, axis=0) for x in mo)
-            H = len(hyps)
+            H = len(hn)
             ids = np.full(R, -1, dtype=np.int64)
+            src = torch.as_tensor(np.minimum(np.arange(R) // nc1, H - 1))
             for a in STATE:
-                v = getattr(c, a)
-                for h in range(B):
-                    v[h * nc1:(h + 1) * nc1] = hyps[min(h, H - 1)][0][a]
+                getattr(c, a)[:] = hs[a][src]
             for h in range(H):
-                g0 = int(np.searchsorted(self.glast, hyps[h][1]))
+                g0 = int(np.searchsorted(self.glast, hn[h]))
                 for j in range(1, nc1):
                     # causal: a command published at /clock t_pub cannot arrive before that sim time (+ one 60 Hz frame:
                     # the logged step time and /clock are both frame-quantised)
@@ -123,7 +123,7 @@ class Decoder:
             best = {}
             for r in keep:
                 h = r // nc1
-                nxt = int(ids[r]) + 1 if ids[r] >= 0 else hyps[h][1]
+                nxt = int(ids[r]) + 1 if ids[r] >= 0 else int(hn[h])
                 key = (int(round(age[r] * 240)), bool(act[r]), bool(c.integral_enabled[r]), sp[r].tobytes())
                 if key not in best:
                     if len(best) == B:
@@ -131,16 +131,16 @@ class Decoder:
                     best[key] = (r, nxt)
                 elif nxt > best[key][1]:
                     best[key] = (r, nxt)
-            new = []
-            for r, nxt in best.values():
-                par[k, len(new)] = r // nc1
-                arr[k, len(new)] = ids[r]
-                new.append(({a: getattr(c, a)[r].clone() for a in STATE}, nxt))
-            hyps = new
-            nbeam[k] = len(new)
+            sel = np.array([r for r, _ in best.values()], dtype=np.int64)
+            par[k, :len(sel)] = sel // nc1
+            arr[k, :len(sel)] = ids[sel]
+            hn = np.array([nx for _, nx in best.values()], dtype=np.int64)
+            st_ = torch.as_tensor(sel)
+            hs = {a: getattr(c, a)[st_].clone() for a in STATE}
+            nbeam[k] = len(sel)
             if verbose and k % 4800 == 0:
-                print(f"  step {k}/{K} t {self.t[k]:.2f} next cmd {hyps[0][1]}/{len(tc)} "
-                      f"(t_pub {tc[min(hyps[0][1], len(tc) - 1)]:.3f}) beam {len(hyps)} resid p50 "
+                print(f"  step {k}/{K} t {self.t[k]:.2f} next cmd {hn[0]}/{len(tc)} "
+                      f"(t_pub {tc[min(hn[0], len(tc) - 1)]:.3f}) beam {len(hn)} resid p50 "
                       f"{np.nanmedian(resid[ka:k + 1]):.2e} max {np.nanmax(resid[ka:k + 1]):.2e}", flush=True)
         # backtrack from the best final hypothesis (index 0)
         sched = np.full(K, -1, dtype=np.int64)
@@ -153,6 +153,7 @@ class Decoder:
 
 
 def main():
+    torch.set_num_threads(2)   # small batched tensors: more threads only add overhead (and contention)
     ap = argparse.ArgumentParser()
     ap.add_argument("run")
     ap.add_argument("--steps", type=int, default=None, help="only the first N steps")

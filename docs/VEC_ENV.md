@@ -56,8 +56,10 @@ push_gains_Dhalf.yaml, controller config isaac_sim_controllers_spacer3_posture20
   diff vs the reference scene: still empty (the collision groups are a filter, not a solver change).
 - **GPU PhysX first-step artefact:** the first joint-state write after `sim.reset()` becomes a joint-velocity impulse on the
   first simulate (home pose, zero torque: 0.73 rad/s on joint 2). A second write is exact (dq stays 0, like the pipeline,
-  where the arm sits still until activation). `update_articulations_kinematic()` does not fix it; `post_reset()` now runs
-  4 zero-torque warm-up steps before any state is written.
+  where the arm sits still until activation). `update_articulations_kinematic()` and zero-torque warm-up steps do not fix
+  it (it is the first WRITE, not the first simulate): `post_reset()` now writes the home pose once and steps 4 times
+  before handing over. Without this the full replay started with 0.69 rad/s on joint 2 and up to 9.7 mm tip error in the
+  first 10 s (T1 p95 0.25 mm instead of 0.08 mm).
 - **Logging timing:** the torque logged at step k is computed from the state logged at step k (the post-step logger reads the
   effort after the controller has written the command for the next step); it drives physics step k+1. Lag 0 decodes with a
   median of 7e-8 Nm, lag 1 with 0.12 Nm. (The first 240 active steps could not tell the two apart: the arm sits still under
@@ -69,6 +71,7 @@ push_gains_Dhalf.yaml, controller config isaac_sim_controllers_spacer3_posture20
   arrival step shows up only later through whether the timeout fires. The greedy decoder failed there (C0 3 %); c0_decode.py is
   now a beam decoder (hypotheses deduplicated on age / activity / set-point, causal: no command before its /clock publish time
   + one frame). s1, first 5000 steps: max 8.7e-7 Nm, 100 % <= 1e-3.
-- Commands reach the controller ~0.7 s of sim time after their /clock publish time in the reference runs (RTF 0.24-0.39);
-  only ~4 % of the published commands are ever seen by the controller (the rest are overwritten within one update).
+- Commands reach the controller within one 60 Hz frame of their /clock publish time (beam decode). (An earlier note here of
+  ~0.7 s latency was an artefact of the broken greedy decoder.) s1: 8886 of 25428 published commands are seen by the
+  controller; the rest are overwritten within the same update (catch-up bursts).
 - Reference runs: s0 608 s sim (1/8 goals, push/time limit), s1 156 s (5/5 graspable, 6 pushes), s2 256 s (5/5 graspable).

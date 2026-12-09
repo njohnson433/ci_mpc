@@ -61,33 +61,28 @@ class PinModel:
 
 
 def _quat_from_R(R):
-    """(N,3,3) -> (N,4) x y z w (Eigen's Quaterniond(Matrix3d) algorithm)."""
+    """(N,3,3) -> (N,4) x y z w (Eigen's Quaterniond(Matrix3d) algorithm, both branches computed, selected per row)."""
     n = R.shape[0]
-    q = torch.empty(n, 4, dtype=R.dtype, device=R.device)
+    ar = torch.arange(n, device=R.device)
     tr = R[:, 0, 0] + R[:, 1, 1] + R[:, 2, 2]
-    for i in range(n):          # small N; exact branch structure of Eigen
-        Ri, t = R[i], tr[i]
-        if t > 0:
-            s = torch.sqrt(t + 1.0)
-            w = 0.5 * s
-            s = 0.5 / s
-            q[i] = torch.stack(((Ri[2, 1] - Ri[1, 2]) * s, (Ri[0, 2] - Ri[2, 0]) * s, (Ri[1, 0] - Ri[0, 1]) * s, w))
-        else:
-            a = 0
-            if Ri[1, 1] > Ri[0, 0]:
-                a = 1
-            if Ri[2, 2] > Ri[a, a]:
-                a = 2
-            b, cc = (a + 1) % 3, (a + 2) % 3
-            s = torch.sqrt(Ri[a, a] - Ri[b, b] - Ri[cc, cc] + 1.0)
-            v = [None, None, None]
-            v[a] = 0.5 * s
-            s = 0.5 / s
-            w = (Ri[cc, b] - Ri[b, cc]) * s
-            v[b] = (Ri[b, a] + Ri[a, b]) * s
-            v[cc] = (Ri[cc, a] + Ri[a, cc]) * s
-            q[i] = torch.stack((v[0], v[1], v[2], w))
-    return q
+    # trace > 0 branch
+    s1 = torch.sqrt((tr + 1.0).clamp(min=1e-300))
+    w1 = 0.5 * s1
+    i1 = 0.5 / s1
+    q1 = torch.stack(((R[:, 2, 1] - R[:, 1, 2]) * i1, (R[:, 0, 2] - R[:, 2, 0]) * i1, (R[:, 1, 0] - R[:, 0, 1]) * i1, w1), 1)
+    # else: a = largest diagonal entry (Eigen's tie rule), b, c the next ones cyclically
+    a = torch.where(R[:, 1, 1] > R[:, 0, 0], 1, 0)
+    a = torch.where(R[:, 2, 2] > R[ar, a, a], 2, a)
+    b, cc = (a + 1) % 3, (a + 2) % 3
+    s2 = torch.sqrt((R[ar, a, a] - R[ar, b, b] - R[ar, cc, cc] + 1.0).clamp(min=1e-300))
+    va = 0.5 * s2
+    i2 = 0.5 / s2
+    w2 = (R[ar, cc, b] - R[ar, b, cc]) * i2
+    vb = (R[ar, b, a] + R[ar, a, b]) * i2
+    vc = (R[ar, cc, a] + R[ar, a, cc]) * i2
+    q2 = torch.zeros(n, 4, dtype=R.dtype, device=R.device)
+    q2[ar, a], q2[ar, b], q2[ar, cc], q2[:, 3] = va, vb, vc, w2
+    return torch.where((tr > 0)[:, None], q1, q2)
 
 
 def _qmul(a, b):
