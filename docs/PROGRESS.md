@@ -3,6 +3,48 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-09: H1 (paper Sec. VII "Decisions"): definitions fixed, object-set arms submitted, s-learning env built (gate pending)
+
+- User: work through the paper's hypotheses in order; H1 first. H1 decision rule in the paper: "no fixed s outperforms the
+  per-part scaled or learned parameter configuration significantly".
+- State of the evidence BEFORE today (pins only, 22.6 g, S1, R1844 family; entries 12-03 and 12-08 22:00):
+  per-part scale (R1844s0) 79/473 = 0.17, fixed s 0.4 261/410 = 0.64 (paired -0.50, se 0.04, 1 better / 30 worse);
+  two-scale s_eta 0.4 (R1844e04) 0.55 (paired -0.11, se 0.035). So on pins a fixed s DOES beat the per-part scale: H1 as
+  worded is refuted for the per-part rule there. What is open: (a) the same on other masses / shapes (the pin optimum 0.4
+  was selected on pins; per-part s of the 1 kg box is 0.24, i.e. the rules nearly coincide there), (b) the learned s.
+- Definitions (all on the R1844 base = released weights, 3 ADMM rounds, our sampling + reach map; true mass in the model;
+  only the s rule differs):
+  | name | rule | config (pins) | object-set arm |
+  |---|---|---|---|
+  | fixed s (reference) | s = 0.4 for lam and eta, every object | PDGc3pR1844s04 | B |
+  | fixed s, sweep +-1 | 0.13 / 1.49 | R1844s013 / s149 | F013 / F149 |
+  | per-part scale | s = norm(A) / norm(D) of the object's LCS (released rule) | R1844s0 | P |
+  | two-scale | force (lam) scale per part, slip / gap (eta) scale 0.4 | R1844e04 | T04 |
+  | learned | s (or s_lam, s_eta) = policy(mass, size) | - | to come |
+  Fixed s 0.4: best of the 12-03 S1 sweep (0.005 0.27, 0.015 0.34, 0.043 0.58, 0.13 0.67, 0.4 0.71, 1.49 0.58; non-monotone)
+  and best fixed arm on 12-08; selected on the evaluation seeds of the PIN scenes (no separate tuning split), released
+  weights. Per-part s per object (scripts/derivations/h1_scale_table.py, one contact state, +-2x with the state):
+  pin 5.0e-4, nut 1.2e-4, cube 6.3e-3, box 0.24, T 1.3e-2, book 1.6e-2, tape 1.4e-2, eraser 1.8e-2, H 1.5e-2
+  (fixed / per-part = 807, 3449, 64, 2, 32, 26, 30, 22, 26); at 1 kg the same geometries give 0.02-0.35.
+- Object-set arms added (object_set_configs.py, 0613b9c): OS_<arr|dec>{F013,F149,P,T04}_<object>; checked: argument lists
+  differ from B only in c3.scale_fixed / c3.scale_eta, env identical.
+- Submitted: Euler job 24180650, out isaac_runs/h1os_p1, code tree ci_mpc_h1 (= 0613b9c + worktree), 20 array tasks,
+  5 arms (B again, same batch: arms are only read against their own batch) x 2 tasks x 9 objects x 20 layouts = 1,800 runs.
+  Pending behind ts_p4..6 (QOSMaxMemoryPerUser). P and T04 never ran on a non-pin object before: watch the first runs.
+  Table afterwards: scripts/objset/objset_table.py --dirs <fetched dir> --arms B F013 F149 P T04; paired: pool_ab.py.
+- Interim local baseline objset_p1 (B vs A, 12 of 20 layouts, A = released stack with the 1 kg model, NOT an s-only
+  contrast): fixed 0.4 holds from 6 g to 1 kg in decluttering (nut 58/92, pin 32/81, cube 41/56, box 50/81 goals per
+  push; A: 47/85, 8/88, 27/56, 31/77). Not final.
+- s-learning environment: scripts/rl/s_env.py. Contextual bandit, one push per episode, R1844 planner in push_env;
+  obs log10 m; action log10 s in [-3.5, 0.7] (modes fixed / two / both); reward success - 0.2 t / 60 s - 0.5 neighbour
+  stop; SEnv = vectorised reset / step over a process pool. Smoke (1 scene, 22.6 g, 20 s cap): per-part timeout (29 mm
+  from the goal), fixed 0.4 graspable 12.1 s, two-scale 0.4 graspable 16.0 s.
+- Limits: push_env is pin geometry only (context = mass, no size / shape yet) and its robot calibrations failed
+  structurally (11-26). Hence a GATE before training: s_env.py gate = 4 masses (6 g, 22.6 g, 50 g, 1 kg) x 9 rules
+  (per-part, fixed 0.005 / 0.043 / 0.13 / 0.4 / 1.49, two-scale 0.13 / 0.4 / 1.49) x 24 scenes x 2 seeds = 1,728
+  pushes; it must reproduce the Isaac ranking at 22.6 g. If not, s is learned with Isaac as the backend (CMA / BO over
+  a low-dimensional s(m, size), ~13 min per run).
+
 ## 2026-12-09: rollout cost-to-go (cp.ctg_score) offline on the current stack: does NOT tell good detours from bad off-goal contacts -> no Isaac arm
 
 - Question (user): can C3+ price the whole remaining push (feasible? receding horizon?) to get the cone's effect without
