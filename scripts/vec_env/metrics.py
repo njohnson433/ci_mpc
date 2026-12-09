@@ -117,6 +117,12 @@ def main():
         res["T1"] = dict(median_mm=float(np.median(err)), p95_mm=float(np.percentile(err, 95)),
                          max_mm=float(err.max()), n=int(len(err)),
                          passed=bool(np.median(err) <= 0.5 and np.percentile(err, 95) <= 1.0))
+        # diagnostic: replay torque vs the C++ torque at the same control index (state post start+j-1 at iteration j)
+        kc = ks[ok] - 1
+        te = np.nanmax(np.abs(V["tau"][0, ok] - S["tau"][kc, :7]), axis=1)
+        te = te[np.isfinite(te)]
+        res["T1"]["tau_vs_cpp_Nm"] = dict(median=float(np.median(te)), p95=float(np.percentile(te, 95)),
+                                          first_over_1e3_s=float(np.argmax(te > 1e-3) * rec / 240) if (te > 1e-3).any() else None)
         # error over time (for the "where from" analysis): 10 s bins
         b = (np.arange(len(err)) * rec / 240 // 10).astype(int)
         res["T1"]["p95_per_10s_mm"] = [round(float(np.percentile(err[b == i], 95)), 3) for i in np.unique(b)]

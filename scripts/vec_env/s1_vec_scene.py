@@ -124,7 +124,9 @@ def _fix_paths(layer, root, old_new):
 class S1VecScene:
     """Construct after the SimulationContext, before sim.reset(); then post_reset()."""
 
-    def __init__(self, sim, n, config="PDGc3pR1844s04", scene=0, spacing=2.0, ref_settings=None):
+    def __init__(self, sim, n, config="PDGc3pR1844s04", scene=0, spacing=2.0, ref_settings=None, stacked=False):
+        """stacked: every env at the world origin, collisions between envs filtered out by one collision group per env
+        (inverted group filter: a group collides only with itself). Same float32 world coordinates in every env."""
         import omni.usd
         from pxr import Gf, Sdf, UsdGeom
 
@@ -140,6 +142,9 @@ class S1VecScene:
         cols = int(math.ceil(math.sqrt(n)))
         self.origins = torch.tensor([[(i // cols) * spacing, (i % cols) * spacing, 0.0] for i in range(n)],
                                     dtype=torch.float64)
+        if stacked:
+            self.origins.zero_()
+        self.stacked = stacked
         with Sdf.ChangeBlock():
             for p in ("/World", "/World/envs"):
                 if not layer.GetPrimAtPath(p):
@@ -160,7 +165,20 @@ class S1VecScene:
             xf.ClearXformOpOrder()
             xf.AddTranslateOp().Set(Gf.Vec3d(*self.origins[i].tolist()))
         self.settings_diff = self.match_scene(stage, ref_settings) if ref_settings else None
+        if stacked:
+            self._filter_envs(stage, n)
         self.stage = stage
+
+    @staticmethod
+    def _filter_envs(stage, n):
+        from pxr import PhysxSchema, Sdf, UsdPhysics
+
+        scene = next(p for p in stage.Traverse() if p.IsA(UsdPhysics.Scene))
+        PhysxSchema.PhysxSceneAPI(scene).GetInvertCollisionGroupFilterAttr().Set(True)
+        for i in range(n):
+            g = UsdPhysics.CollisionGroup.Define(stage, f"/World/collisionGroups/env_{i}")
+            g.GetCollidersCollectionAPI().GetIncludesRel().AddTarget(Sdf.Path(f"/World/envs/env_{i}"))
+            g.GetFilteredGroupsRel().AddTarget(g.GetPath())
 
     @staticmethod
     def match_scene(stage, ref_path):
@@ -207,6 +225,11 @@ class S1VecScene:
         self.D = len(self.dof_names)
         self.org = self.origins.to(self.device, torch.float32)
         self._warp = not isinstance(self.art.get_dof_positions(), torch.Tensor)
+        # the FIRST simulate after sim.reset() turns the next joint-state write into a joint-velocity impulse (home pose:
+        # 0.73 rad/s on joint 2; a second write is exact, dq 0 like the pipeline): warm up before any state is written
+        for _ in range(4):
+            self.set_effort(torch.zeros(self.n, 7))
+            self.sim.step(render=False)
 
     # ---------------------------------------------------------------- tensor helpers (warp or torch frontend)
     @staticmethod

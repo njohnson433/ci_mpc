@@ -96,7 +96,7 @@ def main():
     if a.mode == "full":
         n = a.n
         k_end = K if not a.max_steps else min(K, k_act + a.max_steps)
-        starts = np.full(n, k_act)
+        starts = np.full(n, k_act + 1)     # first iteration: state post k_act -> the C++ torque logged at k_act
         ends = np.full(n, k_end)
         goals = np.full(n, -1)
     else:
@@ -109,7 +109,7 @@ def main():
 
     sim = sim_utils.SimulationContext(sim_utils.SimulationCfg(dt=1.0 / 240.0, device="cuda:0"))
     sc = S1VecScene(sim, n, config=a.config, scene=a.scene,
-                    ref_settings=os.path.join(ref, "physics_settings.json"))
+                    ref_settings=os.path.join(ref, "physics_settings.json"), stacked=True)
     print("[vec] physics scene diff vs reference after matching:", sc.settings_diff, flush=True)
     sim.reset()
     sc.post_reset()
@@ -128,8 +128,9 @@ def main():
     else:
         # mid-run start: hold state = the newest command before the start (applied as "arrived" at the start step)
         ctrl.activate(ids, torch.as_tensor(q_log[km1, :7]), torch.as_tensor(dq_log[km1, :7]),
-                      tau_prev=torch.as_tensor(tau_log[km1, :7]), q_posture=q_post)
-        last = np.array([int(np.max(np.r_[-1, sched[k_act:s][sched[k_act:s] >= 0]])) for s in starts])
+                      tau_prev=torch.as_tensor(tau_log[km1 - 1, :7]), q_posture=q_post)
+        # commands that arrived before the first control index (start - 1)
+        last = np.array([int(np.max(np.r_[-1, sched[k_act:s - 1][sched[k_act:s - 1] >= 0]])) for s in starts])
         m = torch.as_tensor(last >= 0)
         rows = torch.as_tensor(np.maximum(last, 0))
         ctrl.command(m, **{k: v[rows] for k, v in CT.items()})
@@ -150,8 +151,10 @@ def main():
     for j in range(L):
         k = starts + j                                  # per env reference step index
         active = k < ends
-        kk = np.minimum(k, K - 1)
-        sk = sched[kk]
+        # timing (c0_decode): the C++ torque logged at step kc is computed from the post-step state of kc with the commands
+        # that arrived at kc, and drives physics step kc + 1. Here the sim holds the post-step state of k - 1.
+        kc = np.minimum(k - 1, K - 1)
+        sk = sched[kc]
         newm = torch.as_tensor((sk >= 0) & active)
         if bool(newm.any()):
             rows = torch.as_tensor(np.maximum(sk, 0))

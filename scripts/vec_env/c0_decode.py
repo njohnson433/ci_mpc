@@ -4,7 +4,7 @@ schedule the C++ controller actually used.
 
 The ros2_control pipeline delivers MpcCommands asynchronously (ROS), so which command the 240 Hz controller saw at each
 physics step is not in any log. It is decoded here: the torch controller is teacher-forced on the logged state
-(q, dq at step k-1 -> torque at step k; tau_prev = the logged torque of step k-1), and at each step the candidates
+(q, dq at step k -> logged torque at step k, which is applied during step k+1; tau_prev = the logged torque of step k-1), and at each step the candidates
 "no new command" / "the last command of each of the next few publish bursts (same /clock time)" are tried; the one whose torque matches the
 logged C++ torque is taken (commands arrive in order; only the newest one per update counts, as in the C++).
 Output: <run>/c0.npz (sched[k] = index of the command that arrived at step k or -1, resid[k] = |tau_torch - tau_cpp|
@@ -40,16 +40,26 @@ def cmd_tensors(c):
 
 
 class Decoder:
-    def __init__(self, S, cmds, n_cand=6, k0=None):
+    """Beam decoder. Hold phases make a greedy choice ambiguous: the planner re-sends an IDENTICAL command every ~13
+    steps (54 ms, just over the 50 ms timeout), and an identical command changes nothing but mpc_age, so its arrival
+    step is invisible until a timeout fires (or not) up to 13 steps later. Every candidate within tol is kept as a
+    hypothesis (deduplicated on next command / mpc_age / mpc_active), at most `beam`; the schedule is backtracked from
+    the best hypothesis at the end."""
+
+    def __init__(self, S, cmds, n_cand=6, k0=None, beam=24, tol=1e-4):
         self.q = S["q"][:, :7].astype(np.float64)
         self.dq = S["dq"][:, :7].astype(np.float64)
         self.tau = S["tau"][:, :7].astype(np.float64)
         self.t = S["t"]
         self.cmds = cmds
         self.ct = cmd_tensors(cmds)
-        self.nc = n_cand
+        self.nc, self.beam, self.tol = n_cand, beam, tol
+        # the torque logged at step k is computed from the state logged at step k (the post-step logger reads the effort
+        # after the controller has written the command for the next step): lag 0 -> median 7e-8 Nm, lag 1 -> 0.12 Nm
+        self.lag = 0
         self.model = PinModel()
-        self.ctrl = BatchedCIC(1 + n_cand, model=self.model)
+        self.R = beam * (1 + n_cand)
+        self.ctrl = BatchedCIC(self.R, model=self.model)
         tc = cmds[:, 0]
         self.glast = np.r_[np.nonzero(np.diff(tc) != 0)[0], len(tc) - 1]   # last index of each same-time burst
         # controller start: first step with a non-zero torque command (activation); posture target = q read there
@@ -57,48 +67,88 @@ class Decoder:
         self.k_act = int(nz[0]) if k0 is None else k0
 
     def run(self, k_end=None, verbose=True):
-        n = self.nc + 1
+        nc1, B, R = self.nc + 1, self.beam, self.R
         K = len(self.q) if k_end is None else k_end
         ka = self.k_act
-        qa = torch.as_tensor(self.q[ka - 1], dtype=torch.float64).repeat(n, 1)
-        dqa = torch.as_tensor(self.dq[ka - 1], dtype=torch.float64).repeat(n, 1)
         c = self.ctrl
-        c.activate(torch.arange(n), qa, dqa)
-        sched = np.full(K, -1, dtype=np.int64)
+        c.activate(torch.arange(R), torch.as_tensor(self.q[ka - 1]).repeat(R, 1),
+                   torch.as_tensor(self.dq[ka - 1]).repeat(R, 1))
+        hyps = [({a: getattr(c, a)[0].clone() for a in STATE}, 0)]   # (state, next command not yet delivered)
+        par = np.zeros((K, B), dtype=np.int32)
+        arr = np.full((K, B), -1, dtype=np.int64)
         resid = np.full(K, np.nan)
         resid_none = np.full(K, np.nan)
-        nxt = 0                                 # first command not yet delivered
+        nbeam = np.zeros(K, dtype=np.int32)
         tc = self.cmds[:, 0]
+        ng = len(self.glast)
         for k in range(ka, K):
-            q = torch.as_tensor(self.q[k - 1], dtype=torch.float64).repeat(n, 1)
-            dq = torch.as_tensor(self.dq[k - 1], dtype=torch.float64).repeat(n, 1)
-            # candidates: 0 = nothing new; j = commands nxt .. nxt+j-1 arrived, the newest (nxt + j - 1) applies
-            snap = {a: getattr(c, a).clone() for a in STATE}
-            # commands published at the same /clock time come in one burst: the last of each burst is a candidate
-            g0 = int(np.searchsorted(self.glast, nxt))
-            ids = [int(self.glast[min(g0 + j - 1, len(self.glast) - 1)]) for j in range(1, n)]
-            mask = torch.zeros(n, dtype=torch.bool)
-            valid = [j for j in range(1, n) if g0 + j - 1 < len(self.glast)]
-            mask[valid] = True
-            if valid:
-                rows = torch.as_tensor([0] + ids)
-                c.command(mask, **{kk: v[rows] for kk, v in self.ct.items()})
-            c.tau_prev[:] = torch.as_tensor(self.tau[k - 1], dtype=torch.float64)
-            tau = c.step(q, dq, new_cmd_mask=mask)
-            err = (tau - torch.as_tensor(self.tau[k], dtype=torch.float64)).abs().max(1).values.numpy()
-            err[~mask.numpy()] = np.where(np.arange(n)[~mask.numpy()] == 0, err[~mask.numpy()], np.inf)
-            best = int(np.argmin(err))
-            resid[k], resid_none[k] = err[best], err[0]
-            # commit the best candidate's state to all rows
+            qk = torch.as_tensor(self.q[k - self.lag]).repeat(R, 1)
+            dqk = torch.as_tensor(self.dq[k - self.lag]).repeat(R, 1)
+            mo = self.model.compute(self.q[k - self.lag][None], self.dq[k - self.lag][None])
+            mo = tuple(np.repeat(x, R, axis=0) for x in mo)
+            H = len(hyps)
+            ids = np.full(R, -1, dtype=np.int64)
             for a in STATE:
                 v = getattr(c, a)
-                v[:] = v[best].clone()
-            if best > 0:
-                sched[k] = ids[best - 1]
-                nxt = ids[best - 1] + 1
+                for h in range(B):
+                    v[h * nc1:(h + 1) * nc1] = hyps[min(h, H - 1)][0][a]
+            for h in range(H):
+                g0 = int(np.searchsorted(self.glast, hyps[h][1]))
+                for j in range(1, nc1):
+                    # causal: a command published at /clock t_pub cannot arrive before that sim time (+ one 60 Hz frame:
+                    # the logged step time and /clock are both frame-quantised)
+                    if g0 + j - 1 < ng and tc[self.glast[g0 + j - 1]] <= self.t[k] + 1.0 / 60.0 + 1e-6:
+                        ids[h * nc1 + j] = self.glast[g0 + j - 1]
+            mask = torch.as_tensor(ids >= 0)
+            if bool(mask.any()):
+                rows = torch.as_tensor(np.maximum(ids, 0))
+                c.command(mask, **{kk: v[rows] for kk, v in self.ct.items()})
+            c.tau_prev[:] = torch.as_tensor(self.tau[k - 1])
+            tau = c.step(qk, dqk, new_cmd_mask=mask, model_out=mo)
+            err = (tau - torch.as_tensor(self.tau[k])).abs().max(1).values.numpy()
+            valid = np.zeros(R, dtype=bool)
+            for h in range(H):
+                valid[h * nc1] = True
+                valid[h * nc1 + 1:(h + 1) * nc1] = ids[h * nc1 + 1:(h + 1) * nc1] >= 0
+            err[~valid] = np.inf
+            resid[k] = err.min()
+            resid_none[k] = err[0]
+            order = np.argsort(err, kind="stable")
+            keep = [r for r in order if err[r] <= self.tol] or [r for r in order[:B] if np.isfinite(err[r])]
+            age = c.mpc_age.numpy()
+            act = c.mpc_active.numpy()
+            # dedup: same age / activity / set-point content = same future; keep the one furthest along the command
+            # list (identical re-sent commands: any of them leaves the same state)
+            sp = torch.cat((c.pos_d, c.quat_d, c.twist_d, c.F_ff, c.K, c.D_cmd), 1).numpy().round(9)
+            best = {}
+            for r in keep:
+                h = r // nc1
+                nxt = int(ids[r]) + 1 if ids[r] >= 0 else hyps[h][1]
+                key = (int(round(age[r] * 240)), bool(act[r]), bool(c.integral_enabled[r]), sp[r].tobytes())
+                if key not in best:
+                    if len(best) == B:
+                        continue
+                    best[key] = (r, nxt)
+                elif nxt > best[key][1]:
+                    best[key] = (r, nxt)
+            new = []
+            for r, nxt in best.values():
+                par[k, len(new)] = r // nc1
+                arr[k, len(new)] = ids[r]
+                new.append(({a: getattr(c, a)[r].clone() for a in STATE}, nxt))
+            hyps = new
+            nbeam[k] = len(new)
             if verbose and k % 4800 == 0:
-                print(f"  step {k}/{K} t {self.t[k]:.2f} next cmd {nxt}/{len(tc)} (t_pub {tc[min(nxt, len(tc) - 1)]:.3f}) "
-                      f"resid p50 {np.nanmedian(resid[ka:k + 1]):.2e} max {np.nanmax(resid[ka:k + 1]):.2e}", flush=True)
+                print(f"  step {k}/{K} t {self.t[k]:.2f} next cmd {hyps[0][1]}/{len(tc)} "
+                      f"(t_pub {tc[min(hyps[0][1], len(tc) - 1)]:.3f}) beam {len(hyps)} resid p50 "
+                      f"{np.nanmedian(resid[ka:k + 1]):.2e} max {np.nanmax(resid[ka:k + 1]):.2e}", flush=True)
+        # backtrack from the best final hypothesis (index 0)
+        sched = np.full(K, -1, dtype=np.int64)
+        b = 0
+        for k in range(K - 1, ka - 1, -1):
+            sched[k] = arr[k, b]
+            b = par[k, b]
+        self.nbeam = nbeam
         return sched, resid, resid_none
 
 
@@ -107,9 +157,10 @@ def main():
     ap.add_argument("run")
     ap.add_argument("--steps", type=int, default=None, help="only the first N steps")
     ap.add_argument("--n-cand", type=int, default=6)
+    ap.add_argument("--beam", type=int, default=24)
     a = ap.parse_args()
     S, cmds = load(a.run)
-    d = Decoder(S, cmds, a.n_cand)
+    d = Decoder(S, cmds, a.n_cand, beam=a.beam)
     print(f"{a.run}: {len(S['q'])} steps, {len(cmds)} commands (t {cmds[0, 0]:.3f} .. {cmds[-1, 0]:.3f}), "
           f"controller active from step {d.k_act} (t {S['t'][d.k_act]:.3f})", flush=True)
     sched, resid, resid_none = d.run(a.steps)
@@ -121,6 +172,7 @@ def main():
           f"<= 1e-3 Nm on {100 * frac:.2f} % of {len(ok)} steps -> {'PASS' if frac >= 0.99 else 'FAIL'}")
     print(f"  commands seen by the controller: {len(np.unique(arrived))} of {len(cmds)} published "
           f"(others overwritten within one update)")
+    print(f"  beam size: median {np.median(d.nbeam[d.k_act:]):.0f}, max {d.nbeam.max()}")
     np.savez(os.path.join(a.run, "c0.npz"), sched=sched, resid=resid, resid_none=resid_none, k_act=d.k_act)
 
 

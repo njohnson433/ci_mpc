@@ -116,6 +116,7 @@ class BatchedCIC:
         self.coulomb = friction_scale * torch.tensor(COULOMB, **f)
         self.beta = friction_scale * torch.tensor(BETA, **f)
         self.vel_eps, self.max_step = friction_vel_eps, delta_tau_max * dt / 0.001
+        self.dtau_max = delta_tau_max
         self.f_clamp = torch.tensor((18.0, 18.0, 18.0, 9.0, 9.0, 2.0), **f)
         z = lambda *s: torch.zeros(n, *s, **f)  # noqa: E731
         # controller state
@@ -174,12 +175,22 @@ class BatchedCIC:
         self.integral_enabled[m] = integral[m].to(torch.bool)
 
     # ---- one control cycle
-    def step(self, q, dq, new_cmd_mask=None):
+    def set_dt(self, dt):
+        """the C++ uses the MEASURED controller period (dt_ = period.seconds(), <= 0 or > 0.1 -> 0.001) for the integral,
+        the integral decay, mpc_age and the torque-rate limit. Isaac ros2_control: /clock advances once per 60 Hz frame,
+        so the period is 1/60 on one physics step of four and 0 -> 0.001 on the other three."""
+        if dt <= 0.0 or dt > 0.1:
+            dt = 0.001
+        self.dt = dt
+        self.max_step = self.dtau_max * dt / 0.001
+
+    def step(self, q, dq, new_cmd_mask=None, model_out=None):
         """q, dq (N, 7) -> tau (N, 7). new_cmd_mask: envs that got a new command THIS cycle (command() called before);
-        the others age their command and may time out."""
+        the others age their command and may time out. model_out: precomputed self.model.compute(q, dq) (e.g. one row
+        broadcast when all rows share the state)."""
         f = self.f
         q, dq = q.to(**f), dq.to(**f)
-        Mn, cn, Jn, posn, Rn = self.model.compute(q.cpu().numpy(), dq.cpu().numpy())
+        Mn, cn, Jn, posn, Rn = self.model.compute(q.cpu().numpy(), dq.cpu().numpy()) if model_out is None else model_out
         t = lambda x: torch.as_tensor(x, **f)  # noqa: E731
         M, cor, J, pos, R = t(Mn), t(cn), t(Jn), t(posn), t(Rn)
         quat = _quat_from_R(R)
