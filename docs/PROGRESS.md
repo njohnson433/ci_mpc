@@ -3,6 +3,29 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-09 (night, 4): S1 rebuilt under the new protocol; smoke run ok; tuning sweep submitted (Euler 24239762)
+- User decisions: grasp areas approved (14 objects) -> ci_mpc_planner/config/grasp_areas.yaml, FIXED; a pin delivered
+  flipped by 180 deg is NOT a failure (goal symmetry 180 in the config; the planner's cp.yaw_symmetry stays 2 pi); the
+  hand check uses the simulated collision model of the other objects.
+- Code: episode_rules.py (5 mm AND 0.1 rad, 90 s, margins, tolerance-level first times, 10 Hz series, descriptors),
+  grasp_check.py (free-floating open hand, coal signed distance, per-candidate clearance), push_c3plus.py --protocol h1
+  (attempt ends ONLY on true-pose success or 90 s; retract 1.5 s + 1 s settle; attempts.jsonl, series/*.csv),
+  c3plus_batch PDH1p / PDH1s<v> / PDH1e<v> (R1844 base + cp.ang_tol 0.1; only the scaling differs), scenes: seeds
+  >= 1000 = scripts/h1/scenes/generated.json. scripts/h1: scenes.py, collect.py (hand labels, artifact travel; needs the
+  IsaacLab venv python: coal), report.py (summary / power / test). Tests: test_episode_rules, test_grasp_check (venv),
+  test_two_scale (51 cases: exact LCP solutions of scaled and unscaled random LCS map one-to-one; c_eta = s reduces to
+  the single-scale rule). c3plus.py: scaling lines moved into scale_lcs_terms() (same arithmetic).
+- Scene generator: 400 piles of 4-8 pins, parameters from the 74 real scans; generated vs real nn gap p10/p50/p90
+  5.3/11.5/18.3 vs 5.1/11.1/18.8 mm, centroid mean / std equal to 2 mm. Tuning = seeds 0-21 + 1000-1039 (62 scenes),
+  test pool = 1040-1399 (disjoint).
+- Smoke (local, PDH1s04, scenes 0 and 1000, ~/ci_mpc_runs/h1_s1/smoke): 6 / 11 attempts reach 5 mm + 0.1 rad (5 mm
+  only: 9 / 11; the misses are yaw: 0.17-0.35 rad at 1-5 mm), hand-graspable 8 / 11, goal pose not hand-graspable 1 /
+  11, hand != planner rule 3 / 11. 15-23 min wall per run.
+- Tuning sweep: Euler job 24239762 (h1_tune, code tree ci_mpc_h1s1, 744 runs = 12 configs x 62 scenes, 1 run per
+  task, sharded by run -> hardware is NOT matched across configs of a scene; acceptable for selection, the test stage
+  shards by scene). NEXT: fetch -> collect.py -> report.py summary -> refine s around the best -> power -> STOP for OK.
+- Unrelated: test_translational_mpc.py::test_left_jacobian_matches_finite_difference fails (module untouched today).
+
 ## 2026-12-09 (night, 3): Euler Isaac resource profile (measure only; nothing changed) + vectorized feasibility notes
 
 - Accounting (910 Isaac tasks since 12-01, 12 CPU / 48 GB / 1 GPU each): MaxRSS ~11 GB with 1 run per task, 28-48 GB
