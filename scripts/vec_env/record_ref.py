@@ -40,9 +40,9 @@ def main():
         os.makedirs(rd, exist_ok=True)
         xargs, xenv = CB.seed_extra(c, a.scene)      # declutter layout of --scene (seed_extra keys it by seed)
         common = CB.COMMON[2:] if xargs else CB.COMMON
-        env = dict(os.environ, **{**CB.ENV, **CB.CONFIG_ENV.get(c, {}), **xenv}, ROS_DOMAIN_ID=str(a.domain_base + k),
-                   LOG=os.path.join(rd, "isaac.log"), CHECKER=a.checker, VEC_STEP_LOG=rd,
-                   PUSH_CONTACT_LOG=os.path.join(rd, "contact_log"))
+        env = {**os.environ, **CB.ENV, **CB.CONFIG_ENV.get(c, {}), **xenv,
+               "ROS_DOMAIN_ID": str(a.domain_base + k), "LOG": os.path.join(rd, "isaac.log"), "CHECKER": a.checker,
+               "VEC_STEP_LOG": rd, "PUSH_CONTACT_LOG": os.path.join(rd, "contact_log")}
         args = ["--seed", str(s), *common, *CB.CONFIGS[c], *xargs] if a.checker_args is None else a.checker_args
         cmd = [os.path.join(HERE, "run_rec.sh"), "--out", rd, *args]
         fh = open(os.path.join(rd, "run.log"), "w")
