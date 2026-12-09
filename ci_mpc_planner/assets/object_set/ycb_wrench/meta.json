@@ -1,0 +1,33 @@
+{
+ "source": "YCB object set 042_adjustable_wrench, google_16k/nontextured.stl (ycb-benchmarks.s3 data/google)",
+ "transform": {
+  "origin_in_source": [
+   0.0145014626739409,
+   -0.049664842491847695,
+   0.004345999797806144
+  ],
+  "yaw_deg": -59.71401513147805,
+  "note": "p_obj = Rz(-yaw) (p_src - origin) (z: minus origin z)"
+ },
+ "extent_mm": [
+  203.3,
+  60.9,
+  14.7
+ ],
+ "mesh_volume_cm3": 19.82,
+ "convex_pieces": 10,
+ "convex_volume_cm3": 41.56,
+ "footprint_iou_planner": 0.8496,
+ "object": "ycb_wrench",
+ "mass_g": 252.0,
+ "shape": "adjustable wrench",
+ "split": "train",
+ "height_mm": 14.7,
+ "z_push_mm": 7.3,
+ "mu_ee": 0.2,
+ "sym_deg": 0.0,
+ "sim": "mesh",
+ "mass_src": "YCB object table (VERIFY)",
+ "size_src": "YCB google_16k scan",
+ "n_grasps": 1
+}

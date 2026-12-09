@@ -1,0 +1,33 @@
+{
+ "source": "YCB object set 040_large_marker, google_16k/nontextured.stl (ycb-benchmarks.s3 data/google)",
+ "transform": {
+  "origin_in_source": [
+   -0.035725124868508575,
+   -0.007880770741181597,
+   0.00917449987900909
+  ],
+  "yaw_deg": -88.77209845591985,
+  "note": "p_obj = Rz(-yaw) (p_src - origin) (z: minus origin z)"
+ },
+ "extent_mm": [
+  120.9,
+  19.0,
+  18.9
+ ],
+ "mesh_volume_cm3": 27.4,
+ "convex_pieces": 7,
+ "convex_volume_cm3": 29.5,
+ "footprint_iou_planner": 0.9502,
+ "object": "ycb_marker",
+ "mass_g": 15.8,
+ "shape": "large marker (lying cylinder)",
+ "split": "train",
+ "height_mm": 18.9,
+ "z_push_mm": 9.4,
+ "mu_ee": 0.3,
+ "sym_deg": 180.0,
+ "sim": "mesh",
+ "mass_src": "YCB object table (VERIFY)",
+ "size_src": "YCB google_16k scan",
+ "n_grasps": 1
+}

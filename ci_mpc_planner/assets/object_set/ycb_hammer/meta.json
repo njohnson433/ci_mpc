@@ -1,0 +1,33 @@
+{
+ "source": "YCB object set 048_hammer, google_16k/nontextured.stl (ycb-benchmarks.s3 data/google)",
+ "transform": {
+  "origin_in_source": [
+   -0.028570861069001,
+   -0.012672672853860298,
+   0.015792000573128462
+  ],
+  "yaw_deg": -69.37725216106101,
+  "note": "p_obj = Rz(-yaw) (p_src - origin) (z: minus origin z)"
+ },
+ "extent_mm": [
+  330.8,
+  131.4,
+  32.9
+ ],
+ "mesh_volume_cm3": 258.94,
+ "convex_pieces": 5,
+ "convex_volume_cm3": 303.61,
+ "footprint_iou_planner": 0.9074,
+ "object": "ycb_hammer",
+ "mass_g": 665.0,
+ "shape": "hammer",
+ "split": "held-out",
+ "height_mm": 32.9,
+ "z_push_mm": 16.4,
+ "mu_ee": 0.3,
+ "sym_deg": 0.0,
+ "sim": "mesh",
+ "mass_src": "YCB object table (VERIFY)",
+ "size_src": "YCB google_16k scan",
+ "n_grasps": 1
+}

@@ -45,7 +45,18 @@ PROPOSAL = {
     "pa_tape": dict(xy=(0.003, 0.043), dirs=(), try_dirs=(90,), note="MARGINAL: only across the ring wall, one finger inside the hole"),
     "pa_eraser": dict(xy=(0.0, 0.0), dirs=(90,), note="across the short side at the centroid"),
     "pa_H": dict(xy=(0.0, 0.0), dirs=(90,), note="crossbar at the centroid, across its 24 mm width"),
+    # added 2026-12-09 (user's picks); grasp = survey_candidates.search on the built model, then set by hand
+    "pa_F": dict(xy=(0.0, -0.010), dirs=(105,), note="spine, 10 mm off the centroid"),
+    "pa_N": dict(xy=(0.0, 0.0), dirs=(150,), note="diagonal stroke at the centroid"),
+    "pa_Y": dict(xy=(0.0, -0.010), dirs=(150,), note="near the junction, 10 mm off the centroid"),
+    "pa_plus": dict(xy=(0.040, 0.0), dirs=(90,), note="one arm, 40 mm off the centroid (hub is 58 mm across the diagonal)"),
+    "ycb_marker": dict(xy=(0.0, 0.0), dirs=(90,), note="across the barrel at the centroid"),
+    "ycb_banana": dict(xy=(0.0, 0.0), dirs=(90,), note="across the middle at the centroid"),
+    "ycb_wrench": dict(xy=(-0.030, 0.0), dirs=(90,), note="handle, 30 mm off the centroid"),
+    "ycb_hammer": dict(xy=(0.0, 0.0), dirs=(90,), note="handle at the centroid"),
+    "ycb_mustard": dict(xy=(0.0, 0.0), dirs=(90,), note="standing bottle, across its 58 mm depth near the top"),
 }
+RETIRED = ("box_card", "pa_book", "pa_tape", "pa_eraser")
 
 
 EXTRA = {}     # candidates outside object_set: name -> dict(mesh (object frame, origin at mid height), mass, sym)
@@ -195,7 +206,7 @@ def draw(ax, items, view, lim):
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=os.path.expanduser("~/ci_mpc_runs/h1_s1/grasp_review"))
-    ap.add_argument("--objects", nargs="*", default=list(PROPOSAL))
+    ap.add_argument("--objects", nargs="*", default=[n for n in PROPOSAL if n not in RETIRED])
     a = ap.parse_args(argv)
     import matplotlib
     matplotlib.use("Agg")

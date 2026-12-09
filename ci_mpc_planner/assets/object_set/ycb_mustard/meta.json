@@ -1,0 +1,33 @@
+{
+ "source": "YCB object set 006_mustard_bottle, google_16k/nontextured.stl (ycb-benchmarks.s3 data/google)",
+ "transform": {
+  "origin_in_source": [
+   -0.01505433143370036,
+   -0.02310937617193438,
+   0.09249750338494778
+  ],
+  "yaw_deg": -24.446389356660916,
+  "note": "p_obj = Rz(-yaw) (p_src - origin) (z: minus origin z)"
+ },
+ "extent_mm": [
+  95.9,
+  58.2,
+  191.3
+ ],
+ "mesh_volume_cm3": 612.04,
+ "convex_pieces": 4,
+ "convex_volume_cm3": 686.38,
+ "footprint_iou_planner": 0.9362,
+ "object": "ycb_mustard",
+ "mass_g": 603.0,
+ "shape": "mustard bottle (standing)",
+ "split": "train",
+ "height_mm": 191.3,
+ "z_push_mm": 25.0,
+ "mu_ee": 0.3,
+ "sym_deg": 180.0,
+ "sim": "mesh",
+ "mass_src": "YCB object table (VERIFY)",
+ "size_src": "YCB google_16k scan",
+ "n_grasps": 1
+}

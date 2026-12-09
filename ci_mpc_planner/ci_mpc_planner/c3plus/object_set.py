@@ -95,8 +95,29 @@ OBJECTS = {
                         _box(-0.0002, 0.0004, 0.0475, 0.0121, _HZ["pa_H"])],
                  mass=0.05, shape="letter H", split="held-out", mu_ee=OTHER_MU_EE, sym=math.pi, sim="mesh",
                  src="H_shape_texture", mass_src="Push Anything release (sim mass)", size_src="Push Anything mesh"),
+    # --- added 2026-12-09 (user's picks). parts = build_object_set.py --fit (IoU on the filled footprint);
+    # frame = "pca" / "obb" (build_object_set.canon_frame), whichever gave the better box fit
+    "pa_F": dict(parts=[_box(-0.0509, 0.0178, 0.0137, 0.0420, 0.02677), _box(0.0152, -0.0182, 0.0774, 0.0129, 0.02677), _box(0.0170, 0.0120, 0.0126, 0.0437, 0.02677)], mass=0.05, shape="letter F", split="held-out", mu_ee=OTHER_MU_EE,
+                 sym=0.0, sim="mesh", src="F_shape_texture", frame="obb", mass_src="Push Anything release (sim mass)", size_src="Push Anything mesh"),
+    "pa_N": dict(parts=[_box(-0.0338, -0.0356, 0.0244, 0.0256, 0.02452), _box(0.0014, 0.0499, 0.0767, 0.0120, 0.02452), _box(0.0012, 0.0005, 0.0205, 0.0104, 0.02452), _box(0.0371, 0.0357, 0.0233, 0.0242, 0.02452), _box(0.0003, -0.0502, 0.0771, 0.0112, 0.02452)], mass=0.05, shape="letter N", split="held-out", mu_ee=OTHER_MU_EE,
+                 sym=math.pi, sim="mesh", src="N_shape_video", frame="obb", mass_src="Push Anything release (sim mass)", size_src="Push Anything mesh"),
+    "pa_plus": dict(parts=[_box(-0.0005, -0.0082, 0.0123, 0.0698, 0.02930), _box(-0.0038, 0.0270, 0.0117, 0.0502, 0.02930), _box(-0.0021, -0.0032, 0.0775, 0.0122, 0.02930), _box(0.0139, 0.0031, 0.0619, 0.0103, 0.02930)], mass=0.05, shape="plus / X", split="held-out", mu_ee=OTHER_MU_EE,
+                    sym=math.pi / 2, sim="mesh", src="plus_video", frame="pca", mass_src="Push Anything release (sim mass)", size_src="Push Anything mesh"),
+    "pa_Y": dict(parts=[_box(-0.0088, 0.0002, 0.0119, 0.0365, 0.02500), _box(-0.0419, 0.0386, 0.0199, 0.0154, 0.02500), _box(-0.0418, -0.0397, 0.0197, 0.0166, 0.02500), _box(0.0532, 0.0001, 0.0401, 0.0124, 0.02500), _box(0.0005, 0.0009, 0.0224, 0.0237, 0.02500)], mass=0.05, shape="letter Y", split="held-out", mu_ee=OTHER_MU_EE,
+                 sym=0.0, sim="mesh", src="Y_shape_video", frame="obb", mass_src="Push Anything release (sim mass)", size_src="Push Anything mesh"),
+    "ycb_marker": dict(parts=[_box(-0.0018, 0.0001, 0.0600, 0.0087, 0.00945)], mass=0.0158, shape="large marker (lying cylinder)", split="train",
+                       mu_ee=OTHER_MU_EE, sym=math.pi, sim="mesh", ycb="040_large_marker", frame="pca", mass_src="YCB object table (VERIFY)", size_src="YCB google_16k scan"),
+    "ycb_banana": dict(parts=[_box(0.0723, -0.0155, 0.0162, 0.0139, 0.01837), _box(0.0009, 0.0005, 0.0729, 0.0131, 0.01837), _box(-0.0714, -0.0150, 0.0240, 0.0132, 0.01837), _box(0.0060, 0.0106, 0.0335, 0.0163, 0.01837), _box(0.0034, 0.0064, 0.0568, 0.0144, 0.01837)], mass=0.066, shape="banana", split="held-out", mu_ee=OTHER_MU_EE,
+                       sym=0.0, sim="mesh", ycb="011_banana", frame="pca", mass_src="YCB object table (VERIFY)", size_src="YCB google_16k scan"),
+    "ycb_wrench": dict(parts=[_box(0.0171, 0.0070, 0.0129, 0.0240, 0.00733), _box(-0.1082, -0.0002, 0.0336, 0.0102, 0.00733), _box(-0.0691, -0.0009, 0.0757, 0.0090, 0.00733), _box(0.0332, -0.0147, 0.0201, 0.0104, 0.00733)], mass=0.252, shape="adjustable wrench", split="train", mu_ee=STEEL_MU_EE,
+                       sym=0.0, sim="mesh", ycb="042_adjustable_wrench", frame="pca", mass_src="YCB object table (VERIFY)", size_src="YCB google_16k scan"),
+    "ycb_hammer": dict(parts=[_box(0.0520, 0.0074, 0.0575, 0.0071, 0.01643), _box(0.0192, -0.0029, 0.1652, 0.0138, 0.01643), _box(0.1020, 0.0029, 0.0804, 0.0149, 0.01643), _box(-0.0957, -0.0058, 0.0376, 0.0125, 0.01643), _box(-0.1319, 0.0073, 0.0129, 0.0504, 0.01643)], mass=0.665, shape="hammer", split="held-out", mu_ee=OTHER_MU_EE,
+                       sym=0.0, sim="mesh", ycb="048_hammer", frame="pca", mass_src="YCB object table (VERIFY)", size_src="YCB google_16k scan"),
+    "ycb_mustard": dict(parts=[_box(0.0010, 0.0004, 0.0241, 0.0280, 0.09565), _box(-0.0002, 0.0000, 0.0463, 0.0179, 0.09565), _box(-0.0009, 0.0004, 0.0355, 0.0238, 0.09565)], mass=0.603, shape="mustard bottle (standing)", split="train", mu_ee=OTHER_MU_EE,
+                        sym=math.pi, sim="mesh", ycb="006_mustard_bottle", frame="obb", mass_src="YCB object table (VERIFY)", size_src="YCB google_16k scan"),
 }
-NAMES = list(OBJECTS)
+RETIRED = ("box_card", "pa_book", "pa_tape", "pa_eraser")    # 2026-12-09 (user): no physical grasp / disliked; kept for old logs
+NAMES = [n for n in OBJECTS if n not in RETIRED]
 
 
 def name_of(kind: str) -> str:

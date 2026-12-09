@@ -122,16 +122,32 @@ def load_obj(path):
     return OS.read_obj(path)
 
 
-def build_pa(name, pa_root):
-    src = OS.OBJECTS[name]["src"]
-    d = os.path.join(pa_root, "examples", "sampling_c3", "urdf", src)
-    V, F = load_obj(os.path.join(d, f"{src}.obj"))
+YCB_ROOT = os.path.expanduser("~/ext/ycb/meshes")
+
+
+def canon_frame(V, F, mode="pca"):
+    """our object frame from a source mesh (z up): origin xy = volume centroid, z = 0 at mid height, x = major
+    principal axis of the filled top-down footprint (mode "pca": the 2026-12-08 objects) or the long side of the
+    footprint's minimum-area bounding rectangle (mode "obb": objects added 2026-12-09; PCA turns F / N / Y diagonal, so
+    axis-aligned planner boxes fit badly). Angle in (-90, 90]. Returns (tf, com, ang, zmid, vol)."""
     vol, com = volume_centroid(V, F)
     g, lo = raster(V, F, 0.002)
     ys, xs = np.nonzero(g)
     P = np.stack([xs, ys], 1) * 0.002 + lo
     w, E = np.linalg.eigh(np.cov((P - P.mean(0)).T))
     ang = float(np.arctan2(E[1, 1], E[0, 1]))
+    if mode == "obb":
+        H = V[:, :2][ConvexHull(V[:, :2]).vertices]
+        best = None
+        for i in range(len(H)):
+            e = H[(i + 1) % len(H)] - H[i]
+            t = math.atan2(e[1], e[0])
+            c_, s_ = math.cos(-t), math.sin(-t)
+            Q = H @ np.array([[c_, -s_], [s_, c_]]).T
+            ex = Q.max(0) - Q.min(0)
+            if best is None or ex[0] * ex[1] < best[0] - 1e-12:
+                best = (ex[0] * ex[1], t if ex[0] >= ex[1] else t + math.pi / 2)
+        ang = math.atan2(math.sin(best[1]), math.cos(best[1]))
     if ang > math.pi / 2:
         ang -= math.pi
     if ang <= -math.pi / 2:
@@ -145,6 +161,33 @@ def build_pa(name, pa_root):
         Y[:, :2] = (X[:, :2] - com[:2]) @ Rz.T
         Y[:, 2] = X[:, 2] - zmid
         return Y
+    return tf, com, ang, zmid, vol
+
+
+def source_mesh(name, pa_root):
+    """(V, F, directory, src) of the source mesh of a Push Anything ("src") or YCB ("ycb") object."""
+    o = OS.OBJECTS[name]
+    if "ycb" in o:
+        import trimesh
+        d = os.path.join(YCB_ROOT, o["ycb"], "google_16k")
+        m = trimesh.load(os.path.join(d, "nontextured.stl"), force="mesh")
+        m.merge_vertices()
+        return np.asarray(m.vertices, float), np.asarray(m.faces, int), d, o["ycb"]
+    src = o["src"]
+    d = os.path.join(pa_root, "examples", "sampling_c3", "urdf", src)
+    V, F = load_obj(os.path.join(d, f"{src}.obj"))
+    return V, F, d, src
+
+
+def footprint_iou(name, Vt, F):
+    gt, lot = raster(Vt, F, RES, pad=80)
+    m = parts_mask(name, gt.shape, lot)
+    return float((m & gt).sum() / (m | gt).sum())
+
+
+def build_pa(name, pa_root):
+    V, F, d, src = source_mesh(name, pa_root)
+    tf, com, ang, zmid, vol = canon_frame(V, F, OS.OBJECTS[name].get("frame", "pca"))
     Vt = tf(V)
     out = OS.asset_dir(name)
     os.makedirs(out, exist_ok=True)
@@ -157,9 +200,7 @@ def build_pa(name, pa_root):
         pieces_vol += volume_centroid(W, Fh)[0]
         write_obj(os.path.join(out, f"collision_{k:02d}.obj"), W, Fh)
         k += 1
-    gt, lot = raster(Vt, F, RES, pad=80)
-    m = parts_mask(name, gt.shape, lot)
-    iou = float((m & gt).sum() / (m | gt).sum())
+    iou = footprint_iou(name, Vt, F)
     commit = subprocess.run(["git", "-C", pa_root, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
     return dict(source=f"DAIRLab/dairlib examples/sampling_c3/urdf/{src} @ {commit}",
                 transform=dict(origin_in_source=[float(com[0]), float(com[1]), zmid], yaw_deg=math.degrees(ang),
@@ -167,6 +208,63 @@ def build_pa(name, pa_root):
                 extent_mm=np.round((Vt.max(0) - Vt.min(0)) * 1e3, 1).tolist(), mesh_volume_cm3=round(vol * 1e6, 2),
                 convex_pieces=k, convex_volume_cm3=round(pieces_vol * 1e6, 2), footprint_iou_planner=round(iou, 4),
                 released_sim_mass_kg=0.05, released_controller_mass_kg=1.0)
+
+
+def build_ycb(name):
+    """YCB object (google_16k scan, pose as scanned): STL in our frame + convex pieces by CoACD (threshold 0.05,
+    <= 12 hulls, seed 0; needs the IsaacLab venv python: trimesh + coacd)."""
+    import coacd
+    V, F, d, src = source_mesh(name, None)
+    tf, com, ang, zmid, vol = canon_frame(V, F, OS.OBJECTS[name].get("frame", "pca"))
+    Vt = tf(V)
+    out = OS.asset_dir(name)
+    os.makedirs(out, exist_ok=True)
+    for f in os.listdir(out):
+        if f.startswith("collision_"):
+            os.remove(os.path.join(out, f))
+    write_stl(OS.stl_path(name), Vt, F)
+    coacd.set_log_level("error")
+    parts = coacd.run_coacd(coacd.Mesh(Vt, F), threshold=0.05, max_convex_hull=12, seed=0)
+    pieces_vol = 0.0
+    for k, (Vc, _) in enumerate(parts):
+        W, Fh = hull(np.asarray(Vc, float))
+        pieces_vol += volume_centroid(W, Fh)[0]
+        write_obj(os.path.join(out, f"collision_{k:02d}.obj"), W, Fh)
+    return dict(source=f"YCB object set {src}, google_16k/nontextured.stl (ycb-benchmarks.s3 data/google)",
+                transform=dict(origin_in_source=[float(com[0]), float(com[1]), zmid], yaw_deg=math.degrees(ang),
+                               note="p_obj = Rz(-yaw) (p_src - origin) (z: minus origin z)"),
+                extent_mm=np.round((Vt.max(0) - Vt.min(0)) * 1e3, 1).tolist(), mesh_volume_cm3=round(vol * 1e6, 2),
+                convex_pieces=len(parts), convex_volume_cm3=round(pieces_vol * 1e6, 2),
+                footprint_iou_planner=round(footprint_iou(name, Vt, F), 4))
+
+
+def fit_boxes(V, F, kmax=5, target=0.92, seed=0):
+    """axis-aligned boxes [(cx, cy, hx, hy)] fitted to the filled footprint of (V, F) (our frame) by IoU: differential
+    evolution on a 2 mm raster, smallest count reaching `target` (else kmax). Returns (boxes, iou)."""
+    from scipy.optimize import differential_evolution
+    g, lo = raster(V, F, 0.002, pad=10)
+    ny, nx = g.shape
+    X, Y = np.meshgrid(lo[0] + np.arange(nx) * 0.002, lo[1] + np.arange(ny) * 0.002)
+    xl, xh, yl, yh = V[:, 0].min(), V[:, 0].max(), V[:, 1].min(), V[:, 1].max()
+
+    def mask(p):
+        m = np.zeros(g.shape, bool)
+        for cx, cy, hx, hy in p.reshape(-1, 4):
+            m |= (abs(X - cx) <= hx) & (abs(Y - cy) <= hy)
+        return m
+
+    def cost(p):
+        m = mask(p)
+        return -float((m & g).sum() / (m | g).sum())
+    best = None
+    for k in range(1, kmax + 1):
+        bnd = [(xl, xh), (yl, yh), (0.004, (xh - xl) / 2), (0.004, (yh - yl) / 2)] * k
+        r = differential_evolution(cost, bnd, seed=seed, popsize=24, maxiter=400, tol=1e-7, polish=False)
+        if best is None or -r.fun > best[1] + 0.01:
+            best = (r.x.reshape(-1, 4), -r.fun)
+        if best[1] >= target:
+            break
+    return best
 
 
 def build_primitive(name):
@@ -209,10 +307,23 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--pa", default=os.path.expanduser("~/ext/dairlib_pa"))
     ap.add_argument("--only", nargs="*", default=None)
+    ap.add_argument("--fit", nargs="*", default=None, help="print fitted planner boxes for these objects and exit")
     a = ap.parse_args()
+    if a.fit is not None:
+        for name in a.fit:
+            V, F, _, _ = source_mesh(name, a.pa)
+            tf = canon_frame(V, F, OS.OBJECTS[name].get("frame", "pca"))[0]
+            Vt = tf(V)
+            bx, iou = fit_boxes(Vt, F)
+            hz = float(Vt[:, 2].max())
+            print(name, f"iou {iou:.3f} hz {hz:.5f} extent_mm {np.round((Vt.max(0) - Vt.min(0)) * 1e3, 1).tolist()}")
+            print("   parts=[" + ", ".join(f"_box({b[0]:.4f}, {b[1]:.4f}, {b[2]:.4f}, {b[3]:.4f}, {hz:.5f})" for b in bx) + "],", flush=True)
+        return
     for name in a.only or OS.NAMES:
         o = OS.OBJECTS[name]
-        if "src" in o:
+        if "ycb" in o:
+            m = build_ycb(name)
+        elif "src" in o:
             m = build_pa(name, a.pa)
         elif name == "nut_m8":
             m = build_nut(name)

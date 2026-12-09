@@ -1,0 +1,33 @@
+{
+ "source": "YCB object set 011_banana, google_16k/nontextured.stl (ycb-benchmarks.s3 data/google)",
+ "transform": {
+  "origin_in_source": [
+   -0.009936102478225529,
+   0.00407267918452357,
+   0.017962999205337837
+  ],
+  "yaw_deg": 70.47937288208868,
+  "note": "p_obj = Rz(-yaw) (p_src - origin) (z: minus origin z)"
+ },
+ "extent_mm": [
+  196.4,
+  75.8,
+  36.7
+ ],
+ "mesh_volume_cm3": 171.53,
+ "convex_pieces": 4,
+ "convex_volume_cm3": 179.46,
+ "footprint_iou_planner": 0.8356,
+ "object": "ycb_banana",
+ "mass_g": 66.0,
+ "shape": "banana",
+ "split": "held-out",
+ "height_mm": 36.7,
+ "z_push_mm": 18.4,
+ "mu_ee": 0.3,
+ "sym_deg": 0.0,
+ "sim": "mesh",
+ "mass_src": "YCB object table (VERIFY)",
+ "size_src": "YCB google_16k scan",
+ "n_grasps": 1
+}

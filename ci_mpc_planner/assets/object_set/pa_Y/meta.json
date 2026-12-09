@@ -1,0 +1,35 @@
+{
+ "source": "DAIRLab/dairlib examples/sampling_c3/urdf/Y_shape_video @ 9d988c835d6e99330397701487fce5ce4ceafa3c",
+ "transform": {
+  "origin_in_source": [
+   0.0001398279113006472,
+   -0.0010641106309912858,
+   0.0008831949999999998
+  ],
+  "yaw_deg": -86.74003126154075,
+  "note": "p_obj = Rz(-yaw) (p_src - origin) (z: minus origin z)"
+ },
+ "extent_mm": [
+  156.0,
+  117.8,
+  50.0
+ ],
+ "mesh_volume_cm3": 233.33,
+ "convex_pieces": 10,
+ "convex_volume_cm3": 90.42,
+ "footprint_iou_planner": 0.7695,
+ "released_sim_mass_kg": 0.05,
+ "released_controller_mass_kg": 1.0,
+ "object": "pa_Y",
+ "mass_g": 50.0,
+ "shape": "letter Y",
+ "split": "held-out",
+ "height_mm": 50.0,
+ "z_push_mm": 25.0,
+ "mu_ee": 0.3,
+ "sym_deg": 0.0,
+ "sim": "mesh",
+ "mass_src": "Push Anything release (sim mass)",
+ "size_src": "Push Anything mesh",
+ "n_grasps": 1
+}

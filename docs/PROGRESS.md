@@ -3,6 +3,18 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-09 (night, 2): new object set built (14 objects), grasp areas v2 rendered, awaiting approval
+- User's picks: + YCB large marker, banana, adjustable wrench, hammer, mustard bottle (standing); + Push Anything
+  letters F, N, Y and the plus (stands for "X": the set has no X; NOT yet confirmed). Retired (object_set.RETIRED, kept
+  for old logs): box_card, pa_book, pa_tape, pa_eraser. NAMES = 14 objects, 5.96 g .. 665 g.
+- object_set.py: new entries (planner boxes from build_object_set.py --fit, IoU 0.77 (Y) .. 0.95; frame "pca" or "obb"
+  per object, whichever fitted better); build_object_set.py: canon_frame(mode), build_ycb (CoACD pieces, needs the
+  IsaacLab venv python), fit_boxes. YCB masses from memory: VERIFY. mu_ee: wrench 0.2 (steel), others 0.3 (assumed).
+  Splits of the new objects are a PROPOSAL (train: marker, wrench, mustard; held-out: banana, hammer, F, N, Y, plus).
+- Renders: ~/ci_mpc_runs/h1_s1/grasp_review_v2/index.html (all 14 graspable, hand clear of the own object >= 4 mm).
+- Not done: Isaac scene support was written for the old names; the new objects have not been simulated yet
+  (mustard tipping, hammer 331 mm length vs the reach map are untested).
+
 ## 2026-12-09 (night): object set under revision: user drops the ungraspable objects, the eraser and the tape; candidate survey
 - User decision: objects without a physical grasp (box_card, pa_book) are out; pa_eraser and pa_tape are out too
   (disliked). Replacements from the Push Anything set or standard benchmark objects. NOT yet chosen.

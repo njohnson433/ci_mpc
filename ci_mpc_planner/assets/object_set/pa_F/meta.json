@@ -1,0 +1,35 @@
+{
+ "source": "DAIRLab/dairlib examples/sampling_c3/urdf/F_shape_texture @ 9d988c835d6e99330397701487fce5ce4ceafa3c",
+ "transform": {
+  "origin_in_source": [
+   -0.0009370757202694631,
+   -0.00206054488032438,
+   0.0012274599999999997
+  ],
+  "yaw_deg": -4.267340451810742,
+  "note": "p_obj = Rz(-yaw) (p_src - origin) (z: minus origin z)"
+ },
+ "extent_mm": [
+  157.9,
+  92.8,
+  53.5
+ ],
+ "mesh_volume_cm3": 283.15,
+ "convex_pieces": 10,
+ "convex_volume_cm3": 111.56,
+ "footprint_iou_planner": 0.9326,
+ "released_sim_mass_kg": 0.05,
+ "released_controller_mass_kg": 1.0,
+ "object": "pa_F",
+ "mass_g": 50.0,
+ "shape": "letter F",
+ "split": "held-out",
+ "height_mm": 53.5,
+ "z_push_mm": 25.0,
+ "mu_ee": 0.3,
+ "sym_deg": 0.0,
+ "sim": "mesh",
+ "mass_src": "Push Anything release (sim mass)",
+ "size_src": "Push Anything mesh",
+ "n_grasps": 1
+}
