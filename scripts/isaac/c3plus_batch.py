@@ -559,6 +559,7 @@ for _c in ("30", "60", "90"):
 CONFIGS["PDGc3pR1844s04HR"], CONFIG_ENV["PDGc3pR1844s04HR"] = CONFIGS["PDGc3pR1844s04"] + ["--declutter-select", "rollout"], R1844_ENV
 CONFIGS["PDGc3pR1844s04HR30"], CONFIG_ENV["PDGc3pR1844s04HR30"] = CONFIGS["PDGc3pR1844s04HR"] + ["--rollout-w-shove", "30"], R1844_ENV
 CONFIGS["PDGc3pR1844s04HRA"], CONFIG_ENV["PDGc3pR1844s04HRA"] = CONFIGS["PDGc3pR1844s04HR"] + ["--rollout-reaim"], R1844_ENV
+CONFIGS["PDGc3pR1844s04HRAK60"], CONFIG_ENV["PDGc3pR1844s04HRAK60"] = CONFIGS["PDGc3pR1844s04HRA"] + ["--set", "cp.sample_cone=60.0"], R1844_ENV
 # S8 (touching neighbours, robot 0 / 3 on 12-01: 1812 p5, 1829 p4, 1854 p2): T = neighbours tracked (drop --multi-static:
 # the planner / sampler see the clutter's live true poses = perfect neighbour tracking, PA's full object state).
 CONFIGS["PDGc3pR1844T"], CONFIG_ENV["PDGc3pR1844T"] = [x for x in CONFIGS["PDGc3pR1844"] if x != "--multi-static"], R1844_ENV
