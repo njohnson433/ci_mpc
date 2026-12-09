@@ -30,6 +30,9 @@ ap.add_argument("--max-steps", type=int, default=0, help="full mode: stop after 
 ap.add_argument("--out", default="", help="default: <ref>/vec")
 ap.add_argument("--config", default="PDGc3pR1844s04")
 ap.add_argument("--scene", type=int, default=0)
+ap.add_argument("--tag", default="", help="output name suffix")
+ap.add_argument("--start-t", type=float, default=0.0, help="full mode: all envs start mid-run at this sim time (logged state)")
+ap.add_argument("--enhanced-det", action="store_true", help="PhysX enableEnhancedDeterminism (a change vs the pipeline)")
 AppLauncher.add_app_launcher_args(ap)
 a = ap.parse_args()
 a.headless = True
@@ -68,8 +71,9 @@ def main():
 
     if a.mode == "full":
         n = a.n
-        k_end = K if not a.max_steps else min(K, k_act + a.max_steps)
-        starts = np.full(n, k_act + 1)     # first iteration: state post k_act -> the C++ torque logged at k_act
+        k0 = k_act + 1 if not a.start_t else int(np.searchsorted(S["t"], a.start_t))
+        k_end = K if not a.max_steps else min(K, k0 + a.max_steps)
+        starts = np.full(n, k0)            # first iteration: state post k0-1 -> the C++ torque logged at k0-1
         ends = np.full(n, k_end)
         goals = np.full(n, -1)
     else:
@@ -83,6 +87,11 @@ def main():
     sim = sim_utils.SimulationContext(sim_utils.SimulationCfg(dt=1.0 / 240.0, device="cuda:0"))
     sc = S1VecScene(sim, n, config=a.config, scene=a.scene,
                     ref_settings=os.path.join(ref, "physics_settings.json"), stacked=True)
+    if a.enhanced_det:
+        from pxr import PhysxSchema, UsdPhysics  # noqa: E402
+        scn = next(p for p in sc.stage.Traverse() if p.IsA(UsdPhysics.Scene))
+        PhysxSchema.PhysxSceneAPI(scn).GetEnableEnhancedDeterminismAttr().Set(True)
+        print("[vec] PhysX enhanced determinism ON (differs from the pipeline)", flush=True)
     print("[vec] physics scene diff vs reference after matching:", sc.settings_diff, flush=True)
     sim.reset()
     sc.post_reset()
@@ -96,7 +105,7 @@ def main():
     sc.set_arm_state(ids, torch.as_tensor(q_log[km1]), torch.as_tensor(dq_log[km1]))
     sc.set_pins(ids, torch.as_tensor(pins_log[km1]), torch.as_tensor(pv_log[km1]))
     q_post = torch.as_tensor(q_log[k_act - 1, :7]).repeat(n, 1)    # posture target = q at activation
-    if a.mode == "full":
+    if a.mode == "full" and not a.start_t:
         ctrl.activate(ids, torch.as_tensor(q_log[km1, :7]), torch.as_tensor(dq_log[km1, :7]))
     else:
         # mid-run start: hold state = the newest command before the start (applied as "arrived" at the start step)
@@ -156,10 +165,10 @@ def main():
             print(f"[vec] step {j}/{L} ({j / 240:.0f} sim s) wall {el:.0f} s -> {j / 240 / max(el, 1e-6):.2f} sim s per wall s "
                   f"per env ({n} envs)", flush=True)
     wall = time.time() - t_wall
-    np.savez_compressed(os.path.join(out, f"vec_{a.mode}.npz"), starts=starts, ends=ends, goals=goals, rec_every=rec,
+    np.savez_compressed(os.path.join(out, f"vec_{a.mode}{a.tag}.npz"), starts=starts, ends=ends, goals=goals, rec_every=rec,
                         q=Q, dq=DQ, pins=PIN, pins_end=PIN_END, q_end=Q_END, contact=CON, fmax=FMAX, tau=TAU, wall=wall, n=n)
     json.dump(dict(mode=a.mode, n=n, steps=L, wall_s=wall, sim_s=L / 240, settings_diff=str(sc.settings_diff)),
-              open(os.path.join(out, f"vec_{a.mode}.json"), "w"), indent=1)
+              open(os.path.join(out, f"vec_{a.mode}{a.tag}.json"), "w"), indent=1)
     print(f"[vec] done: {L} steps ({L / 240:.1f} sim s) x {n} envs in {wall:.0f} s wall", flush=True)
     app.close()
 

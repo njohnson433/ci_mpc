@@ -75,3 +75,39 @@ push_gains_Dhalf.yaml, controller config isaac_sim_controllers_spacer3_posture20
   ~0.7 s latency was an artefact of the broken greedy decoder.) s1: 8886 of 25428 published commands are seen by the
   controller; the rest are overwritten within the same update (catch-up bursts).
 - Reference runs: s0 608 s sim (1/8 goals, push/time limit), s1 156 s (5/5 graspable, 6 pushes), s2 256 s (5/5 graspable).
+
+### 2026-12-10 — spike results (3 reference runs, floor on 2)
+Floor (Isaac pipeline replaying its own recorded command stream vs the original; `floor_metrics.py`, whole run, no reset):
+
+| run | T1 median / p95 | T2 (full run) | T3 (no reset) |
+|---|---|---|---|
+| s1 | 0.33 / **1.59 mm** FAIL | 82 % / 90 % FAIL | 93 % PASS |
+| s2 | 0.22 / **1.77 mm** FAIL | 88 % / 92 % FAIL | 93 % PASS |
+
+Two pipeline runs differ by 2.6e-7 rad already at the first command, and their torques agree within 1e-3 Nm on only 0.1 % of
+steps (command arrival timing over ROS). By the floor rule, T1 p95 <= 1 mm and T2 >= 90 % are unattainable for Isaac
+itself. The floor x 1.5 limits (T1 p95 2.39 mm, T2 miss rate 27 %) are not needed: vec passes the original thresholds.
+
+Vec (16 stacked envs, decoded command schedule, `replay_vec.py` + `metrics.py`):
+
+| run | C0 | T1 median / p95 | T2 ref / vec matched | T3 within | T4 |
+|---|---|---|---|---|---|
+| s0 (608 s) | 99.97 % PASS | 0.017 / 0.51 mm PASS | 94 % / 96 % PASS | 39/40 PASS | **FAIL** (from 438.6 s) |
+| s1 (156 s) | 99.95 % PASS | 0.014 / 0.08 mm PASS | 100 % / 91 % PASS | 30/30 PASS | PASS (bit-identical) |
+| s2 (256 s) | 99.95 % PASS | 0.018 / 0.32 mm PASS | 92 % / 100 % PASS | 28/30 PASS | PASS (bit-identical) |
+
+- C0 failures are the reference teardown (last 0.08-0.2 s after the checker exits), plus 1 step in s0 (a command picked up
+  from the middle of a publish burst; the decode re-locks on the next step).
+- T1 tails: the p95 spikes per 10 s bin (up to 1.6 mm in s0, 0.7 mm in s2) sit in long contact phases (pushes against
+  pins whose state has drifted open loop); the last bin of each run (2-5 mm) is the reference teardown.
+- T3 misses are rotation only (0.052-0.142 rad, position <= 1.43 mm), on pins pushed for 30-120 s.
+- Open-loop whole-run final pins (not judged): s1 <= 1.6 mm, s2 <= 2.1 mm / 0.075 rad, s0 one pin 24.5 mm / 1.04 rad (chaos).
+- **T4 on s0:** bit-identical until 438.6 s (72 % of the run), then envs 6-9 (a contiguous block of 4) separate on pin 2 by
+  1.1e-5 and diverge chaotically (end: groups {0-5, 10-15} and {6-9}). Rerunning the whole replay reproduces the split
+  bit-for-bit (same envs, same step; env 0 identical to the first run), and PhysX `enableEnhancedDeterminism` gives
+  identical results to the baseline. So the sim is reproducible run-to-run, but the result depends on the env index once a
+  particular contact situation occurs. Likely GPU contact-pair / partition order (float summation order), not something a
+  setting fixes. A mid-run restart at 425 s does not trigger it (state-dependent, rare: 1 of 3 runs, 0 of 1025 s in s1/s2).
+- Speed: 16 envs at 0.93 sim s per wall s each when alone (14.9x aggregate, 4.5 ms per step). The torch controller is
+  0.9 ms of that at 16 envs and 5.4 ms at 256 (Pinocchio CPU loop 3.3 ms): fine next to C3+, a torch-kinematics rewrite
+  if PPO ever needs hundreds of envs without C3+.
