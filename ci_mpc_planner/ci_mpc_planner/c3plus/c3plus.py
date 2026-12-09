@@ -148,6 +148,14 @@ def project(a, b, u_lam, u_eta):
     return lam, eta
 
 
+def scale_lcs_terms(D, E, F, H, c, s, s_eta):
+    """Two-scale change of variables of an LCS  x+ = A x + B u + D lam + d,  eta = E x + F lam + H u + c,
+    0 <= lam  _|_  eta >= 0:   lam = s lam~,  eta = s_eta eta~   ->   (D s, E / s_eta, F s / s_eta, c / s_eta, H / s_eta)
+    returned as (D~, E~, F~, c~, H~). Exact: (lam~, eta~) solves the scaled LCS iff (s lam~, s_eta eta~) solves the
+    original one, with the same x+. s_eta = s is the single-scale rule (F unchanged)."""
+    return D * s, E / s_eta, F * (s / s_eta), c / s_eta, H / s_eta
+
+
 class C3Plus:
     def __init__(self, opts: C3Options | None = None):
         self.o = opts or C3Options()
@@ -176,7 +184,7 @@ class C3Plus:
                 s = o.scale_fixed
             if getattr(o, "scale_eta", 0.0) > 0:              # two-scale rule: lam at s, eta at scale_eta
                 s_eta = float(o.scale_eta)
-                D, E, F, c, H = D * s, E / s_eta, F * (s / s_eta), c / s_eta, H / s_eta
+                D, E, F, c, H = scale_lcs_terms(D, E, F, H, c, s, s_eta)
             else:
                 D, E, c, H = D * s, E / s, c / s, H / s
         elif getattr(o, "scale_eta", 0.0) > 0:
