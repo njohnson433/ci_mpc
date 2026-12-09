@@ -3,6 +3,24 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-09: rollout-scored high level in Isaac S1 (HR / HRA, 22 scenes x 3 passes): more scenes cleared with re-aim (41 vs 33 / 66, n.s.), but MORE real shoves, not fewer
+
+- Jobs 24121278/79/81 done (1 truncation: HRA s5 p?). Base R1844s04 (rounds 1-2). Paired per scene.
+  | arm | reached / pushes | scenes done | paired reach diff (se) | better / worse scenes (done) | pushes / run | final graspable share | real nb shove / push median, > 3 mm, > 10 mm |
+  |---|---|---|---|---|---|---|---|
+  | s04 (today's planner) | 261/410 = 0.64 | 33/66 | - | - | 6.21 | 0.81 | 1.3 mm, 0.40, 0.26 |
+  | HR (rollout, straight + w_miss 5) | 257/439 = 0.59 | 33/66 | -0.060 (0.028) | 10 / 10, p 1.0 | 6.65 | 0.80 | 1.9 mm, 0.42, 0.28 |
+  | HRA (rollout, re-aiming push) | 253/428 = 0.59 | 41/66 | -0.056 (0.032) | 16 / 8, p 0.15 | 6.48 | 0.86 | 2.6 mm, 0.48, 0.29 |
+  | K60 (sample cone, ref.) | 275/391 = 0.70 | 42/66 | +0.050 (0.033) | 15 / 6, p 0.08 | 6.02 | 0.88 | 1.1 mm, 0.33, 0.24 |
+  HRA vs HR: done 41 vs 33, better 13 / worse 5 (p 0.096), reach diff +0.004.
+- Read: the straight-push rollout high level (HR) changes nothing in the task (33/66) and lowers per-push reach (longer
+  pushes: median 50 vs 30 mm). With the re-aiming push (HRA) 8 more scenes are cleared (suggestive, sign p 0.15), with
+  a lower per-push reach rate. The offline prediction "fewer / gentler shoves" did NOT hold: real neighbour shoves went UP
+  (>3 mm 0.40 -> 0.48), as expected from the weak closed-loop shove prediction (step B AUC 0.64). The gain comes from
+  better pins-left choices, not from avoiding contact. The sampler-side cone (K60, diagnostic) reaches the same scene
+  count with the fewest shoves: the execution layer, not the target choice, is where the shoves are produced.
+  Final graspable share is read at the last decision state (approximate). Nothing adopted; defaults unchanged.
+
 ## 2026-12-08 23:59: re-aiming push rollout (declutter_rollout.rollout_reaim): replay with the controller-like push; HR / HRA arms on Euler
 
 - Why: the straight push primitive stops where the push ends. C3+ keeps re-aiming at the target, so a push that glances
