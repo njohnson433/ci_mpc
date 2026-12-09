@@ -3,6 +3,28 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-09 (later): s_env gate (push_env, R1844, 1,728 pushes): ranking reproduced at 6-50 g, 1 kg unusable, best s does not move with mass
+
+- Euler job 24182828, ~/ci_mpc_runs/rl/s_gate1 (0 errors). Goals per push, n 48 per cell (24 scenes x 2 seeds, same seeds per arm):
+  | mass | per-part | 0.005 | 0.043 | 0.13 | 0.4 | 1.49 | two 0.13 | two 0.4 | two 1.49 |
+  |---|---|---|---|---|---|---|---|---|---|
+  | 5.96 g | 0.10 | 0.10 | 0.71 | 0.88 | 0.77 | 0.75 | 0.83 | 0.75 | 0.79 |
+  | 22.6 g | 0.06 | 0.02 | 0.65 | 0.90 | 0.79 | 0.79 | 0.73 | 0.79 | 0.79 |
+  | 50 g | 0.04 | 0.02 | 0.62 | 0.81 | 0.81 | 0.69 | 0.77 | 0.73 | 0.77 |
+  | 1 kg | 0.10 | 0.21 | 0.06 | 0.12 | 0.12 | 0.19 | 0.33 | 0.19 | 0.31 |
+  Isaac S1 at 22.6 g for comparison: 0.17 | 0.27 | 0.58 | 0.67 | 0.71 | 0.58; two 0.4 0.55 vs fixed 0.64.
+- Reproduced: per-part and small s fail (44 of 48 time out), 0.043 intermediate, plateau 0.13-1.49. Not reproduced: the
+  peak sits at 0.13 instead of 0.4 (22.6 g: 7 pushes only 0.13 vs 2 only 0.4; 6 g 7 / 2; 50 g 5 / 5) and two-scale ties
+  with fixed instead of trailing by 0.10. Levels are higher (single first pushes, not whole scenes).
+- 1 kg is not a test of s here: median peak contact force 3.6-4.4 N stays below mu m g = 4.5 N in every arm, 38-42 of 48
+  time out. The plant's pusher (impedance on the planned path, no feed-forward, 1.4 N stiction) cannot break a 1 kg pin
+  loose; Isaac moves the 1 kg box (objset_p1 B 50/81), so this is the env, not the planner.
+- Consequence for learning s: over 6-50 g the best fixed s does not move with mass (0.13-0.4 at all three), so a policy
+  s(m) has nothing to learn in this env beyond a constant; the per-part rule fails at every mass. Training here would
+  only return a constant near 0.13-0.4. NOT started. Whether a mass / shape dependent s can beat fixed 0.4 at all is
+  decided by the Isaac object-set batch h1os_p1 (still pending): if fixed 0.4 is best or tied on every object, the
+  learned-s arm of H1 can at most tie; if some object prefers another s, learn s(m, size) with Isaac as the backend.
+
 ## 2026-12-09: H1 (paper Sec. VII "Decisions"): definitions fixed, object-set arms submitted, s-learning env built (gate pending)
 
 - User: work through the paper's hypotheses in order; H1 first. H1 decision rule in the paper: "no fixed s outperforms the
