@@ -32,7 +32,8 @@ YCB_DIR = os.path.expanduser("~/ext/ycb/meshes")
 YCB_MASS_G = {"003_cracker_box": 411, "004_sugar_box": 514, "005_tomato_soup_can": 349, "006_mustard_bottle": 603,
               "008_pudding_box": 187, "009_gelatin_box": 97, "010_potted_meat_can": 370, "011_banana": 66,
               "021_bleach_cleanser": 1131, "025_mug": 118, "035_power_drill": 895, "036_wood_block": 729,
-              "040_large_marker": 15.8, "051_large_clamp": 125, "061_foam_brick": 28, "077_rubiks_cube": 94}
+              "040_large_marker": 15.8, "051_large_clamp": 125, "061_foam_brick": 28, "077_rubiks_cube": 94,
+              "042_adjustable_wrench": 252, "048_hammer": 665, "052_extra_large_clamp": 202}
 
 
 def canon(m):

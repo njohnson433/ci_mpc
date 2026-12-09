@@ -16,13 +16,11 @@ import render_grasps as RG  # noqa: E402
 import survey_candidates as SV  # noqa: E402
 
 # (source, name, pose, yaw symmetry deg, extra closing directions)
-SHORT = [("YCB", "061_foam_brick", "up", 180, ()), ("YCB", "077_rubiks_cube", "up", 90, (0,)),
-         ("YCB", "010_potted_meat_can", "up", 180, ()), ("YCB", "011_banana", "up", 0, ()),
-         ("YCB", "040_large_marker", "up", 180, ()), ("YCB", "051_large_clamp", "up", 0, ()),
-         ("YCB", "035_power_drill", "up", 0, ()), ("YCB", "004_sugar_box", "up", 180, ()),
+SHORT = [("YCB", "040_large_marker", "up", 180, ()), ("YCB", "011_banana", "up", 0, ()),
+         ("YCB", "042_adjustable_wrench", "up", 0, ()), ("YCB", "048_hammer", "up", 0, ()),
          ("YCB", "006_mustard_bottle", "up", 0, ()),
-         ("PA", "I_shape_texture", "up", 180, ()), ("PA", "S_shape_texture", "up", 180, ()),
-         ("PA", "N_shape_video", "up", 180, ()), ("PA", "plus_video", "up", 90, ()), ("PA", "F_shape_texture", "up", 0, ())]
+         ("PA", "F_shape_texture", "up", 0, ()), ("PA", "N_shape_video", "up", 180, ()),
+         ("PA", "plus_video", "up", 90, ()), ("PA", "Y_shape_video", "up", 0, ())]
 
 
 def main():
