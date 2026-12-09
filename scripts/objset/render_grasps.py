@@ -48,9 +48,14 @@ PROPOSAL = {
 }
 
 
+EXTRA = {}     # candidates outside object_set: name -> dict(mesh (object frame, origin at mid height), mass, sym)
+
+
 def sim_pieces(name):
-    """simulated collision model in the object frame: list of trimesh convex meshes."""
+    """simulated collision model in the object frame: list of trimesh convex meshes ([] for a candidate: none built)."""
     import trimesh
+    if name in EXTRA:
+        return []
     cm = O.collision_meshes(name)
     if cm:
         return [trimesh.Trimesh(V, F, process=False).convex_hull for V, F in cm]
@@ -149,6 +154,9 @@ def _hull(m):
 def clearance(hand, pieces):
     """signed min distance [m] hand vs the object's own collision model (coal; negative = penetration), and the part."""
     import coal
+    best = (float("nan"), "")
+    if not pieces:
+        return best
     best = (1e9, "")
     for nm, hm in hand:
         ho = _hull(hm)
@@ -184,11 +192,11 @@ def draw(ax, items, view, lim):
     ax.tick_params(labelsize=6)
 
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=os.path.expanduser("~/ci_mpc_runs/h1_s1/grasp_review"))
     ap.add_argument("--objects", nargs="*", default=list(PROPOSAL))
-    a = ap.parse_args()
+    a = ap.parse_args(argv)
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -198,15 +206,19 @@ def main():
     rows = {}
     for name in a.objects:
         pr = PROPOSAL[name]
-        h = O.height(name)
+        ex = EXTRA.get(name)
+        h = float(ex["mesh"].bounds[1][2] - ex["mesh"].bounds[0][2]) if ex else O.height(name)
+        mass_kg, sym = (ex["mass"], ex["sym"]) if ex else (O.OBJECTS[name]["mass"], O.OBJECTS[name]["sym"])
         zt = z_tip_rule(h)
         up = np.eye(4)
         up[2, 3] = h / 2                                    # object frame -> table frame (table at z = 0)
         pieces = [m.copy().apply_transform(up) for m in sim_pieces(name)]
-        mesh = trimesh.load(O.stl_path(name)).apply_transform(up)
+        mesh = (ex["mesh"].copy() if ex else trimesh.load(O.stl_path(name))).apply_transform(up)
         dirs = pr["dirs"] or pr.get("try_dirs", ())
         ztop = min(h, zt + FH.PAD_H)
         fp_mesh, fp_col = footprints(mesh, pieces, zt, ztop)
+        if not pieces:
+            fp_col = fp_mesh
         cand = []
         for d in dirs:
             wm, wc = _strip_width(fp_mesh, pr["xy"], d), _strip_width(fp_col, pr["xy"], d)
@@ -220,13 +232,13 @@ def main():
                              mesh_hits=[mesh_hits(hand, mesh), mesh_hits(hand2, mesh)],
                              side_gap_mm=round(1e3 * (FH.MAX_OPEN - w) / 2, 1), fits=bool(w < FH.MAX_OPEN),
                              self_clear_mm=[round(1e3 * cl, 1), round(1e3 * cl2, 1)], self_part=[part, part2]))
-        ok = bool(pr["dirs"]) and all(c["fits"] and min(c["self_clear_mm"]) > 0 and max(c["mesh_hits"]) == 0 for c in cand)
-        rows[name] = dict(object=name, mass_g=round(1e3 * O.OBJECTS[name]["mass"], 2),
+        ok = bool(pr["dirs"]) and all(c["fits"] and (not pieces or min(c["self_clear_mm"]) > 0) and max(c["mesh_hits"]) == 0 for c in cand)
+        rows[name] = dict(object=name, mass_g=round(1e3 * mass_kg, 2),
                           extent_mm=[round(1e3 * float(v), 1) for v in (mesh.bounds[1] - mesh.bounds[0])],
                           grasp_xy_mm=[round(1e3 * v, 1) for v in pr["xy"]], z_tip_mm=round(1e3 * zt, 1),
                           pad_overlap_mm=round(1e3 * (min(h, zt + FH.PAD_H) - zt), 1),
                           palm_above_top_mm=round(1e3 * (zt + FH.FREE_DEPTH - h), 1),
-                          goal_yaw_sym_deg=round(math.degrees(O.OBJECTS[name]["sym"]), 1),
+                          goal_yaw_sym_deg=round(math.degrees(sym), 1),
                           proposed=("grasp" if ok else "N/A"), candidates=cand, note=pr["note"])
         # ---- figure
         fig = plt.figure(figsize=(13, 6.4), dpi=130)
@@ -254,6 +266,8 @@ def main():
         for i, m in enumerate(pieces):
             hull = m.vertices[:, :2][ConvexHull(m.vertices[:, :2]).vertices] * S
             col = ((1.0, 0.55, 0.1), (0.3, 0.5, 0.9))[i] if name == "pin" else (0.72, 0.72, 0.72)
+            if len(m.vertices) < 3:
+                continue
             ax.fill(*hull.T, color=col, alpha=0.9 if name == "pin" else 0.55, lw=0)
             ax.plot(*np.vstack([hull, hull[:1]]).T, color="k", lw=0.5)
         if name != "pin":

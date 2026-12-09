@@ -3,6 +3,21 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-09 (night): object set under revision: user drops the ungraspable objects, the eraser and the tape; candidate survey
+- User decision: objects without a physical grasp (box_card, pa_book) are out; pa_eraser and pa_tape are out too
+  (disliked). Replacements from the Push Anything set or standard benchmark objects. NOT yet chosen.
+- scripts/objset/survey_candidates.py: all 35 Push Anything objects + 16 YCB objects (google_16k meshes downloaded to
+  ~/ext/ycb, masses = YCB table from memory, VERIFY before they go into the paper): top-down grasp search with the open
+  hand. scripts/objset/render_candidates.py: full renders of a shortlist. Outputs ~/ci_mpc_runs/h1_s1/candidate_survey,
+  candidate_review.
+- Clean centroid grasps (low objects): YCB large marker 15.8 g, foam brick 28 g, banana 66 g, Rubik's cube 94 g,
+  potted meat can 370 g; power drill 895 g (handle, 10 mm off centroid); PA letters I, S, N, plus, F. No grasp: PA B,
+  D, O, book, chicken broth, baby toy, egg carton, milk, expo box. Tall standing YCB boxes / bottles (sugar box,
+  mustard, cracker box, bleach) grasp only at 130-150 mm height and would tip under a push.
+- Suggested set (awaiting the user): pin, nut, cube, pa_T, pa_H + marker, foam brick, Rubik's cube, potted meat can,
+  power drill -> masses 6 g .. 895 g with real spread (before: 6 of 9 objects at 50 g).
+- New objects need: convex collision pieces, planner primitives, friction; nothing built yet.
+
 ## 2026-12-09 (late): S1 evaluation rebuild, steps 0-1 (old jobs cancelled; grasp-area proposal for review)
 - New spec from the user (replaces the old S1 criterion): an attempt = one planner goal; success = 5 mm AND 0.1 rad
   within 90 s simulated; no graspable stop, no neighbour guard; independent 3-D hand check (free-floating open Franka
