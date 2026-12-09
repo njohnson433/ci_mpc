@@ -3,6 +3,23 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-09 (night, 3): Euler Isaac resource profile (measure only; nothing changed) + vectorized feasibility notes
+
+- Accounting (910 Isaac tasks since 12-01, 12 CPU / 48 GB / 1 GPU each): MaxRSS ~11 GB with 1 run per task, 28-48 GB
+  with 3 (5 OOM kills at 48 GB); CPU efficiency 0.40 (1 run) / 0.65 (3 runs); elapsed median 0.3 h (1 run) vs 6-8 h
+  requested. Time > 4 h lands in QoS gpuhe/24 (per user 523 GB / 181 CPU / 25 GPU -> 10 tasks at 48 GB =
+  "QOSMaxMemoryPerUser"); <= 4 h = gpuhe/4 (996 GB / 346 CPU / 48 GPU).
+- RTF per Isaac instance: 0.41 alone, 0.24 with 2 per GPU, 0.17 with 3 (total 0.41 / 0.48 / 0.51 per GPU).
+- Profiling job 24231942 (eu-g4-008, 3090, R1844TS04 seeds 0-1, --parallel 2; `isaac_runs/prof_1209`, monitor in mon/):
+  per Isaac instance RSS 11.0-12.0 GB flat from minute 12 to the end (no growth over goals 2-8), VRAM 1.76 GB,
+  292 threads, 3.8 cores (15.8 CPU-s per sim-s); GPU util median 78 % (p90 86 %) at 203 W for two 11-body scenes
+  (= rendering, not physics: no cameras render, CAMERA_NO_RENDER); 12 allocated cores 59 % busy. Planner: replan
+  3.1 / sim-s, wall p50 190 / p99 280 ms, solve_sim floor 0.317 s binds in 70 %; CPU 1.33 CPU-s per sim-s (planner +
+  2 eval workers, single-threaded each); push_c3plus ROS / command loop 1.4 CPU-s per sim-s (spin_once polling).
+  Startup to first control step 3.9 min (Kit app ready 39-54 s, then ~155 s to the controllers; shader cache over its
+  4 GB limit, 4.24 GB, warned "persistent long startup"). Output 1.3 MB per run (no traj.npz in the rsync).
+- Not measured: per-function C3+ / app.update breakdown (py-spy not permitted; needs a profiler or timing hooks).
+
 ## 2026-12-09 (night, 2): new object set built (14 objects), grasp areas v2 rendered, awaiting approval
 - User's picks: + YCB large marker, banana, adjustable wrench, hammer, mustard bottle (standing); + Push Anything
   letters F, N, Y and the plus (stands for "X": the set has no X; NOT yet confirmed). Retired (object_set.RETIRED, kept
