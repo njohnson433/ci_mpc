@@ -1,0 +1,117 @@
+# Grasp areas of the S1 object set: FIXED per object (approved by the user 2026-12-09).
+# Do not recompute or edit from any later step; a change needs a new review (scripts/objset/render_grasps.py renders).
+#
+# Top-down grasp with the open Franka Hand (80 mm), free-floating (ci_mpc_planner/franka_hand.py).
+#   grasp_xy_mm        grasp point in the object frame (object_set.py frame; origin at mid height)
+#   z_tip_mm           fingertip bottom above the table
+#   closing_yaws_deg   allowed directions of the finger travel axis (hand y) in the object frame; the hand may
+#                      stand at each of them (dir and dir + 180 are both listed: the palm is not exactly symmetric)
+#   goal_yaw_symmetry_deg   goal check: smallest |yaw error| over rotations by this angle (0 = no symmetry).
+#                      pin: 180 by user decision (a pin delivered flipped is NOT a failure); the planner's own
+#                      cp.yaw_symmetry (object_set "sym") is unchanged.
+#   width_mm           object width under the pads (larger of mesh / collision model), for the record
+# Geometry of the OTHER objects in the hand check: their simulated collision model (user decision).
+hand:
+  max_opening_mm: 80.0
+  opening_mm: 80.0
+  table_clearance_min_mm: 2.0
+others_geometry: collision_model
+objects:
+  pin:
+    grasp_xy_mm: [6.0, 0.0]
+    z_tip_mm: 2.0
+    closing_yaws_deg: [90.0, 270.0]
+    goal_yaw_symmetry_deg: 180.0
+    width_mm: 10.0
+    note: "head box only (20 x 10 x 10 mm), across its 10 mm width"
+  nut_m8:
+    grasp_xy_mm: [0.0, 0.0]
+    z_tip_mm: 2.0
+    closing_yaws_deg: [90.0, 270.0, 30.0, 210.0, 150.0, 330.0]
+    goal_yaw_symmetry_deg: 60.0
+    width_mm: 13.0
+    note: "across the flats (13 mm), 3 flat pairs"
+  cube_wood:
+    grasp_xy_mm: [0.0, 0.0]
+    z_tip_mm: 10.8
+    closing_yaws_deg: [90.0, 270.0, 0.0, 180.0]
+    goal_yaw_symmetry_deg: 90.0
+    width_mm: 40.0
+    note: "across either face pair (40 mm)"
+  pa_T:
+    grasp_xy_mm: [0.0, 0.0]
+    z_tip_mm: 10.8
+    closing_yaws_deg: [90.0, 270.0]
+    goal_yaw_symmetry_deg: 0.0
+    width_mm: 40.0
+    note: "stem at the centroid, across its 40 mm width"
+  pa_H:
+    grasp_xy_mm: [0.0, 0.0]
+    z_tip_mm: 14.4
+    closing_yaws_deg: [90.0, 270.0]
+    goal_yaw_symmetry_deg: 180.0
+    width_mm: 20.9
+    note: "crossbar at the centroid, across its 24 mm width"
+  pa_F:
+    grasp_xy_mm: [0.0, -10.0]
+    z_tip_mm: 17.5
+    closing_yaws_deg: [105.0, 285.0]
+    goal_yaw_symmetry_deg: 0.0
+    width_mm: 32.3
+    note: "spine, 10 mm off the centroid"
+  pa_N:
+    grasp_xy_mm: [0.0, 0.0]
+    z_tip_mm: 15.3
+    closing_yaws_deg: [150.0, 330.0]
+    goal_yaw_symmetry_deg: 180.0
+    width_mm: 34.6
+    note: "diagonal stroke at the centroid"
+  pa_Y:
+    grasp_xy_mm: [0.0, -10.0]
+    z_tip_mm: 15.8
+    closing_yaws_deg: [150.0, 330.0]
+    goal_yaw_symmetry_deg: 0.0
+    width_mm: 37.7
+    note: "near the junction, 10 mm off the centroid"
+  pa_plus:
+    grasp_xy_mm: [40.0, 0.0]
+    z_tip_mm: 20.0
+    closing_yaws_deg: [90.0, 270.0]
+    goal_yaw_symmetry_deg: 90.0
+    width_mm: 27.5
+    note: "one arm, 40 mm off the centroid (hub is 58 mm across the diagonal)"
+  ycb_marker:
+    grasp_xy_mm: [0.0, 0.0]
+    z_tip_mm: 2.0
+    closing_yaws_deg: [90.0, 270.0]
+    goal_yaw_symmetry_deg: 180.0
+    width_mm: 18.1
+    note: "across the barrel at the centroid"
+  ycb_banana:
+    grasp_xy_mm: [0.0, 0.0]
+    z_tip_mm: 9.1
+    closing_yaws_deg: [90.0, 270.0]
+    goal_yaw_symmetry_deg: 0.0
+    width_mm: 40.8
+    note: "across the middle at the centroid"
+  ycb_wrench:
+    grasp_xy_mm: [-30.0, 0.0]
+    z_tip_mm: 2.0
+    closing_yaws_deg: [90.0, 270.0]
+    goal_yaw_symmetry_deg: 0.0
+    width_mm: 22.1
+    note: "handle, 30 mm off the centroid"
+  ycb_hammer:
+    grasp_xy_mm: [0.0, 0.0]
+    z_tip_mm: 7.2
+    closing_yaws_deg: [90.0, 270.0]
+    goal_yaw_symmetry_deg: 0.0
+    width_mm: 34.0
+    note: "handle at the centroid"
+  ycb_mustard:
+    grasp_xy_mm: [0.0, 0.0]
+    z_tip_mm: 149.4
+    closing_yaws_deg: [90.0, 270.0]
+    goal_yaw_symmetry_deg: 180.0
+    width_mm: 56.1
+    note: "standing bottle, across its 58 mm depth near the top"

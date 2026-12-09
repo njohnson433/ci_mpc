@@ -48,6 +48,14 @@ def _T(R, p):
     return T
 
 
+def palm_vertices():
+    """(n, 3) vertices of the palm collision mesh (binary STL; convex), hand frame."""
+    b = open(ASSET, "rb").read()
+    n = int(np.frombuffer(b, "<u4", 1, 80)[0])
+    rec = np.frombuffer(b, np.dtype([("n", "<f4", 3), ("v", "<f4", (3, 3)), ("a", "<u2")]), n, 84)
+    return np.unique(rec["v"].reshape(-1, 3).astype(float), axis=0)
+
+
 def parts(opening=MAX_OPEN):
     """[(name, kind, data, T_hand_part)]: kind "mesh" (data = path, convex) or "box" (data = full size xyz)."""
     out = [("palm", "mesh", ASSET, np.eye(4))]
