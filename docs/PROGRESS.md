@@ -3,6 +3,31 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-09: rollout cost-to-go (cp.ctg_score) offline on the current stack: does NOT tell good detours from bad off-goal contacts -> no Isaac arm
+
+- Question (user): can C3+ price the whole remaining push (feasible? receding horizon?) to get the cone's effect without
+  a hard rule. Feasible: cp.ctg_score exists (11-25), +1 ms median / +8 ms p90 per ~85 ms cycle (single-pin, 4 candidates);
+  it is a terminal cost on the receding horizon (rollout algorithm), valid only if C3 follows the base policy. 11-25
+  Isaac A/B on the old LS stack: no effect. Retest gate: offline first.
+- scripts/sim/multi_pin/ctg_detour.py: 502 logged S1 pushes (step-B sets b1-3, R1844), executed contacts classified
+  on / off plan (30 deg); at up to 3 contact moments in the first third, the controller's own _ctg_values for the actual
+  contact vs 12 ring candidates (travel ctg_repos); stay = V_act <= min V_ring + 0.5 s, regret = V_act - min V_ring.
+  | group | n | reached | ctg keeps the contact | regret median | angle median |
+  |---|---|---|---|---|---|
+  | detour (off first, on last) | 31 | 0.84 | 0.73 | +0.25 s | 61 deg |
+  | off-plan throughout | 221 | 0.50 | 0.70 | +0.30 s | 69 deg |
+  | on-plan start | 203 | 0.61 | 0.81 | -0.67 s | 27 deg |
+  Detour above off-throughout: AUC ctg 0.57, angle 0.60. NOT reached: off-plan starts ctg 0.49, angle 0.55, length 0.60;
+  all pushes ctg 0.54, angle 0.57, length 0.62; within length bins ctg 0.55 / 0.60 / 0.47, angle 0.63 / 0.61 / 0.43.
+  corr(regret, angle) 0.58.
+- Verdict: fails the gate; no Isaac arm. The cost-to-go mostly re-encodes the contact angle (corr 0.58) and is no better
+  than it; it keeps detours and bad off-plan contacts alike (0.73 vs 0.70). Mechanism: the rollout prices one contact
+  until it stalls plus a generic reposition cycle, so it values a contact by its immediate progress direction; whether an
+  off-goal contact pays off depends on what happens after it (lift-offs, re-contacts, neighbours), which step B showed is
+  not where the plan goes (22 % of contacts within 30 deg). Note also that per-push contact angle itself predicts reach
+  only weakly (0.55-0.60): the cone's Isaac gain (42 vs 33 scenes) is not explained push by push, likely via fewer
+  wasted repositionings / shoves (K60 had the fewest pushes, 6.02, and shoves, 33 % > 3 mm). Not pursued further.
+
 ## 2026-12-09: rollout-scored high level in Isaac S1 (HR / HRA, 22 scenes x 3 passes): more scenes cleared with re-aim (41 vs 33 / 66, n.s.), but MORE real shoves, not fewer
 
 - Jobs 24121278/79/81 done (1 truncation: HRA s5 p?). Base R1844s04 (rounds 1-2). Paired per scene.
