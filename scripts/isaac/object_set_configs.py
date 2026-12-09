@@ -8,6 +8,11 @@ every arm: paired). Arms (planner settings; no per-object tuning):
   A  = PDGc3pPASM1R with Push Anything's released object model and s rule: every object planned at 1 kg,
        I diag(0.003, 0.003, 0.006), per-mass s (paper ablation A)
   Ap = PDGc3pPASM1R with the true mass and the per-mass s rule (paper A'; defined, not part of the first baseline)
+H1 arms (2026-12-09, paper Sec. VII "Decisions": no fixed s beats the per-part scaled / learned s). All on the R1844 base,
+true mass in the model, ONLY the s rule differs from B (B = fixed s 0.4 is the H1 reference "best hand-tuned fixed s"):
+  F013 / F149 = fixed s 0.13 / 1.49 (one sweep step below / above B; the pin optimum 0.4 is non-monotone, S1 12-03)
+  P    = per-part scale: s = ||A|| / ||D|| of each object's own LCS (released rule, scale_fixed 0; pins: R1844s0)
+  T04  = two-scale: force (lam) scale per part = ||A|| / ||D||, slip / gap (eta) scale fixed = 0.4 (pins: R1844e04)
 Per object (task geometry / truth, the same in every arm): --object, true --mass and pusher mu (planner = sim), cp.z_push
 and cp.yaw_symmetry from object_set.py, Isaac PUSH_OBJECT / PUSH_MASS / PUSH_MU; declutter adds --declutter-shape
 (grasp / clearance geometry of the object instead of the pin). Arranging drops --declutter and the pin goal list and
@@ -25,7 +30,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), "ci_mpc_
 from ci_mpc_planner.c3plus import object_set as OS  # noqa: E402
 
 LAYOUTS = json.load(open(os.path.join(HERE, "object_set_layouts.json")))
-ARMS = ("B", "A", "Ap")
+ARMS = ("B", "A", "Ap", "F013", "F149", "P", "T04")
 TASKS = ("arr", "dec")
 PA_MODEL = ["--set", "pp.m_obj=1.0", "--set", "pp.inertia=(0.003,0.003,0.006)", "--set", "c3.scale_fixed=0.0"]
 
@@ -57,7 +62,9 @@ def object_args(name, task):
 
 def add_configs(CONFIGS, CONFIG_ENV, env_base):
     base = {"B": CONFIGS["PDGc3pR1844s04"], "A": CONFIGS["PDGc3pPASM1R"] + PA_MODEL,
-            "Ap": CONFIGS["PDGc3pPASM1R"] + ["--set", "c3.scale_fixed=0.0"]}
+            "Ap": CONFIGS["PDGc3pPASM1R"] + ["--set", "c3.scale_fixed=0.0"],
+            "F013": CONFIGS["PDGc3pR1844s013"], "F149": CONFIGS["PDGc3pR1844s149"],
+            "P": CONFIGS["PDGc3pR1844s0"], "T04": CONFIGS["PDGc3pR1844e04"]}
     for arm, b in base.items():
         for task in TASKS:
             bt = b if task == "dec" else _strip(_strip(b, "--declutter", 1), "--goals-from", 1)
