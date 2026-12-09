@@ -3,6 +3,27 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-09 (late): S1 evaluation rebuild, steps 0-1 (old jobs cancelled; grasp-area proposal for review)
+- New spec from the user (replaces the old S1 criterion): an attempt = one planner goal; success = 5 mm AND 0.1 rad
+  within 90 s simulated; no graspable stop, no neighbour guard; independent 3-D hand check (free-floating open Franka
+  Hand, coal) at the final pose and at the goal pose. No RL interface now (s_env.py untouched).
+- Step 0: cancelled Euler 24180650 (h1os_p1, pending), 24163710 (ts_p5, 10 running), 24163733 (ts_p6, pending) and the
+  local object-set baseline (PID 2899604, 570 / 720 runs). Outputs MOVED, nothing deleted:
+  ~/ci_mpc_runs/isaac_c3plus/old_criterion/ (objset_p1) and euler isaac_runs/old_criterion/ (ts_p5, ts_p6, h1os_p1),
+  each with a README stating the old criterion. Tools that read objset_p1 / ts_p5 need the new path.
+  Not mine, left alone: Euler 24231942 isaac_prof (prof_1209, submitted 21:21).
+- Step 1: ci_mpc_planner/franka_hand.py (open-hand collision model from franka_description: palm mesh, convex, +
+  4 boxes per finger; fingertip bottom 112.9 mm from the hand origin, free depth under the palm 46.9 mm) and
+  scripts/objset/render_grasps.py -> ~/ci_mpc_runs/h1_s1/grasp_review/<object>.png + proposal.json.
+  Proposal: top-down grasp, fingertip bottom z = max(2 mm, H/2 - 9.25 mm, H + 5 mm - 46.9 mm); pin head (6, 0) across y;
+  nut 3 flat pairs; cube 2 face pairs; T on the stem at the centroid (the old 2-D rule's crossbar-centre grasp puts a
+  finger INTO the stem); H crossbar; eraser across the short side; box N/A (100 mm); book no top-down grasp (134 mm);
+  tape only across the ring wall with one finger in the hole (marginal, user decides).
+- Found: the Push Anything collision pieces (= simulated body) are smaller than the visual mesh at pad height
+  (H crossbar 15.8 vs 20.9 mm, eraser 35.3 vs 52.4 mm, T stem 34.3 vs 40.0 mm; pieces hold ~40 % of the mesh volume).
+  Open: which geometry the hand check uses for the OTHER objects (proposed: the simulated collision model).
+- WAITING for the user's review of the grasp areas; nothing written to a grasp config yet.
+
 ## 2026-12-09 (later): s_env gate (push_env, R1844, 1,728 pushes): ranking reproduced at 6-50 g, 1 kg unusable, best s does not move with mass
 
 - Euler job 24182828, ~/ci_mpc_runs/rl/s_gate1 (0 errors). Goals per push, n 48 per cell (24 scenes x 2 seeds, same seeds per arm):
