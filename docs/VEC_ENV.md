@@ -312,3 +312,19 @@ first_contact / hand_yaw_rule from the pipeline config (PDS1: c3plus / face; PDS
 the env's pool worker with push_c3plus's constructor arguments; approach.csv per job. The first Euler job (before the fix)
 stopped on "physics is frozen". PDS2s013 + qp_solver hpipm smoke (2 envs, 25 s): 69 cycles, solves 57-76 ms, no errors.
 Fidelity check and spread tests now on PDS2s013 + hpipm (the evaluated configuration).
+
+### 2026-12-10 — spread tests (a) / (b) / (c), closed loop, PDS2s013 + hpipm, scene s1, full episodes
+- (a) slot: seed 1 in 16 fresh slots: all 16 bit-identical over 393 s (7/8 goals, same targets, clocks, 741 plans). Slot spread 0.
+- (c) seed: seeds 1-16 fresh: 3-7 goals per job (mean 5.2 +- 1.0, 86 % of attempts), 11 distinct outcome sequences;
+  first attempt succeeds in 16/16, its clock std 16 s.
+- (b) history (plain state-write reset): seed 1 after 1 / 3 earlier jobs in the slot: 3/5 and 2/4-5 goals vs 7/8 fresh
+  (each group bit-identical within itself). Cause, found: at job start (after the 1 s home settle) the pins that the previous
+  job had pushed sat 54-77 um off the layout, displaced TOWARD their pre-reset poses (cos 0.80-0.92 between the shift and the
+  previous displacement; untouched pins exactly on the layout): PhysX's cached table-contact / friction state survives the
+  tensor-API pose write and pulls the body back. The closed loop amplifies it: > 1 mm at 12.6 s (first plan after the
+  approach), then different decisions. Fix (sg_vec --reset-park 1, now default): park the env's pins 2 m above the table for
+  one tick (contacts break), then write the layout. Start offset 77 -> 0.1 um (float32 rounding); fresh starts unchanged
+  (bit-identical). A ~1 um arm / pusher difference remains (articulation state the tensor API does not reset; the
+  controller's activate() resets all of its own state): > 1 um at 1.3 s, > 1 mm at 17 s. Closed-loop amplification of any
+  um-level perturbation means a reset job behaves like a perturbed fresh job, not bit-identical; reproducible given the slot
+  queue (manifest). Paired test (16 seeds after one history job vs fresh, park reset) running.
