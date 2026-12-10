@@ -111,3 +111,54 @@ Vec (16 stacked envs, decoded command schedule, `replay_vec.py` + `metrics.py`):
 - Speed: 16 envs at 0.93 sim s per wall s each when alone (14.9x aggregate, 4.5 ms per step). The torch controller is
   0.9 ms of that at 16 envs and 5.4 ms at 256 (Pinocchio CPU loop 3.3 ms): fine next to C3+, a torch-kinematics rewrite
   if PPO ever needs hundreds of envs without C3+.
+
+### 2026-12-10 — build phase 1 (user decisions: stop-and-go, shared episode module, T4 accepted)
+Decisions recorded: stop-and-go instead of fixed-latency lockstep; episode logic only from the shared
+`ci_mpc_planner/s1_episode.py` (setup-rebuild session; interface draft 5214f1e, not implemented yet: nothing here builds
+against it); fixed, recorded (scene, seed, config) -> slot assignment; slot-spread and closed-loop fidelity check later.
+Main (d5b9a2a) merged into vec-env.
+
+**C3+ process pool** (`c3_pool.py`): one persistent spawned process per env, running push_c3plus's own `w_init / w_reset_goal /
+w_set_progress / w_cycle` (imported from this branch's scripts/isaac/push_c3plus.py, not copied), BLAS/OMP threads 1,
+`eval_workers` forced to 0, lockstep `call(fn, {env: args})`, `init()` = fresh planner (per-env reset). Workers are
+non-daemon (a daemon cannot start the planner's own eval pool).
+
+**C3+ determinism** (`test_c3_det.py`, s1: 474 logged replans, 90 c3 / 384 repos, open loop; outputs hashed without wall
+times):
+
+| variant | hash | wall |
+|---|---|---|
+| in-process serial, eval_workers 0 | f065fe85c9eb | 77 s |
+| pool, 16 workers, same inputs (all 16 identical) | f065fe85c9eb | 160 s (47 replans/s total) |
+| pool, 16 workers squeezed on 4 CPUs | f065fe85c9eb | 545 s |
+| 1 worker with the run's eval_workers 2 (nested pool) | f065fe85c9eb | 41 s |
+| 1 worker, 8 BLAS threads | f065fe85c9eb | 77 s |
+| re-init mid-sequence, sequence again | f065fe85c9eb (= first pass) | |
+
+The planner is a pure function of its call sequence (seeded RNG, OSQP iteration-based). The only remaining
+non-determinism in the pipeline's planner input is `last_solve` (measured latency -> filtered solve time -> knot times and
+predict_x0 clamp); stop-and-go must not feed it (see interface notes).
+
+**Per-env reset** (`test_reset.py`, `diag_reset.py`; s1 full replay, 16 envs, 14 staggered starts 1.45 s apart + 2 envs
+reset twice mid-replay):
+- No first-write kick on partial resets: arm speed after the first step 3.9-4.3e-6 rad/s off the log in every run.
+- R2 PASS: an env that is never reset is bit-identical to the plain full replay while its neighbours reset.
+- R1 FAIL: a reset env is NOT bit-identical to the env started at iteration 0. Some PhysX state survives a write. It is
+  1e-10..1e-9 rad right after the write, and grows with how different the pre-reset history was (identical histories ->
+  bit-identical). Contact amplifies it: end of the 156 s replay, pins 1-6 mm off, 39 / 52 mm for the two envs reset after
+  running part of a replay. Not removed by: writing twice, zeroing drive targets and efforts, rewriting the root, 1-10
+  write + zero-torque step + rewrite cycles (link accelerations stay different); there is no setter for it in the tensor API.
+  Joint friction off makes it larger (not the carrier).
+- Reproducible: two runs of the full staggered schedule are bit-identical (q, pins, dq). So a job's result is a function of
+  (n_envs, slot, its position in the slot queue, the earlier jobs in that slot) -> `slots.py`: canonical sort, slot = i % n,
+  order = i // n, manifest with digest. Rerun one job exactly = rerun its slot queue.
+- `cic_torch.activate` now resets K to the config stiffness (a command's K used to persist across a per-env reset).
+
+**Interface review** (sent to the user 2026-12-10): no per-env pause in GPU PhysX -> freeze = global lockstep (requests of
+a tick solved in parallel, physics waits; exact, no writes); hold-at-rest and snapshot rewind are not exact (creep, wall-
+time-dependent tick count, reset trace). Requests: freeze defined as "state at set_plan = request state"; set_plan returns
+the StepOut; SimState with full 3-D object state (C3+ x is 19-dim with quat / 3-D velocities); shared PlanRequest -> planner
+calls and result -> Plan; planner flags for stop-and-go (no record_solve_time; predict_x0 has no switch, controller.py:821,
+up to 9.8 mm anchoring at the 0.07 s nominal); PusherCommand with orientation / integral / K, D and the tip-flange offset;
+observation noise inside the Episode's RNG; no module globals in the goal setter (declutter.set_shape_object).
+Throughput estimate for lockstep at 16 envs: ~0.16x real time per env (2.6x aggregate), scales with envs while CPUs last.

@@ -118,7 +118,8 @@ class BatchedCIC:
         self.pos_d, self.quat_d = z(3), z(4)
         self.twist_d, self.F_ff, self.D_cmd = z(6), z(6), z(6)
         self.D_set = torch.zeros(n, dtype=torch.bool, device=device)
-        self.K = torch.tensor((2500.0, 2500.0, 1000.0, 130.0, 130.0, 45.0), **f).repeat(n, 1)
+        self.K0 = torch.tensor((2500.0, 2500.0, 1000.0, 130.0, 130.0, 45.0), **f)   # config stiffness
+        self.K = self.K0.repeat(n, 1)
         self.integral_enabled = torch.ones(n, dtype=torch.bool, device=device)
         self.mpc_active = torch.zeros(n, dtype=torch.bool, device=device)
         self.mpc_age = z()
@@ -137,8 +138,8 @@ class BatchedCIC:
             x[env_ids] = 0.0
         self.tau_prev[env_ids] = 0.0 if tau_prev is None else tau_prev[env_ids].to(**self.f)
         self.q_posture[env_ids] = (q[env_ids] if q_posture is None else q_posture[env_ids]).to(**self.f)
-        if K is not None:
-            self.K[env_ids] = K[env_ids].to(**self.f)
+        # per-env reset: back to the config stiffness unless a logged one is given (a command's K persisted before)
+        self.K[env_ids] = self.K0 if K is None else K[env_ids].to(**self.f)
         self.D_set[env_ids] = False
         self.mpc_active[env_ids] = False
         self.integral_enabled[env_ids] = True

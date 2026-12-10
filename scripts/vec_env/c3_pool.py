@@ -1,0 +1,114 @@
+"""vec_env: one persistent C3+ planner process per environment, driven in lockstep.
+
+Each worker owns exactly one planner (push_c3plus's w_init / w_reset_goal / w_set_progress / w_cycle, imported, not
+copied: the worker module IS scripts/isaac/push_c3plus.py on this branch). A worker's output depends only on the
+sequence of calls it received since its last (re)init, never on wall time or on other workers:
+  - BLAS / OpenMP threads = 1 in every worker (set before numpy is imported in the spawned process),
+  - the planner's own RNG is seeded from cfg["seed"] at (re)init (SamplingC3: np.random.default_rng(cp.seed)),
+  - cp.eval_workers forced to 0 by default (no nested pool; the envs are the parallelism), see test_c3_det.py,
+  - the solve-time filter is fed only what the caller passes as last_solve (stop-and-go: a seeded draw, not wall time).
+
+Lockstep: call(fn, {env: args}) sends to all named envs, then waits for all of them; results come back keyed by env.
+Wall time of a worker never reaches the simulation (the caller advances the episode clock by its own rule).
+
+Usage
+    pool = C3Pool(n_workers=16)
+    pool.init({e: cfg_e for e in envs})                 # (re)create the planner of each env (per-env reset)
+    pool.call("w_reset_goal", {e: (goal_xy, yaw) ...})
+    out = pool.call("w_cycle", {e: (x, t, last_solve, x_gt, clutter) ...})   # {e: dict}
+    pool.close()
+"""
+import multiprocessing as mp
+import os
+import sys
+import time
+import traceback
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ISAAC = os.path.join(os.path.dirname(HERE), "isaac")
+
+_THREAD_VARS = ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "VECLIB_MAXIMUM_THREADS",
+                "NUMEXPR_NUM_THREADS")
+
+
+def _worker(conn, wid, threads, cpu):
+    for k in _THREAD_VARS:                      # before numpy: spawned process, nothing imported yet
+        os.environ[k] = str(threads)
+    if cpu is not None:
+        os.sched_setaffinity(0, {cpu})
+    sys.path.insert(0, ISAAC)
+    import push_c3plus as P                     # noqa: E402  (worker functions + module-level _C planner state)
+    fns = {n: getattr(P, n) for n in ("w_init", "w_reset_goal", "w_set_progress", "w_cycle")}
+    conn.send(("ready", os.getpid()))
+    while True:
+        msg = conn.recv()
+        if msg is None:
+            break
+        name, args = msg
+        t0 = time.perf_counter()
+        try:
+            if name == "w_init":
+                P._C.clear()                    # per-env reset: a brand-new planner, no state from the last episode
+            out = fns[name](*args)
+            conn.send(("ok", out, time.perf_counter() - t0))
+        except Exception:
+            conn.send(("err", traceback.format_exc(), time.perf_counter() - t0))
+
+
+class C3Pool:
+    def __init__(self, n_workers, threads=1, pin_cpus=None, force_serial_eval=True):
+        """pin_cpus: list of CPU ids (worker i -> pin_cpus[i % len]); None = no affinity.
+        force_serial_eval: cfg["over"]["cp"]["eval_workers"] = 0 in init() (one process per env)."""
+        ctx = mp.get_context("spawn")
+        self.n, self.force_serial_eval = n_workers, force_serial_eval
+        self.conns, self.procs = [], []
+        for i in range(n_workers):
+            a, b = ctx.Pipe()
+            cpu = None if pin_cpus is None else pin_cpus[i % len(pin_cpus)]
+            p = ctx.Process(target=_worker, args=(b, i, threads, cpu), daemon=False)   # non-daemon: the planner may start its own eval pool
+            p.start()
+            self.conns.append(a)
+            self.procs.append(p)
+        self.pids = [c.recv()[1] for c in self.conns]
+        self.wall = {}                          # last call's worker wall time per env [s] (diagnostics only)
+
+    def init(self, cfgs):
+        """{env: cfg} -> (re)create those envs' planners. Returns {env: None}."""
+        out = {}
+        for e, cfg in cfgs.items():
+            if self.force_serial_eval:
+                cfg = dict(cfg, over={**cfg["over"], "cp": {**cfg["over"]["cp"], "eval_workers": 0}})
+            out[e] = cfg
+        return self.call("w_init", {e: (c,) for e, c in out.items()})
+
+    def call(self, name, args_by_env):
+        for e, args in args_by_env.items():
+            self.conns[e].send((name, tuple(args)))
+        out = {}
+        errs = []
+        for e in args_by_env:
+            st, val, w = self.conns[e].recv()
+            self.wall[e] = w
+            if st == "err":
+                errs.append(f"env {e}: {val}")
+            out[e] = val
+        if errs:
+            raise RuntimeError("C3Pool worker error(s):\n" + "\n".join(errs))
+        return out
+
+    def close(self):
+        for c in self.conns:
+            try:
+                c.send(None)
+            except (BrokenPipeError, OSError):
+                pass
+        for p in self.procs:
+            p.join(timeout=5)
+            if p.is_alive():
+                p.kill()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
