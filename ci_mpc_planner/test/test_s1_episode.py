@@ -1,30 +1,34 @@
-"""s1_episode.Episode on a toy planar sim (no Isaac, no C3+): stop-and-go protocol, clock, success / timeout, logging.
+"""s1_episode.Episode (v2) on a toy planar sim + s1_planner (real C3+ first-knot test, coal labels).
 
 Toy sim at 240 Hz: the pusher tracks the set-point as a critically damped spring (+ velocity feed-forward); a pin is
-pushed when the pusher disc overlaps its footprint (it takes the pusher's velocity) and otherwise slides with
-exponential velocity decay (time constant `tau`), so settling takes time. The toy planner pushes straight from behind.
+pushed when the pusher disc overlaps it (it takes the pusher's velocity), otherwise it slides with exponential decay
+(time constant tau), so settling takes time. The toy planner pushes straight from behind.
 """
 import math
 
 import numpy as np
 import pytest
 
-from ci_mpc_planner import episode_rules as ER
 from ci_mpc_planner import s1_episode as SE
 
 DT = 1.0 / 240
+TZ = 0.2
 
 
 class ToySim:
     def __init__(self, poses, tau=0.05):
-        self.P = np.array(poses, float)
-        self.V = np.zeros_like(self.P)
-        self.p = np.array([0.30, 0.0, 0.008])
-        self.v = np.zeros(3)
+        P = np.array(poses, float)
+        self.P, self.V = P, np.zeros_like(P)
+        self.p, self.v = np.array([0.30, 0.0, 0.008]), np.zeros(3)
         self.t, self.tau = 0.0, tau
 
     def state(self):
-        return SE.SimState(self.t, self.P.copy(), self.V.copy(), self.p.copy(), self.v.copy())
+        n = len(self.P)
+        pos = np.c_[self.P[:, :2], np.full(n, TZ + 0.005)]
+        quat = np.array([SE.quat_yaw(y) for y in self.P[:, 2]])
+        lin = np.c_[self.V[:, :2], np.zeros(n)]
+        ang = np.c_[np.zeros((n, 2)), self.V[:, 2]]
+        return SE.SimState(self.t, pos, quat, lin, ang, self.p.copy(), self.v.copy(), hand_yaw=0.0)
 
     def step(self, cmd):
         w = 60.0
@@ -48,63 +52,47 @@ class LinePlanner:
 
     def __call__(self, req):
         s = req.state
-        P = s.poses if s.obs_poses is None else s.obs_poses
-        obj, g = P[req.target], req.goal
+        obj, g = np.r_[req.obs_pos[:2], SE.planar_yaw(req.obs_quat)], req.goal
         d = g[:2] - obj[:2]
         u = d / max(np.linalg.norm(d), 1e-9)
         p0 = s.pusher.copy()
         behind = np.r_[obj[:2] - 0.012 * u, 0.008]
-        t = self.dt * np.arange(self.N)
         pts = [p0]
-        for i in range(1, self.N):
+        for _ in range(1, self.N):
             tgt = behind if np.linalg.norm(pts[-1][:2] - behind[:2]) > 0.002 else pts[-1] + np.r_[u * self.speed * self.dt, 0]
             step = tgt - pts[-1]
-            n = np.linalg.norm(step)
-            lim = max(self.speed, 1e-9) * self.dt
+            n, lim = np.linalg.norm(step), max(self.speed, 1e-9) * self.dt
             pts.append(pts[-1] + (step if n <= lim else step / n * lim))
         p = np.array(pts)
         f = np.zeros((self.N, 3))
         f[:, :2] = 0.3 * u
-        po = np.tile(obj, (self.N, 1))
-        return SE.Plan(t, p, f, "c3", pred_pusher=p, pred_obj=po, phantom=False, artifact_travel=0.0,
+        return SE.Plan(self.dt * np.arange(self.N), p, f, "c3", pred_pusher=p, pred_obj=np.tile(obj, (self.N, 1)),
+                       phantom=False, artifact_travel=0.0,
                        solve=dict(wall_ms=123.0, sample_wall_ms=[10.0, 20.0, 30.0], n_samples=3, admm_rounds=3,
-                                  osqp_iters=[5, 7], final_qp_ms=4.0, sample_rank_ms=2.0, warm_start=True,
+                                  osqp_iters=[5, 7], final_qp_ms=4.0, sample_rank_ms=2.0, warm_start=False,
                                   eval_workers=4, cpu_model="toy", node="toy", cpu_load1=0.5))
 
 
-class Goals:
-    def __init__(self, goals):
-        self.g = list(goals)
-
-    def next_goal(self, kinds, poses):
-        return self.g.pop(0) if self.g else None
-
-    def planner_graspable(self, k, kinds, poses):
-        return True
-
-
-class NoGrasp:
-    def check(self, k, kinds, poses, pose_k=None):
-        return dict(graspable=True, table_contact=False,
-                    candidates=[dict(yaw_deg=90.0, clearance_mm=10.0, closest=None, table_clearance_mm=2.0)])
-
-
-def run(goals, planner, poses=((0.45, 0.0, 0.0),), cfg=None, tau=0.05, max_steps=240 * 400, grasp=None):
-    cfg = cfg or SE.EpisodeConfig(latency_samples=(0.15, 0.2, 0.25), seed=3)
+def run(goals, planner, poses=((0.45, 0.0, 0.0),), cfg=None, tau=0.05, max_steps=240 * 400):
+    cfg = cfg or SE.EpisodeConfig(latency_samples=(0.15, 0.2, 0.25), seed=3, table_z=TZ)
     sim = ToySim(poses, tau)
-    ep = SE.Episode(cfg, ["pin"] * len(poses), "toy", Goals(goals), grasp or NoGrasp(), meta=dict(run="t", config="c"))
+    ep = SE.Episode(cfg, ["pin"] * len(poses), "toy", meta=dict(run="t", config="c"))
     ep.reset(sim.state())
+    goals = list(goals)
     logs = {k: [] for k in ("attempts", "cycles", "series", "settle")}
     firsts = []
     for _ in range(max_steps):
         out = ep.step(sim.state())
-        if out.freeze:
+        while out.freeze:
+            assert ep.frozen and out.command is None
             with pytest.raises(AssertionError):
-                ep.step(sim.state())          # stepping while frozen is a protocol error
-            plan = planner(out.plan_request)
-            ep.set_plan(plan)
-            out = ep.step(sim.state())        # same (frozen) state: knot 0 / u_0
-            firsts.append((plan, out.command))
+                ep.step(sim.state())          # the freeze is a state guarantee: no step until the answer
+            if out.goal_request is not None:
+                out = ep.set_goal(*goals.pop(0)) if goals else ep.set_goal(None)
+            else:
+                plan = planner(out.plan_request)
+                out = ep.set_plan(plan)       # knot 0 / u_0 for the frozen state
+                firsts.append((plan, out.command))
         if ep.done:
             break
         sim.step(out.command)
@@ -117,24 +105,50 @@ def test_success_then_done_and_first_knot():
     ep, L, firsts = run([(0, (0.50, 0.0, 0.0))], LinePlanner())
     assert ep.done and len(L["attempts"]) == 1
     r = L["attempts"][0]
-    assert r["success"] and r["end_reason"] == "success"
-    assert r["pos_err_min"] <= 5.0
+    assert r["success"] and r["end_reason"] == "success" and r["pos_err_min"] <= 5.0
     assert r["clock_end"] == pytest.approx(r["t_push"] + r["t_settle"] + r["t_solve"], abs=1e-9)
     assert r["t_solve"] == pytest.approx(sum(c["latency_drawn"] for c in L["cycles"]))
-    for plan, cmd in firsts:                   # u_0 at knot 0 is applied first
+    for plan, cmd in firsts:
         np.testing.assert_allclose(cmd.p, plan.p[0])
-        np.testing.assert_allclose(cmd.f, plan.f[0])
+        np.testing.assert_allclose(cmd.f_plan, plan.f[0])
     assert set(SE.ATTEMPT_FIELDS) <= set(r), set(SE.ATTEMPT_FIELDS) - set(r)
     full = [c for c in L["cycles"] if c["K_done"]]
     assert full and set(SE.CYCLE_FIELDS) <= set(full[0]), set(SE.CYCLE_FIELDS) - set(full[0])
-    assert set(SE.SERIES_FIELDS) <= set(L["series"][0])
-    assert set(SE.SETTLE_FIELDS) <= set(L["settle"][0])
+    assert set(SE.SERIES_FIELDS) <= set(L["series"][0]) and set(SE.SETTLE_FIELDS) <= set(L["settle"][0])
     assert {"exec", "settle", "retract"} <= {s["phase"] for s in L["series"]}
 
 
+def test_rows_are_flat():
+    _, L, _ = run([(0, (0.50, 0.0, 0.0))], LinePlanner())
+    for name, rows in L.items():
+        for row in rows:
+            bad = {k: type(v) for k, v in row.items() if not (v is None or isinstance(v, (bool, int, float, str, np.bool_)))}
+            assert not bad, (name, bad)
+
+
+def test_command_fields_and_preroll():
+    cfg = SE.EpisodeConfig(seed=0, t_limit=3.0, table_z=TZ, max_speed_z=0.05)
+    sim = ToySim([(0.45, 0.0, 0.0)])
+    ep = SE.Episode(cfg, ["pin"], "toy")
+    ep.reset(sim.state())
+    out = ep.step(sim.state())
+    out = ep.set_goal(0, (0.50, 0.0, 0.0))
+    c = out.command
+    assert c.mode == "preroll" and c.integral and np.allclose(c.ff, 0) and isinstance(c.yaw, float)
+    zs = []
+    for _ in range(240 * 6):
+        if out.freeze:
+            out = ep.set_plan(LinePlanner()(out.plan_request))
+        sim.step(out.command)
+        zs.append(out.command.p[2])
+        out = ep.step(sim.state())
+    dz = np.abs(np.diff(zs))
+    assert dz.max() <= 0.05 * cfg.control_dt + 1e-9            # set-point height rate limit, per tick
+
+
 def test_timeout_counts_latency():
-    cfg = SE.EpisodeConfig(latency_samples=(0.25,), seed=0, t_limit=5.0)
-    ep, L, _ = run([(0, (0.60, 0.0, 0.0))], LinePlanner(speed=0.0), cfg=cfg)
+    cfg = SE.EpisodeConfig(latency_samples=(0.25,), seed=0, t_limit=5.0, table_z=TZ)
+    _, L, _ = run([(0, (0.60, 0.0, 0.0))], LinePlanner(speed=0.0), cfg=cfg)
     r = L["attempts"][0]
     assert not r["success"] and r["end_reason"] == "timeout"
     assert 5.0 <= r["clock_end"] <= 5.0 + 0.25 + DT
@@ -144,9 +158,9 @@ def test_timeout_counts_latency():
 def test_deterministic_and_seeded():
     a = run([(0, (0.50, 0.0, 0.0))], LinePlanner())[1]
     b = run([(0, (0.50, 0.0, 0.0))], LinePlanner())[1]
-    assert a["attempts"][0]["clock_end"] == b["attempts"][0]["clock_end"]
-    assert [c["latency_drawn"] for c in a["cycles"]] == [c["latency_drawn"] for c in b["cycles"]]
-    c = run([(0, (0.50, 0.0, 0.0))], LinePlanner(), cfg=SE.EpisodeConfig(latency_samples=(0.15, 0.2, 0.25), seed=4))[1]
+    assert a["attempts"] == b["attempts"] and a["cycles"] == b["cycles"]
+    c = run([(0, (0.50, 0.0, 0.0))], LinePlanner(),
+            cfg=SE.EpisodeConfig(latency_samples=(0.15, 0.2, 0.25), seed=4, table_z=TZ))[1]
     assert [x["latency_drawn"] for x in a["cycles"]] != [x["latency_drawn"] for x in c["cycles"]]
 
 
@@ -161,67 +175,84 @@ def test_solver_wall_time_has_no_effect():
 
 
 def test_settle_cap_hit_logged():
-    # slow decay (tau 1 s): the pin is still sliding when the 0.5 s settle cap hits
     _, L, _ = run([(0, (0.55, 0.0, 0.0))], LinePlanner(speed=0.08), tau=1.0,
-                  cfg=SE.EpisodeConfig(seed=0, t_limit=8.0))
+                  cfg=SE.EpisodeConfig(seed=0, t_limit=8.0, table_z=TZ))
     caps = [c for c in L["cycles"] if c["settle_cap_hit"]]
     assert caps and all(c["settle_time"] == pytest.approx(0.5, abs=2 * DT) for c in caps)
     assert L["attempts"][0]["n_settle_cap_hit"] == len(caps)
 
 
 def test_flipped_pin_is_not_success():
-    # goal = start pose rotated by pi: in position, wrong way round -> never a success (the pin has no symmetry)
-    cfg = SE.EpisodeConfig(seed=0, t_limit=2.0)
-    _, L, _ = run([(0, (0.45, 0.0, math.pi))], LinePlanner(speed=0.0), cfg=cfg)
+    _, L, _ = run([(0, (0.45, 0.0, math.pi))], LinePlanner(speed=0.0), cfg=SE.EpisodeConfig(seed=0, t_limit=2.0, table_z=TZ))
     r = L["attempts"][0]
     assert not r["success"] and r["pos_err_final"] < 1.0 and r["yaw_err_mod_pi_final"] < 1e-6
 
 
-def test_obs_vs_true():
-    # planner sees a 3 mm offset: errors / success use the TRUE pose, obs errors are logged separately
-    cfg = SE.EpisodeConfig(seed=0, t_limit=2.0)
-    sim = ToySim([(0.45, 0.0, 0.0)])
-    ep = SE.Episode(cfg, ["pin"], "toy", Goals([(0, (0.45, 0.0, 0.0))]), NoGrasp())
-    s = sim.state()
-    ep.reset(s)
-    s.obs_poses = s.poses + np.array([[0.003, 0.0, 0.0]])
-    out = ep.step(s)
-    assert out.plan_request is None and ep.done is False      # already at the goal: success on the true pose
-    for _ in range(240 * 3):
-        s = sim.state()
-        s.obs_poses = s.poses + np.array([[0.003, 0.0, 0.0]])
-        out = ep.step(s)
-        if ep.done:
-            break
-        sim.step(out.command)
-    r = ep.drain_logs()["attempts"][0]
-    assert r["success"] and r["pos_err_final"] < 0.5 and r["obs_pos_err_final"] == pytest.approx(3.0, abs=0.5)
+def test_obs_noise_inside_seeded_true_pose_for_success():
+    cfg = SE.EpisodeConfig(seed=5, t_limit=3.0, table_z=TZ, obs_pos_std=0.003, obs_yaw_std=0.05)
+    _, L, _ = run([(0, (0.60, 0.0, 0.0))], LinePlanner(speed=0.0), cfg=cfg)
+    d = np.array([(c["obs_x"] - c["true_x"], c["obs_y"] - c["true_y"]) for c in L["cycles"]])
+    assert len(d) > 5 and 1.0 < d.std() < 6.0 and np.abs(d).max() > 0.5
+    _, L2, _ = run([(0, (0.60, 0.0, 0.0))], LinePlanner(speed=0.0), cfg=cfg)
+    assert [c["obs_x"] for c in L["cycles"]] == [c["obs_x"] for c in L2["cycles"]]
+    assert all(c["pos_err"] == pytest.approx(150.0, abs=1e-6) for c in L["cycles"])   # TRUE error, not the observed
 
 
-def test_neighbour_blocks_grasp():
-    pytest.importorskip("coal")
-    # a second pin where a finger of the open hand (80 mm, closing across the head) comes down, 40 mm beside the
-    # first pin's head: hand_graspable False, closest = that pin (5 mm penetration)
-    poses = [(0.45, 0.0, 0.0), (0.456, 0.04, 0.0)]
-    cfg = SE.EpisodeConfig(seed=0, t_limit=1.0)
-    _, L, _ = run([(0, (0.45, 0.0, 0.0))], LinePlanner(speed=0.0), poses=poses, cfg=cfg,
-                  grasp=SE.CoalGraspChecker())
-    r = L["attempts"][0]
-    assert r["hand_graspable"] is False and r["grasp_final_closest_id"] == 1
-    assert r["goal_pose_graspable"] is False
-    free = SE.CoalGraspChecker().check(0, ["pin", "pin"], np.array([(0.45, 0.0, 0.0), (0.60, 0.1, 0.0)]))
-    assert free["graspable"] is True
+def test_planar_yaw_tilted():
+    def qaxis(ax, ang):
+        return np.r_[math.cos(ang / 2), math.sin(ang / 2) * np.asarray(ax, float)]
+    q = SE.quat_mul(SE.quat_yaw(0.7), qaxis([1, 0, 0], 0.5))          # rolled about its own x, then yawed
+    assert SE.planar_yaw(q) == pytest.approx(0.7)
+    q = SE.quat_mul(SE.quat_yaw(0.7), qaxis([0, 1, 0], math.pi / 2))  # x axis vertical: from the y axis
+    assert SE.planar_yaw(q) == pytest.approx(0.7)
 
 
 def test_phantom_flag_from_executed_segment():
-    # the plan predicts the pin 10 mm toward the goal over the horizon, but the pusher never touches it: phantom
     def phantom(req, base=LinePlanner(speed=0.0)):
         p = base(req)
-        g, o = req.goal, req.state.poses[req.target]
+        g, o = req.goal, req.obs_pos
         u = (g[:2] - o[:2]) / np.linalg.norm(g[:2] - o[:2])
-        p.pred_obj = np.array([[*(o[:2] + u * 0.0025 * i), o[2]] for i in range(len(p.t_rel))])
+        p.pred_obj = np.array([[*(o[:2] + u * 0.0025 * i), 0.0] for i in range(len(p.t_rel))])
         p.phantom = None
         return p
-    _, L, _ = run([(0, (0.60, 0.0, 0.0))], phantom, cfg=SE.EpisodeConfig(seed=0, t_limit=2.0))
+    _, L, _ = run([(0, (0.60, 0.0, 0.0))], phantom, cfg=SE.EpisodeConfig(seed=0, t_limit=2.0, table_z=TZ))
     full = [c for c in L["cycles"] if c["K_done"]]
     assert full and all(c["phantom"] is True and c["plan_g"] == pytest.approx(10.0, abs=0.01) for c in full)
+
+
+def test_labels_neighbour_blocks_grasp():
+    pytest.importorskip("coal")
+    from ci_mpc_planner import s1_planner as SP
+    try:
+        SP.CoalGraspChecker().check(0, ["pin", "pin"], np.array([(0.45, 0, 0), (0.6, 0.1, 0)]))
+    except RuntimeError as e:                                         # coal built without qhull (ROS python)
+        pytest.skip(f"coal without qhull: {e}")
+    # a second pin where a finger of the open hand comes down beside the first pin's head
+    _, L, _ = run([(0, (0.45, 0.0, 0.0))], LinePlanner(speed=0.0), poses=[(0.45, 0.0, 0.0), (0.456, 0.04, 0.0)],
+                  cfg=SE.EpisodeConfig(seed=0, t_limit=1.0, table_z=TZ))
+    r = SP.label_attempts(L["attempts"])[0]
+    assert r["hand_graspable"] is False and r["grasp_final_closest_id"] == 1 and r["goal_pose_graspable"] is False
+    assert set(SE.LABEL_FIELDS) <= set(r)
+
+
+def test_c3planner_first_knot_is_measured_state():
+    """real C3+ (pin): with latency compensation off the plan starts AT the request (t_rel[0] = 0) from the MEASURED
+    pusher position, and the same request gives the same plan (determinism given the call sequence)."""
+    from ci_mpc_planner import s1_planner as SP
+    cfg = dict(object="pin", mass=0.0226, mu_ee=0.2, mu_ground=0.46, ee_radius=0.0031, N=7, admm=3, samples=4, seed=0,
+               g_scale=1.0, table_z=TZ, over=dict(pp={}, c3={}, cp={"use_predicted_x0": False}))
+
+    def one():
+        pl = SP.C3Planner(cfg, kinds=["pin"], masses=[0.0226])
+        sim = ToySim([(0.45, 0.0, 0.3)])
+        sim.p = np.array([0.43, 0.004, 0.008])
+        s = sim.state()
+        req = SE.PlanRequest("a0", 0, 0, np.array([0.50, 0.02, 0.3]), s, s.pos[0], s.quat[0], [], t_planner=12.0,
+                             new_goal=True, latency_drawn=0.0)
+        return pl.plan(req), s
+    p1, s = one()
+    p2, _ = one()
+    assert p1.t_rel[0] == pytest.approx(0.0, abs=1e-12) and len(p1.t_rel) >= 5
+    np.testing.assert_allclose(p1.p[0][:2], s.pusher[:2], atol=1e-9)
+    np.testing.assert_array_equal(p1.p, p2.p)
+    assert "n_samples" in p1.solve and "osqp_iters" in p1.solve

@@ -275,36 +275,19 @@ def w_cycle(x, t, last_solve, x_gt=None, clutter=None):
                 viz=_viz_fields(inf, pl), sw=_switch_features(c, x, inf), ref=inf.get("ref"), **_ee_contact(c, x))
 
 
-def w_plan_sg(x, t, x_gt=None, clutter=None):
-    """--stop-and-go (S1, 2026-12-10): one C3+ plan from the state the world rests in. Unlike w_cycle NOTHING derived from
-    wall time enters: no record_solve_time (the filtered solve time fst stays 0, so the knots start AT t), no at-goal
-    shortcut (the episode judges success on the true pose), cp.use_predicted_x0 must be False (plan from the measured
-    state). t = the episode's planner time (sim time + the drawn latencies; deterministic). Returns knots + predictions
-    + the solve-timing breakdown (logged only)."""
-    c = _C["ctrl"]
-    assert c.fst == 0.0 and not c.cp.use_predicted_x0, "stop-and-go: latency compensation must be off"
-    if clutter and (_C["aware"] or _C["route_on"]):
-        _clutter_update(x, [(k["kind"], k["pos"][0], k["pos"][1], 2 * np.arctan2(k["quat_wxyz"][3], k["quat_wxyz"][0]))
-                            for k in clutter])
-    if clutter and _C["multi"] > 0:
-        x = _multi_state(x, clutter)
-    w0 = time.perf_counter()
-    cmd = c.step(x, t)
-    wall_ms = (time.perf_counter() - w0) * 1e3
-    inf = cmd.info
-    pl = inf.get("plan") or {}
-    X = pl.get("X")
-    Xp = Xo = None
-    if X is not None:
-        X = np.asarray(X)
-        Xp = X[:, IPE].copy()
-        Xo = np.c_[X[:, IPO][:, :2], [yaw_of(q) for q in X[:, IQ]]]
-    return dict(mode=cmd.mode, t=np.asarray(cmd.t, float), p=np.asarray(cmd.p, float), f=np.asarray(cmd.f, float),
-                Xp=Xp, Xo=Xo, wall_ms=wall_ms, timing=inf.get("timing", {}),
-                repos_target=None if c.repos_target is None else np.array(c.repos_target),
-                viz=_viz_fields(inf, pl), viol=pl.get("viol"), reason=inf.get("reason", ""),
-                curr=float(inf.get("curr", np.nan)), best=float(inf.get("best", np.nan)), sw=_switch_features(c, x, inf),
-                **_ee_contact(c, x))
+def w_sg_init(cfg, kinds, masses, args):
+    """--stop-and-go: the solver process holds ONE s1_planner.C3Planner (the shared planner glue)."""
+    from ci_mpc_planner import s1_planner as SP
+    _C["sgp"] = SP.C3Planner(cfg, kinds=kinds, masses=masses, art_args=args)
+
+
+def w_sg_plan(req):
+    """--stop-and-go: PlanRequest -> Plan (latency compensation off; s1_planner.C3Planner.plan)."""
+    return _C["sgp"].plan(req)
+
+
+def w_noop(*_a):
+    pass
 
 
 def _ee_contact(c, x):
@@ -1092,8 +1075,8 @@ def main():
                route_mode=a.route_mode, multi=a.multi, table_z=a.table_z, obs_r_min=a.obs_r_min,
                executor=a.executor, line_v=a.line_v, line_k=a.line_k, line_lat=a.line_lat, period=a.period)
     z_push = ControllerParams(**over["cp"]).z_push
-    pool = cf.ProcessPoolExecutor(max_workers=1, mp_context=mp.get_context("spawn"), initializer=w_init,
-                                  initargs=(cfg,))
+    pool = cf.ProcessPoolExecutor(max_workers=1, mp_context=mp.get_context("spawn"),
+                                  initializer=w_noop if a.stop_and_go else w_init, initargs=(cfg,))
 
     import pinocchio as pin
     import rclpy
@@ -1336,16 +1319,22 @@ def main():
         return x, R
 
     def stop_and_go():
-        """S1 stop-and-go episode on the lockstep sim (2026-12-10). Physics advances only here (req "step"), every
-        command is acknowledged by the controller before the step that uses it, nothing derived from wall time enters
-        the planner or the plan application. Episode logic: ci_mpc_planner/s1_episode.py."""
+        """S1 stop-and-go episode on the lockstep sim (2026-12-10). Physics advances only here (req "step"); every command
+        is acknowledged by the controller before the step that uses it; the episode (ci_mpc_planner/s1_episode.py) and
+        the planner glue (s1_planner.C3Planner in the solver process) are the same modules the vectorized envs use.
+        Nothing derived from wall time enters the planner or the plan application."""
+        import csv
+        import platform
         import socket
 
         from std_msgs.msg import Header
 
         from ci_mpc_planner import s1_episode as SE
+        from ci_mpc_planner import s1_planner as SP
         from ci_mpc_planner.c3plus.controller import ControllerParams as _CP
         assert not _CP(**over["cp"]).use_predicted_x0, "--stop-and-go needs --set cp.use_predicted_x0=False"
+        assert a.declutter_select in ("score", "centroid") and not a.declutter_landing and not a.declutter_shape, \
+            "--stop-and-go: goal setter = plan_push (score / centroid) without landing model / shape set"
         # ---- lockstep connection + command ack
         port_f = os.path.join(a.sync_dir, "lockstep_port")
         t_w = time.time()
@@ -1365,8 +1354,7 @@ def main():
         acked = {"tag": None}
         node.create_subscription(Header, "/cartesian_impedance_controller/mpc_command_ack",
                                  lambda m: acked.update(tag=m.frame_id), 50)
-        seq = [0]
-        n_resend = [0]
+        seq, n_resend = [0], [0]
 
         def send(p_c, v, R, integral, ff=None):
             """publish, then wait (wall) until the controller has this command in its buffer; resend if lost."""
@@ -1382,188 +1370,84 @@ def main():
                         return
             raise RuntimeError("stop-and-go: no mpc_command ack (controller without the ack? build_ctrl.sh + CTRL_OVERLAY=1)")
 
-        # ---- lock: from here on every physics step is requested; arm + bodies back to their nominal start, at rest
         s0 = req("lock")
         print(f"push_c3plus: LOCKSTEP at sim t {s0['t']:.4f} (sim steps so far {s0['n_steps']})", flush=True)
         dt_tick = a.sg_frames / 60.0
+        B0 = bodies(obj_raw())
+        kinds, masses = [b_["kind"] for b_ in B0], [b_.get("mass", a.mass) for b_ in B0]
+        masses[0] = a.mass
+        CONFIG_NAME = os.path.basename(os.path.dirname(os.path.abspath(a.out)))      # <root>/<run>/<config>/s<seed>
+        RUN_NAME = os.path.basename(os.path.dirname(os.path.dirname(os.path.abspath(a.out))))
+        pool.submit(w_sg_init, cfg, kinds, masses, vars(a)).result()
 
-        def tick(p_c, v, R, integral, ff=None):
-            send(p_c, v, R, integral, ff)
-            return req("step", n=a.sg_frames)
+        def sim_state():
+            s_ = LS["s"]
+            B = s_["bodies"]
+            xs_, R_ = state()
+            return SE.SimState(float(s_["t"]), np.array([b_["pos"] for b_ in B], float),
+                               np.array([b_["quat_wxyz"] for b_ in B], float), np.array([b_["lin_vel"] for b_ in B], float),
+                               np.array([b_["ang_vel"] for b_ in B], float), xs_[IPE].copy(), xs_[10:13].copy(),
+                               hand_yaw=float(np.arctan2(R_[1, 0], R_[0, 0])))
 
-        # ---- first goal (as the old runner: before the move to the start pose, which faces it)
-        P_, _ = all_poses()
-        plan0 = declutter_plan()
-        if plan0 is None:
-            json.dump(dict(args=vars(a), results=[], declutter=dict(pushes=[], states=dc["states"])),
-                      open(os.path.join(a.out, "summary.json"), "w"), indent=1)
-            req("quit")
-            print("SUMMARY isaac declutter: nothing to push", flush=True)
-            return 0
-        xs_, R0_ = state()
-        psi0_ = float(np.arctan2(R0_[1, 0], R0_[0, 0]))
-        p0_t = P_[plan0.pin]
-        psi_ = face_yaw(p0_t[:2], p0_t[2], np.array(a.start[:2]), psi0_)
-        # ---- pre-roll: min-jerk to the start pose (4 s) + 1 s settle, integral on (free space), in lockstep
-        p_a, q_a, q_b = xs_[IPE].copy(), mat_to_quat(R0_), mat_to_quat(R_yaw(psi_))
-        for i_ in range(int(round(5.0 / dt_tick))):
-            s_ = min(1.0, (i_ * dt_tick) / 4.0)
-            h_ = 10 * s_ ** 3 - 15 * s_ ** 4 + 6 * s_ ** 5
-            qd_ = slerp(q_a, q_b, h_)
-            xq, yq, zq, wq = qd_
-            Rq = np.array([[1 - 2 * (yq * yq + zq * zq), 2 * (xq * yq - zq * wq), 2 * (xq * zq + yq * wq)],
-                           [2 * (xq * yq + zq * wq), 1 - 2 * (xq * xq + zq * zq), 2 * (yq * zq - xq * wq)],
-                           [2 * (xq * zq - yq * wq), 2 * (yq * zq + xq * wq), 1 - 2 * (xq * xq + yq * yq)]])
-            tick(p_a + (np.asarray(a.start) - p_a) * h_, np.zeros(3), Rq, True)
-        xs_, _ = state()
-        print(f"push_c3plus: at start, pusher {np.round(xs_[IPE], 4).tolist()} (target {a.start})", flush=True)
-
-        # ---- episode
         lat = ()
         if a.sg_latency != "none":
             import ci_mpc_planner as _cmp
             lf = a.sg_latency or os.path.join(os.path.dirname(_cmp.__file__), "..", "config", "robot_plan_latency.json")
             lat = tuple(json.load(open(os.path.expanduser(lf)))["samples"])
         sv = [float(v_) for v_ in a.sg_settle.split(",")] if a.sg_settle else [0.001, 0.002, 0.5]
-        cfg_e = SE.EpisodeConfig(t_limit=a.timeout, K=a.sg_k, settle_v_obj=sv[0], settle_v_pusher=sv[1], settle_max=sv[2],
-                                 retract_z=max(a.start[2], 0.10), ee_radius=a.ee_radius, latency_samples=lat,
-                                 seed=a.seed, max_goals=a.declutter)
-        kinds = [b_["kind"] for b_ in bodies(obj_raw())]
-        # batch layout <out root>/<run>/<config>/s<seed>
-        CONFIG_NAME = os.path.basename(os.path.dirname(os.path.abspath(a.out)))
-        RUN_NAME = os.path.basename(os.path.dirname(os.path.dirname(os.path.abspath(a.out))))
-        snap = {"c": None}
-
-        class Goals:
-            first = plan0
-
-            def next_goal(self, kinds_, poses_):
-                pl_ = self.first if self.first is not None else declutter_plan()
-                self.first = None
-                if pl_ is None:
-                    return None
-                TARGET[0] = pl_.pin
-                goals[:] = [(np.array(pl_.target[:2]), float(pl_.target[2]))]
-                dc["log"].append(dict(pin=pl_.pin, target=pl_.target.tolist()))
-                pool.submit(w_reset_goal, *goals[0]).result()
-                obs.reset()
-                c_ = clutter_items()                       # --multi-static: clutter snapshot at the goal start, at rest
-                snap["c"] = None if c_ is None else [dict(d, lin_vel=[0.0, 0.0, 0.0], ang_vel=[0.0, 0.0, 0.0]) for d in c_]
-                return pl_.pin, np.asarray(pl_.target, float)
-
-            def planner_graspable(self, k_, kinds_, poses_):
-                return bool(DC.graspable(list(poses_), dgrip)[k_])
-
-        grasp = None
-        try:
-            import coal  # noqa: F401
-            grasp = SE.CoalGraspChecker()
-        except ImportError:
-            print("push_c3plus: coal not importable here: hand labels are computed afterwards from final_poses", flush=True)
-        ep = SE.Episode(cfg_e, kinds, scene_id=f"s{a.seed}", goals=Goals(), grasp=grasp,
-                        meta=dict(run=RUN_NAME, config=CONFIG_NAME))
-
-        def sim_state():
-            s_ = LS["s"]
-            B = s_["bodies"]
-            P = np.array([[b_["pos"][0], b_["pos"][1], 2 * np.arctan2(b_["quat_wxyz"][3], b_["quat_wxyz"][0])] for b_ in B])
-            V = np.array([[b_["lin_vel"][0], b_["lin_vel"][1], b_["ang_vel"][2]] for b_ in B])
-            xs__, _ = state()
-            O = P.copy()
-            if obs.active:
-                xo_, _ = state(observed=True)
-                O[TARGET[0]] = [xo_[IPO][0], xo_[IPO][1], yaw_of(xo_[IQ])]
-            return SE.SimState(float(s_["t"]), P, V, xs__[IPE].copy(), xs__[10:13].copy(), obs_poses=O)
-
-        logs = {k_: [] for k_ in ("attempts", "cycles", "series", "settle")}
-        lat_total = [0.0]
-        sp_z, psi_cmd, psi_pend = [None], [None], [None]
-        psi = psi_
-        import platform
+        cfg_e = SE.EpisodeConfig(t_limit=a.timeout, K=a.sg_k, control_dt=dt_tick, settle_v_obj=sv[0], settle_v_pusher=sv[1],
+                                 settle_max=sv[2], table_z=a.table_z, z_push=z_push, start=tuple(a.start),
+                                 retract_z=max(a.start[2], 0.10), yaw_air=a.yaw_air, max_speed_z=a.max_speed_z,
+                                 max_rot_speed=a.max_rot_speed, ff_force=a.ff_force == "on", ff_max=a.ff_max,
+                                 obs_pos_std=a.obs_pos_std, obs_yaw_std=a.obs_yaw_std, clutter_snapshot=bool(a.multi_static),
+                                 ee_radius=a.ee_radius, latency_samples=lat, seed=a.seed, max_goals=a.declutter)
+        gs = SP.PlanPushGoalSetter(margin=a.grasp_margin, region=tuple(dreg), select=a.declutter_select, tool_r=a.ee_radius,
+                                   keep_free=a.keep_free, w_sep=a.w_sep, r_cap=a.sep_cap, table_z=a.table_z,
+                                   max_pushes=a.declutter)
+        ep = SE.Episode(cfg_e, kinds, scene_id=f"s{a.seed}", meta=dict(run=RUN_NAME, config=CONFIG_NAME))
         cpu_model = next((ln.split(":", 1)[1].strip() for ln in open("/proc/cpuinfo") if ln.startswith("model name")), "")
-        node_name = platform.node()
+        hw = dict(cpu_model=cpu_model, node=platform.node())
+        logs = {k_: [] for k_ in ("attempts", "cycles", "series", "settle")}
         log_fh = open(os.path.join(a.out, "log.jsonl"), "w")
         ep.reset(sim_state())
         t_start = LS["s"]["t"]
         while not ep.done and LS["s"]["t"] - t_start < a.declutter_budget:
             ss = sim_state()
             out = ep.step(ss)
-            if out.freeze:
-                rq = out.plan_request
-                lat_total[0] += rq.latency_drawn
-                t_pl = ss.t + lat_total[0]                   # planner time: sim time + drawn latencies (deterministic)
-                xo_, _ = state(observed=True)
-                xg_, _ = state()
-                r = pool.submit(w_plan_sg, xo_, t_pl, xg_ if obs.active else None, snap["c"]).result()
-                art = _art_fields(dict(r, mode=r["mode"]), rq.goal[:2]).get("art") if _ART["model"] is not None else None
-                Xp, Xo = r["Xp"], r["Xo"]
-                plan = SE.Plan(t_rel=r["t"] - t_pl, p=r["p"], f=r["f"], mode=r["mode"],
-                               pred_pusher=Xp, pred_obj=Xo if r["mode"] == "c3" else None,
-                               artifact_travel=None if not art else 1e-3 * art["art"],
-                               solve=dict(r["timing"], wall_ms=r["wall_ms"], cpu_model=cpu_model, node=node_name,
-                                          cpu_load1=os.getloadavg()[0]))
-                ep.set_plan(plan)
-                if r["mode"] == "repos" and r["repos_target"] is not None:   # hand faces the next push (as the old runner)
-                    xs__, _ = state()
-                    psi_new = face_yaw(xs__[IPO][:2], yaw_of(xs__[IQ]), r["repos_target"][:2], psi0_)
-                    if abs(wrap(psi_new - psi)) > np.radians(2):
-                        psi_pend[0] = psi_new
-                log_fh.write(json.dumps(dict(t=ss.t, t_planner=t_pl, attempt=rq.attempt_id, cycle=rq.cycle, mode=r["mode"],
-                                             wall_ms=r["wall_ms"], reason=r["reason"], curr=r["curr"], best=r["best"],
-                                             viol=r["viol"], sw=r["sw"], hz=_hz(r), ehz=_ehz(r)), default=float) + "\n")
-                out = ep.step(ss)                             # same frozen state: knot 0 (u_0)
+            while out.freeze:
+                if out.goal_request is not None:
+                    g_ = gs.next_goal(out.goal_request.state)
+                    log_fh.write(json.dumps(dict(t=ss.t, goal_request=out.goal_request.attempt_idx,
+                                                 goal=None if g_ is None else [g_[0], g_[1].tolist()], why=gs.last_why),
+                                            default=float) + "\n")
+                    out = ep.set_goal(*(g_ if g_ is not None else (None,)))
+                else:
+                    rq = out.plan_request
+                    plan = pool.submit(w_sg_plan, rq).result()
+                    plan.solve.update(hw, cpu_load1=os.getloadavg()[0])
+                    log_fh.write(json.dumps(dict(t=ss.t, t_planner=rq.t_planner, attempt=rq.attempt_id, cycle=rq.cycle,
+                                                 mode=plan.mode, wall_ms=plan.solve.get("wall_ms"),
+                                                 knots=np.round(plan.p, 5).tolist()), default=float) + "\n")
+                    out = ep.set_plan(plan)
             for e_ in out.events:
                 if e_["event"] == "attempt_end":
+                    gs.report(e_["target"], e_["goal"], e_["status"] == "success")
                     print(f"push_c3plus: {e_['attempt_id']} {e_['status']} at clock {e_['clock']:.1f} s", flush=True)
-                    psi_pend[0] = None
+            for k_, v_ in ep.drain_logs().items():
+                logs[k_] += v_
             if ep.done:
                 break
             c_ = out.command
-            p, v = c_.p.copy(), c_.v.copy()
-            if a.max_speed_z > 0:                             # set-point height rate limit (per sim tick)
-                zl = sp_z[0] if sp_z[0] is not None else p[2]
-                dz = float(np.clip(p[2] - zl, -a.max_speed_z * dt_tick, a.max_speed_z * dt_tick))
-                p = np.array([p[0], p[1], zl + dz])
-                v = np.array([v[0], v[1], float(np.clip(v[2], -a.max_speed_z, a.max_speed_z))])
-                sp_z[0] = p[2]
-            if psi_pend[0] is not None and ss.pusher[2] > z_push + a.yaw_air:
-                psi, psi_pend[0] = psi_pend[0], None
-            psi_out = psi
-            if a.max_rot_speed > 0:                           # hand-yaw rate limit (per sim tick)
-                pc_ = psi if psi_cmd[0] is None else psi_cmd[0]
-                psi_out = pc_ + float(np.clip(wrap(psi - pc_), -a.max_rot_speed * dt_tick, a.max_rot_speed * dt_tick))
-                psi_cmd[0] = psi_out
-            ff = None
-            if a.ff_force == "on" and c_.mode == "c3" and ss.pusher[2] < z_push + 0.003:
-                fxy = np.asarray(c_.f, float)[:2]
-                nf = float(np.linalg.norm(fxy))
-                ff = np.r_[fxy * (min(1.0, a.ff_max / nf) if nf > 1e-9 else 0.0), 0.0]
-            # integral only in free space (retract): a hold in contact must not wind up force against the object
-            tick(p, v, R_yaw(psi_out), c_.mode == "retract", ff)
-            for k_, v_ in ep.drain_logs().items():
-                logs[k_] += v_
+            tick_ff = c_.ff if np.any(c_.ff) else None
+            send(c_.p, c_.v, R_yaw(c_.yaw), c_.integral, tick_ff)
+            req("step", n=a.sg_frames)
         for k_, v_ in ep.drain_logs().items():
             logs[k_] += v_
         log_fh.close()
         req("quit")
-        # ---- outputs: csv (+ parquet when pyarrow is there) + run config + summary.json (the batch's done marker)
-        def flat(row):
-            o_ = {}
-            for k_, v_ in row.items():
-                if isinstance(v_, dict):
-                    for k2, v2 in flat(v_).items():
-                        o_[f"{k_}.{k2}"] = v2
-                elif isinstance(v_, (list, tuple, np.ndarray)):
-                    o_[k_] = json.dumps(np.asarray(v_).tolist() if isinstance(v_, np.ndarray) else v_, default=float)
-                elif isinstance(v_, (np.floating, np.integer, np.bool_)):
-                    o_[k_] = v_.item()
-                else:
-                    o_[k_] = v_
-            return o_
-
-        import csv
+        # ---- outputs: flat csv (+ parquet when pandas / pyarrow are there), run config, summary.json (batch marker).
+        # Hand labels (coal with qhull; not in this python) afterwards: scripts/h1/label_sg.py on attempts.csv.
         for name, rows in logs.items():
-            rows = [flat(r_) for r_ in rows]
             cols = list(dict.fromkeys(k_ for r_ in rows for k_ in r_))
             with open(os.path.join(a.out, f"{name}.csv"), "w", newline="") as fh_:
                 w_ = csv.DictWriter(fh_, fieldnames=cols)
@@ -1572,25 +1456,24 @@ def main():
             try:
                 import pandas as pd
                 pd.DataFrame(rows, columns=cols).to_parquet(os.path.join(a.out, f"{name}.parquet"))
-            except Exception:  # noqa: BLE001  (no pyarrow in this python: csv only)
+            except Exception:  # noqa: BLE001
                 pass
         run_cfg = dict(protocol="h1 stop-and-go", episode=dict(cfg_e.__dict__, latency_samples=f"{len(lat)} samples"),
                        latency_file=a.sg_latency or "ci_mpc_planner/config/robot_plan_latency.json", K=a.sg_k,
                        knot_dt=cfg_e.knot_dt, control_tick_s=dt_tick, frames_per_tick=a.sg_frames,
-                       planner="w_plan_sg: fst = 0, cp.use_predicted_x0 = False, no at-goal shortcut; t = sim t + drawn latencies",
-                       goal_setter="declutter.plan_push (select %s), grasp margin %.3f m: its own 2-D footprint test" % (
-                           a.declutter_select, a.grasp_margin),
-                       hand_check="grasp_check (coal), config/grasp_areas.yaml" if grasp else "post hoc from final_poses",
-                       obs="planner sees the observed target (ObsModel pos std %.4f m, yaw std %.4f rad); success / labels "
-                           "on true poses" % (a.obs_pos_std, a.obs_yaw_std),
-                       integral="on only during retract / pre-roll (free space)", ack_resends=n_resend[0],
-                       config=CONFIG_NAME, args=vars(a))
+                       planner="s1_planner.C3Planner: fst = 0, cp.use_predicted_x0 = False, t = sim t + drawn latencies",
+                       goal_setter="s1_planner.PlanPushGoalSetter = declutter.plan_push (select %s) with its own 2-D "
+                                   "footprint test, grasp margin %.3f m, region %s" % (a.declutter_select, a.grasp_margin, dreg),
+                       hand_check="post hoc: scripts/h1/label_sg.py (grasp_check, coal; config/grasp_areas.yaml)",
+                       obs="planner sees the target with seeded per-plan noise (pos std %.4f m, yaw std %.4f rad); "
+                           "success / errors / labels on true poses" % (a.obs_pos_std, a.obs_yaw_std),
+                       ack_resends=n_resend[0], kinds=kinds, masses=masses, config=CONFIG_NAME, args=vars(a))
         json.dump(run_cfg, open(os.path.join(a.out, "run_config.json"), "w"), indent=1, default=str)
         att = logs["attempts"]
         json.dump(dict(args=vars(a), stop_and_go=True, n_attempts=len(att), n_success=int(sum(r_["success"] for r_ in att)),
                        results=[dict(goal=r_["attempt_idx"], success=r_["success"], time=r_["clock_end"],
-                                     pos_err=r_["pos_err_final"] * 1e-3, ang_err=r_["yaw_err_final"]) for r_ in att],
-                       **_art_summary()), open(os.path.join(a.out, "summary.json"), "w"), indent=1, default=float)
+                                     pos_err=r_["pos_err_final"] * 1e-3, ang_err=r_["yaw_err_final"]) for r_ in att]),
+                  open(os.path.join(a.out, "summary.json"), "w"), indent=1, default=float)
         print(f"SUMMARY isaac stop-and-go: {sum(r_['success'] for r_ in att)}/{len(att)} goals reached, "
               f"{len(logs['cycles'])} cycles, ack resends {n_resend[0]}", flush=True)
         return 0
