@@ -162,6 +162,18 @@ def collision_meshes(name: str):
     return [read_obj(os.path.join(d, f)) for f in files]
 
 
+def spawn_z(name: str) -> float:
+    """height of the object origin above the table surface when the object rests on it: the SIMULATED collider's
+    bottom on the table (mesh objects: -min z of the convex pieces; primitive objects: the planner half height, which is
+    their collider). Both sims spawn and reset bodies at table_top + spawn_z (user 2026-12-10: the planner half height
+    put the wrench 0.96 mm into the table and the PA T 2.25 mm above it). The planner model is not changed by this."""
+    if name in OBJECTS:
+        M = collision_meshes(name)
+        if M is not None:
+            return float(-min(V[:, 2].min() for V, _ in M))
+    return float(spec(name).half_height)
+
+
 def read_obj(path):
     import numpy as np
     V, F = [], []

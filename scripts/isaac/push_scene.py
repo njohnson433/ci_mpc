@@ -28,9 +28,9 @@ ROD_RADIUS, ROD_Z0, ROD_Z1 = 0.006, 0.07, 0.19  # in the fr3_hand frame (TCP at 
 HAND = ("/fr3/Geometry/base/fr3_link0/fr3_link1/fr3_link2/fr3_link3/fr3_link4/fr3_link5/fr3_link6/fr3_link7/"
         "fr3_link8/fr3_hand")
 OBJECT_SIZE = [0.08, 0.08, 0.05]
-OBJECT_HALF_H = None   # obj_kind objects: half height of the ObjectSpec (reset z)
+OBJECT_HALF_H = None   # obj_kind objects: origin height above the table at rest (reset z; object_set.spawn_z)
 OBJECT_COM = None      # obj_kind objects: COM in the object frame (velocities are reported at the object origin)
-# clutter (2026-11-09): extra free rigid bodies; [(kind, path, xy, yaw_rad, half_h, com_body, mass)]
+# clutter (2026-11-09): extra free rigid bodies; [(kind, path, xy, yaw_rad, z_rest, com_body, mass)]
 CLUTTER = []
 CLUTTER_MASS, CLUTTER_COLOR = 0.1, (0.85, 0.45, 0.15)
 
@@ -78,11 +78,19 @@ def _compound_slider(stage, obj_kind, xy, top, yaw_deg, surface, path=None, colo
     spec = make_object(obj_kind, SLIDER_MASS)
     is_slider = path is None
     path = SLIDER_PATH if is_slider else path
+    # origin height above the table: os_ objects rest on their SIMULATED collider's bottom (object_set.spawn_z,
+    # 2026-12-10; the planner half height put the wrench 0.96 mm into the table, the PA T 2.25 mm above it); the
+    # planner's own primitive kinds keep spec.half_height (= their collider)
+    z_rest = spec.half_height
+    if obj_kind.startswith("os_"):
+        from ci_mpc_planner.c3plus import object_set as OSET
+        z_rest = OSET.spawn_z(obj_kind[3:])
+    spec.z_rest = z_rest
     if is_slider:
-        OBJECT_HALF_H = spec.half_height
+        OBJECT_HALF_H = z_rest
     xf = UsdGeom.Xform.Define(stage, path)
     op = UsdGeom.Xformable(xf.GetPrim())
-    op.AddTranslateOp().Set(Gf.Vec3d(xy[0], xy[1], top + spec.half_height))
+    op.AddTranslateOp().Set(Gf.Vec3d(xy[0], xy[1], top + z_rest))
     op.AddRotateZOp().Set(float(yaw_deg))
     # S1 object set (2026-12-08, opt-in: os_<name> kinds with collision_*.obj): the simulated body = convex collision
     # pieces of the real shape (Push Anything meshes, the hexagonal nut), the planner keeps its primitives (spec.parts)
@@ -198,7 +206,7 @@ def add_objects(stage, size=(0.08, 0.08, 0.05), yaw_deg=90.0, xy=(0.55, -0.15), 
         UsdPhysics.MassAPI.Apply(body).CreateMassAttr(cm)
         if os.environ.get("PUSH_CONTACT_LOG"):
             PhysxSchema.PhysxContactReportAPI.Apply(body).CreateThresholdAttr().Set(0.0)
-        CLUTTER.append((f[0], cpath, (cx, cy), np.radians(cyaw), cspec.half_height, cspec.com, cm))
+        CLUTTER.append((f[0], cpath, (cx, cy), np.radians(cyaw), cspec.z_rest, cspec.com, cm))
         print(f"[sim] push: clutter {i} {f[0]} {cm} kg at {cx:.3f},{cy:.3f} yaw {cyaw:.0f} deg", flush=True)
     if pusher_kind == "fingers":
         for jn in ("fr3_finger_joint1", "fr3_finger_joint2"):
