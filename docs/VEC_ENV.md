@@ -444,3 +444,16 @@ object xy divergence when there are no goal segments). Results in ~/ci_mpc_runs/
 - Wrench not checked (no layout in seed_extra).
 - Fixed on the way: `c0_decode` re-exec'd itself when imported after Kit start (replay_vec) -> endless Kit relaunches in
   one process, each taking a Kit data-store lock (256 max); the guard now runs only when it is the main module.
+
+### 2026-12-10 — step 3: owner's shared modules imported (perception-3b merged at 44e387d)
+- Generalized approach rule: vec's RobotApproach now gets `start_head`, `kinds`, `sample_parts` exactly as push_c3plus
+  (pins unchanged by the rule; the fidelity runs were submitted before this change: identical for pins).
+- Replicates: the pipeline seeds the Episode with `seed + 7919 * sg_rep`; vec used `seed` (the planner seed had the
+  offset via the captured cfg). Fixed: otherwise vec replicates would share latency / noise draws.
+- Reach maps: per object through DECLUTTER_REACH_MAP in the config env; part of the launch's physics key, so one map
+  per launch; the pool starts after the configs are read.
+- Manifest: `make_manifest.py --h1-coarse` -> 7888 runs (365 configs). `euler_h1.py plan`: 7108 runs in 44 physics
+  groups -> 52 launches of 78-196 jobs (one job per env, equal parts per group, <= 256). **Not plannable: the 780 wrench
+  runs** (`object_set_configs.seed_extra`: no `ycb_wrench` layouts in object_set_layouts.json; owner side).
+- 4 h limit: launch wall ~ episode length / per-env rate; at 196 envs ~0.06 sim-s / wall-s per env -> 600 s episodes
+  ~2.8 h. Launches that overrun lose only their unfinished runs (resubmit picks them up).
