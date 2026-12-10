@@ -1626,27 +1626,43 @@ def main():
 
     from controller_manager_msgs.srv import ListControllers
 
-    def ros2_control(name, tries=3):
-        # retried: 2 of ~40 batch runs on 2026-11-13 failed the first joint_state_broadcaster load right after
-        # "Controller Manager up" ("Error loading controller"), both while another Isaac instance was ending
+    def ctrl_state(name, timeout=30.0):
+        """state of controller `name` from /controller_manager/list_controllers ("active", "inactive", "unconfigured",
+        ...), or None if not loaded / no answer."""
+        if not cli.wait_for_service(timeout_sec=timeout):
+            return None
+        fut_ = cli.call_async(ListControllers.Request())
+        t_ = time.time()
+        while not fut_.done() and time.time() - t_ < timeout:
+            rclpy.spin_once(node, timeout_sec=0.05)
+        if not fut_.done() or fut_.result() is None:
+            return None
+        return next((c_.state for c_ in fut_.result().controller if c_.name == name), None)
+
+    def ros2_control(name, tries=5):
+        """load + activate, idempotent. The CLI gives up after 10 s per service call, but on a loaded 6-CPU node the
+        controller manager often finishes the load anyway; a blind retry then fails with "already loaded" (h1_tune 12-10:
+        6 of 760 runs). So every try first asks the controller manager what state the controller is in."""
         for k in range(tries):
-            r = subprocess.run(["ros2", "control", "load_controller", "--set-state", "active", name],
-                               capture_output=True, text=True, timeout=120)
-            out = (r.stdout + r.stderr).strip()
-            print(f"push_c3plus: load {name} (try {k + 1}): {out[-200:]}", flush=True)
-            if r.returncode == 0 and "rror" not in out:
+            st = ctrl_state(name)
+            if st == "active":
+                print(f"push_c3plus: {name} active (try {k + 1})", flush=True)
                 return True
-            if "already" in out:          # loaded by the failed attempt: activate it
-                r = subprocess.run(["ros2", "control", "set_controller_state", name, "active"],
-                                   capture_output=True, text=True, timeout=120)
-                out = (r.stdout + r.stderr).strip()
-                print(f"push_c3plus: activate {name}: {out[-200:]}", flush=True)
-                if r.returncode == 0 and "rror" not in out:
-                    return True
+            if st is None:
+                cmd_ = ["ros2", "control", "load_controller", "--set-state", "active", name]
+            elif st == "unconfigured":
+                cmd_ = ["ros2", "control", "set_controller_state", name, "inactive"]
+            else:
+                cmd_ = ["ros2", "control", "set_controller_state", name, "active"]
+            r = subprocess.run(cmd_, capture_output=True, text=True, timeout=120)
+            out = (r.stdout + r.stderr).strip()
+            print(f"push_c3plus: {' '.join(cmd_[2:4])} {name} (try {k + 1}, was {st}): {out[-160:]}", flush=True)
             t_ = time.time()
-            while time.time() - t_ < 5.0:
+            while time.time() - t_ < 3.0:
                 rclpy.spin_once(node, timeout_sec=0.1)
-        return False
+        st = ctrl_state(name)
+        print(f"push_c3plus: {name} final state {st}", flush=True)
+        return st == "active"
 
     # a ros2 CLI daemon left on this ROS_DOMAIN_ID by an earlier (killed / finished) run holds a stale graph; the 3
     # failed loads on 2026-11-13 all ran on domains with such a daemon. Restart it for this run.
