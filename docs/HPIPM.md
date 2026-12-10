@@ -123,6 +123,49 @@ plan from the same state at every cycle, so the comparison holds on all cycles; 
 Bit-identity after this change (third_party/hpipm/bitcheck.py, 60 inputs, OPENBLAS_CORETYPE=Haswell): qp, c3_hpipm and
 c3_osqp hashes identical to 191c0a6 (60 / 60 each); the bitcheck inputs do not use the PDS2 options.
 
+## c3.final_zero_tol (our config family; default 0 = released test, bit-identical), 2026-12-10
+The final QP puts final_scaling on lam_j (pusher pair) iff the projected delta_lam_j == 0. With final_zero_tol > 0 that
+test becomes delta_lam_j <= final_zero_tol x max |delta_lam| (all knots and contact indices of this solve, scaled units):
+relative to the plan's own force scale, independent of the solver and of s. `c3plus.final_lam_zero`, used by both QP paths.
+**Proposed value 1e-4, enabled in PDS2 (`--set c3.final_zero_tol=0.0001`), off in released configs.** Commit 84ed0d8,
+test `ci_mpc_planner/test/test_final_zero_tol.py` (4 real S1 inputs with the PDS2 options in `test/data/`).
+OSQP path with the default: bitcheck 60 / 60 identical at all three levels.
+
+Choice of the value (pusher delta_lam / max |delta_lam|, per solver):
+- S1 replays (s 0.4, PDS2 options, 4284 entries): rounding residue <= 4.9e-6 (today's OSQP; HPIPM / exact: 0), smallest real
+  force 5.6e-3 -> any value in [1e-5, 5e-3] separates them.
+- PDS2s013 (s 0.13): today's OSQP residue up to 6.8e-5 (its absolute eps 1e-5 over a smaller force scale), smallest real
+  ~1.2e-4 (exact: residue <= 2e-12, real >= 1.9e-4). Mismatches of today's OSQP vs exact final weights (entries whose
+  projection decision agrees, of 10073): tol 3e-5: 6, **1e-4: 3**, 1.5e-4: 3, 2e-4: 4, 3e-4: 5, 1e-3: 4. HPIPM: 0 at every value.
+- PDS2p (heuristic s): no gap for any solver (pusher delta_lam spans 1e-5 ... 1e-3 of max continuously); HPIPM and exact still
+  agree in every entry (same values to ~1e-10). Today's OSQP mismatches 6-9 % of the entries at every value (3e-5: 1477,
+  1e-4: 1692, 1e-3: 2169 of 24439): its deltas are not accurate at this scale (projection decisions match exact in 2.7 %).
+
+Results with 1e-4 (exact = tight OSQP WITHOUT any rounding now; before = previous section, exact rounded |lam + w| < 1e-12):
+
+| | before | with final_zero_tol 1e-4 |
+|---|---|---|
+| S1 (154 solves): HPIPM vs exact path max | 3.8 mm (44 solves > 0.01 mm; vs unrounded tight) | **0.0015 mm**, best candidate 30 / 30 |
+| S1: today's OSQP vs exact path p50 / p99 / max | 0.14 / 8.2 / 33.7 mm | 0.003 / 1.4 / 33.7 mm |
+| S1 cases rec 58 / 1 / 3: today's OSQP vs exact | 8.2 / 1.0 / 1.8 mm | 0.009 / 0.002 / 0.005 mm |
+| S1 rec 25 ("33 mm"): today's OSQP vs exact | 33.7 mm | 33.7 mm (d) |
+| PDS2s013: final weights HPIPM = exact | 10079 / 10080 entries | **10080 / 10080** |
+| PDS2s013: HPIPM vs exact path max | 1.96 mm (e) | **0.00075 mm** |
+| PDS2s013 case s0_a0 c30 cand 1 ("1.96 mm") | HPIPM 1.96, OSQP 1.96 mm from exact | 0.0 / 0.004 mm, same weights |
+| PDS2s013: today's OSQP vs exact, solves > 1 mm | 69 (max 9.9 mm) | 2 (2.4, 8.6 mm) (d) |
+| PDS2s013: final weights today's OSQP = exact where projection agrees | 10066 / 10073 | 10070 / 10073 |
+| PDS2s013 decisions: HPIPM = exact / OSQP = exact / HPIPM = OSQP | 68/68, 68/68, 330/330 | 68/68, 68/68, 330/330; executed plan HPIPM vs OSQP max 3.7 -> 0.19 mm |
+| PDS2p: final weights HPIPM = exact | 37438 / 37772 | **37772 / 37772** |
+| PDS2p: HPIPM vs exact path max | 0.099 mm | **0.00015 mm** |
+| PDS2p decisions: HPIPM = exact / OSQP = exact | 253/253, 193/253 | 253/253, 193/253 (f) |
+
+(d) not the knife edge: today's OSQP's eps error moves a knot's eta / lam ratio across the projection line (rec 25: 29.6 vs
+37.4 at the line sqrt(1000) = 31.6; the two s013 cases: 1-2 pusher decisions differ in the last ADMM round). HPIPM = exact
+there; no tolerance on the final test can or should change that. (e) the knife edge, now gone. (f) today's OSQP falsely
+fails the curr QP (1292 of 6707 solves, unchanged by the tolerance), which drives the 60 differing decisions.
+So: with the tolerance the exact C3+ no longer depends on rounding (HPIPM = unrounded tight OSQP in every final weight and
+decision checked); today's OSQP agrees with it where its own QP accuracy allows (s 0.4 / 0.13), not at the heuristic s.
+
 ## References
 Bibliographic details checked on 2026-12-10 against the arXiv abstract pages (authors, titles, versions, comments) and the
 Crossref records of the DOIs (venue, volume, issue, pages, year); publisher pages (Elsevier, ACM, Springer, IEEE) refused
