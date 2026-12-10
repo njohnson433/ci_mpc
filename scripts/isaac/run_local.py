@@ -92,6 +92,7 @@ def main():
     out = os.path.expanduser(f"~/ci_mpc_runs/isaac_local/{a.name}")
     os.makedirs(out, exist_ok=True)
     env = dict(os.environ, S1_EXECUTOR="local", S1_CODE_COMMIT=sha, NO_RENDER="1", KIT_THREADS=str(CPU_PER_RUN),
+               OPENBLAS_CORETYPE="Haswell",                 # same BLAS kernels as Euler (determinism, user 2026-12-10)
                OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1", MKL_NUM_THREADS="1")
     cmd = [sys.executable, os.path.join(code, "scripts", "isaac", "c3plus_batch.py"), "--out", out, "--parallel", str(n),
            "--domain-base", str(a.domain_base), "--executor", "local"] + args

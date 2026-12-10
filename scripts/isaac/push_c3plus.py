@@ -286,6 +286,16 @@ def w_sg_plan(req):
     return _C["sgp"].plan(req)
 
 
+def _np_blas_info():
+    """numpy's BLAS build + the OpenBLAS core type it runs (run_config: determinism record)."""
+    try:
+        import numpy as _n
+        cfg = _n.show_config(mode="dicts") if "mode" in _n.show_config.__code__.co_varnames else {}
+        return dict(numpy=_n.__version__, blas=str(cfg.get("Build Dependencies", {}).get("blas", ""))[:200])
+    except Exception as e:  # noqa: BLE001
+        return dict(error=str(e))
+
+
 def w_noop(*_a):
     pass
 
@@ -1050,6 +1060,11 @@ def main():
     if rm_ and not os.path.exists(rm_):
         print(f"push_c3plus: FAIL reach map {rm_} missing (code tree synced without its .npz inputs?)", flush=True)
         return 2
+    if a.stop_and_go and os.environ.get("OPENBLAS_CORETYPE") != "Haswell":
+        # determinism across machines (user 2026-12-10): numpy's OpenBLAS kernel choice differs by CPU otherwise
+        print(f"push_c3plus: FAIL OPENBLAS_CORETYPE is {os.environ.get('OPENBLAS_CORETYPE')!r}, must be 'Haswell' "
+              "(set by run_batch.sh / run_local.py)", flush=True)
+        return 2
     if a.stop_and_go:
         assert H1, "--stop-and-go needs --protocol h1"
         assert a.ff_adapt != "on" and a.obs_source != "perception" and a.retreat_z <= 0, \
@@ -1586,6 +1601,7 @@ def main():
                        ack_resends=n_resend[0], kinds=kinds, masses=masses, config=CONFIG_NAME,
                        pusher_velocity="J(q) dq with computeJointJacobians (stop-and-go fix 2026-12-10)",
                        host=platform.node(), executor=os.environ.get("S1_EXECUTOR", ""),
+                       openblas_coretype=os.environ.get("OPENBLAS_CORETYPE"), numpy_blas=_np_blas_info(),
                        code_commit=os.environ.get("S1_CODE_COMMIT", ""), args=vars(a))
         json.dump(run_cfg, open(os.path.join(a.out, "run_config.json"), "w"), indent=1, default=str)
         att = logs["attempts"]

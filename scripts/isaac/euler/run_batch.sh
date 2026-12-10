@@ -81,6 +81,9 @@ $ARRAY_LINE
 $EXCL_LINE
 $TMP_LINE
 set -euo pipefail
+# same BLAS kernels on every machine (user 2026-12-10): without it numpy's OpenBLAS picks AVX-512 kernels on Euler's AMD
+# nodes and even the OSQP path differs from the workstation; apptainer passes the host environment into the container
+export OPENBLAS_CORETYPE=Haswell
 # per-user thread limit on the compute nodes is 4096 (soft; hard ~2M) and counts ALL of this user's threads on the node:
 # 4 tasks x 3 Isaac instances on one node hit it (night_ab_p3 11-25: std::system_error at Kit startup, 3767 threads)
 ulimit -u 65536 || true
