@@ -15069,3 +15069,19 @@ runner's direct overrides: pp.n_obstacle forced 0 with other pins present, cp.sa
   - Lead: kinematic tip vs wrist-camera track (calibration). Not confirmed.
   - To do: measure and fix the tip calibration (tool length / TCP, camera extrinsics). After that, 8 mm can be
     reconsidered. Until then the 8 mm standoff (4.8 mm touch-down clearance) is unsafe on the robot.
+
+### 2026-12-10 ~19:15 vec coarse pass: wrench layouts added; collider spec for the nut / wrench mismatch (src-h1)
+- `object_set_layouts.json` had no ycb_wrench: it was added in object set v2 (7466a2a) after the layouts were made. Added
+  20 arrange + 20 declutter layouts with the unchanged generator (`object_set_scenes.py --only ycb_wrench`). Seeding is
+  per name (crc32), so the other objects are unchanged (pure addition). Before generating, I re-checked that the
+  generator reproduces the committed nut and T layouts exactly. Declutter N 4-8 (mean 5.8); start-graspable share
+  <= 0.5 in all 20. Commit 6ca8d2b.
+- Other v2 objects also have no layouts yet (marker, banana, hammer, mustard, PA F/N/Y/plus). H1 does not need them.
+- Vec reports the nut ending 33 mm off single-env (first push turns it to -51 vs -61 deg). Wrote
+  docs/OBJECT_SET_COLLIDERS.md: how single-env builds the colliders.
+  - Pieces are precomputed offline (nut: 12 prisms; wrench: CoACD 0.05 / 12 hulls / seed 0, 10 pieces).
+  - Each piece is cooked as a "convexHull" with the default vertex limit of 64, so 9 of the 10 wrench pieces are reduced.
+  - Contact and rest offsets are not authored (PhysX auto).
+  - Material: mu 0.46 average combine; pusher 0.2 with "min" combine.
+  - Inertia comes from the colliders at uniform density. Scene: 240 Hz, GPU TGS, patch friction.
+  - The wrench spawns 0.96 mm inside the table: planner half_height 7.33 mm vs the mesh bottom at -8.29 mm.
