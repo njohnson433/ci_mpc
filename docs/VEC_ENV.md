@@ -299,3 +299,16 @@ bound while decelerating): object p50 0, p99 6 / 13 / 35 um, max 16 / 33 / 80 um
 50 ms (3 ticks) is the natural choice. Why the gain is small: at 16 envs requests are rare (1.4 / tick) and a 50 ms grid
 only merges ~1/3 of the pauses; at 256 envs a pause is already 21 solves on 24 workers, so merging more makes each pause
 longer (per-worker sums), and planning is no longer the largest cost (Episode.step is).
+
+### 2026-12-10 — determinism rerun with OPENBLAS_CORETYPE=Haswell (+ 1 BLAS / OMP / MKL thread), workstation i9-13900K
+Replay of PDGc3pR1844s04 s1 (474 replans): OSQP 8002fd82abd8 in all 6 variants (pool 16, serial, pool on 4 CPUs, eval_workers
+2, 8 BLAS threads, re-init), HPIPM 627c47270c02 in all 6: unchanged from before the variable (no effect on this Intel CPU;
+the cross-CPU point is the Euler AMD nodes). Modes c3 129 / repos 345 / none 6 under both solvers.
+
+### 2026-12-10 — perception-3b merged (nn pruning 1ae0d55, test_nn_prune 4/4 here) + hpipm-int 5b9b86f (PDS2 options)
+Interface change in s1_episode (d8d185a): first_contact "runner" is the default -> ApproachRequest, answered with
+Episode.set_approach(start, hand_yaw) by s1_planner.RobotApproach (hand-yaw cost needs SimState.q). vec now passes
+first_contact / hand_yaw_rule from the pipeline config (PDS1: c3plus / face; PDS2: runner / cost) and answers the request in
+the env's pool worker with push_c3plus's constructor arguments; approach.csv per job. The first Euler job (before the fix)
+stopped on "physics is frozen". PDS2s013 + qp_solver hpipm smoke (2 envs, 25 s): 69 cycles, solves 57-76 ms, no errors.
+Fidelity check and spread tests now on PDS2s013 + hpipm (the evaluated configuration).
