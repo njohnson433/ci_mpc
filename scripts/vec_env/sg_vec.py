@@ -401,7 +401,8 @@ def main():
             inits[e] = cur[e].init_args
             settle_left[e] = int(round(args.settle * 60 / frames))
         pool.call("sg_init", inits)
-        pool.call("gs_init", {e: (cur[e].gs_args,) for e in env_ids})
+        pool.call("gs_init", {e: (cur[e].gs_args, cur[e].a.object if cur[e].a.declutter_shape else None)
+                              for e in env_ids})
         ap = {e: (cur[e].ap_args,) for e in env_ids if cur[e].ap_args is not None}
         if ap:
             pool.call("ap_init", {e: v[0] for e, v in ap.items()})

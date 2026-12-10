@@ -63,6 +63,14 @@ def _worker(conn, wid, threads, cpu):
                 s_ = pickle.dumps(planners[env].snapshot())
                 out = (planners[env].plan(*args), s_)
             elif name == "gs_init":             # s1_planner.PlanPushGoalSetter per env (its own avoid list)
+                # declutter footprint: module-level in declutter, set as push_c3plus main does (--declutter-shape:
+                # set_shape_object(--object), else the pin). One object type per launch (sg_vec asserts it).
+                from ci_mpc_planner import declutter as DC
+                shape = args[1] if len(args) > 1 else None
+                if shape:
+                    DC.set_shape_object(shape)
+                else:
+                    DC.set_shape(None)
                 goal_setters[env] = SP.PlanPushGoalSetter(**args[0])
                 out = None
             elif name == "gs_next":             # GoalRequest state -> ((target, goal) | None, why)
