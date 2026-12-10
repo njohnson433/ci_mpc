@@ -15085,3 +15085,15 @@ runner's direct overrides: pp.n_obstacle forced 0 with other pins present, cp.sa
   - Material: mu 0.46 average combine; pusher 0.2 with "min" combine.
   - Inertia comes from the colliders at uniform density. Scene: 240 Hz, GPU TGS, patch friction.
   - The wrench spawns 0.96 mm inside the table: planner half_height 7.33 mm vs the mesh bottom at -8.29 mm.
+
+## 2026-12-11 (H1 session): explicit colliders verified (user item 1e)
+- colprobe5 (single-env readback after ab18cc7 + b018dcf): authored contact / rest offsets and masses equal the
+  colprobe4 auto values for pin, cube, pa_T, nut, wrench, table (4.0 mm); inertia within 0.12 %. Cooked hulls: nut
+  identical; re-cooking the adopted files is NOT a fixed point (wrench 7/10 pieces lose 1-4 vertices, -1.1 % volume;
+  pa_T one piece -0.2 %; <= 0.64 mm). Both sims are identical as long as both let PhysX cook the files with the defaults.
+- Before/after replay on Euler (old = f27c9eb, new = ab18cc7; PDS2H1_s013 pin seeds 0-3, OS_decH1s013r0_nut_m8 layouts
+  0-3, stop-and-go): goals pin old 6/15 (+1/3 in a 90 min timeout) vs new 12/18; nut old 21/28 vs new 17/28 (+3/4 in a
+  timeout). Within noise: pin and nut are physically unchanged by a-d (same offsets, hulls, spawn height, checked by the
+  readback), and pin first attempts from the identical state already flip 4/4 between the two runs (nut agree 4/4).
+  rc 139 = Isaac exit crash after summary.json was written (4/8 per side), not a lost run. Wrench / pa_T (which did
+  change) were not replayed.
