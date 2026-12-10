@@ -1469,7 +1469,9 @@ def main():
                        hand_check="post hoc: scripts/h1/label_sg.py (grasp_check, coal; config/grasp_areas.yaml)",
                        obs="planner sees the target with seeded per-plan noise (pos std %.4f m, yaw std %.4f rad); "
                            "success / errors / labels on true poses" % (a.obs_pos_std, a.obs_yaw_std),
-                       ack_resends=n_resend[0], kinds=kinds, masses=masses, config=CONFIG_NAME, args=vars(a))
+                       ack_resends=n_resend[0], kinds=kinds, masses=masses, config=CONFIG_NAME,
+                       host=platform.node(), executor=os.environ.get("S1_EXECUTOR", ""),
+                       code_commit=os.environ.get("S1_CODE_COMMIT", ""), args=vars(a))
         json.dump(run_cfg, open(os.path.join(a.out, "run_config.json"), "w"), indent=1, default=str)
         att = logs["attempts"]
         json.dump(dict(args=vars(a), stop_and_go=True, n_attempts=len(att), n_success=int(sum(r_["success"] for r_ in att)),

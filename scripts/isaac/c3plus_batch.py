@@ -724,6 +724,10 @@ def main():
     ap.add_argument("--shard-by", choices=["seed", "run"], default="seed", help="run (opt-in, 2026-12-09: 1 run per "
                     "Slurm task, --time <= 3 h): shard I/N gets the (config, seed) runs I, I+N, ... of the seed-major "
                     "list, so configs of one seed may run on different nodes / GPU types")
+    ap.add_argument("--manifest", default="", help="sweep manifest json (2026-12-10): {'runs': [{'config', 'seed', "
+                    "'executor'}]}; only the runs assigned to --executor are run (before --shard)")
+    ap.add_argument("--executor", default=os.environ.get("S1_EXECUTOR", ""), help="executor name of this batch "
+                    "(local / euler): --manifest filter + S1_EXECUTOR in every run's environment (run_config.json)")
     a = ap.parse_args()
     out = os.path.abspath(os.path.expanduser(a.out))
     os.makedirs(out, exist_ok=True)
@@ -732,6 +736,11 @@ def main():
         open(mp_file, "w").write(f"{a.parallel}\n")
     json.dump({c: COMMON + CONFIGS[c] + [f"{k}={v}" for k, v in CONFIG_ENV.get(c, {}).items()] for c in a.configs}, open(os.path.join(out, "jobs.json"), "w"), indent=1)
     jobs = [(c, s) for s in a.seeds for c in a.configs]
+    if a.manifest:                       # fixed, recorded executor assignment (sweeps split over Euler + local)
+        man = json.load(open(os.path.expanduser(a.manifest)))
+        mine = {(r["config"], int(r["seed"])) for r in man["runs"] if r["executor"] == a.executor}
+        jobs = [j for j in jobs if (j[0], int(j[1])) in mine]
+        json.dump(man, open(os.path.join(out, "manifest.json"), "w"), indent=0)
     if a.shard:
         si, sn = (int(v) for v in a.shard.split("/"))
         # by SEED (2026-11-26): the old (config, seed)[si::sn] split bound each config to fixed shards, and Euler
@@ -786,7 +795,7 @@ def main():
             os.makedirs(rd, exist_ok=True)
             xargs, xenv = seed_extra(c, s)
             common = COMMON[2:] if xargs else COMMON      # per-seed --goal-seq replaces --goals-from configs_combo
-            env = dict(os.environ, **{**ENV, **CONFIG_ENV.get(c, {}), **xenv}, ROS_DOMAIN_ID=str(a.domain_base + slot),
+            env = dict(os.environ, **{**ENV, **CONFIG_ENV.get(c, {}), **xenv}, ROS_DOMAIN_ID=str(a.domain_base + slot), S1_EXECUTOR=a.executor,
                        LOG=os.path.join(rd, "isaac.log"))
             if env.get("PUSH_CONTACT_LOG") == "RUNDIR":    # ground-truth contact log into the run's own dir
                 env["PUSH_CONTACT_LOG"] = rd

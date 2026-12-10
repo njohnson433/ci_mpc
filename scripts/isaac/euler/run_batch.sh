@@ -25,6 +25,10 @@ SHARD_BY=${SHARD_BY:-seed}
 # NO_RENDER (default 1 since 2026-12-09, render-off test PROGRESS "night, 5"): headless Isaac without viewport rendering
 # (no effect on physics / control; 60 frames per sim-s kept); NO_RENDER=0 restores the rendering viewport
 NO_RENDER=${NO_RENDER:-1}; NR_ENV=""; [ "$NO_RENDER" = 1 ] && NR_ENV=" NO_RENDER=1"
+# executor + code state of every run (run_config.json; local runs: run_local.py sets the same two)
+COMMIT=$(git -C "$(cd "$(dirname "$0")/../../.." && pwd)" rev-parse --short=12 HEAD)
+git -C "$(cd "$(dirname "$0")/../../.." && pwd)" diff --quiet HEAD -- ci_mpc_planner scripts/isaac scripts/h1 mujoco_push ci_mpc_msgs || COMMIT="$COMMIT+dirty"
+NR_ENV="$NR_ENV S1_EXECUTOR=euler S1_CODE_COMMIT=$COMMIT"
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
 S=$(ssh "$HOST" 'echo $SCRATCH')
 SIF=${SIF:-$S/isaac_build/isaac_euler.sif}
