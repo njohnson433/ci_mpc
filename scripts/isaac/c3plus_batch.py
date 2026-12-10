@@ -590,15 +590,25 @@ ROBOT_1706 = ["--set", "c3.lam_nonneg=True", "--set", "c3.lam_off_gap=0.010", "-
               "--set", "cp.rank_cost=position", "--ee-radius", "0.003184"]
 SG2_FLAGS = ["--stop-and-go", "--set", "cp.use_predicted_x0=False", "--set", "cp.progress_window_s=5.1",
              "--sg-first-contact", "runner", "--sg-hand-yaw", "cost"]
+# "ours" (user 2026-12-10): PDS2 = switch_on_infeasible (an inf current cost no longer blocks every cost switch,
+# controller.c3_cost_switch) + the HPIPM QP backend (hpipm-int 191c0a6) as soon as it supports PDS2's QP: 191c0a6 raises
+# NotImplementedError for lam_nonneg / lam_off_gap / ground_dissipative (all three on in ROBOT_1706), so PDS2 stays on osqp
+# until then (add "c3.qp_solver=hpipm" to PDS2_OURS and define the _HO variant). Released-system configs keep osqp + the
+# released rule. sg_smoke3 / sg_det4 / sg_det5 / sg_calls3 ran PDS2 BEFORE this (osqp + released rule) = PDS2*_OO now.
+PDS2_OURS = ["--set", "cp.switch_on_infeasible=True"]
 for _k in [k for k in list(CONFIGS) if k.startswith("PDH1")]:
     CONFIGS["PDS1" + _k[4:]], CONFIG_ENV["PDS1" + _k[4:]] = CONFIGS[_k] + SG_FLAGS, dict(CONFIG_ENV[_k], LOCKSTEP="1")
 for _src, _dst in (("PDH1p", "PDS2p"), ("PDH1s013", "PDS2s013")):
-    CONFIGS[_dst] = CONFIGS[_src] + ROBOT_1706 + SG2_FLAGS
+    CONFIGS[_dst] = CONFIGS[_src] + ROBOT_1706 + SG2_FLAGS + PDS2_OURS
+    CONFIGS[_dst + "_OO"] = CONFIGS[_src] + ROBOT_1706 + SG2_FLAGS                         # osqp + released rule
     # the measured tool radius in the sim rod too (PUSH_ROD radius,length,offset)
     CONFIG_ENV[_dst] = dict(CONFIG_ENV[_src], LOCKSTEP="1", PUSH_ROD="0.003184" + CONFIG_ENV[_src]["PUSH_ROD"][6:])
 for _kk in ("1", "2", "4"):
     for _b in ("PDS1p", "PDS1s013", "PDS2p", "PDS2s013"):
         CONFIGS[_b + "K" + _kk], CONFIG_ENV[_b + "K" + _kk] = CONFIGS[_b] + ["--sg-k", _kk], CONFIG_ENV[_b]
+    for _b in ("PDS2p", "PDS2s013"):
+        for _v in ("_OO",):
+            CONFIGS[_b + "K" + _kk + _v], CONFIG_ENV[_b + "K" + _kk + _v] = CONFIGS[_b + _v] + ["--sg-k", _kk], CONFIG_ENV[_b]
 for _k in ("PDS1p", "PDS1s013", "PDS1s04", "PDS2pK4", "PDS2s013K4"):   # debug printout (--sg-diag) + pickled requests
     CONFIGS[_k + "Diag"], CONFIG_ENV[_k + "Diag"] = CONFIGS[_k] + ["--sg-diag"], CONFIG_ENV[_k]
 # PLANNER INTEGRATION (2026-12-08, PROGRESS step B): contact sampling restricted to the high level's push direction

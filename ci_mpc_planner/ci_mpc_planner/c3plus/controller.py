@@ -117,6 +117,11 @@ class ControllerParams:
     # vertical descent) -> approach into the face at approach_speed until the gap <= approach_gap (or the travel limit)
     # -> C3. C3+ still decides WHEN to reposition; WHERE and HOW come from here. Off = C3+'s own targets.
     approach_designed: bool = False
+    # switch_on_infeasible (user 2026-12-10, "ours" / PDS2 only): our evaluator scores a candidate whose C3 solve failed
+    # with cost inf. The released rule (dairlib sampling_based_c3_controller.cc ~1151: curr > best + frac * curr) then
+    # reads inf > inf = False, so a (falsely) infeasible CURRENT plan blocks every cost switch. True: an infeasible current
+    # plan always allows the switch to the best finite sample (also during the close_gap hold). False = released rule.
+    switch_on_infeasible: bool = False
     standoff_dist: float = 0.015
     approach_speed: float = 0.010
     approach_gap: float = 0.001
@@ -975,7 +980,7 @@ class SamplingC3:
             # designed approach: C3+'s samples are not where it would go (the module picks the standoff), so 'a sample
             # is cheaper' is no reason to leave; only observed lack of progress is (Isaac-settings check 11-24: 366
             # cheaper-sample switches -> ~75 approach / contact cycles per push, 62 vs 100 % reached)
-            f_cheap = curr > best + f_c3r * curr and not cp.approach_designed
+            f_cheap = c3_cost_switch(curr, best, f_c3r) and not cp.approach_designed
             # close_gap: after an approach to contact only observed lack of progress may end the phase, for one full
             # progress window (gap_fake 12-03: 19 of 21 contacts left by 'cheaper sample' after p50 0.3 s: the curr
             # cost jumps once the planner sees the tip AT the pin, so the cost comparison undid every approach)
@@ -987,6 +992,9 @@ class SamplingC3:
             if ctg is not None:                       # rollout cost-to-go decides (seconds, additive hysteresis)
                 f_cheap = bool(ctg[0] > ctg[ib] + cp.ctg_hyst or (self.ctg_exhausted and np.isfinite(ctg[ib]))) \
                     and not cp.approach_designed
+            if (cp.switch_on_infeasible and not cp.approach_designed and not f_cheap
+                    and c3_cost_switch(curr, best, f_c3r, switch_on_infeasible=True)):
+                f_cheap = True                        # past the close_gap hold and the ctg rule too
             if prog_fail:
                 reason = "progress"
             elif f_inf:
@@ -1466,6 +1474,15 @@ def _worker_init(fac, fac_fine, c3, cp):
 
 def _worker_ping():
     return os.getpid()
+
+
+def c3_cost_switch(curr, best, frac, switch_on_infeasible=False):
+    """C3 -> repos on cost with relative hysteresis: the released rule curr > best + frac * curr (dairlib
+    sampling_based_c3_controller.cc). switch_on_infeasible: an infeasible (inf) current cost switches to any finite best
+    (the released rule gives inf > inf = False there)."""
+    if switch_on_infeasible and not np.isfinite(curr) and np.isfinite(best):
+        return True
+    return bool(curr > best + frac * curr)
 
 
 class _Progress:
