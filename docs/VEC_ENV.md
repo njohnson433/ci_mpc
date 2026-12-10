@@ -534,3 +534,15 @@ owner's offline-reduced hulls will make them explicit.
   Pins and the fidelity check are unaffected (pin shape = default).
 - Owner b018dcf (spawn at object_set.spawn_z): T now spawns at rest and settles (0.35° tilt) during the 4 post_reset steps.
   The layout formula check therefore compares against the USD-authored poses (4.3e-08).
+
+### Coarse launch 1: throughput (2026-12-11 00:40)
+- Wave 1 (single process, 136–195 envs, 28 workers): 0.011–0.024 sim s per wall s per env after 1.4 h. Plan calls
+  took 3750 of 4889 s. Each lockstep call waits for its slowest plan, about 1.3 s per call with ~6.6 plans per call,
+  against a 120–220 ms median solve. CPUs were about 70 % idle and the GPU used 2.9 of 11 GB at 7 %.
+  A 900 s episode (8 goals × 90 s + approach) cannot finish in 4 h at this rate.
+- Fix: several lockstep processes per GPU (euler_h1 --procs; sg_vec --part i/P, --skip-done). A plan call then blocks only its own process.
+  L007 test: 3 processes × ~43 envs, 18 workers in total → 0.033–0.039 sim s per wall s per env (×2.5–3), ~4.8 vs
+  2.2 env-sim-s per wall s per GPU.
+- The remaining launches (5, 8–46: 5177 jobs) were split into 74 launches of ≤ 96 jobs (3 processes of ~32 envs each),
+  30 CPUs per task (≤ 7 tasks under the 230-CPU cap with the owner's jobs), array 24395699.
+  Wave 1 (0–4, 6) runs to its 4 h limit; its unfinished runs are resubmitted in small launches.
