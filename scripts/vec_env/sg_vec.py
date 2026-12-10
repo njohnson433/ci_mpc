@@ -129,7 +129,7 @@ class Job:
             table_z=a.table_z, z_push=z_push, start=tuple(a.start), retract_z=max(a.start[2], 0.10), yaw_air=a.yaw_air,
             max_speed_z=a.max_speed_z, max_rot_speed=a.max_rot_speed, ff_force=a.ff_force == "on", ff_max=a.ff_max,
             obs_pos_std=a.obs_pos_std, obs_yaw_std=a.obs_yaw_std, clutter_snapshot=bool(a.multi_static),
-            ee_radius=a.ee_radius, latency_samples=lat, seed=a.seed, max_goals=max_goals,
+            ee_radius=a.ee_radius, latency_samples=lat, seed=a.seed + 7919 * getattr(a, "sg_rep", 0), max_goals=max_goals,
             first_contact=a.sg_first_contact, hand_yaw_rule=a.sg_hand_yaw)
         # first contact "runner": ApproachRequests answered by s1_planner.RobotApproach in the env's pool worker, built
         # with push_c3plus stop_and_go's arguments
@@ -139,7 +139,9 @@ class Job:
             cpe = ControllerParams(**over_cp)
             tool_ = a.sg_tool or os.path.join(os.path.dirname(_cmp2.__file__), "..", "config", "robot_tool_1040.yaml")
             self.ap_args = ((a.ee_radius, cpe.sample_clearance, cpe.ws_lo, cpe.ws_hi),
-                            dict(table_z=a.table_z, yaw=dict(urdf=a.urdf, pusher_offset=a.pusher_offset, tool=tool_)
+                            dict(table_z=a.table_z, start_head=a.sg_start_head, kinds=list(kinds),
+                                 sample_parts=tuple(cpe.sample_parts),       # as push_c3plus (generalized approach rule)
+                                 yaw=dict(urdf=a.urdf, pusher_offset=a.pusher_offset, tool=tool_)
                                  if a.sg_hand_yaw == "cost" else None))
         dreg = [float(v) for v in a.declutter_region.split(",")]
         # goal setter: runs in the env's pool worker (gs_init / gs_next / gs_report), same constructor arguments

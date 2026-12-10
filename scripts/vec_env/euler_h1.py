@@ -52,9 +52,12 @@ def group_key(config, scene):
         if t in PHYS_FLAGS:
             flags[t] = argv[i + 1]
     n_bodies = 1 + len([c for c in (env.get("PUSH_CLUTTER") or "").split(";") if c.strip()])
-    kinds = sorted({c.strip().split(":")[0] for c in (env.get("PUSH_CLUTTER") or "").split(";") if c.strip()})
+    items = [c.strip().split(":") for c in (env.get("PUSH_CLUTTER") or "").split(";") if c.strip()]
+    kinds = sorted({f[0] for f in items})
+    cmass = sorted({f[2] for f in items if len(f) > 2})
     phys = {k: v for k, v in env.items() if k not in LAYOUT_KEYS}
-    return json.dumps(dict(env=phys, flags=flags, n_bodies=n_bodies, clutter_kinds=kinds), sort_keys=True)
+    return json.dumps(dict(env=phys, flags=flags, n_bodies=n_bodies, clutter_kinds=kinds, clutter_masses=cmass),
+                      sort_keys=True)
 
 
 def bdir(batch):
@@ -64,9 +67,16 @@ def bdir(batch):
 def cmd_plan(a):
     M = json.load(open(a.manifest))
     runs = [r for r in M["runs"] if not a.executor or r.get("executor") in (None, a.executor)]
-    groups = {}
+    groups, unplanned = {}, {}
     for r in runs:
-        groups.setdefault(group_key(r["config"], int(r["seed"])), []).append(r)
+        try:
+            k = group_key(r["config"], int(r["seed"]))
+        except Exception as e:  # noqa: BLE001  (e.g. no layout for an object: reported, not planned)
+            unplanned.setdefault(f"{type(e).__name__}: {e}", []).append(r)
+            continue
+        groups.setdefault(k, []).append(r)
+    for why, rs in unplanned.items():
+        print(f"NOT PLANNED: {len(rs)} runs ({sorted({r['config'] for r in rs})[:3]}...): {why}")
     launches = []
     for k, rs in sorted(groups.items(), key=lambda kv: -len(kv[1])):
         rs = sorted(rs, key=lambda r: (r["config"], int(r["seed"])))
@@ -76,9 +86,11 @@ def cmd_plan(a):
                                  jobs=[dict(config=r["config"], scene=int(r["seed"]), seed=int(r["seed"])) for r in part]))
     os.makedirs(bdir(a.batch), exist_ok=True)
     json.dump(dict(manifest=os.path.abspath(a.manifest), executor=a.executor, n=a.n, jobs_per_launch=a.jobs_per_launch,
-                   n_runs=len(runs), n_groups=len(groups), launches=launches),
+                   n_runs=len(runs) - sum(map(len, unplanned.values())), n_groups=len(groups),
+                   unplanned={w: [dict(config=r["config"], seed=r["seed"]) for r in rs] for w, rs in unplanned.items()},
+                   launches=launches),
               open(os.path.join(bdir(a.batch), "plan.json"), "w"), indent=1)
-    print(f"{len(runs)} runs in {len(groups)} physics groups -> {len(launches)} launches "
+    print(f"{sum(map(len, groups.values()))} runs in {len(groups)} physics groups -> {len(launches)} launches "
           f"(jobs per launch {[len(L['jobs']) for L in launches]})")
 
 
