@@ -457,3 +457,22 @@ object xy divergence when there are no goal segments). Results in ~/ci_mpc_runs/
   runs** (`object_set_configs.seed_extra`: no `ycb_wrench` layouts in object_set_layouts.json; owner side).
 - 4 h limit: launch wall ~ episode length / per-env rate; at 196 envs ~0.06 sim-s / wall-s per env -> 600 s episodes
   ~2.8 h. Launches that overrun lose only their unfinished runs (resubmit picks them up).
+
+### 2026-12-10 — FIDELITY CHECK: PASS (vec vs the owner's sg_fidelity1, PDS2s013K4, 10 scenes, fresh starts)
+Vec: Euler batch fid1 (job 24362220, 5 launches by body count, TITAN RTX; reference 2080 Ti), code e73a44f-era vec-env
+with perception-3b 44e387d merged; `fidelity.py`, no second pipeline set -> no R, absolute thresholds, F1 / F6 diagnostic.
+
+| id | ref | vec | threshold | result |
+|---|---|---|---|---|
+| F2 success | 22/31 = 0.710 | 23/33 = 0.697 | abs diff <= 0.10, 0 in paired bootstrap 95 % | -0.013, CI [-0.185, 0.122] PASS |
+| F3 time per goal (median) | 41.7 s | 36.1 s | within 20 %, KS p > 0.05 | -13 %, p 0.38 PASS |
+| F4 pos_err_final / yaw_err_final (median) | 4.66 mm / 0.0857 | 4.51 mm / 0.0858 | 2 mm / 0.05 rad, KS p > 0.05 | p 0.33 / 0.83 PASS |
+| F5 hand / goal-pose graspable | 0.645 / 0.710 | 0.697 / 0.788 | abs diff <= 0.10 | +0.052 / +0.078 PASS |
+| F1 (diag) | | | | median 1.3 s to > 1 mm; first plan same 10 / 10 |
+| F6 (diag) | cycles 90, cap hit 0.9 %, c3 / repos 74 / 26 % | 83, 0.7 %, 73 / 27 % | | within |
+
+Per scene (ref / vec goals): s4 2/2 2/2, s8 1/1 1/1, s16 4/4 2/4, s20 3/4 5/6, s1005 3/4 2/3, s1012 1/1 1/1,
+s1020 1/2 1/2, s1029 5/6 4/4, s1030 0/2 1/4, s1037 2/5 4/6. Trajectories diverge within ~1 s (F1), as expected from
+the construction differences; the distributions agree. Caveat: 10 scenes x ~3 goals is coarse (F2 CI +-0.15), and F5
+is the closest to its limit (goal-pose graspable +0.078).
+Timing: launches 3-22 min; longest episode 310 s sim; 1-env launches run at 0.26-0.43x.
