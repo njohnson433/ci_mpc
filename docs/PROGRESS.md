@@ -15006,3 +15006,25 @@ pin progress.
   203 / 203 decisions identical in both modes. Calls: ~/ci_mpc_runs/pds2_calls/{sg_calls3, sg_calls4, sg_hp4, sg_hp6}.
 - Compute: hpipm PDS2 runs take 9-15 min wall (osqp part scale ~33 min); mean 2.0-2.9 of 6 CPUs busy; max RSS up to
   14.4 GB of 16 GB -> memory, not CPU, bounds the concurrency (6 CPU / 16 GB per run stays).
+
+### 2026-12-10 PAPER CORRECTION TABLE: hardware numbers -> robot groups -> configs (user request; src-sg)
+Recount: every ~/ci_mpc_runs/real/mpc_free/pinpush_*/push_*/summary.json with a results entry, one result per push
+(results[0].success, goal = graspable; src-88 rule), grouped by the effective planner settings (planner_sets + the
+runner's direct overrides: pp.n_obstacle forced 0 with other pins present, cp.sample_parts (0,), obstacle_clearance
+0.004). All groups N 7 unless stated; "model s" = s from the 22.6 g pin model (c3.scale_fixed 0).
+| paper number | pooled groups (dates, runs) | config of each group | recount |
+|---|---|---|---|
+| 113/158 (72 %, 23.6 s) | N12 plain stack (11-19..24, 33 runs) + N12 LS stack (11-26, 2 runs) | our weights (Q 8000), ADMM 8, model s; no lam_nonneg / lam_off_gap / ground_dissipative / close_gap; LCS ranking | 111/153 + 4/5 = **115/158** (pushes match, +2 successes) |
+| 55/94 (59 %, 38.3 s) | s 0.043 at 3 rounds: released weights (12-01..02, 20 runs) + our weights (11-30, 1 run) | ADMM 3, c3.scale_fixed 0.043; no robot-1706 options; LCS ranking | 50/87 + 3/7 = **53/94** (pushes match, -2) |
+| 113/138 = 82 % (15.4 s) | all s 0.13 runs (12-02..03, 27 runs) | released weights, ADMM 3, s 0.13, lam_off_gap 0.010, ground_dissipative; see split | 50/56 + 6/10 + 9/11 + 48/61 = **113/138** (exact) |
+| 65/77 of it | s 0.13 with LCS ranking | 50/56 lam_nonneg; 6/10 without lam_nonneg; 9/11 lam_nonneg + close_gap | exact |
+| 48/61 of it | s 0.13 with the quasi-static ranking (since pinpush_1402) | lam_nonneg + close_gap + cp.rank_rollout qs, rank_cost position (= PDS2's robot config) | exact |
+| Table I phantom 74 % | the 113/158 family (our weights, 8 rounds, model s): 18,567 C3 plans in this recount (paper: 17,778) | as row 1 | same family, plan count differs |
+| Table I phantom 67 % | the 55/94 family (released weights, 3 rounds, s 0.043; R1844 family): 6,709 plans | as row 2 | same family |
+- The +-2 at 113/158 and 55/94 is unexplained. Pushes match exactly, so the denominators are the same set; only the
+  success flag of ~2 pushes differs. Candidate sources: (a) the paper's count was made on 12-04 / 12-05 (src-88) from the
+  same summary.json files, so a later re-write of summary.json (the runner's robust final check re-labels a push when
+  a rescan follows) would move a success; (b) a different success definition at that time (final_ok vs results[0]
+  .success, or goal reached vs graspable); (c) the s 0.043 split between our / released weights moved one run (11-30
+  vs 12-01). The 17,778 vs 18,567 plan count for the 74 % row points to the same kind of difference (a log subset).
+  Not resolved here: the src-88 recount script was not found in the repo (only its numbers in PROGRESS lines 933-944).
