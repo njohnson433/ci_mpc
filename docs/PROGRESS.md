@@ -3,6 +3,31 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-10: paper numbers -> result folders and protocol (for the text update; user request) (owner: H1 session)
+- Protocol of ALL runs below = the OLD S1 protocol: asynchronous sim / planner coupling (plan applied >= 0.30 s sim
+  after its state, floor 0.317 s), goals per push = planner goal reached (5 mm / ang tol of the config) or stop rules
+  (graspable stop, neighbour guard), per-goal timeout 60-120 s, 22 scenes (seeds 0-21) x 3 passes. NOT the H1 protocol.
+- Preliminary Experiments, "Closed loop (S1)" ablation chain (goals per push), Euler, `~/ci_mpc_runs/isaac_euler/`:
+  | step | config | result | folder | reach map |
+  |---|---|---|---|---|
+  | released settings, s 0.043 | PDGc3pPASR | 8/496 = 2 % | pas_p1-3 | NO |
+  | + neighbours in the planner model | PDGc3pPASM1R | 37/481 (earlier count 33/465) = 7-8 % | pas_p1-3 | NO |
+  | + ranking | PDGc3pPASM1RS | 81/491 = 17 % | pas_p1-3 | NO |
+  | + contacts from measured gap | PDGc3pPASM1RSO | 84/446 = 19 % | pas_p1-3 | NO |
+  | + sampling distances | PDGc3pPASM1RSOC | 111/460 = 24 % | pas_p1-3 | NO |
+  | + buffer / sampling | PDGc3pPASM1RSOCL | 204/450 = 45 % | pas_p1-3 | NO |
+  | + no unreachable candidates / vertical descent | PDGc3pR1844 | 243/422 = 58 % | s1_p1-3 | yes |
+  The last step therefore also switches the reach map on (R1844 = RSOCL + reach map + cp.reach_min 0.15 +
+  vertical-first 2 mm): its +13 points are not the planner change alone.
+- Table I: I1 "S1, one fixed s: 5 -> 70 %" = 9/166 -> 80/114, local A/B ~/ci_mpc_runs/isaac_c3plus/scale_c3p_ab (map
+  yes, 16 ADMM rounds, our weights, 1 pass); I2 "S1: 83 %" phantom = RSO / RSOC in pas_p1-3 (map NO); I4 "S1: 2 %; new
+  rules 45 %" = PASR / RSOCL in pas_p1-3 (map NO). Text "90 goals in 109 pushes" = LS stack, scale_c3p_ab (map yes).
+  Fixed-s figure (s_sweep.dat) = R1844s* in s1_p1-3 (map yes).
+- PLAN (user 2026-12-10; after the multi-object proposal, not run yet): rerun the ablation chain under the NEW protocol
+  (stop-and-go, settled 5 mm / 0.1 rad, 90 s, reach map): released settings -> + neighbours in the planner model ->
+  + ranking -> + contacts from measured gap -> + sampling distances -> + no unreachable candidates / vertical descent;
+  pin, part scale and the chosen global s, ~60 tuning scenes. Do NOT rerun pas_p under the old protocol.
+
 ## 2026-12-10: S1 stop-and-go built (s1_episode v2 / s1_planner / lockstep Isaac); reach-map audit (owner: H1 session)
 - Code (perception-3b): s1_episode.py v2 (eb17d75; vec sessions build against it): one Episode per env, request /
   answer with a freeze guarantee (GoalRequest -> set_goal, PlanRequest -> set_plan, both return the StepOut for the
