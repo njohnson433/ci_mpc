@@ -14,7 +14,20 @@ solved differently:
 Result vs OSQP C3+ (gpu-c3 benchmark, 16k replayed solves): HPIPM finds the exact optimum; OSQP stops at eps 1e-5, so plans
 differ by OSQP's tolerance error (pusher path p99 0.045 mm, max 0.074 mm); projection decisions and candidate choices were
 identical. docs/HPIPM.md.
-Not supported (raises): face_slab / slab, final_eq, ground_dissipative, lam_nonneg, lam_off_gap, scale_vec.
+Options with an exact HPIPM form (2026-12-10, PDS2 / robot config pinpush_1706):
+  - lam_nonneg: lam >= 0 -> lower input bounds on the lam entries of v (upper bound disregarded: HPIPM mask).
+  - lam_off_gap: the cut pairs' lam = 0 -> their columns of D and F are zeroed, so those lam entries are decoupled from
+    the dynamics and eta (only their own consensus cost is left) and are set to 0 in the solution: the remaining QP is
+    exactly the OSQP QP with lam_off fixed at 0, without equal bounds (which stall an IPM).
+  - ground_dissipative: table-friction edges >= 0 -> lower input bounds; the per (knot, table pair) dissipation row
+    sum_j lam_j (t_j . s_hat) <= 0 -> one HPIPM general constraint per (knot, pair) on v_k, upper bound disregarded until the
+    pair is judged after an ADMM round (then ug = 0, coefficients of that round), as in C3Plus.solve.
+  SNAP: an interior-point solution is never exactly on a bound (lam ~ 1e-14 where the exact optimum has lam = 0), but
+    C3+ reads exact zeros: the final QP puts final_scaling on lam iff the projected delta_lam == 0 (final_idx = pusher
+    pair), and the projection keeps max(lam + w, 0). So every lam whose lower bound is active (bound multiplier > slack,
+    HPIPM's own active-set signal) is set to exactly 0, as the exact optimum has it. Without this, PDS2 replays put the
+    x1000 weight on eta instead of lam in ~half the final QPs (pusher path off by up to 12.7 mm from the exact C3+).
+Not supported (raises): face_slab / slab, final_eq, scale_vec.
 """
 from __future__ import annotations
 
@@ -34,24 +47,56 @@ _BOUNDS = {}
 
 def _check(o, slab, final_eq):
     bad = [n for n, v in (("slab / face_slab", slab is not None or o.face_slab), ("final_eq", final_eq is not None),
-                          ("ground_dissipative", o.ground_dissipative), ("lam_nonneg", o.lam_nonneg),
-                          ("lam_off_gap", o.lam_off_gap > 0), ("scale_vec", o.scale_vec is not None)) if v]
+                          ("scale_vec", o.scale_vec is not None)) if v]
     if bad:
         raise NotImplementedError(f"qp_solver hpipm does not support {', '.join(bad)} (use qp_solver osqp)")
 
 
-def _ocp(N, nx, nv):
-    key = (N, nx, nv)
+def _ocp(N, nx, nv, lam_box=False, ng=0):
+    """the cached structure; lam_box: input bounds on every lam entry too (enforced per entry by the lbu mask); ng general
+    constraints per stage (ground_dissipative rows)."""
+    key = (N, nx, nv, lam_box, ng)
     if key not in _QP:
         from .hpipm_lib import OcpQP
-        _QP[key] = OcpQP(N, nx, nv, idxbu=np.arange(NU), idxbx=BOX_X, tol=TOL)
+        _QP[key] = OcpQP(N, nx, nv, idxbu=np.arange(nv if lam_box else NU), idxbx=BOX_X, tol=TOL, ng=ng)
     return _QP[key]
+
+
+def _lam_options(o, lcs, nl):
+    """(lam lower-bound mask (nl,), off mask (nl,), dissipation data or None) as C3Plus.solve builds them."""
+    lo = np.zeros(nl, bool)
+    off = np.zeros(nl, bool)
+    if o.lam_nonneg or o.lam_off_gap > 0:
+        if o.lam_off_gap > 0 and getattr(lcs, "phi", None) is not None and len(lcs.phi) > 0:
+            per = nl // len(lcs.phi)
+            kinds = getattr(lcs, "kinds", None) or [""] * len(lcs.phi)
+            nbr = np.array([k_ in ("oo", "obs") for k_ in kinds])
+            off = np.repeat((np.asarray(lcs.phi) > o.lam_off_gap) & nbr, per)[:nl]
+        if o.lam_nonneg:
+            lo[:] = True
+    diss = None
+    if (o.ground_dissipative and getattr(lcs, "kinds", None) and getattr(lcs, "pair_b", None)
+            and getattr(lcs, "pts", None) is not None):
+        per_ = nl // len(lcs.kinds)
+        gpairs = [i for i, k_ in enumerate(lcs.kinds) if k_ == "ground" and lcs.pair_b[i] is not None]
+        if gpairs:
+            for i in gpairs:                      # (1) every table-friction edge >= 0
+                lo[[4 * i + j for j in range(per_)]] = True
+            dv = {}                               # (2) friction direction of each edge (C3Plus.solve)
+            for i in gpairs:
+                nrm = np.asarray(lcs.normals[i], float)
+                t1 = np.cross(nrm, [0, 0, 1.0])
+                t1 = np.array([1.0, 0, 0]) if np.linalg.norm(t1) < 1e-6 else t1 / np.linalg.norm(t1)
+                t2 = np.cross(nrm, t1)
+                dv[i] = np.array([t1[:2], -t1[:2], t2[:2], -t2[:2]])[:per_]
+            diss = dict(gpairs=gpairs, dv=dv, per=per_)
+    return lo, off, diss
 
 
 class _OSQPForm:
     """the QP in c3plus.py's OSQP form (z = (x, u, lam, eta) + equality rows + box rows), built lazily for the fallback."""
 
-    def __init__(self, M, x0, Qs, Rs, QN, xgs, o):
+    def __init__(self, M, x0, Qs, Rs, QN, xgs, o, lam_lo=None):
         import scipy.sparse as sp
         N, nx, nl = o.N, M["A"].shape[0], M["D"].shape[1]
         nb = NU + 2 * nl
@@ -92,6 +137,8 @@ class _OSQPForm:
         for k in range(N):
             bl[us(k)] = [-o.u_xy_max, -o.u_xy_max, -o.u_z_max]
             bh[us(k)] = [o.u_xy_max, o.u_xy_max, o.u_z_max]
+            if lam_lo is not None:
+                bl[ls(k).start + np.flatnonzero(lam_lo)] = 0.0
         for k in range(1, N):
             st = xs(k).start
             bl[st + 10:st + 13], bh[st + 10:st + 13] = -o.ee_v_max, o.ee_v_max
@@ -104,17 +151,29 @@ class _OSQPForm:
         self.l, self.u = np.r_[eq, bl[bsel]], np.r_[eq, bh[bsel]]
         self.settings = dict(o.osqp)
 
-    def solve(self, Gv, target):
+    def solve(self, Gv, target, gen=None):
+        """gen = (Dg (N, ng, NU + nl), active (N, ng)): the enforced dissipation rows Dg[k, r] v_k <= 0."""
         import osqp
         import scipy.sparse as sp
         N, nx, nl, nb, nX, n = self.dims
+        Acon, lo_, hi_ = self.A, self.l, self.u
+        if gen is not None and gen[1].any():
+            us_ = self.sl[1]
+            rr, cc, vv = [], [], []
+            for r_, (k, g) in enumerate(zip(*np.nonzero(gen[1]))):
+                row = gen[0][k, g]
+                for j in np.flatnonzero(row):
+                    rr.append(r_); cc.append(us_(k).start + j); vv.append(row[j])   # u and lam are contiguous in z
+            m = int(gen[1].sum())
+            Acon = sp.vstack([Acon, sp.csc_matrix((vv, (rr, cc)), shape=(m, n))], format="csc")
+            lo_, hi_ = np.r_[lo_, np.full(m, -np.inf)], np.r_[hi_, np.zeros(m)]
         Pd = np.zeros(n)
         Pd[self.cons] = 2.0 * Gv
         Pm = sp.triu((self.P0 + sp.diags(Pd + 1e-12)).tocsc(), format="csc")
         q = self.q0.copy()
         q[self.cons] += -2.0 * Gv * target
         s = osqp.OSQP()
-        s.setup(Pm, q, self.A, self.l, self.u, verbose=False, **self.settings)
+        s.setup(Pm, q, Acon, lo_, hi_, verbose=False, **self.settings)
         res = s.solve(raise_error=False)
         st, it = int(res.info.status_val), int(res.info.iter)
         if res.x is None or not np.all(np.isfinite(res.x)) or st not in (1, 2):
@@ -154,7 +213,14 @@ def solve_hpipm(self, lcs, x0, Q, R, QN, xg, slab=None, warm=None, final_eq=None
     xgs = xg if xg.ndim == 2 else np.tile(xg, (N + 1, 1))
 
     # ---- constant per C3+ solve: dynamics, bounds, the eta map
-    qp = _ocp(N, nx, nv)
+    lam_lo, off, diss = _lam_options(o, lcs, nl)
+    lam_box = bool(lam_lo.any())
+    ng = len(diss["gpairs"]) if diss is not None else 0
+    if off.any():                                         # lam_off_gap: decouple the cut lam entries (= 0 in the QP)
+        D, F = D.copy(), F.copy()
+        D[:, off] = 0.0
+        F[:, off] = 0.0
+    qp = _ocp(N, nx, nv, lam_box, ng)
     BD = np.hstack([B, D])
     qp.set("B", 0, BD)
     qp.set("b", 0, A @ x0 + d)
@@ -162,17 +228,33 @@ def solve_hpipm(self, lcs, x0, Q, R, QN, xg, slab=None, warm=None, final_eq=None
         qp.set("A", k, A)
         qp.set("B", k, BD)
         qp.set("b", k, d)
-    bkey = (N, tuple(o.ws_lo), tuple(o.ws_hi), o.ee_v_max, o.u_xy_max, o.u_z_max)
-    if _BOUNDS.get((N, nx, nv)) != bkey:
+    bkey = (N, tuple(o.ws_lo), tuple(o.ws_hi), o.ee_v_max, o.u_xy_max, o.u_z_max, lam_lo.tobytes())
+    skey = (N, nx, nv, lam_box, ng)
+    if _BOUNDS.get(skey) != bkey:
         lb = np.r_[o.ws_lo, o.ws_lo, -np.full(3, o.ee_v_max)]
         ub = np.r_[o.ws_hi, o.ws_hi, np.full(3, o.ee_v_max)]
         for k in range(1, N):
             qp.set("lbx", k, lb)
             qp.set("ubx", k, ub)
+        lbu = np.array([-o.u_xy_max, -o.u_xy_max, -o.u_z_max])
+        ubu = np.array([o.u_xy_max, o.u_xy_max, o.u_z_max])
+        if lam_box:                                       # lam >= 0 where lam_lo, no upper bound (masks)
+            lbu, ubu = np.r_[lbu, np.zeros(nl)], np.r_[ubu, np.zeros(nl)]
+            lbm, ubm = np.r_[np.ones(NU), lam_lo.astype(float)], np.r_[np.ones(NU), np.zeros(nl)]
         for k in range(N):
-            qp.set("lbu", k, np.array([-o.u_xy_max, -o.u_xy_max, -o.u_z_max]))
-            qp.set("ubu", k, np.array([o.u_xy_max, o.u_xy_max, o.u_z_max]))
-        _BOUNDS[(N, nx, nv)] = bkey
+            qp.set("lbu", k, lbu)
+            qp.set("ubu", k, ubu)
+            if lam_box:
+                qp.set("lbu_mask", k, lbm)
+                qp.set("ubu_mask", k, ubm)
+        _BOUNDS[skey] = bkey
+    Dg = act = None
+    if ng:                                                # dissipation rows: all disregarded at the start of a solve
+        Dg = np.zeros((N, ng, nv))
+        act = np.zeros((N, ng), bool)
+        for k in range(N):
+            qp.set("D", k, Dg[k])
+            qp.set("ug_mask", k, np.zeros(ng))
     Nv = np.hstack([H, F])                                # eta_k = E x_k + Nv v_k + c
     Hx2 = 2.0 * Qs                                        # (N, nx, nx)
     qx0 = -2.0 * np.einsum("kab,kb->ka", Qs, xgs[:N])
@@ -196,6 +278,9 @@ def solve_hpipm(self, lcs, x0, Q, R, QN, xg, slab=None, warm=None, final_eq=None
         Hvv = 2.0 * np.matmul(Nv.T[None], geN)                          # (N, nv, nv)
         Hvv[:, :NU, :NU] += 2.0 * Rs
         Hvv[:, NU:, NU:] += 2.0 * np.einsum("ki,ij->kij", gl, np.eye(nl))
+        if off.any():                                   # decoupled entries (set to 0 below): keep them strictly convex
+            io = NU + np.flatnonzero(off)
+            Hvv[:, io, io] += 1.0
         S = 2.0 * np.matmul(Nv.T[None], geE)                            # (N, nv, nx)
         Hxx = Hx2 + 2.0 * np.matmul(E.T[None], geE)
         r = 2.0 * np.einsum("ia,ki->ka", Nv, ge * ce)
@@ -224,7 +309,11 @@ def solve_hpipm(self, lcs, x0, Q, R, QN, xg, slab=None, warm=None, final_eq=None
                 X1, V = qp.solution()
                 if np.all(np.isfinite(X1)) and np.all(np.isfinite(V)):
                     X = np.vstack([x0, X1])
-                    U, Lam = V[:, :NU], V[:, NU:]
+                    U, Lam = V[:, :NU], V[:, NU:].copy()
+                    Lam[:, off] = 0.0
+                    if lam_box:                         # lam at an active lower bound -> exactly 0 (see SNAP above)
+                        ML = qp.lam_lbu()[:, NU:]
+                        Lam[(ML > Lam) & lam_lo[None, :]] = 0.0
                     Eta = np.einsum("ij,kj->ki", E, X[:N]) + np.einsum("ij,kj->ki", F, Lam) \
                         + np.einsum("ij,kj->ki", H, U) + c
                     out = (X, U, Lam, Eta)
@@ -233,8 +322,11 @@ def solve_hpipm(self, lcs, x0, Q, R, QN, xg, slab=None, warm=None, final_eq=None
                     break
         if out is None:
             if osqp_form is None:
-                osqp_form = _OSQPForm(dict(A=A, B=B, D=D, d=d, E=E, F=F, H=H, c=c), x0, list(Qs), list(Rs), QN, xgs, o)
-            out, st, it = osqp_form.solve(Gv, target)
+                osqp_form = _OSQPForm(dict(A=A, B=B, D=D, d=d, E=E, F=F, H=H, c=c), x0, list(Qs), list(Rs), QN, xgs, o,
+                                      lam_lo=lam_lo if lam_box else None)
+            out, st, it = osqp_form.solve(Gv, target, gen=(Dg, act) if ng else None)
+            if out is not None:
+                out[2][:, off] = 0.0
             used.append("osqp" if out is not None else "fail")
             self.qp_status.append((st, it_sum + it))
         qp_ms.append((time.perf_counter() - tq) * 1e3)
@@ -285,6 +377,27 @@ def solve_hpipm(self, lcs, x0, Q, R, QN, xg, slab=None, warm=None, final_eq=None
         if getattr(self, "debug", False):
             self.dbg_pre = self.dbg_pre + [a.copy()] if it else [a.copy()]
             self.dbg_ul = ul
+        if ng:                                             # judge each (knot, table pair) on this round's plan
+            from .lcs import body_slices
+            chg = set()
+            for k in range(N):
+                xk = X[k + 1]
+                for g, i in enumerate(diss["gpairs"]):
+                    _, sp_, sw_, sv_ = body_slices(lcs.pair_b[i])
+                    rr = np.asarray(lcs.pts[i], float) - x0[sp_]
+                    vcp = (xk[sv_] + np.cross(xk[sw_], rr))[:2]
+                    sn = np.linalg.norm(vcp)
+                    if sn < o.diss_v_min:
+                        continue
+                    coef = diss["dv"][i] @ (vcp / sn)
+                    for j in range(diss["per"]):
+                        Dg[k, g, NU + 4 * i + j] = float(coef[j]) or 1e-12
+                    act[k, g] = True
+                    chg.add(k)
+            for k in chg:
+                qp.set("D", k, Dg[k])
+                qp.set("ug_mask", k, act[k].astype(float))
+            self.diss_active = int(act.sum())
         on = (lam_p[:, pidx] > 0).any(axis=1)
         dec_contact.append(float(on.mean()))
         dec_k0.append(bool(on[0]))
