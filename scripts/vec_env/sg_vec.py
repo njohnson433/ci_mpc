@@ -339,13 +339,14 @@ def main():
     ids = torch.arange(n)
     qh = torch.zeros(n, sc.D, dtype=torch.float64)
     qh[:, :7] = torch.tensor(Q_HOME, dtype=torch.float64)
-    pins0 = sc.pin_poses().cpu().double()               # authored layout (before any settling)
+    pins0 = sc.authored_poses[None].repeat(n, 1, 1)     # authored layout (USD, before any physics step)
     layouts, why_ = scene_layouts(Rs, R0, pins0[0], kinds, masses)
     assert why_ is None, why_
     # the authored scene must come out of the same formula (z, yaw-quaternion convention; float32 authored values)
     L0 = layouts[(base_cfg, base_scene)]
     d0 = torch.minimum((L0 - pins0[0]).abs(), (torch.cat([L0[:, :3], -L0[:, 3:]], 1) - pins0[0]).abs()).max()
-    assert float(d0) < 1e-5, f"layout formula vs authored scene: max diff {float(d0):.2e}"
+    assert float(d0) < 1e-5, (f"layout formula vs authored scene: max diff {float(d0):.2e}\nformula {L0.tolist()}\n"
+                              f"authored {pins0[0].tolist()}")
     print(f"[sg] {len(layouts)} scene layouts, one physics set-up (authored {base_cfg} scene {base_scene}; formula "
           f"check {float(d0):.1e})", flush=True)
     lay = pins0.clone()                                  # per env: the layout its current job starts from

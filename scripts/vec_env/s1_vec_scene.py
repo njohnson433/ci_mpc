@@ -179,6 +179,14 @@ class S1VecScene:
             self._filter_envs(stage, n)
         self.gpu_capacities = self.set_capacities(stage, n)
         self.stage = stage
+        # authored body poses of env_0 from USD (before any physics step; post_reset steps 4 times, and a body spawned
+        # exactly at rest, object_set.spawn_z, may settle / tilt in them): (P, 7) env-local position + quat x y z w
+        A = []
+        for nm in self.pin_names:
+            M = UsdGeom.Xformable(stage.GetPrimAtPath(f"/World/envs/env_0/Push/{nm}")).ComputeLocalToWorldTransform(0)
+            t_, q_ = M.ExtractTranslation(), M.ExtractRotationQuat()
+            A.append([*(t_[i] - float(self.origins[0, i]) for i in range(3)), *q_.GetImaginary(), q_.GetReal()])
+        self.authored_poses = torch.tensor(A, dtype=torch.float64)
 
     @staticmethod
     def set_capacities(stage, n):
