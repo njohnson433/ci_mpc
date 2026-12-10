@@ -158,7 +158,7 @@ class C3Planner:
         assert c.fst == 0.0 and not c.cp.use_predicted_x0, "stop-and-go: latency compensation must be off"
         if req.new_goal:
             self.reset_goal(req.goal[:2], req.goal[2])
-        c.exec_clock = req.t_exec                       # cp.progress_window_s: seconds of executed pushing
+        c.exec_clock = getattr(req, "t_exec", 0.0)     # cp.progress_window_s: seconds of executed pushing (old pickles: 0)
         x, clutter = planner_state(req, self.table_z, self.kinds, self.masses)
         if clutter and (self.aware or self.route_on):
             self.clutter_update(x, [(k["kind"], k["pos"][0], k["pos"][1], SE.planar_yaw(k["quat_wxyz"])) for k in clutter])
