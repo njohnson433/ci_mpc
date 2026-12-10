@@ -162,3 +162,12 @@ calls and result -> Plan; planner flags for stop-and-go (no record_solve_time; p
 up to 9.8 mm anchoring at the 0.07 s nominal); PusherCommand with orientation / integral / K, D and the tip-flange offset;
 observation noise inside the Episode's RNG; no module globals in the goal setter (declutter.set_shape_object).
 Throughput estimate for lockstep at 16 envs: ~0.16x real time per env (2.6x aggregate), scales with envs while CPUs last.
+
+### 2026-12-10 — user decisions (after phase 1)
+- Planner never receives measured solve latency; with stop-and-go the planner's latency compensation is off (latency 0).
+  Passed to the setup-rebuild session.
+- Reset residue accepted for now with the slot manifest. Closed-loop test once stop-and-go exists: (a) same job in 16 fresh
+  slots, (b) same job fresh vs after 1 and 3 earlier jobs in the slot, (c) same scene/config with 16 seeds, fresh. If (a)
+  and (b) are not larger than (c): keep per-env resets. Otherwise reported evaluations use fresh starts (one job per env per
+  launch), resets only for PPO.
+- Interface points re-sent to the user in short form (list in the review section above).
