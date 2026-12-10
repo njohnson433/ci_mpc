@@ -27,7 +27,7 @@ MASS_SWEEP_G = (5, 22.6, 50, 200, 500, 1000)          # 50 g = cube_wood's own m
 S_COARSE = (0.005, 0.015, 0.043, 0.13, 0.4, 1.49, 4.47)   # fixed s (lam and eta); every other step of H1_S
 CETA_COARSE = (0.043, 0.13, 0.4, 1.49)                # two-scale: lam at the part scale, eta at c_eta
 N_LAYOUTS, N_REPS_OBJECT, N_REPS_PIN = 20, 3, 1
-STANDOFF = None                                       # runner-approach standoff [m]: set from the standoff sweep
+STANDOFF = 0.012                                      # runner-approach standoff [m]: 12 mm (user 2026-12-10, standoff sweep; 8 mm deferred until the pusher-tip calibration is fixed)
 
 # planner variants: name -> (c3 overrides, cp overrides); applied on top of PDS2
 PDS2_C3 = dict(qp_solver="hpipm")
