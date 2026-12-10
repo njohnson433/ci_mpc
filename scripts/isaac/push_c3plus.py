@@ -1027,6 +1027,9 @@ def main():
     ap.add_argument("--sg-frames", type=int, default=1, help="--stop-and-go: app updates (1/60 sim s) per control tick")
     ap.add_argument("--sg-latency", default="", help="--stop-and-go: robot plan-latency samples (json 'samples'); default "
                     "ci_mpc_planner/config/robot_plan_latency.json; 'none' = no latency on the episode clock")
+    ap.add_argument("--sg-diag", action="store_true", help="--stop-and-go: per-cycle diagnostic printout (gap, planned vs "
+                    "actual pusher at the executed knots, settle, clock split, goal error) + every PlanRequest pickled to "
+                    "<out>/diag_requests.pkl for offline replanning")
     ap.add_argument("--sg-settle", default="", help="--stop-and-go: v_obj,v_pusher,max [m/s, m/s, s] (default 0.001,0.002,0.5)")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
@@ -1329,6 +1332,7 @@ def main():
 
         from std_msgs.msg import Header
 
+        from ci_mpc_planner import episode_rules as ER_
         from ci_mpc_planner import s1_episode as SE
         from ci_mpc_planner import s1_planner as SP
         from ci_mpc_planner.c3plus.controller import ControllerParams as _CP
@@ -1411,6 +1415,38 @@ def main():
         hw = dict(cpu_model=cpu_model, node=platform.node())
         logs = {k_: [] for k_ in ("attempts", "cycles", "series", "settle")}
         log_fh = open(os.path.join(a.out, "log.jsonl"), "w")
+        # rows on disk as they come (2026-12-10, user: long runs; the csv / parquet are written again complete at the end)
+        live = {k_: open(os.path.join(a.out, f"{k_}.jsonl"), "w") for k_ in logs}
+
+        def take_logs():
+            for k_, v_ in ep.drain_logs().items():
+                logs[k_] += v_
+                for r_ in v_:
+                    live[k_].write(json.dumps(r_, default=float) + "\n")
+                if v_:
+                    live[k_].flush()
+
+        diag = dict(plan=None, t0=None, knots=[], pre_v=None, clock0=None, n=0) if a.sg_diag else None
+        diag_reqs = []
+
+        def diag_print_cycle(ss_):
+            """the cycle that just ended (diagnostic): planned vs actual pusher at the executed knots (world frame: tip =
+            flange + tool offset, z + table_z), clock split, goal error."""
+            pl_, K_ = diag["plan"], a.sg_k
+            att_ = ep.att
+            tz = np.array([0.0, 0.0, a.table_z])
+            lines = [f"[diag] cycle {diag['n']} done: mode {pl_.mode}"]
+            for i_, (tk_, pk_) in enumerate(diag["knots"]):
+                pp_ = pl_.p[i_] + tz
+                lines.append(f"[diag]   knot {i_} t {tk_:.3f}: planned {np.round(pp_ * 1e3, 1).tolist()} actual "
+                             f"{np.round((pk_ + tz) * 1e3, 1).tolist()} mm, err {1e3 * np.linalg.norm(pk_ - pl_.p[i_]):.1f} mm")
+            c0 = diag["clock0"]
+            lines.append(f"[diag]   clock +{att_['clock'] - c0[0]:.3f} s = push {att_['t_push'] - c0[1]:.3f} + settle "
+                         f"{att_['t_settle'] - c0[2]:.3f} + latency {att_['t_solve'] - c0[3]:.3f}")
+            P_ = ss_.poses
+            ep_, ey_ = ER_.pose_error(P_[att_['k']], att_['goal'], att_['sym'])
+            lines.append(f"[diag]   goal error after: {1e3 * ep_:.1f} mm / {ey_:.3f} rad")
+            print("\n".join(lines), flush=True)
         ep.reset(sim_state())
         t_start = LS["s"]["t"]
         while not ep.done and LS["s"]["t"] - t_start < a.declutter_budget:
@@ -1425,27 +1461,61 @@ def main():
                     out = ep.set_goal(*(g_ if g_ is not None else (None,)))
                 else:
                     rq = out.plan_request
+                    if diag is not None and diag["plan"] is not None:
+                        diag_print_cycle(ss)
                     plan = pool.submit(w_sg_plan, rq).result()
                     plan.solve.update(hw, cpu_load1=os.getloadavg()[0])
                     log_fh.write(json.dumps(dict(t=ss.t, t_planner=rq.t_planner, attempt=rq.attempt_id, cycle=rq.cycle,
                                                  mode=plan.mode, wall_ms=plan.solve.get("wall_ms"),
                                                  knots=np.round(plan.p, 5).tolist()), default=float) + "\n")
                     out = ep.set_plan(plan)
+                    if diag is not None:
+                        att_ = ep.att
+                        k_ = rq.target
+                        P_ = rq.state.poses
+                        gap_ = ER_.pusher_gap(kinds[k_], P_[k_], rq.state.pusher[:2], a.ee_radius)
+                        K_ = a.sg_k
+                        dK = 1e3 * np.linalg.norm(plan.p[K_] - plan.p[0])
+                        dN = 1e3 * np.linalg.norm(plan.p[-1] - plan.p[0])
+                        dO = (1e3 * np.linalg.norm(plan.pred_obj[K_][:2] - plan.pred_obj[0][:2])
+                              if plan.pred_obj is not None else float("nan"))
+                        cy_ = ep.cyc
+                        print(f"[diag] cycle {rq.cycle} ({rq.attempt_id}) plan {plan.mode}: gap {1e3 * gap_:.1f} mm, pusher "
+                              f"{np.round(1e3 * rq.state.pusher, 1).tolist()} mm (planner frame), obj "
+                              f"{np.round(1e3 * P_[k_][:2], 1).tolist()} mm yaw {P_[k_][2]:.3f}; settle {cy_['settle_time']:.3f} s"
+                              f" cap {cy_['settle_cap_hit']}, v_obj {cy_['v_obj_max']:.2f} v_pusher {cy_['v_pusher']:.2f} mm/s; "
+                              f"planned pusher |dp| K={K_}: {dK:.1f} mm, horizon ({len(plan.p) - 1} int.): {dN:.1f} mm; "
+                              f"planned obj K: {dO:.1f} mm; pre-stop pusher v "
+                              f"{'n/a' if diag['pre_v'] is None else round(1e3 * float(np.linalg.norm(diag['pre_v'])), 1)} mm/s",
+                              flush=True)
+                        diag.update(plan=plan, t0=ss.t, knots=[], n=rq.cycle,
+                                    clock0=(att_["clock"], att_["t_push"], att_["t_settle"], att_["t_solve"]))
+                        diag_reqs.append(dict(req=rq, pre_v=diag["pre_v"], plan=plan))
+            if diag is not None and diag["plan"] is not None and ep.phase in ("exec", "settle"):
+                tau_ = ss.t - diag["t0"]
+                i_ = len(diag["knots"])
+                if i_ <= a.sg_k and tau_ >= float(diag["plan"].t_rel[i_]) - 1e-9:
+                    diag["knots"].append((tau_, ss.pusher.copy()))
+                if i_ == a.sg_k - 1:
+                    diag["pre_v"] = ss.pusher_vel.copy()          # last executed interval: speed before the stop
             for e_ in out.events:
                 if e_["event"] == "attempt_end":
                     gs.report(e_["target"], e_["goal"], e_["status"] == "success")
                     print(f"push_c3plus: {e_['attempt_id']} {e_['status']} at clock {e_['clock']:.1f} s", flush=True)
-            for k_, v_ in ep.drain_logs().items():
-                logs[k_] += v_
+            take_logs()
             if ep.done:
                 break
             c_ = out.command
             tick_ff = c_.ff if np.any(c_.ff) else None
             send(c_.p, c_.v, R_yaw(c_.yaw), c_.integral, tick_ff)
             req("step", n=a.sg_frames)
-        for k_, v_ in ep.drain_logs().items():
-            logs[k_] += v_
+        take_logs()
+        for f_ in live.values():
+            f_.close()
         log_fh.close()
+        if diag_reqs:
+            import pickle
+            pickle.dump(diag_reqs, open(os.path.join(a.out, "diag_requests.pkl"), "wb"))
         req("quit")
         # ---- outputs: flat csv (+ parquet when pandas / pyarrow are there), run config, summary.json (batch marker).
         # Hand labels (coal with qhull; not in this python) afterwards: scripts/h1/label_sg.py on attempts.csv.
