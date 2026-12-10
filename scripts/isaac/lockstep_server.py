@@ -33,16 +33,33 @@ class LockstepServer:
         open(tmp, "w").write(str(port))
         os.replace(tmp, os.path.join(sync_dir, "lockstep_port"))
         self.conn, self.buf, self.locked, self.n_steps = None, b"", False, 0
+        from isaacsim.core.experimental.prims import RigidPrim
+        self.hand = RigidPrim(root + "/fr3_link1/fr3_link2/fr3_link3/fr3_link4/fr3_link5/fr3_link6/fr3_link7/fr3_link8/fr3_hand")
+        self.q_prev, self.t_prev, self.n_probe = None, None, 0
         print(f"[sim] lockstep server on 127.0.0.1:{port}", flush=True)
 
     def state(self):
         o = self.poller.state()
         q = np.asarray(self.art.get_dof_positions()).reshape(-1)
         dq = np.asarray(self.art.get_dof_velocities()).reshape(-1)
+        t = float(self.timeline.get_current_time())
+        # 2026-12-10: the DOF velocities read 0 in lockstep (sg_diag1) while the arm moved. Also report the finite
+        # difference of the positions over the last request and the hand link's velocity; the runner picks one.
+        dq_fd = np.zeros_like(q)
+        if self.q_prev is not None and t > self.t_prev + 1e-9:
+            dq_fd = (q - self.q_prev) / (t - self.t_prev)
+        self.q_prev, self.t_prev = q.copy(), t
+        hv, hw = self.hand.get_velocities()
+        hand_v = np.asarray(hv).reshape(-1)[:3].astype(float).tolist()
+        if self.n_probe < 5 and self.locked and np.abs(dq_fd).max() > 1e-3:
+            self.n_probe += 1
+            print(f"[sim] velocity probe t {t:.4f}: |dq api| max {np.abs(dq[self.arm]).max():.4g}, |dq fd| max "
+                  f"{np.abs(dq_fd[self.arm]).max():.4g} rad/s, |v hand| {np.linalg.norm(hand_v):.4g} m/s", flush=True)
         bodies = [dict(kind="slider", pos=o["cube"], quat_wxyz=o["quat_wxyz"], lin_vel=o.get("lin_vel"),
                        ang_vel=o.get("ang_vel"))] + list(o.get("clutter") or [])
         return dict(t=float(self.timeline.get_current_time()), bodies=bodies,
-                    q=q[self.arm].astype(float).tolist(), dq=dq[self.arm].astype(float).tolist(), n_steps=self.n_steps)
+                    q=q[self.arm].astype(float).tolist(), dq=dq[self.arm].astype(float).tolist(),
+                    dq_fd=dq_fd[self.arm].astype(float).tolist(), hand_v=hand_v, n_steps=self.n_steps)
 
     def _send(self, obj):
         self.conn.sendall((json.dumps(obj) + "\n").encode())

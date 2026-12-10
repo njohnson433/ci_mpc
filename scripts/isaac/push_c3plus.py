@@ -1108,7 +1108,15 @@ def main():
 
     def ee_state():
         if LS["s"] is not None:
-            jq = dict(zip(ARM, zip(LS["s"]["q"], LS["s"]["dq"])))
+            # joint velocities: Isaac's DOF velocity API reads 0 in lockstep (sg_diag1, 2026-12-10) -> the finite
+            # difference of the joint positions over the last step request when the API gives all zeros
+            dq_ = LS["s"]["dq"]
+            if not any(abs(v_) > 1e-12 for v_ in dq_) and "dq_fd" in LS["s"]:
+                dq_ = LS["s"]["dq_fd"]
+                LS["vel_source"] = "fd"
+            else:
+                LS["vel_source"] = "api"
+            jq = dict(zip(ARM, zip(LS["s"]["q"], dq_)))
         elif not all(n in js for n in ARM):
             return None
         else:
@@ -1491,6 +1499,10 @@ def main():
                         diag.update(plan=plan, t0=ss.t, knots=[], n=rq.cycle,
                                     clock0=(att_["clock"], att_["t_push"], att_["t_settle"], att_["t_solve"]))
                         diag_reqs.append(dict(req=rq, pre_v=diag["pre_v"], plan=plan))
+                        if len(diag_reqs) % 20 == 0:          # partial dump: offline replans while the run goes on
+                            import pickle
+                            pickle.dump(dict(planner_cfg=cfg, kinds=kinds, masses=masses, args=vars(a), K=a.sg_k,
+                                             cycles=diag_reqs), open(os.path.join(a.out, "diag_requests.pkl"), "wb"))
             if diag is not None and diag["plan"] is not None and ep.phase in ("exec", "settle"):
                 tau_ = ss.t - diag["t0"]
                 i_ = len(diag["knots"])
@@ -1515,7 +1527,8 @@ def main():
         log_fh.close()
         if diag_reqs:
             import pickle
-            pickle.dump(diag_reqs, open(os.path.join(a.out, "diag_requests.pkl"), "wb"))
+            pickle.dump(dict(planner_cfg=cfg, kinds=kinds, masses=masses, args=vars(a), K=a.sg_k, cycles=diag_reqs),
+                        open(os.path.join(a.out, "diag_requests.pkl"), "wb"))
         req("quit")
         # ---- outputs: flat csv (+ parquet when pandas / pyarrow are there), run config, summary.json (batch marker).
         # Hand labels (coal with qhull; not in this python) afterwards: scripts/h1/label_sg.py on attempts.csv.
@@ -1540,6 +1553,7 @@ def main():
                        obs="planner sees the target with seeded per-plan noise (pos std %.4f m, yaw std %.4f rad); "
                            "success / errors / labels on true poses" % (a.obs_pos_std, a.obs_yaw_std),
                        ack_resends=n_resend[0], kinds=kinds, masses=masses, config=CONFIG_NAME,
+                       joint_velocity_source=LS.get("vel_source"),
                        host=platform.node(), executor=os.environ.get("S1_EXECUTOR", ""),
                        code_commit=os.environ.get("S1_CODE_COMMIT", ""), args=vars(a))
         json.dump(run_cfg, open(os.path.join(a.out, "run_config.json"), "w"), indent=1, default=str)

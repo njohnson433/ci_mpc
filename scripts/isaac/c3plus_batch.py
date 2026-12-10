@@ -582,7 +582,8 @@ for _k in [k for k in list(CONFIGS) if k.startswith("PDH1")]:
     CONFIGS["PDS1" + _k[4:]], CONFIG_ENV["PDS1" + _k[4:]] = CONFIGS[_k] + SG_FLAGS, dict(CONFIG_ENV[_k], LOCKSTEP="1")
 for _kk in ("1", "2", "4"):
     CONFIGS["PDS1pK" + _kk], CONFIG_ENV["PDS1pK" + _kk] = CONFIGS["PDS1p"] + ["--sg-k", _kk], CONFIG_ENV["PDS1p"]
-CONFIGS["PDS1pDiag"], CONFIG_ENV["PDS1pDiag"] = CONFIGS["PDS1p"] + ["--sg-diag"], CONFIG_ENV["PDS1p"]   # debug printout
+for _k in ("PDS1p", "PDS1s013", "PDS1s04"):          # debug printout (--sg-diag)
+    CONFIGS[_k + "Diag"], CONFIG_ENV[_k + "Diag"] = CONFIGS[_k] + ["--sg-diag"], CONFIG_ENV[_k]
 # PLANNER INTEGRATION (2026-12-08, PROGRESS step B): contact sampling restricted to the high level's push direction
 # (cp.sample_cone deg around pin centre -> goal), on the best fixed s (R1844s04). K = cone in degrees.
 for _c in ("30", "60", "90"):
