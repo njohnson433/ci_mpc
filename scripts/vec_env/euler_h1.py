@@ -191,8 +191,10 @@ exit $rc
 
 def cmd_submit(a):
     P = json.load(open(os.path.join(bdir(a.batch), "plan.json")))
-    idx = [int(x) for x in a.launches.split(",")] if a.launches else list(range(len(P["launches"])))
-    submit(a, idx)
+    idx = _parse_idx(a.launches) if a.launches else list(range(len(P["launches"])))
+    sup = [i for i in idx if P["launches"][i].get("superseded")]
+    assert not (a.launches and sup), f"launches {sup} are superseded (split)"
+    submit(a, [i for i in idx if i not in sup])
 
 
 def _done_runs(a):
@@ -209,7 +211,8 @@ def cmd_status(a):
     for i, L in enumerate(P["launches"]):
         d = sum((j["config"], f"s{j['seed']}") in done for j in L["jobs"])
         tot += d
-        print(f"L{i:03d}: {d}/{len(L['jobs'])} runs done ({L['group']} bodies, n {L['n']})")
+        print(f"L{i:03d}: {d}/{len(L['jobs'])} runs done ({L['group']} bodies, n {L['n']})"
+              + (" [superseded]" if L.get("superseded") else ""))
     planned = {(j["config"], f"s{j['seed']}") for L in P["launches"] for j in L["jobs"]}
     print(f"total {len(planned & done)}/{P['n_runs']} runs done (unique; resubmitted launches repeat runs)")
     print(sh(f"ssh {HOST} 'squeue -u $USER -h -n vec_h1_{a.batch} -o \"%i %T %M %N\"' 2>/dev/null", check=False))
@@ -270,10 +273,48 @@ def collect_diag(batch, P):
     print(f"planner calls: {have}/{len({j['config'] for j in jobs})} configs in {dst}")
 
 
+def cmd_split(a):
+    """re-plan launches that have not run (--launches): their jobs go into new launches of <= --jobs-per-launch per
+    physics group (the old ones are marked superseded and never submitted again); then submit the new ones."""
+    P = json.load(open(os.path.join(bdir(a.batch), "plan.json")))
+    old = [int(x) for x in _parse_idx(a.launches)]
+    groups = {}
+    for i in old:
+        L = P["launches"][i]
+        assert not L.get("superseded"), i
+        L["superseded"] = True
+        groups.setdefault(json.dumps(L["group"]) + "|" + group_key(L["jobs"][0]["config"], L["jobs"][0]["scene"]),
+                          []).extend(L["jobs"])
+    new = []
+    for k, js in groups.items():
+        sz = -(-len(js) // -(-len(js) // a.jobs_per_launch))
+        for i in range(0, len(js), sz):
+            part = js[i:i + sz]
+            P["launches"].append(dict(group=json.loads(k.split("|")[0]), n=min(P["n"], len(part)), jobs=part,
+                                      split_of=old))
+            new.append(len(P["launches"]) - 1)
+    json.dump(P, open(os.path.join(bdir(a.batch), "plan.json"), "w"), indent=1)
+    print(f"{sum(map(len, groups.values()))} jobs of launches {old} -> new launches {new} "
+          f"(sizes {[len(P['launches'][i]['jobs']) for i in new]})")
+    submit(a, new)
+
+
+def _parse_idx(spec):
+    out = []
+    for part in str(spec).split(","):
+        if "-" in part:
+            x, y = map(int, part.split("-"))
+            out += list(range(x, y + 1))
+        elif part:
+            out.append(int(part))
+    return out
+
+
 def cmd_resubmit(a):
     P = json.load(open(os.path.join(bdir(a.batch), "plan.json")))
     done = _done_runs(a)
-    missing = [j for L in P["launches"] for j in L["jobs"] if (j["config"], f"s{j['seed']}") not in done]
+    missing = list({(j["config"], j["seed"]): j for L in P["launches"] if not L.get("superseded") for j in L["jobs"]
+                    if (j["config"], f"s{j['seed']}") not in done}.values())
     if not missing:
         print("nothing missing")
         return
@@ -294,7 +335,7 @@ def cmd_resubmit(a):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["plan", "submit", "status", "collect", "resubmit"])
+    ap.add_argument("cmd", choices=["plan", "submit", "status", "collect", "resubmit", "split"])
     ap.add_argument("batch")
     ap.add_argument("--manifest")
     ap.add_argument("--executor", default="")
@@ -311,7 +352,7 @@ def main():
                     "workers (cpus-4)/P): a plan call blocks only its own process")
     ap.add_argument("--extra", default="", help="extra sg_vec arguments for every launch (configs as the owner defines them: none by default)")
     a = ap.parse_args()
-    dict(plan=cmd_plan, submit=cmd_submit, status=cmd_status, collect=cmd_collect, resubmit=cmd_resubmit)[a.cmd](a)
+    dict(plan=cmd_plan, submit=cmd_submit, status=cmd_status, collect=cmd_collect, resubmit=cmd_resubmit, split=cmd_split)[a.cmd](a)
 
 
 if __name__ == "__main__":
