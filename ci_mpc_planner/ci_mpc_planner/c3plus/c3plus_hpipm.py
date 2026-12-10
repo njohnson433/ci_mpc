@@ -35,7 +35,7 @@ import time
 
 import numpy as np
 
-from .c3plus import lcs_rollout, project, scale_lcs_terms
+from .c3plus import final_lam_zero, lcs_rollout, project, scale_lcs_terms
 
 NU = 3
 BOX_X = np.array([0, 1, 2, 7, 8, 9, 10, 11, 12])     # tip pos, pin pos, tip vel (x indices with a box at knots 1..N-1)
@@ -417,9 +417,10 @@ def solve_hpipm(self, lcs, x0, Q, R, QN, xg, slab=None, warm=None, final_eq=None
         G = G * o.rho_scale
     Gf = G.copy().reshape(N, 2, nl)
     dl = delta.reshape(N, 2, nl)
+    fz = final_lam_zero(dl[:, 0], o)
     for k in range(N):
-        for j in o.final_idx:
-            if dl[k, 0, j] == 0:
+        for jj, j in enumerate(o.final_idx):
+            if fz[k, jj]:
                 Gf[k, 0, j] *= o.final_scaling
             else:
                 Gf[k, 1, j] *= o.final_scaling
