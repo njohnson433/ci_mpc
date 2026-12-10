@@ -6,7 +6,7 @@ config are unchanged unless they set the option. Evidence and numbers: `docs/GPU
 ## What it is
 Same C3+ (scaling, seed_oo, projection weights, ADMM rounds, G schedule, projection, final-QP weights, GetFullSolution,
 x_from_rollout, admm_tol); only each round's QP is solved by HPIPM (Riccati interior point) instead of OSQP:
-eta substituted out (exact), x_0 eliminated, u / state boxes as bounds. HPIPM solves to tol 1e-8 (the exact optimum); OSQP
+eta substituted out (exact), x_0 eliminated, u / state boxes as bounds. HPIPM solves to tol 1e-8 (stationarity: relative, see below; the exact optimum); OSQP
 stops at eps 1e-5. Per QP: HPIPM balance -> HPIPM robust -> OSQP (configured settings) -> C3's fallback plan.
 Code: `ci_mpc_planner/ci_mpc_planner/c3plus/c3plus_hpipm.py` (solver), `hpipm_lib.py` (ctypes binding + loader of the pinned
 binaries), `hpipm_dist/` (binaries + MANIFEST), the 9-line hook in `c3plus.py` (`qp_solver` field + dispatch), `setup.py`
@@ -31,13 +31,40 @@ Not supported (raises NotImplementedError): face_slab / slab, final_eq, ground_d
   `PYTHONPATH=ci_mpc_planner python3 third_party/hpipm/bitcheck.py run <inputs.npz>` here and
   `third_party/hpipm/euler_bitcheck.sh <inputs.npz>` on an Euler node; the hashes must agree.
 
-## Results that justify it (replays of PDGc3pR1844s04 s0 / s1 / s2, corrected tip; gpu-c3)
-- Plans: differences to OSQP C3+ = OSQP's own tolerance error: pusher path p99 0.045 mm, max 0.074 mm; projection decisions
-  identical in all 16252 solves; best candidate identical in all 3073 multi-candidate replans.
-- Closed loop over the replays (the controller driven by each solver's own plans): decisions (mode, switch reason,
-  crossing, candidate tags, progress counter, best candidate) identical in every replan; see GPU_C3.md for the counts.
-- Speed: C3+ ~6x less time per solve; a full replan (C3+ + ranking rollouts + logic) ~2x faster; the Lemke ranking
-  rollouts are then the largest part.
+## Reproducibility across CPUs: set OPENBLAS_CORETYPE=Haswell
+Euler check 2026-12-10 (job 24328462, AMD EPYC 9654 / Zen 4 with AVX-512, vs the i9-13900K; `third_party/hpipm/bitcheck.py`,
+60 C3+ inputs, hashes of every output):
+
+| environment on the Euler node | QP level (pinned binaries alone) | C3+ with hpipm | C3+ with osqp (today's path) |
+|---|---|---|---|
+| default | 60 / 60 bit-identical | 0 / 60 | 48 / 60 |
+| OPENBLAS_CORETYPE=Haswell | 60 / 60 | **60 / 60** | **60 / 60** |
+| + numpy AVX-512 dispatch disabled (NPY_DISABLE_CPU_FEATURES) | 60 / 60 | 60 / 60 | 60 / 60 |
+
+The pinned HPIPM / BLASFEO binaries are bit-identical across CPUs by themselves. numpy's bundled OpenBLAS picks its kernels
+at run time (AVX-512 kernels on Zen 4), which changes the numpy part of C3+ (scaling, LCS assembly, stage costs) in the last
+bits; this already affects the released OSQP path (12 / 60 solves differ between Euler and the workstation). Setting
+**OPENBLAS_CORETYPE=Haswell** in the environment before Python starts (it must be set before numpy is imported, so in the
+launch scripts: Euler run_batch / job scripts, the vec C3+ pool, local runners) makes every level bit-identical. It changes
+nothing on the workstation (no AVX-512 there; local hashes identical with and without it).
+
+## Results that justify it (replays of PDGc3pR1844s04 s0 / s1 / s2, corrected tip; gpu-c3 docs/GPU_C3.md has the details)
+- Same QPs, identical inputs (16252 C3+ solves, s 0.4): HPIPM = the exact QP optimum (tight OSQP: path max 3e-6 mm); OSQP C3+
+  differs from it by its eps 1e-5 error (path p99 0.045 mm, max 0.074 mm); projection decisions identical in all solves; best
+  candidate identical in all 3073 multi-candidate replans.
+- Closed loop (each solver drives the controller with its own plans), s 0.4: decisions (mode, switch reason, crossing,
+  candidate tags, progress counter, best candidate) identical in **3226 / 3226** replans; every QP solved by HPIPM (robust mode
+  for 3 of ~65k QPs, the OSQP stage never used).
+- c3.scale_fixed 0.043 (robot): HPIPM = exact optimum (path max 1.5e-5 mm); **OSQP C3+ is off by up to 2.6 mm** with other
+  projection decisions in 6 / 2531 solves (s1).
+- Heuristic scale s = ||A|| / ||D|| (scale_fixed 0, 8.7e-4 for the pin): OSQP falsely declares the "curr" candidate's QP
+  infeasible in 146 / 474 replans (31 %); HPIPM solves all of them. With curr = inf the controller never switches
+  ("curr > best + f curr" is inf > inf = False), so the two solvers' closed loops part at the first replan where HPIPM's curr
+  is costlier than the best sample (s1: 363 / 474 replans identical up to then).
+- Speed per full replan (serial, C3+ + ranking rollouts + logic): 1.8-2.3x at s 0.4 (e.g. 194 -> 108 ms), 3.3x at the heuristic
+  s (332 -> 100 ms). C3+ ~20-25 ms per replan instead of 120-260 ms; the Lemke ranking rollouts (~60-70 ms) are now the largest part.
+- Stationarity tolerance: HPIPM's stationarity residual is absolute; the final QP (pusher pair x1000, G x rho^rounds) has
+  Hessian diagonals up to ~4e9, where an absolute 1e-8 is below the FP64 floor. Hence tol_stat = max(1e-8, 1e-14 x max|diag H|).
 
 ## References
 Bibliographic details checked on 2026-12-10 against the arXiv abstract pages (authors, titles, versions, comments) and the
