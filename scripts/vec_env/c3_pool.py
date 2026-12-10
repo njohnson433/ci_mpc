@@ -43,6 +43,7 @@ def _worker(conn, wid, threads, cpu):
     from ci_mpc_planner import s1_planner as SP
     planners = {}                               # env -> s1_planner.C3Planner (several envs per worker, kept apart)
     goal_setters = {}                           # env -> s1_planner.PlanPushGoalSetter
+    approaches = {}                             # env -> s1_planner.RobotApproach (first_contact "runner")
     conn.send(("ready", os.getpid()))
     while True:
         msg = conn.recv()
@@ -65,6 +66,11 @@ def _worker(conn, wid, threads, cpu):
                 out = (g, goal_setters[env].last_why)
             elif name == "gs_report":
                 out = goal_setters[env].report(*args)
+            elif name == "ap_init":             # s1_planner.RobotApproach per env (args, kwargs as push_c3plus)
+                approaches[env] = SP.RobotApproach(*args[0], **args[1])
+                out = None
+            elif name == "ap_plan":             # ApproachRequest -> (start_xy, hand_yaw, info)
+                out = approaches[env].plan(*args)
             else:                               # push_c3plus worker functions: module state, ONE env per worker
                 if name in ("w_init", "w_sg_init"):
                     P._C.clear()

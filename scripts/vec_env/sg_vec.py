@@ -121,7 +121,18 @@ class Job:
             table_z=a.table_z, z_push=z_push, start=tuple(a.start), retract_z=max(a.start[2], 0.10), yaw_air=a.yaw_air,
             max_speed_z=a.max_speed_z, max_rot_speed=a.max_rot_speed, ff_force=a.ff_force == "on", ff_max=a.ff_max,
             obs_pos_std=a.obs_pos_std, obs_yaw_std=a.obs_yaw_std, clutter_snapshot=bool(a.multi_static),
-            ee_radius=a.ee_radius, latency_samples=lat, seed=a.seed, max_goals=max_goals)
+            ee_radius=a.ee_radius, latency_samples=lat, seed=a.seed, max_goals=max_goals,
+            first_contact=a.sg_first_contact, hand_yaw_rule=a.sg_hand_yaw)
+        # first contact "runner": ApproachRequests answered by s1_planner.RobotApproach in the env's pool worker, built
+        # with push_c3plus stop_and_go's arguments
+        self.ap_args = None
+        if a.sg_first_contact == "runner":
+            import ci_mpc_planner as _cmp2
+            cpe = ControllerParams(**over_cp)
+            tool_ = a.sg_tool or os.path.join(os.path.dirname(_cmp2.__file__), "..", "config", "robot_tool_1040.yaml")
+            self.ap_args = ((a.ee_radius, cpe.sample_clearance, cpe.ws_lo, cpe.ws_hi),
+                            dict(table_z=a.table_z, yaw=dict(urdf=a.urdf, pusher_offset=a.pusher_offset, tool=tool_)
+                                 if a.sg_hand_yaw == "cost" else None))
         dreg = [float(v) for v in a.declutter_region.split(",")]
         # goal setter: runs in the env's pool worker (gs_init / gs_next / gs_report), same constructor arguments
         self.gs_args = dict(margin=a.grasp_margin, region=tuple(dreg), select=a.declutter_select, tool_r=a.ee_radius,
@@ -141,7 +152,7 @@ class Job:
                 pass
             self.pcfg["over"] = {**self.pcfg["over"], grp: {**self.pcfg["over"][grp], key: v_}}
         self.init_args = (self.pcfg, kinds, masses, vars(a))
-        self.logs = {k: [] for k in ("attempts", "cycles", "series", "settle", "goals")}
+        self.logs = {k: [] for k in ("attempts", "cycles", "series", "settle", "goals", "approach")}
         self.dir = os.path.join(out_root, spec["config"],
                                 f"s{spec['scene']}_seed{spec['seed']}_slot{spec['slot']}_o{spec['order']}")
         self.budget = float(spec.get("budget", 0)) or args.budget or a.declutter_budget
@@ -255,6 +266,9 @@ def main():
             settle_left[e] = int(round(args.settle * 60 / frames))
         pool.call("sg_init", inits)
         pool.call("gs_init", {e: (cur[e].gs_args,) for e in env_ids})
+        ap = {e: (cur[e].ap_args,) for e in env_ids if cur[e].ap_args is not None}
+        if ap:
+            pool.call("ap_init", {e: v[0] for e, v in ap.items()})
         tm["reset"] += time.time() - t0
 
     def states():
@@ -273,7 +287,7 @@ def main():
         quat = np.concatenate([T[..., 6:7], T[..., 3:6]], -1)
         yaw = np.arctan2(R[:, 1, 0], R[:, 0, 0])
         return (q, dq, mo), [SE.SimState(t_sim, T[e, :, :3], quat[e], V[e, :, :3], V[e, :, 3:], pp[e], v[e],
-                                         hand_yaw=float(yaw[e])) for e in range(n)], T, pp
+                                         hand_yaw=float(yaw[e]), q=q[e].numpy().copy()) for e in range(n)], T, pp
 
     t_sim = 0.0
     start_jobs(list(range(n)))
@@ -320,8 +334,19 @@ def main():
         while True:
             goals = [e for e, o in outs.items() if o.freeze and o.goal_request is not None]
             plans = [e for e, o in outs.items() if o.freeze and o.plan_request is not None]
-            if not goals and not plans:
+            appr = [e for e, o in outs.items() if o.freeze and getattr(o, "approach_request", None) is not None]
+            if not goals and not plans and not appr:
                 break
+            if appr:
+                t0 = time.time()
+                ares = pool.call("ap_plan", {e: (outs[e].approach_request,) for e in appr})
+                for e in appr:
+                    st_, psi_, inf_ = ares[e]
+                    cur[e].logs["approach"].append(dict(t=t_sim, attempt_id=outs[e].approach_request.attempt_id,
+                                                        start=json.dumps(np.asarray(st_).tolist()), hand_yaw=psi_,
+                                                        info=json.dumps(inf_, default=float)))
+                    outs[e] = cur[e].ep.set_approach(st_, psi_)
+                tm["approach"] = tm.get("approach", 0.0) + time.time() - t0
             t0 = time.time()
             gres = pool.call("gs_next", {e: (outs[e].goal_request.state,) for e in goals}) if goals else {}
             for e in goals:
