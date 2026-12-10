@@ -43,6 +43,13 @@ if [ -z "$GPU_TYPE" ] && [ "${EXCLUDE_A100:-1}" = 1 ]; then
   A100=$(ssh "$HOST" "sinfo -h -N -o '%N %G'" | awk '/a100/ {print $1}' | sort -u | paste -sd, -)
   [ -n "$A100" ] && EXCLUDE=${EXCLUDE:+$EXCLUDE,}$A100
 fi
+# bad nodes, always excluded (BAD_NODES= to clear): eu-g3-062 hung every task at container start for 2 h (h1_tune 12-10,
+# 11 tasks; already avoided by hand 11-26)
+BAD_NODES=${BAD_NODES-eu-g3-062}
+[ -n "$BAD_NODES" ] && EXCLUDE=${EXCLUDE:+$EXCLUDE,}$BAD_NODES
+# STAGE_SIF=1 (opt-in): copy the 10.9 GB image to node-local \$TMPDIR at job start (apptainer's squashfuse mount of the
+# shared copy timed out once in 744 tasks, h1_tune task 47); default: retry the first container start 3x, 30 s apart
+STAGE_SIF=${STAGE_SIF:-0}; TMP_LINE=""; [ "$STAGE_SIF" = 1 ] && TMP_LINE="#SBATCH --tmp=16G"
 EXCL_LINE=""; [ -n "${EXCLUDE:-}" ] && EXCL_LINE="#SBATCH --exclude=$EXCLUDE"
 ssh "$HOST" bash -s <<EOS
 cat > $S/isaac_runs/$NAME/job.sbatch <<'EOJ'
@@ -55,6 +62,7 @@ cat > $S/isaac_runs/$NAME/job.sbatch <<'EOJ'
 #SBATCH --time=$TIME
 #SBATCH --output=$S/isaac_runs/$NAME/job_%A_%a.out
 $EXCL_LINE
+$TMP_LINE
 set -euo pipefail
 # per-user thread limit on the compute nodes is 4096 (soft; hard ~2M) and counts ALL of this user's threads on the node:
 # 4 tasks x 3 Isaac instances on one node hit it (night_ab_p3 11-25: std::system_error at Kit startup, 3767 threads)
@@ -71,7 +79,11 @@ ln -sfn /opt/data/ci_mpc_assets \$H/ci_mpc_assets
 # ICD, libcuda); without it Isaac's renderer fails with vkCreateInstance ERROR_INCOMPATIBLE_DRIVER
 printf '#!/bin/sh\nexport UV_NO_SYNC=1 UV_PYTHON_INSTALL_DIR=/opt/uv-python UV_CACHE_DIR=/tmp/uv-cache\nexport LD_LIBRARY_PATH="\${LD_LIBRARY_PATH:+\$LD_LIBRARY_PATH:}/.singularity.d/libs"\nexport ROS_LOCALHOST_ONLY=1\nexec /usr/local/bin/uv "\$@"\n' > \$H/.local/bin/uv
 chmod +x \$H/.local/bin/uv
-K=\$(apptainer exec $SIF cat /opt/kit_dir)
+L_SIF=$SIF
+if [ "$STAGE_SIF" = 1 ]; then cp $SIF \$TMPDIR/isaac_euler.sif && L_SIF=\$TMPDIR/isaac_euler.sif || echo "SIF staging failed, shared copy"; fi
+K=""
+for i in 1 2 3; do K=\$(apptainer exec \$L_SIF cat /opt/kit_dir) && break; echo "container start failed (try \$i)"; sleep 30; done
+[ -n "\$K" ] || { echo "container start failed 3x on \$(hostname)"; exit 1; }
 # ROS 2 DDS discovers peers ACROSS NODES on the cluster network: night_ab 11-25, pass 2's checkers loaded controllers
 # into pass 1's simulators on other nodes (same domain ids) -> "Error loading controller", sim never stepped. Hence
 # ROS_LOCALHOST_ONLY=1 on both sides (Isaac via the uv wrapper, env -i strips it) + distinct domains on a node:
@@ -94,7 +106,7 @@ apptainer exec --nv --home \$H:/home/njohnson \$GL_BINDS --bind /scratch \
   --bind $CODE:/opt/franka_ros2_ws/src/ci_mpc \
   --bind \$H/kit/cache:\$K/cache --bind \$H/kit/data:\$K/data --bind \$H/kit/logs:\$K/logs \
   --bind $S \
-  $SIF bash -c "export ROS_LOCALHOST_ONLY=1$NR_ENV && cd /opt/franka_ros2_ws/src/ci_mpc && python3 scripts/isaac/c3plus_batch.py --out $S/isaac_runs/$NAME --parallel $PAR --shard \$SLURM_ARRAY_TASK_ID/$NSHARDS --shard-by $SHARD_BY --domain-base \$DOMAIN_BASE$ARGS"
+  \$L_SIF bash -c "export ROS_LOCALHOST_ONLY=1$NR_ENV && cd /opt/franka_ros2_ws/src/ci_mpc && python3 scripts/isaac/c3plus_batch.py --out $S/isaac_runs/$NAME --parallel $PAR --shard \$SLURM_ARRAY_TASK_ID/$NSHARDS --shard-by $SHARD_BY --domain-base \$DOMAIN_BASE$ARGS"
 EOJ
 sbatch $S/isaac_runs/$NAME/job.sbatch
 EOS

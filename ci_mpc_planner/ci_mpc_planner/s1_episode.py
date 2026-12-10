@@ -156,23 +156,71 @@ class Episode:
 
 
 # ---------------------------------------------------------------------------------------------------------- log schema
+# Flat column names (the writer flattens nested dicts with "."; lists stay JSON in CSV / list columns in Parquet).
+# Units: lengths mm, angles rad, times s (episode clock unless "sim_t"), speeds mm/s.
+# TRUE = simulator ground truth (success, graspability, errors); OBS = what the planner saw (noise model applied).
 ATTEMPT_FIELDS = (
-    "scene_id", "attempt_id", "target", "kind", "goal", "start_pose", "success", "end_reason",   # success | timeout
-    "clock_end", "t_push", "t_settle", "t_solve",                        # episode clock split [s]
-    "pos_err_final", "yaw_err_final", "yaw_err_mod_pi_final", "pos_err_min", "yaw_err_min", "t_err_min",
-    "pos_margin_final", "yaw_margin_final", "pos_margin_min", "yaw_margin_min",   # err / tol
-    "t_first_5mm_0.1rad", "t_first_5mm", "t_first_5mm_0.2rad", "t_first_10mm_0.2rad",   # NaN if never
-    "hand_graspable", "planner_graspable", "goal_pose_graspable",
-    "grasp_final", "grasp_goal",                                         # per candidate: clearance, closest id, table
-    "table_contact_final", "max_other_disp", "min_nn_dist",
+    # identity
+    "run", "config", "scene_id", "seed", "attempt_id", "attempt_idx", "target_id", "kind", "yaw_symmetry",
+    "first_goal",                                         # attempt_idx == 0 (paired across configs)
+    # goal / start (TRUE)
+    "goal_x", "goal_y", "goal_yaw", "start_x", "start_y", "start_yaw",
+    # outcome
+    "success", "end_reason",                              # "success" | "timeout"
+    "clock_end", "t_push", "t_settle", "t_solve",         # clock split: executing / stopping+settling / drawn latency
+    "n_cycles", "n_settle_cap_hit", "solve_wall_s_total",  # wall time: logged only
+    # errors at the end (TRUE, and OBS for reference)
+    "pos_err_final", "yaw_err_final", "yaw_err_mod_pi_final", "obs_pos_err_final", "obs_yaw_err_final",
+    # minima over the attempt (TRUE) and when
+    "pos_err_min", "t_pos_err_min", "yaw_err_min", "t_yaw_err_min",
+    "margin_min", "t_margin_min",                         # min over t of max(pos/5 mm, yaw/0.1 rad)
+    # normalized margins
+    "pos_margin_final", "yaw_margin_final", "pos_margin_min", "yaw_margin_min",
+    # first time each tolerance level held (NaN if never)
+    "t_first_5mm_0.1rad", "t_first_5mm", "t_first_5mm_0.2rad", "t_first_10mm_0.2rad",
+    # labels (TRUE poses)
+    "hand_graspable", "planner_graspable", "goal_pose_graspable", "graspable_na",
+    # grasp detail at the final pose and at the goal pose: per candidate {cand, grasp_yaw, clearance, closest_id,
+    # table_clearance} (clearance > 0 free distance, < 0 penetration depth)
+    "grasp_final", "grasp_final_best_clearance", "grasp_final_closest_id", "table_contact_final",
+    "grasp_goal", "grasp_goal_best_clearance", "grasp_goal_closest_id", "table_contact_goal",
+    # neighbours during the attempt
+    "max_other_disp", "max_other_disp_id", "min_nn_dist",
+    # task descriptors
     "goal_dist", "goal_rot", "nn_dist_start", "nn_dist_goal", "n_nb_30mm_goal", "push_dir_obj",
-    "final_poses",                                                        # all objects, ids = rows
-    "n_cycles", "n_settle_max_hit",
+    # all objects at the end: [[id, kind, x, y, yaw], ...] TRUE and OBS
+    "final_poses", "final_obs_poses",
+    # per-attempt aggregates of the cycle log
+    "artifact_travel_mean", "phantom_share", "solve_wall_ms_p50", "solve_wall_ms_p90", "solve_wall_ms_max",
+    "K", "settle_v_obj", "settle_v_pusher", "settle_max", "pos_tol", "yaw_tol", "t_limit",
 )
 CYCLE_FIELDS = (
-    "attempt_id", "cycle", "clock", "settle_time", "settle_max_hit", "v_obj_at_plan", "v_pusher_at_plan",
-    "latency_drawn", "solve_wall_ms", "solve",                            # Plan.solve dict (breakdown, hardware)
-    "plan_mode", "K", "pred_vs_actual",                                   # pusher / object, pos + yaw after K knots
+    "run", "config", "scene_id", "attempt_id", "cycle", "clock_start", "sim_t_plan", "plan_mode", "K",
+    # stop + settle before this plan
+    "settle_time", "settle_cap_hit", "v_obj_max", "v_obj_max_id", "v_pusher",   # residual speeds at the planning moment
+    # state the plan starts from: target TRUE / OBS, pusher
+    "true_x", "true_y", "true_yaw", "obs_x", "obs_y", "obs_yaw", "pusher_x", "pusher_y", "pusher_z",
+    "pos_err", "yaw_err",                                 # TRUE, at the planning moment
+    # clock / timing
+    "latency_drawn", "solve_wall_ms",
+    # solve breakdown (Plan.solve)
+    "solve.n_samples", "solve.sample_wall_ms",            # list, one per sample solve
+    "solve.sample_wall_ms_p50", "solve.sample_wall_ms_max",
+    "solve.admm_rounds", "solve.osqp_iters",              # list per QP of the chosen solve
+    "solve.osqp_iters_mean", "solve.osqp_iters_max",
+    "solve.final_qp_ms", "solve.sample_rank_ms", "solve.warm_start",
+    # hardware
+    "eval_workers", "cpu_model", "node", "cpu_load1",
+    # predicted vs actual after K knots (pusher and target object)
+    "pred_pusher_x", "pred_pusher_y", "pred_pusher_z", "act_pusher_x", "act_pusher_y", "act_pusher_z", "err_pusher",
+    "pred_obj_x", "pred_obj_y", "pred_obj_yaw", "act_obj_x", "act_obj_y", "act_obj_yaw", "err_obj_pos", "err_obj_yaw",
+    # plan quality
     "phantom", "artifact_travel",
 )
-SERIES_FIELDS = ("attempt_id", "clock", "pos_err", "yaw_err", "gap", "contact")
+SERIES_FIELDS = (
+    "attempt_id", "clock", "sim_t", "phase",              # phase: stop | settle | exec | retract
+    "pos_err", "yaw_err", "obs_pos_err", "obs_yaw_err",
+    "gap", "contact",                                     # pusher-object gap (footprint) / sim contact flag
+    "obj_x", "obj_y", "obj_yaw", "pusher_x", "pusher_y", "pusher_z", "v_obj", "v_pusher",
+)
+SETTLE_FIELDS = ("attempt_id", "cycle", "kind_fastest", "settle_time", "settle_cap_hit")  # per-object settle report
