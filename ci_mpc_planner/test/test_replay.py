@@ -62,3 +62,28 @@ def test_restore_drops_state_created_later():
     pl.ctrl.cg_hold = True
     pl.restore(s0)
     assert not hasattr(pl.ctrl, "cg_hold")
+
+
+def test_switch_on_infeasible_changes_nothing_without_an_infeasible_current_plan():
+    """the fixed switch rule may only differ from the released one where the current plan's cost is inf (12-10: the
+    first version ended every close_gap hold on any cheaper sample)."""
+    from ci_mpc_planner import s1_planner as SP
+    cfg = _cfg("hpipm")
+    cfg["over"]["cp"]["switch_on_infeasible"] = False
+    pl = SP.C3Planner(cfg, kinds=["pin", "pin"], masses=[0.0226, 0.0226])
+    log = []
+
+    def planner(req):
+        p = pl.plan(req)
+        log.append((pickle.loads(pickle.dumps(req)), _decision(p)))
+        return p
+    run([(0, (0.52, 0.03, 0.3)), (0, (0.47, -0.02, 0.0))], planner, poses=((0.45, 0.0, 0.0), (0.47, 0.09, 1.0)),
+        cfg=SE.EpisodeConfig(seed=0, t_limit=2.5, table_z=TZ))
+    cfg2 = _cfg("hpipm")
+    cfg2["over"]["cp"]["switch_on_infeasible"] = True
+    fx = SP.C3Planner(cfg2, kinds=["pin", "pin"], masses=[0.0226, 0.0226])
+    for i, (req, dec) in enumerate(log):
+        if dec[5] is not None and not np.isfinite(dec[5]):
+            break                                     # from the first infeasible current plan on they may differ
+        d2 = _decision(fx.plan(req))
+        assert d2 == dec, f"switch_on_infeasible changed call {i} with a finite current cost"

@@ -1012,21 +1012,21 @@ class SamplingC3:
             # designed approach: C3+'s samples are not where it would go (the module picks the standoff), so 'a sample
             # is cheaper' is no reason to leave; only observed lack of progress is (Isaac-settings check 11-24: 366
             # cheaper-sample switches -> ~75 approach / contact cycles per push, 62 vs 100 % reached)
-            f_cheap = c3_cost_switch(curr, best, f_c3r) and not cp.approach_designed
             # close_gap: after an approach to contact only observed lack of progress may end the phase, for one full
             # progress window (gap_fake 12-03: 19 of 21 contacts left by 'cheaper sample' after p50 0.3 s: the curr
             # cost jumps once the planner sees the tip AT the pin, so the cost comparison undid every approach)
+            hold = False
             if cp.close_gap and getattr(self, "cg_hold", False):
                 if self.progress.full():
                     self.cg_hold = False
                 else:
-                    f_cheap = False
+                    hold = True
+            ctg_sw = None
             if ctg is not None:                       # rollout cost-to-go decides (seconds, additive hysteresis)
-                f_cheap = bool(ctg[0] > ctg[ib] + cp.ctg_hyst or (self.ctg_exhausted and np.isfinite(ctg[ib]))) \
-                    and not cp.approach_designed
-            if (cp.switch_on_infeasible and not cp.approach_designed and not f_cheap
-                    and c3_cost_switch(curr, best, f_c3r, switch_on_infeasible=True)):
-                f_cheap = True                        # past the close_gap hold and the ctg rule too
+                ctg_sw = bool(ctg[0] > ctg[ib] + cp.ctg_hyst or (self.ctg_exhausted and np.isfinite(ctg[ib])))
+            f_cheap = c3_leave_on_cost(curr, best, f_c3r, hold=hold, ctg_switch=ctg_sw,
+                                       approach_designed=cp.approach_designed,
+                                       switch_on_infeasible=cp.switch_on_infeasible)
             if prog_fail:
                 reason = "progress"
             elif f_inf:
@@ -1520,6 +1520,22 @@ def _margin_cols(plans):
     return dict(fm_min_nonzero=min(nz) if nz else float("nan"), fm_max_sub=max(sb) if sb else float("nan"),
                 fm_near=int(sum(m["near"] for m in ms)), fm_n=len(ms),
                 fm0_min_nonzero=m0["min_nonzero"] if m0 else float("nan"), fm0_max_sub=m0["max_sub"] if m0 else float("nan"))
+
+
+def c3_leave_on_cost(curr, best, frac, hold=False, ctg_switch=None, approach_designed=False,
+                     switch_on_infeasible=False):
+    """C3 mode: leave for the best sample on cost? Order as before 12-10: the released relative rule (not with a designed
+    approach), off during the close_gap hold, replaced by the rollout cost-to-go rule when given (cp.ctg_score), and
+    with switch_on_infeasible an infeasible current plan (inf cost, finite best) always switches. ONLY that case: the
+    first version re-tested the whole rule there and so ended every close_gap hold on any cheaper sample."""
+    f = c3_cost_switch(curr, best, frac) and not approach_designed
+    if hold:
+        f = False
+    if ctg_switch is not None:
+        f = bool(ctg_switch) and not approach_designed
+    if switch_on_infeasible and not approach_designed and not f and not np.isfinite(curr) and np.isfinite(best):
+        f = True
+    return f
 
 
 def c3_cost_switch(curr, best, frac, switch_on_infeasible=False):
