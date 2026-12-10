@@ -25,8 +25,11 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--cmds", required=True)
     ap.add_argument("--lead", type=float, default=2.0, help="sim s between controller activation and the first command")
+    ap.add_argument("--until", type=float, default=0.0, help="only the commands up to this recorded time [s] (0 = all)")
     a = ap.parse_args()
     C = np.load(a.cmds)["cmds"]
+    if a.until > 0:
+        C = C[C[:, 0] <= a.until]
     import rclpy
     from ci_mpc_msgs.msg import MpcCommand
     from controller_manager_msgs.srv import ListControllers

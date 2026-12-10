@@ -10,6 +10,7 @@ torques, rod-pin contacts, physics settings) and push_c3plus_rec.py (+ every pub
 --checker replaces push_c3plus_rec.py (e.g. replay_cmds.py for the Isaac-vs-Isaac floor, extra args via --checker-args).
 """
 import argparse
+import json
 import os
 import subprocess
 import sys
@@ -32,6 +33,8 @@ def main():
     ap.add_argument("--checker-args", nargs=argparse.REMAINDER, default=None,
                     help="replace the pipeline args (e.g. for replay_cmds.py)")
     ap.add_argument("--tag", default="", help="run dir suffix")
+    ap.add_argument("--env-override", default="{}", help="json: PUSH_* keys set after the config's env (layout swap for "
+                    "the per-object open-loop check; replay_vec reads the same json from VEC_ENV_OVERRIDE)")
     a = ap.parse_args()
     c = a.config
     procs = []
@@ -40,14 +43,14 @@ def main():
         os.makedirs(rd, exist_ok=True)
         xargs, xenv = CB.seed_extra(c, a.scene)      # declutter layout of --scene (seed_extra keys it by seed)
         common = CB.COMMON[2:] if xargs else CB.COMMON
-        env = {**os.environ, **CB.ENV, **CB.CONFIG_ENV.get(c, {}), **xenv,
+        env = {**os.environ, **CB.ENV, **CB.CONFIG_ENV.get(c, {}), **xenv, **json.loads(a.env_override),
                "ROS_DOMAIN_ID": str(a.domain_base + k), "LOG": os.path.join(rd, "isaac.log"), "CHECKER": a.checker,
                "VEC_STEP_LOG": rd, "PUSH_CONTACT_LOG": os.path.join(rd, "contact_log")}
         args = ["--seed", str(s), *common, *CB.CONFIGS[c], *xargs] if a.checker_args is None else a.checker_args
         cmd = [os.path.join(HERE, "run_rec.sh"), "--out", rd, *args]
         fh = open(os.path.join(rd, "run.log"), "w")
         fh.write(" ".join(cmd) + "\n")
-        fh.write("ENV " + " ".join(f"{k_}={v}" for k_, v in sorted({**CB.ENV, **CB.CONFIG_ENV.get(c, {}), **xenv}.items()))
+        fh.write("ENV " + " ".join(f"{k_}={v}" for k_, v in sorted({**CB.ENV, **CB.CONFIG_ENV.get(c, {}), **xenv, **json.loads(a.env_override)}.items()))
                  + "\n")
         fh.flush()
         procs.append((rd, subprocess.Popen(cmd, cwd=ROOT, stdout=fh, stderr=subprocess.STDOUT, env=env)))

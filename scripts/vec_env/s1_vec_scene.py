@@ -48,7 +48,9 @@ def pipeline_env(config="PDGc3pR1844s04", scene=0):
     sys.path.insert(0, ISAAC)
     import c3plus_batch as CB
     _, xenv = CB.seed_extra(config, scene)
-    return {**CB.ENV, **CB.CONFIG_ENV.get(config, {}), **xenv}
+    env = {**CB.ENV, **CB.CONFIG_ENV.get(config, {}), **xenv}
+    env.update(json.loads(os.environ.get("VEC_ENV_OVERRIDE", "{}")))   # per-object open-loop check (record_ref --env-override)
+    return env
 
 
 def author_template(env):

@@ -382,3 +382,33 @@ late - fresh -0.06 (sd 2.08, 95 % CI [-1.06, 0.94]); history - fresh -0.69 ([-1.
 ([-1.62, 0.31]). A fresh job that only starts later scatters as much as a reset job; history vs the late fresh start is not
 significant. No clear reset bias -> per-env resets (park reset) are fine for evaluations (user rule 12-10); resolution of
 this test ~1 goal / job (n = 16).
+
+### 2026-12-10 — H1 coarse-pass estimate, corrected cap (230 CPUs / 48 GPUs / 664 GB for jobs <= 4 h)
+- 7 jobs x 32 CPUs = 224 CPUs (fits the 230-CPU cap; 7 GPUs, 7 x 96 GB = 672 GB at 3 G/CPU -> use 2.9 G/CPU or 6 jobs
+  if the memory cap binds). Each job ~13.3 sim-s / wall-s (Euler 256 envs HPIPM, job 24340894), ~95 % utilisation with
+  per-env resets -> ~88 sim-s / wall-s overall. Coarse pass ~2.7 M sim-s -> **~8.5 h wall** (3 rounds of <= 4 h jobs);
+  full ~6000-run pipeline ~48 h. Body-count / physics grouping (below) adds partially filled launches: + ~10-20 %.
+
+### 2026-12-10 — objects other than pins (e2eb3db, f903755)
+- Bodies from push_scene's authored clutter: kinds / masses / COMs per body (`push["CLUTTER"]`, `OBJECT_COM`);
+  `--object` / `--mass` as the pipeline. One object type per launch (enforced: the pool's goal setter is per type).
+- Object velocities are now reported at the body ORIGIN as `push_scene.state()` does (`v_o = v_c - w x R c`); vec
+  reported the COM velocity before (pins: ~1.4 mm COM offset). Fidelity fix, small.
+- Smoke (2 envs, 15 s, scene 0): OS_decS_nut_m8, OS_decS_cube_wood run, physics settings diff `{}`; OS_decS_pa_T scene 0
+  runs but the goal setter returns no goal at once (nothing to declutter there: owner side); OS_decS_ycb_wrench:
+  `c3plus_batch.seed_extra` raises `KeyError: 'ycb_wrench'` (no layout: owner side).
+- Body counts per scene vary (nut 4-8, cube 4-8, T 4-6, pins 5-9 over seeds 0-19): one launch = one physics set-up AND
+  one body count (the vec scene has a fixed body count).
+
+### 2026-12-10 — H1 launcher (`euler_h1.py`, f903755 + sg_vec `--jobs --layout h1`)
+- `plan`: manifest (make_manifest.py format) -> launches grouped by physics set-up (env without the layout keys, the
+  physics args) and body count, split at --jobs-per-launch; `submit`: one Slurm array (`vec_h1_<batch>`, %concurrent,
+  per-batch code copy); `status`; `collect` (rsync + label_sg.py); `resubmit` (runs without summary.json -> new launches).
+- sg_vec `--jobs`: different configs / scenes per env in one launch (checked: same physics set-up, else refused); each
+  env's layout written at its reset. `--layout h1`: `<config>/s<seed>/` with attempts / cycles csv, summary.json and
+  run_config.json (`args`) -> the owner's `label_sg.py` labels them unchanged (tested: hand_graspable, goal_pose_graspable).
+- Bug found and fixed: the park reset wrote the layout before any physics step had seen the parked bodies, so the
+  contact cache dragged non-authored scenes ~80 um toward the authored layout (same mechanism as the history drag).
+  Now the layout is written after a STEPPED parked tick: start offsets <= 0.07 um in every scene.
+- Note for the owner: `PDS2s013_OO` / `PDS2p_OO` have no CONFIG_ENV entry (c3plus_batch.py line 603) -> they run with the
+  default env (PUSH_OBJECT unset, PUSH_PUSHER fingers, mass 0.05) instead of PDS2s013's. Looks unintended.
