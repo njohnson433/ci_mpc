@@ -3,6 +3,39 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-10: stop-and-go smoke (sg_smoke1) + determinism pair (sg_det2) + checks (owner: H1 session)
+- Smoke, 2 pin scenes (0, 1000), commit 39e62eb, first-attempt-to-8 per scene; goals = settled 5 mm / 0.1 rad / 90 s:
+  | config | scene | goals | median clock / goal | mm per clock-s | push / settle / solve | cap hits |
+  |---|---|---|---|---|---|---|
+  | part scale K1 | 0 / 1000 | 0/8, 0/7 | - | 0.10 / 0.13 | 16 / 48 / 36 % | 17-18 % |
+  | part scale K4 | 0 / 1000 | 0/8, 0/8 | - | 0.10 / 0.05 | 47 / 24 / 30 % | 23-25 % |
+  | s 0.13 K1 | 0 / 1000 | 0/8, 2/6 | 68 s | 0.09 / 0.22 | 15 / 52 / 33 % | 21-24 % |
+  | s 0.13 K4 | 0 / 1000 | 4/7, 3/3 | 47 s | 0.54 / 0.56 | 40-44 / 27-34 / 26-28 % | 28-39 % |
+  K = 1 is WORSE than K = 4 (refutes "K 1 as good per cycle, faster per clock-s"): per 0.075 s of pushing it pays a full
+  settle + a drawn latency (0.18 s), so 85 % of its clock is settling / solving, and the cycle-based progress rule (16
+  solves) gives up after ~1.5-2 s of pushing instead of ~5 s. Solve wall p50 180-370 ms (p99 up to 0.9 s, one 3.7 s
+  outlier); its spread follows the slowest candidate solve (corr 0.6-0.9); final QP 7-13 ms, sampling + ranking 7-12 ms.
+  Retract pose change median 0.0, max 1.3 mm. No flip-only near misses. A pin was knocked onto its side in part scale
+  K4 s1000 (found as tilt_start 1.571 of a later target; tilt is logged for the target only -> log all bodies).
+  Mustard tipping NOT run: object_set_layouts.json has no v2 YCB objects.
+- Determinism pair: NOT bit-identical, but the test did not test GPUs: (1) both Euler jobs got RTX 4090s (array task
+  ignored the requested quadro_rtx_6000, as 11-26); (2) the runs start from different states: lock happens after a
+  free-running bring-up of 5.9 / 9.1 / 30.9 s sim (local / q6000-job / 4090-job), the first logged samples already differ
+  by 3-4 um. Needed before a meaningful check: reset arm + bodies to their nominal start at lock (zero velocity), then a
+  fixed number of settle steps; pin the GPU type with non-array jobs.
+- Stall / reposition logic (cp.progress_loops 16 solves, progress_drop 0.5; cheaper-sample / gap rules per cycle; the
+  time features of policy_c / policy_r are off in H1): counted in CYCLES. Old pipeline 16 x 0.317 s ~ 5.1 s sim; stop-and-go
+  K 4 ~ 5 s of pushing (similar), K 1 ~ 1.5-2 s. Proposal: a time window (5.1 s of executed segments) instead of 16 solves.
+- Settle-cap hits: 259 of 266 (sg_diag3) follow a REPOSITIONING plan, all on the pusher at ~49 mm/s = the 0.05 m/s height
+  rate limit: during SETTLE the hold target is the plan's knot K and the rate-limited set-point is still climbing to it.
+  Proposal: at the stop, hold the last COMMANDED (rate-limited) set-point; saves up to ~0.4 s of clock per repositioning
+  cycle (s 0.13 K4: 241 caps in 622 cycles ~ 100 s over 10 attempts).
+- Pusher-velocity bug, other consumers in old runs: the candidate RANKING rollouts (controller _rollout_cost: initial
+  state and the kd term) started from v = 0, and predict_x0's velocity clamp was centred on 0 (binds > ~0.14 m/s, i.e.
+  repositioning). Plan knots were unaffected (replans); switch decisions may have been. Runner guards, force adaptation
+  and logs use positions only. Same in the robot runner (push_c3plus_real --fix-ee-velocity, opt-in, not deployed).
+  Old Isaac protocol stays frozen (pilot reproducible).
+
 ## 2026-12-10: stop-and-go diagnostics (sg_diag1-3, scene 0, K 4): pusher velocity was ALWAYS 0; C3+ from rest (owner: H1 session)
 - BUG (since fd061a0, 2026-11-06): push_c3plus ee_state took the pusher velocity from pin.getFrameJacobian after
   forwardKinematics only; data.J is filled by computeJointJacobians, so J = 0 and the pusher velocity in the planner state
