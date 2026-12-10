@@ -1407,9 +1407,11 @@ def main():
                 # fixed 15 mm (pinpush_1142: the 0.98-aligned face's start was 7.4 mm from a pin -> every push fell back
                 # to the shank-side start); closer starts tried before giving up
                 clr_td = a.ee_radius + float(over["cp"].get("sample_clearance", 0.008))
-                for dist_ in (a.start_head, 0.020, 0.015):
-                    if dist_ > a.start_head + 1e-9:
-                        continue
+                # retry ladder scaled with the standoff (user 2026-12-10, = the sim's pin_approach.HEAD_LADDER 1 / 0.8 /
+                # 0.6 x start_head): 25 mm -> 25 / 20 / 15 mm exactly as before; 12 mm -> 12 / 9.6 / 7.2 mm (the old
+                # fixed list skipped 20 / 15 > start_head, i.e. 12 mm had no retries)
+                from ci_mpc_planner.pin_approach import HEAD_LADDER as _HL
+                for dist_ in tuple(round(f_ * a.start_head, 9) for f_ in _HL):
                     sp_ = c_w + dist_ * n_w
                     td_ok = not other_polys or min(_poly_gap(sp_, P_) for P_ in other_polys) > clr_td
                     path_ok = all(min(_poly_gap(c_w + (a.ee_radius + k_ * (dist_ - a.ee_radius) / 8) * n_w, P_)
