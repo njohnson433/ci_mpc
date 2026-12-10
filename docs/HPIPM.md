@@ -38,3 +38,43 @@ Not supported (raises NotImplementedError): face_slab / slab, final_eq, ground_d
   crossing, candidate tags, progress counter, best candidate) identical in every replan; see GPU_C3.md for the counts.
 - Speed: C3+ ~6x less time per solve; a full replan (C3+ + ranking rollouts + logic) ~2x faster; the Lemke ranking
   rollouts are then the largest part.
+
+## References
+Bibliographic details checked on 2026-12-10 against the arXiv abstract pages (authors, titles, versions, comments) and the
+Crossref records of the DOIs (venue, volume, issue, pages, year); publisher pages (Elsevier, ACM, Springer, IEEE) refused
+automated access. BibTeX: `docs/gpu_c3_refs.bib` (copy into the paper's refs.bib). "Taken" = what the gpu-c3 workstream used from the work. For the three GPU
+papers, the "taken" lines restate the user's literature check (2026-12-10); I verified their bibliographic details, not
+their content.
+
+1. **G. Frison, M. Diehl.** HPIPM: a high-performance quadratic programming framework for model predictive control.
+   *IFAC-PapersOnLine* 53(2):6563–6569, 2020. doi:10.1016/j.ifacol.2020.12.073. arXiv:2003.02547.
+   Taken: the solver we switch to (qp_solver hpipm): the OCP-QP interface (stage-wise dynamics, input / state bounds,
+   stage 0 without state), the Riccati-based IPM and its speed / balance / robust modes, its tolerances (stationarity is an
+   absolute tolerance; our relative stationarity tolerance for the final QP follows from that).
+2. **G. Frison, D. Kouzoupis, T. Sartor, A. Zanelli, M. Diehl.** BLASFEO: basic linear algebra subroutines for embedded
+   optimization. *ACM Transactions on Mathematical Software* 44(4):1–30, 2018. doi:10.1145/3210754. arXiv:1704.02457.
+   Taken: HPIPM's linear algebra; its kernels are selected by a compile-time target (here X64_INTEL_HASWELL), with no
+   runtime CPU dispatch. That is what lets one pinned binary give identical results on every CPU.
+3. **B. Stellato, G. Banjac, P. Goulart, A. Bemporad, S. Boyd.** OSQP: an operator splitting solver for quadratic
+   programs. *Mathematical Programming Computation* 12(4):637–672, 2020. doi:10.1007/s12532-020-00179-2. arXiv:1711.08013.
+   Taken: the current C3+ solver and the reference of every comparison; its ADMM iteration (rho / sigma / alpha,
+   adaptive rho, termination checks, warm start, Ruiz scaling) for the batched-replica design and the speed prototype; its
+   eps 1e-5 stopping explains why HPIPM / PIQP plans differ from today's by OSQP's tolerance error; its infeasibility
+   detection explains the false "primal infeasible" flags under the heuristic LCS scale.
+4. **R. Schwan, D. Kuhn, C. N. Jones.** Exploiting multistage optimization structure in proximal solvers.
+   arXiv:2503.12664, 2025 (v2, 8 Sep 2025).
+   Taken: PIQP's multistage KKT backend (`sparse_multistage`), benchmarked as the alternative structure-exploiting solver
+   (2.9x less solver time than OSQP, 0 failures; slower than HPIPM).
+5. **A. Du, E. Adabag, G. Bravo-Palacios, B. Plancher.** GATO: GPU-accelerated and batched trajectory optimization for
+   scalable edge model predictive control. arXiv:2510.07625, 2025 (arXiv comment: accepted to ICRA 2026).
+   Taken (user's summary): batched GPU solvers that beat the CPU keep each problem on chip (one thread block per problem,
+   Schur-complement PCG with a block-tridiagonal preconditioner). Our 725-variable, cond ~1e8 FP64 QP does not fit that.
+6. **E. Adabag, M. Atal, W. Gerard, B. Plancher.** MPCGPU: real-time nonlinear model predictive control through
+   preconditioned conjugate gradient on the GPU. *2024 IEEE International Conference on Robotics and Automation (ICRA)*,
+   pp. 9787–9794, 2024. doi:10.1109/ICRA57147.2024.10611212. arXiv:2309.08079.
+   Taken (user's summary): the same on-chip, PCG-based GPU design as GATO.
+7. **A. L. Bishop, J. Z. Zhang, S. Gurumurthy, K. Tracy, Z. Manchester.** ReLU-QP: a GPU-accelerated quadratic programming
+   solver for model-predictive control. *2024 IEEE International Conference on Robotics and Automation (ICRA)*,
+   pp. 13285–13292, 2024. doi:10.1109/ICRA57147.2024.10611249. arXiv:2311.18056.
+   Taken (user's summary): its speed comes from precomputing the KKT inverse once for a fixed problem. That does not
+   carry over to C3+, where every candidate has its own LCS (and G changes in every ADMM round).
