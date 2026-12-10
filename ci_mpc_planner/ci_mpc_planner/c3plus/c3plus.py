@@ -131,6 +131,10 @@ class C3Options:
     # widened by workspace_margins 0.03, z shifted by +0.029 to our frame (table at 0); EE and object xyz
     ws_lo: np.ndarray = field(default_factory=lambda: np.array([0.20, -0.537, -0.041]))
     ws_hi: np.ndarray = field(default_factory=lambda: np.array([0.83, 0.537, 0.359]))
+    # QP solver of every ADMM round + final QP (gpu-c3 2026-12-10, docs/HPIPM.md): "osqp" = this file (OSQP, default, the
+    # released baseline); "hpipm" = c3plus_hpipm.solve_hpipm (structure-exploiting Riccati IPM, pinned binaries; same algorithm,
+    # exact QP optimum instead of OSQP's eps 1e-5 answer; fallback per QP: HPIPM balance -> robust -> OSQP with these settings)
+    qp_solver: str = "osqp"
     # sampling_c3_qp_settings.yaml
     osqp: dict = field(default_factory=lambda: dict(max_iter=2000, warm_starting=True, scaling=1, adaptive_rho=True,
                                                     adaptive_rho_interval=0, polishing=False, polish_refine_iter=1,
@@ -166,6 +170,11 @@ class C3Plus:
         slab: optional (a (nx,), lo, hi): lo <= a . x_k <= hi at knots 1..N (face_slab).
         final_eq: optional (a (nx,), value): a . x_N = value in the FINAL QP only (diagnostics, 2026-11-24: the final
         QP's objective as a function of a fixed planned pin travel, with the ADMM's own delta / G; None = unchanged)."""
+        if getattr(self.o, "qp_solver", "osqp") != "osqp":
+            if self.o.qp_solver != "hpipm":
+                raise ValueError(f"C3Options.qp_solver must be 'osqp' or 'hpipm', not {self.o.qp_solver!r}")
+            from .c3plus_hpipm import solve_hpipm
+            return solve_hpipm(self, lcs, x0, Q, R, QN, xg, slab=slab, warm=warm, final_eq=final_eq)
         t0 = time.perf_counter()
         o = self.o
         N, nx, nu = o.N, lcs.A.shape[0], NU
