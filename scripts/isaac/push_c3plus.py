@@ -1048,6 +1048,10 @@ def main():
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     H1 = a.protocol == "h1"
+    rm_ = os.environ.get("DECLUTTER_REACH_MAP")
+    if rm_ and not os.path.exists(rm_):
+        print(f"push_c3plus: FAIL reach map {rm_} missing (code tree synced without its .npz inputs?)", flush=True)
+        return 2
     if a.stop_and_go:
         assert H1, "--stop-and-go needs --protocol h1"
         assert a.ff_adapt != "on" and a.obs_source != "perception" and a.retreat_z <= 0, \

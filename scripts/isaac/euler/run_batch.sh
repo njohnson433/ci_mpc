@@ -32,9 +32,15 @@ SIF=${SIF:-$S/isaac_build/isaac_euler.sif}
 # while queued batches stay pinned to the shared one (2026-12-02)
 CODE=$S/isaac_code/${CODE_DIR:-ci_mpc}
 ssh "$HOST" "mkdir -p $S/isaac_code $CODE $S/isaac_runs/$NAME $S/isaac_home"
-rsync -az --delete --exclude .git --exclude __pycache__ --exclude 'mujoco_push/runs' \
+# *.npz results stay local, but the git-tracked .npz inputs (reach_map_pin.npz, ...) must go: until 2026-12-10 they did
+# not, and the planner silently ran without its reach map on Euler
+NPZ_INC=$(cd "$ROOT" && git ls-files '*.npz' | grep -v '^docs/' | sed 's|^|--include=/|' | tr '\n' ' ')
+rsync -az --delete --exclude .git --exclude __pycache__ --exclude 'mujoco_push/runs' $NPZ_INC \
   --exclude 'mujoco_push/assets' --exclude docs --exclude hardware --exclude '*.mp4' --exclude '*.npz' \
   "$ROOT/" "$HOST:$CODE/"
+for f in $(cd "$ROOT" && git ls-files '*.npz' | grep -v '^docs/'); do
+  ssh "$HOST" "test -f $CODE/$f" || { echo "run_batch: $f did not reach $CODE"; exit 1; }
+done
 # scene inputs (pins.json / heldout scenes): straight from the payload / the local runs dir (no in-image seeding)
 DATA=${DATA:-$HOME/ci_mpc_runs/euler_isaac/payload/data/ci_mpc_runs}
 rsync -az "$DATA/" "$HOST:$S/isaac_runs/data/"
