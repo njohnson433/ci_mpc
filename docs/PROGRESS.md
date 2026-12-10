@@ -3,6 +3,45 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-10: S1 stop-and-go built (s1_episode v2 / s1_planner / lockstep Isaac); reach-map audit (owner: H1 session)
+- Code (perception-3b): s1_episode.py v2 (eb17d75; vec sessions build against it): one Episode per env, request /
+  answer with a freeze guarantee (GoalRequest -> set_goal, PlanRequest -> set_plan, both return the StepOut for the
+  frozen state; u_0 first), full 3-D SimState (planar yaw = projected body x axis, tilt-safe), full PusherCommand
+  (hand yaw, integral, ff, height / yaw rate limits, pre-roll), observation noise inside (seeded, per plan), light
+  step(), flat rows. s1_planner.py: C3Planner (the push_c3plus C3+ glue as one object; fst = 0,
+  cp.use_predicted_x0=False, planner time = sim t + drawn latencies), PlanPushGoalSetter, coal labels post hoc
+  (scripts/h1/label_sg.py, IsaacLab venv: the ROS python's coal has no qhull). Isaac: --lockstep (lockstep_server.py),
+  physics only on request; controller acks every MpcCommand (cartesian_impedance_control 7ee266c; Euler overlay
+  build_ctrl.sh + CTRL_OVERLAY=1). Runner: push_c3plus --stop-and-go, configs PDS1<x> (= PDH1<x> + stop-and-go).
+  Robot plan latency samples: ci_mpc_planner/config/robot_plan_latency.json (143 pushes, 12,498 cycles, p50 0.181 s).
+- Wall-time paths removed in stop-and-go (user list): w_cycle's last_solve -> record_solve_time -> fst, which shifted
+  the knot times (t + fst) and predict_x0's anchor and clamp; predict_x0 itself (off); interp() of absolute knot
+  times; the async moment of the observation sample; rate limits per 200 Hz publish (now per sim tick); w_cycle's
+  at-goal shortcut (success judged by the episode on true poses). Logged only: C3+ plan "time", the new per-QP /
+  per-sample timing, the planner wall time. Not in the H1 path: declutter.plan_sequence's 60 s time.time() budget.
+- Fixed on the way: controller bring-up retries were not idempotent (CLI 10 s timeout, controller loaded anyway ->
+  "already loaded"; 6 of 760 pilot runs); eu-g3-062 hung every task at container start (excluded in run_batch); the
+  eval-worker pool lacked the new timing wrapper (serial fallback, e469180).
+- REACH-MAP AUDIT (corrects my earlier claim that the pilot ran without it): run_batch never synced *.npz, but every
+  R1844 / PDH1 config sets DECLUTTER_REACH_MAP, resolved at batch start: the repo copy is absent in the synced tree ->
+  ~/ci_mpc_runs/reach_map_pin.npz = isaac_runs/data/reach_map_pin.npz (20 Nov, md5 50ba472f.. = repo copy). Evidence:
+  plan_push's "joint margin" rejections (the map's check) are > 0 there and 0 elsewhere.
+  | Euler result folders | map | joint-margin rejections |
+  |---|---|---|
+  | r1844d/u_smoke, s1_p1-3, s8-s13_p*, s11_smoke, ts_p1-4, prof_1209, h1_tune, h1_tune_ref, h1_tune_rerun, sg_dev* | yes (fallback path) | > 0 (s1_p1 30,666 / 60 runs; h1_tune 12,594 / 60) |
+  | 11-25 .. 12-02: night_ab_p1-3, smoke1, land7_p1-3, landab_p1-3, n7a16_data_p1, n7ab_p1-5, night_data_p1-2, fix_data_p1-2, fixland_p1-3, fixlandp_p1-3, fixsw_p1-3, proplev_p1-3, multi_p1, multi_smoke, nos_p1-3, pamr/pasl/pasr_smoke, pas_p1-3 | NO (no variable; default path not synced) | 0 |
+  Local workstation runs: the default path exists since 11-20, so they had the map (scale_c3p_ab: 5,259).
+  Paper (main.tex) numbers by source: WITH the map: "9/166 vs 80/114" and "5 -> 70 %" (local A/B scale_c3p_ab),
+  "90/109" (same local A/B), Fig. s-sweep (s1_p1-3). WITHOUT the map (pas_p1-3, Euler): Table I I2 "S1: 83 %"
+  phantom plans (RSO / RSOC), Table I I4 and Sec. Preliminary results "S1: 2 %; new rules 45 %" (PASR 8/496, RSOCL
+  204/450), PROGRESS 12-03 "ref FIX (pas batch) 259/347". Those runs differ from the others only in the high level's
+  kinematic filter (which goals are allowed), not in the C3+ planner.
+- Reach map per object: cache keyed per file path, plan_push(reach_map=...) / PlanPushGoalSetter(reach_map=...)
+  (c98a487). Only the pin has a map; others: scripts/real/reach_map.py --z-push <object's push height> --out
+  config/reach_map_<obj>.npz (the map depends on the push height and tool only; same height -> same map).
+- Missing *.npz on Euler fixed for good (48bb0ad): run_batch syncs the git-tracked .npz and checks them; a configured map
+  that is missing is now an error (declutter) / a FAIL at runner start (push_c3plus).
+
 ## 2026-12-10: H1 / S1 PILOT sweep, final report (PILOT, ASYNCHRONOUS COUPLING; not the tuning sweep)
 - Status (user decision 2026-12-10): everything below is a PILOT. It ran with the old asynchronous sim / planner
   coupling (push_c3plus --protocol h1). The reported tuning and test stages will be rerun with stop-and-go by the
