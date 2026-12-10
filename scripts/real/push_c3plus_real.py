@@ -364,6 +364,10 @@ def parse_args():
                     "reports a wider opening [m] (pusher = closed fingertips); < 0 = skip the check")
     ap.add_argument("--z-floor", type=float, default=0.012, help="pusher centre at least this above the table [m]")
     ap.add_argument("--reach", default="0.25,0.80", help="pusher xy radius limits from the base axis [m]")
+    ap.add_argument("--fix-ee-velocity", action="store_true", help="(opt-in, 2026-12-10; part of the prepared robot "
+                    "stop-and-go mode, NOT deployed) pusher velocity from J(q) dq with pin.computeJointJacobians: fk() read "
+                    "data.J after forwardKinematics only, which leaves J = 0, so the planner's pusher velocity was always 0 "
+                    "(same bug as the Isaac runner, PROGRESS 2026-12-10). Default off = unchanged behaviour")
     return ap.parse_args()
 
 
@@ -530,6 +534,8 @@ def main():
             pin.framesForwardKinematics(model, data, q)
             return data.oMf[fid].copy(), None
         pin.forwardKinematics(model, data, q, dq)
+        if a.fix_ee_velocity:
+            pin.computeJointJacobians(model, data, q)      # fills data.J (getFrameJacobian reads it)
         pin.updateFramePlacements(model, data)
         return data.oMf[fid].copy(), pin.getFrameJacobian(model, data, fid, pin.LOCAL_WORLD_ALIGNED) @ dq
 
