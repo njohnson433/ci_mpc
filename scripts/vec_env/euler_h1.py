@@ -80,8 +80,9 @@ def cmd_plan(a):
     launches = []
     for k, rs in sorted(groups.items(), key=lambda kv: -len(kv[1])):
         rs = sorted(rs, key=lambda r: (r["config"], int(r["seed"])))
-        for i in range(0, len(rs), a.jobs_per_launch):
-            part = rs[i:i + a.jobs_per_launch]
+        sz = -(-len(rs) // -(-len(rs) // a.jobs_per_launch))     # equal parts of <= jobs_per_launch (no 17-job tails)
+        for i in range(0, len(rs), sz):
+            part = rs[i:i + sz]
             launches.append(dict(group=json.loads(k)["n_bodies"], n=min(a.n, len(part)),
                                  jobs=[dict(config=r["config"], scene=int(r["seed"]), seed=int(r["seed"])) for r in part]))
     os.makedirs(bdir(a.batch), exist_ok=True)
