@@ -1,0 +1,10 @@
+# pinned HPIPM / BLASFEO binaries (third_party/hpipm/build.sh); c3plus/hpipm_lib.py refuses other bytes
+tarball = hpipm-802bbac-blasfeo-1fe2654-x64haswell.tar.gz
+tarball_sha256 = 2461cc2b67c083098006b07beb391732d3d8c49257bf86945524d0f942c9c2a1
+libblasfeo.so = 117ad154a87adbfffca9c2090057acc02c6d6424c42d1eb8433a817559eed3c2
+libhpipm.so = 1e1f8fb61066a4b0789cdb42dc9eb9807abe581d6ef93ef8b73d342d82517048
+# blasfeo 1fe2654d7a1c645b8c0bca4c20c4cc32267c2212 TARGET=X64_INTEL_HASWELL LA=HIGH_PERFORMANCE
+# hpipm 802bbac257037ca890f42107b24de12ba3b21808 TARGET=AVX
+# gcc (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0
+# ldd (Ubuntu GLIBC 2.35-0ubuntu3.15) 2.35
+# x86_64
