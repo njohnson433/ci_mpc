@@ -3,6 +3,25 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-10: robot vs sim planner configuration (effective dataclasses, not flags) (owner: H1 session)
+- Robot horizons in ~/ci_mpc_runs/real/mpc_free (summary.json args + planner_sets): N 12 / ADMM 8 / declutter-cost preset /
+  s from model 11-19..11-26 (183 pushes; the paper's "our weights, 8 rounds" 113/158 group); N 7 / ADMM 3 / s 0.13
+  12-02..12-03 (150 pushes; the 113/138 group); N 7 in every other robot config. Knot dt 0.075 everywhere.
+- Effective C3Options / ControllerParams / PlannerParams, robot s 0.13 (pinpush_1706 = 1402..1706 group with qs ranking;
+  pinpush_1619_2 = group without) vs sim PDS1s013 (planner cfg pickled by sg_diag2): IDENTICAL in N 7, dt, Q / R / G
+  weights, U_lambda / U_eta, ADMM 3, rho (rho_scale 3.0), scale 0.13, sampling (4 samples, clearance 7.5 mm, buffer
+  8 mm, policy_s), progress rule, mu, mass, multi 1, rate limits (z 0.05 m/s, yaw 0.6 rad/s), yaw_air, grasp margin.
+  Differences (robot / sim): c3.lam_nonneg True / False; c3.lam_off_gap 0.010 / 0; c3.ground_dissipative True / False;
+  pp.n_obstacle 2 / 0 (robot: scanned pins as LCS obstacle discs); cp.repos_speed 0.10 / 0.18; cp.repos_height 0.03 /
+  0.1064; cp.eval_workers 4 / 2; cp.close_gap True / False and cp.rank_rollout qs + rank_cost position / lcs + full
+  (1402..1706 group only); cp.ang_tol 0.2 / 0.1 (H1 criterion); pp.ee_radius 3.18 mm (measured tool) / 3.1;
+  use_predicted_x0 + predict_clamp_dt 0.025 / off (stop-and-go by design); runner: hand yaw "cost" / face rule,
+  first contact "runner" / C3+, neighbour guard 1.5 mm / off (H1 spec), timeout 120 / 90 s (H1 spec).
+- Sim values come from c3plus_batch: PDS1s013 = PDH1s013 = PDGc3pR1844 (+ c3.scale_fixed 0.13) + H1 flags; R1844 =
+  PASM1RSOCL + reach map + reach_min 0.15 + vertical-first 2 mm = the robot setting of pinpush_1844 (12-01). The robot
+  changed after 12-01 (lam_nonneg, ground_dissipative, lam_off_gap, n_obstacle, repos speed / height, eval workers 4,
+  close_gap and qs ranking from 1402) and the sim configs were not updated.
+
 ## 2026-12-10: stop-and-go smoke (sg_smoke1) + determinism pair (sg_det2) + checks (owner: H1 session)
 - Smoke, 2 pin scenes (0, 1000), commit 39e62eb, first-attempt-to-8 per scene; goals = settled 5 mm / 0.1 rad / 90 s:
   | config | scene | goals | median clock / goal | mm per clock-s | push / settle / solve | cap hits |
