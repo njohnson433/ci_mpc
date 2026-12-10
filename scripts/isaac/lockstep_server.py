@@ -16,10 +16,11 @@ import numpy as np
 
 
 class LockstepServer:
-    def __init__(self, sync_dir, app, timeline, poller, home_lib, root):
+    def __init__(self, sync_dir, app, timeline, poller, home_lib, root, start_xy=None, start_yaw=0.0):
         from isaacsim.core.experimental.prims import Articulation
 
         self.app, self.timeline, self.poller, self.home_lib = app, timeline, poller, home_lib
+        self.start_xy, self.start_yaw = start_xy, float(start_yaw)     # nominal slider start (reset at lock)
         self.art = Articulation(root)
         names = list(self.art.dof_names)
         self.arm = [names.index(f"fr3_joint{i}") for i in range(1, 8)]
@@ -94,7 +95,17 @@ class LockstepServer:
                 return False
             if r["op"] == "lock":
                 self.locked = True
-                print(f"[sim] LOCKSTEP from sim t {self.timeline.get_current_time():.4f}", flush=True)
+                # determinism (user 2026-12-10): the free-running bring-up lasts a different time in every run, so the
+                # start state differed; reset the arm (home, at rest) and every body (nominal layout, at rest), then a
+                # fixed number of settle frames, before the first requested step
+                if r.get("reset", True) and self.start_xy is not None:
+                    self.home_lib["set_home_pose"]()
+                    self.poller.reset_layout(self.start_xy, self.start_yaw)
+                    for _ in range(int(r.get("settle_frames", 60))):
+                        self.app.update()
+                        self.n_steps += 1
+                print(f"[sim] LOCKSTEP from sim t {self.timeline.get_current_time():.4f} (reset at lock, "
+                      f"{self.n_steps} settle frames)", flush=True)
                 self._send(self.state())
                 return True
             self._send(self.state())          # "state" (or anything else) while free-running

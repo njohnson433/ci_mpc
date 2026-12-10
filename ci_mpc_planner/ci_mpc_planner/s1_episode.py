@@ -200,6 +200,7 @@ class PlanRequest:
     obs_quat: np.ndarray                       # (4,) observed target orientation
     clutter: list                              # [(id, pos (3,), quat (4,), lin_vel (3,), ang_vel (3,))] other objects
     t_planner: float                           # planner clock = sim time + drawn latencies (no wall time)
+    t_exec: float                              # executed pushing time of this attempt so far [s] (progress window)
     new_goal: bool                             # first cycle of this attempt
     latency_drawn: float                       # [s] added to the episode clock for this plan
 
@@ -266,6 +267,7 @@ class Episode:
         self.phase, self._done, self._frozen, self.att, self.plan = "need_goal", False, None, None, None
         self.t_prev, self.lat_total, self.preroll_done = float(state.t), 0.0, False
         self.hold = np.asarray(state.pusher, float).copy()
+        self.last_p = self.hold.copy()
         self.sp_z = None
         self.psi0 = self.psi = self.psi_cmd = float(state.hand_yaw)
         self.psi_pend = None
@@ -379,10 +381,12 @@ class Episode:
             K = self.cfg.K
             if tau < float(self.plan.t_rel[K]) - 1e-9:
                 p, v, f = _seg_cmd(self.plan, tau, K)
-                self.hold = np.asarray(self.plan.p[K], float).copy()
                 self._series(state, "exec")
                 return StepOut(self._cmd(p, v, self.plan.mode, state, f), events=ev)
             self._close_cycle(state)
+            # stop (user 2026-12-10): hold the last COMMANDED set-point (after the height rate limit), not the plan's
+            # knot K: the rate-limited set-point kept climbing to knot K during settle (cap hits after repositioning)
+            self.hold = self.last_p.copy()
             self._start_settle(t)
         self._series(state, "settle")
         vo, vid, vp = self._speeds(state)
@@ -409,6 +413,7 @@ class Episode:
             d = float(ER.wrap(self.psi - self.psi_cmd))
             yaw = self.psi_cmd + float(np.clip(d, -c.max_rot_speed * c.control_dt, c.max_rot_speed * c.control_dt))
         self.psi_cmd = yaw
+        self.last_p = p.copy()
         fp = np.zeros(3) if f is None else np.asarray(f, float)
         ff = np.zeros(3)
         if c.ff_force and mode == "c3" and float(state.pusher[2]) < c.z_push + 0.003:
@@ -431,6 +436,7 @@ class Episode:
                  t_min_yaw=math.nan, min_margin=math.inf, t_min_margin=math.nan,
                  first={n: math.nan for n, _, _ in TOL_LEVELS}, disp=np.zeros(len(self.kinds)), min_nn=math.inf,
                  next_ts=0.0, solve_wall=[], phantom=[], travel=[], tilt0=tilt(state.quat[k]), tilt_max=0.0,
+                 tilt_all_max=0.0, tilt_all_id=None,
                  clutter=[(j, np.asarray(state.pos[j], float).copy(), np.asarray(state.quat[j], float).copy(),
                            np.zeros(3), np.zeros(3)) for j in range(len(self.kinds)) if j != k],
                  desc=dict(goal_dist=1e3 * float(np.linalg.norm(d)), goal_rot=ER.yaw_error(s[2], g[2], sym),
@@ -460,6 +466,10 @@ class Episode:
                 a["first"][n] = t
         a["disp"] = np.maximum(a["disp"], np.linalg.norm(P[:, :2] - a["P0"][:, :2], axis=1))
         a["tilt_max"] = max(a["tilt_max"], tilt(state.quat[a["k"]]))
+        ta = [tilt(q) for q in state.quat]
+        j = int(np.argmax(ta))
+        if ta[j] > a["tilt_all_max"]:
+            a["tilt_all_max"], a["tilt_all_id"] = ta[j], j
         if ep <= c.pos_tol and ey <= c.yaw_tol:
             return "success"
         if t >= c.t_limit:
@@ -530,6 +540,8 @@ class Episode:
                    max_other_disp=1e3 * float(a["disp"][jd]) if jd is not None else 0.0, max_other_disp_id=jd,
                    min_nn_dist=1e3 * a["min_nn"], **a["desc"],
                    tilt_start=a["tilt0"], tilt_max=a["tilt_max"], tilt_final=tilt(state.quat[k]),
+                   tilt_all_max=a["tilt_all_max"], tilt_all_id=a["tilt_all_id"],
+                   n_tipped_final=int(sum(tilt(q) > 0.3 for q in state.quat)),
                    retract_dpos=1e3 * float(np.linalg.norm(F[k][:2] - a["pose_end"][:2])),
                    retract_dyaw=ER.yaw_error(F[k][2], a["pose_end"][2]),
                    kinds=_js(self.kinds),                    # raw body kinds by object id
@@ -605,7 +617,8 @@ class Episode:
                         np.asarray(state.lin_vel[j], float), np.asarray(state.ang_vel[j], float))
                        for j in range(len(self.kinds)) if j != k]
         req = PlanRequest(a["id"], self.ncyc, k, a["goal"].copy(), state, opos, oq, clutter,
-                          t_planner=float(state.t) + self.lat_total, new_goal=self.ncyc == 0, latency_drawn=lat)
+                          t_planner=float(state.t) + self.lat_total, t_exec=a["t_push"], new_goal=self.ncyc == 0,
+                          latency_drawn=lat)
         self.ncyc += 1
         self.phase, self._frozen = "plan", ("plan", state)
         return StepOut(None, freeze=True, plan_request=req, events=ev)
@@ -690,6 +703,7 @@ ATTEMPT_FIELDS = (
     "t_first_5mm_0.1rad", "t_first_5mm", "t_first_5mm_0.2rad", "t_first_10mm_0.2rad",
     "max_other_disp", "max_other_disp_id", "min_nn_dist",
     "tilt_start", "tilt_max", "tilt_final",                               # body z axis from vertical [rad]
+    "tilt_all_max", "tilt_all_id", "n_tipped_final",                      # ALL bodies; tipped = tilt > 0.3 rad
     "retract_dpos", "retract_dyaw",                                       # target pose change during the retract
     "goal_dist", "goal_rot", "nn_dist_start", "nn_dist_goal", "n_nb_30mm_goal", "push_dir_obj",
     "kinds", "goal_set_poses", "final_poses", "final_obs_pose",            # JSON: [[x, y, yaw], ...] by object id

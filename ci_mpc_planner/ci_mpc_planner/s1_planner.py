@@ -158,6 +158,7 @@ class C3Planner:
         assert c.fst == 0.0 and not c.cp.use_predicted_x0, "stop-and-go: latency compensation must be off"
         if req.new_goal:
             self.reset_goal(req.goal[:2], req.goal[2])
+        c.exec_clock = req.t_exec                       # cp.progress_window_s: seconds of executed pushing
         x, clutter = planner_state(req, self.table_z, self.kinds, self.masses)
         if clutter and (self.aware or self.route_on):
             self.clutter_update(x, [(k["kind"], k["pos"][0], k["pos"][1], SE.planar_yaw(k["quat_wxyz"])) for k in clutter])
@@ -222,6 +223,24 @@ class PlanPushGoalSetter:
 
     def planner_graspable(self, k, poses) -> bool:
         return bool(self.DC.graspable(list(np.asarray(poses, float)), self.g)[k])
+
+
+class FixedGoalSetter(PlanPushGoalSetter):
+    """a fixed list of goals (x, y, yaw) for ONE object (single-object push scenes, e.g. the mustard tipping check);
+    planner_graspable as PlanPushGoalSetter."""
+
+    def __init__(self, goals, target=0, margin=0.012):
+        super().__init__(margin=margin)
+        self.goals, self.target = [np.asarray(g, float) for g in goals], int(target)
+
+    def next_goal(self, state):
+        if not self.goals:
+            return None
+        self.n += 1
+        return self.target, self.goals.pop(0)
+
+    def report(self, target, goal, success):
+        pass
 
 
 class CoalGraspChecker:

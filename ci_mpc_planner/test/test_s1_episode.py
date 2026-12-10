@@ -247,7 +247,7 @@ def test_c3planner_first_knot_is_measured_state():
         sim = ToySim([(0.45, 0.0, 0.3)])
         sim.p = np.array([0.43, 0.004, 0.008])
         s = sim.state()
-        req = SE.PlanRequest("a0", 0, 0, np.array([0.50, 0.02, 0.3]), s, s.pos[0], s.quat[0], [], t_planner=12.0,
+        req = SE.PlanRequest("a0", 0, 0, np.array([0.50, 0.02, 0.3]), s, s.pos[0], s.quat[0], [], t_planner=12.0, t_exec=0.0,
                              new_goal=True, latency_drawn=0.0)
         return pl.plan(req), s
     p1, s = one()
@@ -268,6 +268,38 @@ def test_c3planner_eval_pool_path():
     sim = ToySim([(0.45, 0.0, 0.3)])
     sim.p = np.array([0.43, 0.004, 0.008])
     s = sim.state()
-    p = pl.plan(SE.PlanRequest("a0", 0, 0, np.array([0.50, 0.02, 0.3]), s, s.pos[0], s.quat[0], [], 12.0, True, 0.0))
+    p = pl.plan(SE.PlanRequest("a0", 0, 0, np.array([0.50, 0.02, 0.3]), s, s.pos[0], s.quat[0], [], t_planner=12.0,
+                               t_exec=0.0, new_goal=True, latency_drawn=0.0))
     assert pl.ctrl.pool is not None, "eval pool fell back to serial"
     assert p.solve["n_samples"] >= 2 and all(np.isfinite(p.solve["sample_wall_ms"]))
+
+
+def test_stop_holds_last_commanded_setpoint():
+    """settle fix (2026-12-10): with the height rate limit, a fast planned lift is not finished when the K intervals
+    end; the stop must hold the last COMMANDED set-point, not keep climbing to the plan's knot K."""
+    def lift(req, N=7, dt=0.075):
+        p0 = req.state.pusher.copy()
+        p = np.array([p0 + [0, 0, 0.02 * i] for i in range(N)])           # 0.27 m/s up: above the 0.05 m/s limit
+        return SE.Plan(dt * np.arange(N), p, np.zeros((N, 3)), "repos", pred_pusher=p,
+                       solve=dict(wall_ms=1.0))
+    cfg = SE.EpisodeConfig(seed=0, t_limit=3.0, table_z=TZ, max_speed_z=0.05, preroll_time=0.1, preroll_settle=0.1)
+    sim = ToySim([(0.45, 0.0, 0.0)])
+    ep = SE.Episode(cfg, ["pin"], "toy")
+    ep.reset(sim.state())
+    out = ep.step(sim.state())
+    out = ep.set_goal(0, (0.60, 0.0, 0.0))
+    last_exec, settle_cmds = None, []
+    for _ in range(240 * 3):
+        while out.freeze:
+            out = ep.set_plan(lift(out.plan_request))
+        if out.command.mode == "repos":
+            last_exec, settle_cmds = out.command.p.copy(), []
+        elif out.command.mode == "hold" and last_exec is not None:
+            settle_cmds.append(out.command.p.copy())
+        if len(settle_cmds) >= 5:
+            break
+        sim.step(out.command)
+        out = ep.step(sim.state())
+    assert len(settle_cmds) >= 5
+    for c in settle_cmds:                                                    # no further climb while stopping
+        assert c[2] <= last_exec[2] + 1e-9

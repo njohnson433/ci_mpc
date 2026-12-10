@@ -1027,6 +1027,8 @@ def main():
     ap.add_argument("--sg-frames", type=int, default=1, help="--stop-and-go: app updates (1/60 sim s) per control tick")
     ap.add_argument("--sg-latency", default="", help="--stop-and-go: robot plan-latency samples (json 'samples'); default "
                     "ci_mpc_planner/config/robot_plan_latency.json; 'none' = no latency on the episode clock")
+    ap.add_argument("--sg-goals", default="", help="--stop-and-go: 'x,y,yaw;x,y,yaw;...' fixed goals for body 0 instead of "
+                    "plan_push (single-object push scenes, e.g. the mustard tipping check)")
     ap.add_argument("--sg-diag", action="store_true", help="--stop-and-go: per-cycle diagnostic printout (gap, planned vs "
                     "actual pusher at the executed knots, settle, clock split, goal error) + every PlanRequest pickled to "
                     "<out>/diag_requests.pkl for offline replanning")
@@ -1412,9 +1414,13 @@ def main():
                                  max_rot_speed=a.max_rot_speed, ff_force=a.ff_force == "on", ff_max=a.ff_max,
                                  obs_pos_std=a.obs_pos_std, obs_yaw_std=a.obs_yaw_std, clutter_snapshot=bool(a.multi_static),
                                  ee_radius=a.ee_radius, latency_samples=lat, seed=a.seed, max_goals=a.declutter)
-        gs = SP.PlanPushGoalSetter(margin=a.grasp_margin, region=tuple(dreg), select=a.declutter_select, tool_r=a.ee_radius,
-                                   keep_free=a.keep_free, w_sep=a.w_sep, r_cap=a.sep_cap, table_z=a.table_z,
-                                   max_pushes=a.declutter)
+        if a.sg_goals:
+            gs = SP.FixedGoalSetter([[float(v_) for v_ in g_.split(",")] for g_ in a.sg_goals.split(";") if g_],
+                                    margin=a.grasp_margin)
+        else:
+            gs = SP.PlanPushGoalSetter(margin=a.grasp_margin, region=tuple(dreg), select=a.declutter_select,
+                                       tool_r=a.ee_radius, keep_free=a.keep_free, w_sep=a.w_sep, r_cap=a.sep_cap,
+                                       table_z=a.table_z, max_pushes=a.declutter)
         ep = SE.Episode(cfg_e, kinds, scene_id=f"s{a.seed}", meta=dict(run=RUN_NAME, config=CONFIG_NAME))
         cpu_model = next((ln.split(":", 1)[1].strip() for ln in open("/proc/cpuinfo") if ln.startswith("model name")), "")
         hw = dict(cpu_model=cpu_model, node=platform.node())

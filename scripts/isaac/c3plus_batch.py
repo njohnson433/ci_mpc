@@ -577,7 +577,8 @@ for _s in H1_E:
 # plan from the resting state with latency compensation OFF, execute K knot intervals; physics steps only on request:
 # LOCKSTEP=1 in the sim; the controller must have the mpc_command ack: Euler CTRL_OVERLAY=1 after build_ctrl.sh).
 # Same K for all H1 configs (default 4); PDS1pK<k> = part scale at other K (smoke comparison K = 1, 2, 4).
-SG_FLAGS = ["--stop-and-go", "--set", "cp.use_predicted_x0=False"]
+# progress window 5.1 s of executed pushing (user 2026-12-10: the old 16 solves x 0.317 s, independent of K)
+SG_FLAGS = ["--stop-and-go", "--set", "cp.use_predicted_x0=False", "--set", "cp.progress_window_s=5.1"]
 for _k in [k for k in list(CONFIGS) if k.startswith("PDH1")]:
     CONFIGS["PDS1" + _k[4:]], CONFIG_ENV["PDS1" + _k[4:]] = CONFIGS[_k] + SG_FLAGS, dict(CONFIG_ENV[_k], LOCKSTEP="1")
 for _kk in ("1", "2", "4"):
@@ -696,9 +697,14 @@ for _k in [k for k in list(CONFIGS) if k.startswith("OS_decP_")]:
     if object_set_configs.OS.OBJECTS.get(_o, {}).get("split") == "train":
         CONFIGS["OS_decS_" + _o], CONFIG_ENV["OS_decS_" + _o] = (CONFIGS[_k] + H1_FLAGS + SG_FLAGS,
                                                                 dict(CONFIG_ENV[_k], LOCKSTEP="1"))
-        # fixed s 0.13 (pushes happen; part scale mostly touches and stops): mustard tipping check
+        # fixed s 0.13 (pushes happen; part scale mostly touches and stops)
         CONFIGS["OS_decSF013_" + _o], CONFIG_ENV["OS_decSF013_" + _o] = (
             CONFIGS["OS_decF013_" + _o] + H1_FLAGS + SG_FLAGS, dict(CONFIG_ENV["OS_decF013_" + _o], LOCKSTEP="1"))
+# single-mustard push scene (user 2026-12-10, tipping check; no layouts file): the mustard alone at (0.5, 0), yaw 0, three
+# fixed goals (5 cm forward, 8 cm sideways, back); name without "PD" / "OS_" so seed_extra adds no scene
+CONFIGS["SG_mustard_F013"] = CONFIGS["OS_decSF013_ycb_mustard"] + ["--sg-goals", "0.55,0.0,0.0;0.55,0.08,0.0;0.50,0.08,0.0"]
+CONFIG_ENV["SG_mustard_F013"] = dict(CONFIG_ENV["OS_decSF013_ycb_mustard"], PUSH_XY="0.5,0", PUSH_YAW="0")
+CONFIG_ENV["SG_mustard_F013"].pop("PUSH_CLUTTER", None)
 # ============================== END OBJECT SET ==============================
 
 COMMON = ["--goals-from", "configs_combo", "--reset-per-goal", "--timeout", "60",

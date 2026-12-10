@@ -210,6 +210,10 @@ class ControllerParams:
     repos_to_repos_frac_pos: float = 0.7
     progress_drop: float = 0.5
     progress_loops: int = 16
+    # > 0 (S1 stop-and-go, 2026-12-10, user): the progress window in SECONDS of executed pushing (the caller sets
+    # SamplingC3.exec_clock before step(); s1_planner passes the episode's push time) instead of progress_loops solves:
+    # the same physical window for any K. 0 = progress_loops (unchanged default).
+    progress_window_s: float = 0.0
     finished_repos_cost: float = 1e9
     # reposition path
     repos_speed: float = 0.18
@@ -419,7 +423,7 @@ class SamplingC3:
         self.crossed = False
         self.buffer = []                  # (ee_xyz, cost, obj_xy, obj_yaw)
         self.unsucc = deque(maxlen=self.cp.unsucc_size)
-        self.progress = deque(maxlen=self.cp.progress_loops)
+        self.progress = _Progress(self.cp.progress_loops, self.cp.progress_window_s)
         self.last_axis = None
         self.last_cmd = None
         if not hasattr(self, "fst"):
@@ -960,10 +964,10 @@ class SamplingC3:
         if self.mode == "approach":
             pass                                      # designed approach: handled below, no C3+ switching meanwhile
         elif self.mode == "c3":
-            self.progress.append(cfg)
+            self.progress.append(cfg, getattr(self, "exec_clock", None))
             prog_fail = False
-            if len(self.progress) == self.progress.maxlen:
-                c_old = self.progress[0]
+            if self.progress.full():
+                c_old = self.progress.old()
                 prog_fail = (cfg - c_old) / max(c_old, 1e-12) > -cp.progress_drop
             pm = self._pin_motion_path(x, plans[0]) if cp.exec_pin_motion else None
             self.n_infeasible = (self.n_infeasible + 1) if (cp.exec_pin_motion and pm is None) else 0
@@ -976,7 +980,7 @@ class SamplingC3:
             # progress window (gap_fake 12-03: 19 of 21 contacts left by 'cheaper sample' after p50 0.3 s: the curr
             # cost jumps once the planner sees the tip AT the pin, so the cost comparison undid every approach)
             if cp.close_gap and getattr(self, "cg_hold", False):
-                if len(self.progress) >= self.progress.maxlen:
+                if self.progress.full():
                     self.cg_hold = False
                 else:
                     f_cheap = False
@@ -991,7 +995,7 @@ class SamplingC3:
             elif f_cheap:
                 reason = "cheaper sample"
             if len(cp.policy_c):
-                c_old_ = self.progress[0] if len(self.progress) == self.progress.maxlen else cfg
+                c_old_ = self.progress.old() if self.progress.full() else cfg
                 Fc = np.array([1.0, float(f_cheap), float(prog_fail), float(f_inf),
                                _rel_margin(curr, best),
                                (cfg - c_old_) / max(c_old_, 1e-12), self._push_cos(x, plans[0]), self._gap10(x),
@@ -1462,6 +1466,40 @@ def _worker_init(fac, fac_fine, c3, cp):
 
 def _worker_ping():
     return os.getpid()
+
+
+class _Progress:
+    """progress window of the C3 -> repos rule: the last progress_loops config costs (default; = the old
+    deque(maxlen=progress_loops)), or with window_s > 0 the costs over window_s seconds of executed pushing (clock =
+    SamplingC3.exec_clock): full() once the oldest kept entry is >= window_s old, old() = its cost."""
+
+    def __init__(self, loops, window_s=0.0):
+        self.loops, self.window, self.q = int(loops), float(window_s), deque()
+
+    def clear(self):
+        self.q.clear()
+
+    def __len__(self):
+        return len(self.q)
+
+    def append(self, cost, clock=None):
+        if self.window > 0:
+            assert clock is not None, "progress_window_s needs SamplingC3.exec_clock"
+            self.q.append((float(clock), cost))
+            while len(self.q) >= 2 and self.q[-1][0] - self.q[1][0] >= self.window:
+                self.q.popleft()                    # keep the newest entry that is still >= window old
+        else:
+            self.q.append((None, cost))
+            while len(self.q) > self.loops:
+                self.q.popleft()
+
+    def full(self):
+        if self.window > 0:
+            return len(self.q) >= 2 and self.q[-1][0] - self.q[0][0] >= self.window
+        return len(self.q) == self.loops
+
+    def old(self):
+        return self.q[0][1]
 
 
 def _worker_eval(c3o, obstacles, extras, xs, Q, R, xg):
