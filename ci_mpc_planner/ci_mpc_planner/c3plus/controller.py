@@ -1134,7 +1134,8 @@ class SamplingC3:
             sample_wall_ms=[float(p.get("eval_ms", np.nan)) for p in plans],
             admm_rounds=int(p0.get("admm_rounds", self.c3.o.admm_iter)), osqp_iters=list(p0.get("qp_iters", [])),
             final_qp_ms=float(p0["qp_ms"][-1]) if p0.get("qp_ms") else float("nan"),
-            warm_start=bool(p0.get("warm_start", False)), eval_workers=int(cp.eval_workers))
+            warm_start=bool(p0.get("warm_start", False)), eval_workers=int(cp.eval_workers),
+            **_margin_cols(plans))
         return cmd
 
     # ---- features of the learned decision rule
@@ -1506,6 +1507,19 @@ def _worker_init(fac, fac_fine, c3, cp):
 
 def _worker_ping():
     return os.getpid()
+
+
+def _margin_cols(plans):
+    """final-QP zero-test margin over this step's C3 solves (c3plus.final_margin): fm_min_nonzero = min over solves,
+    fm_max_sub = max, fm_near = solves with a real force within 3x of the threshold, fm_n = solves with a margin;
+    fm0_* = the executed (current) plan's own solve."""
+    ms = [p.get("final_margin") for p in plans if isinstance(p, dict) and p.get("final_margin")]
+    nz = [m["min_nonzero"] for m in ms if np.isfinite(m["min_nonzero"])]
+    sb = [m["max_sub"] for m in ms if np.isfinite(m["max_sub"])]
+    m0 = plans[0].get("final_margin") if isinstance(plans[0], dict) else None
+    return dict(fm_min_nonzero=min(nz) if nz else float("nan"), fm_max_sub=max(sb) if sb else float("nan"),
+                fm_near=int(sum(m["near"] for m in ms)), fm_n=len(ms),
+                fm0_min_nonzero=m0["min_nonzero"] if m0 else float("nan"), fm0_max_sub=m0["max_sub"] if m0 else float("nan"))
 
 
 def c3_cost_switch(curr, best, frac, switch_on_infeasible=False):

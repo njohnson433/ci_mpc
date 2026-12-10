@@ -1647,7 +1647,18 @@ def main():
                        code_commit=os.environ.get("S1_CODE_COMMIT", ""), args=vars(a))
         json.dump(run_cfg, open(os.path.join(a.out, "run_config.json"), "w"), indent=1, default=str)
         att = logs["attempts"]
+        cyc_ = logs["cycles"]
+
+        def _fm(k, f):
+            v_ = [c_.get(k) for c_ in cyc_ if c_.get(k) is not None and np.isfinite(c_.get(k))]
+            return f(v_) if v_ else None
+        final_margin = dict(                            # final-QP zero-test margin over every C3 solve of the run
+            solves=int(sum(c_.get("solve.fm_n") or 0 for c_ in cyc_)),
+            near_3x=int(sum(c_.get("solve.fm_near") or 0 for c_ in cyc_)),
+            min_nonzero_frac=_fm("solve.fm_min_nonzero", min), max_sub_frac=_fm("solve.fm_max_sub", max),
+            final_zero_tol=cfg["over"]["c3"].get("final_zero_tol", 0.0))
         json.dump(dict(args=vars(a), stop_and_go=True, n_attempts=len(att), n_success=int(sum(r_["success"] for r_ in att)),
+                       final_margin=final_margin,
                        results=[dict(goal=r_["attempt_idx"], success=r_["success"], time=r_["clock_end"],
                                      pos_err=r_["pos_err_final"] * 1e-3, ang_err=r_["yaw_err_final"]) for r_ in att]),
                   open(os.path.join(a.out, "summary.json"), "w"), indent=1, default=float)

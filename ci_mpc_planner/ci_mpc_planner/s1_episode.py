@@ -742,6 +742,10 @@ class Episode:
         out.update({"solve.sample_wall_ms_p50": p50, "solve.sample_wall_ms_max": mx})
         _, mean, mx = _stats(s.get("osqp_iters"))
         out.update({"solve.osqp_iters_mean": mean, "solve.osqp_iters_max": mx})
+        for k in ("fm_min_nonzero", "fm_max_sub", "fm0_min_nonzero", "fm0_max_sub"):    # planners without C3 solves
+            out.setdefault(f"solve.{k}", math.nan)
+        for k in ("fm_near", "fm_n"):
+            out.setdefault(f"solve.{k}", 0)
         return out
 
     def _series(self, state: SimState, phase: str):
@@ -806,6 +810,7 @@ CYCLE_FIELDS = (
     "solve.n_samples", "solve.sample_wall_ms", "solve.sample_wall_ms_p50", "solve.sample_wall_ms_max",
     "solve.admm_rounds", "solve.osqp_iters", "solve.osqp_iters_mean", "solve.osqp_iters_max",
     "solve.final_qp_ms", "solve.sample_rank_ms", "solve.warm_start",
+    "solve.fm_min_nonzero", "solve.fm_max_sub", "solve.fm_near", "solve.fm_n", "solve.fm0_min_nonzero", "solve.fm0_max_sub",
     "eval_workers", "cpu_model", "node", "cpu_load1",
     "pred_pusher_x", "pred_pusher_y", "pred_pusher_z", "act_pusher_x", "act_pusher_y", "act_pusher_z", "err_pusher",
     "pred_obj_x", "pred_obj_y", "pred_obj_yaw", "act_obj_x", "act_obj_y", "act_obj_yaw", "err_obj_pos", "err_obj_yaw",
