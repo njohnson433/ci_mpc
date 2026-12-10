@@ -192,12 +192,13 @@ class PlanPushGoalSetter:
     that failed (report()) so plan_push skips targets within 15 mm of them. region = (x_min, x_max, y_min, y_max)."""
 
     def __init__(self, margin=0.012, region=(0.28, 0.78, -0.35, 0.35), select="score", tool_r=0.0031, keep_free=False,
-                 w_sep=0.0, r_cap=0.03, table_z=0.2, max_pushes=0):
+                 w_sep=0.0, r_cap=0.03, table_z=0.2, max_pushes=0, reach_map=None):
         from ci_mpc_planner import declutter as DC
         self.DC, self.g = DC, DC.Gripper(margin=margin)
         self.region, self.select, self.tool_r, self.keep_free = region, select, tool_r, keep_free
         self.w_sep, self.r_cap, self.table_z, self.max_pushes = w_sep, r_cap, table_z, max_pushes
         self.failed, self.n, self.last_why = [], 0, {}
+        self.reach_map = reach_map                 # per-object map file (None = env / pin default, "" = none)
 
     def next_goal(self, state: SE.SimState):
         P, Z = state.poses, np.asarray(state.pos)[:, 2]
@@ -208,7 +209,7 @@ class PlanPushGoalSetter:
         why = {}
         pl = self.DC.plan_push(list(P), self.g, select=self.select, reach=((r[0], r[1]), (r[2], r[3])), why=why,
                                movable=movable, tool_r=self.tool_r, keep_free=self.keep_free, avoid=list(self.failed),
-                               w_sep=self.w_sep, r_cap=self.r_cap)
+                               w_sep=self.w_sep, r_cap=self.r_cap, reach_map=self.reach_map)
         self.last_why = why
         if pl is None:
             return None
