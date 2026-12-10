@@ -3,6 +3,26 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-10: stop-and-go diagnostics (sg_diag1-3, scene 0, K 4): pusher velocity was ALWAYS 0; C3+ from rest (owner: H1 session)
+- BUG (since fd061a0, 2026-11-06): push_c3plus ee_state took the pusher velocity from pin.getFrameJacobian after
+  forwardKinematics only; data.J is filled by computeJointJacobians, so J = 0 and the pusher velocity in the planner state
+  (x[10:13]) and every log was exactly 0 in every push_c3plus Isaac run. Fixed for --stop-and-go only (a4c1404); the old
+  protocol is unchanged pending the user's decision. scripts/real/push_c3plus_real.py fk() has the same pattern (not
+  touched). Isaac's DOF velocities were fine (probe). Effect on plans: none measurable: replanning logged states with the
+  pusher velocity set to 30 / 50 / 1000 mm/s toward the pin changes the knots by <= 0.01 mm (scripts/h1/replan_diag.py) -
+  C3+'s plan does not depend on the current pusher velocity. It did break the settle check (settle always 0 s).
+- After the fix (sg_diag3): pusher speed while executing knots median 29 / 47 mm/s (s 0.13 / 0.4), max ~220 mm/s
+  (repositioning); settle median 0.30 / 0.50 s, cap (0.5 s) hit in 24/57 / 30/56 cycles (part scale: 15/66).
+- C3+ from rest, by s (first attempt of scene 0, goal 30 mm away):
+  - part scale: "touch and stop": in contact (gap ~0), planned pusher 0.1-6 mm over K, planned pin 0.1 mm; goal error
+    30 -> 28 mm in 47 C3 cycles. Same in sg_diag1/2.
+  - s 0.13 / 0.4: phantom plans while NOT touching: gap grows to 9-14 mm, planned pin 22-31 mm over K with 0.1-3 mm of
+    planned pusher motion (cycles 9-14); after a repositioning, real pushes (cycles 22-32): gap ~0, planned pusher 4-17 mm,
+    goal error 30 -> 20 -> 14 -> 12 -> 10 mm (s 0.13), 30 -> 20 -> 16 mm (s 0.4). Tracking error at knot K 1-3 mm in contact.
+  - Planned displacement is the same for K = 1..6 and the full horizon in many cycles (all motion in the first interval);
+    the horizon has only 6 intervals (N 7), K = 8 does not exist.
+- Height rate limit 0.05 m/s kept (user): repositioning lifts lag the plan by 20-30 mm after 3 knots.
+
 ## 2026-12-10: paper numbers -> result folders and protocol (for the text update; user request) (owner: H1 session)
 - Protocol of ALL runs below = the OLD S1 protocol: asynchronous sim / planner coupling (plan applied >= 0.30 s sim
   after its state, floor 0.317 s), goals per push = planner goal reached (5 mm / ang tol of the config) or stop rules
