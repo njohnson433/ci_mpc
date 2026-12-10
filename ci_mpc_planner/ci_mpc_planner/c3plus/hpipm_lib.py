@@ -94,13 +94,15 @@ def lib():
     L.d_ocp_qp_sol_memsize.argtypes = [c_void_p]
     L.d_ocp_qp_ipm_arg_memsize.argtypes = [c_void_p]
     L.d_ocp_qp_ipm_ws_memsize.argtypes = [c_void_p, c_void_p]
-    for n in ("A", "B", "b", "Q", "S", "R", "q", "r", "lbx", "ubx", "lbu", "ubu"):
+    for n in ("A", "B", "b", "Q", "S", "R", "q", "r", "lbx", "ubx", "lbu", "ubu", "C", "D", "lg", "ug",
+              "lbu_mask", "ubu_mask", "lg_mask", "ug_mask"):
         getattr(L, "d_ocp_qp_set_" + n).argtypes = [c_int, POINTER(c_double), c_void_p]
     for n in ("idxbx", "idxbu"):
         getattr(L, "d_ocp_qp_set_" + n).argtypes = [c_int, POINTER(c_int), c_void_p]
-    for n in ("nx", "nu", "nbx", "nbu"):
+    for n in ("nx", "nu", "nbx", "nbu", "ng"):
         getattr(L, "d_ocp_qp_dim_set_" + n).argtypes = [c_int, c_int, c_void_p]
     L.d_ocp_qp_sol_get_x.argtypes = L.d_ocp_qp_sol_get_u.argtypes = [c_int, c_void_p, POINTER(c_double)]
+    L.d_ocp_qp_sol_get_lam_lbu.argtypes = [c_int, c_void_p, POINTER(c_double)]
     _LIB = L
     return L
 
@@ -116,10 +118,12 @@ def _p(a):
 
 class OcpQP:
     """One fixed-structure OCP QP: stage 0 without state (x_0 eliminated by the caller), stages 1..N with nx states, nu inputs
-    at stages 0..N-1, input bounds on idxbu at every stage < N, state bounds on idxbx at stages 1..N-1. Data are set with the
-    per-stage setters (column-major); two IPM argument sets (modes) share the QP and the solution."""
+    at stages 0..N-1, input bounds on idxbu at every stage < N, state bounds on idxbx at stages 1..N-1, ng general constraints
+    lg <= D v_k (+ C x_k) <= ug at stages 0..N-1. Data are set with the per-stage setters (column-major); one-sided / inactive
+    bounds by the masks (lbu_mask, ubu_mask, lg_mask, ug_mask: 1 = enforced, 0 = disregarded; HPIPM's d_mask). Two IPM
+    argument sets (modes) share the QP and the solution."""
 
-    def __init__(self, N, nx, nu, idxbu, idxbx, modes=("balance", "robust"), iter_max=100, mu0=10.0, tol=1e-8):
+    def __init__(self, N, nx, nu, idxbu, idxbx, modes=("balance", "robust"), iter_max=100, mu0=10.0, tol=1e-8, ng=0):
         L = lib()
         self.L, self.N, self.nx, self.nu = L, N, nx, nu
         self.keep = []
@@ -133,6 +137,8 @@ class OcpQP:
         for k in range(N):
             L.d_ocp_qp_dim_set_nu(k, nu, self.dim)
             L.d_ocp_qp_dim_set_nbu(k, len(idxbu), self.dim)
+            if ng:
+                L.d_ocp_qp_dim_set_ng(k, ng, self.dim)
         for k in range(1, N):
             L.d_ocp_qp_dim_set_nbx(k, len(idxbx), self.dim)
         s, self.qp = _buf(L.d_ocp_qp_strsize())
@@ -150,6 +156,16 @@ class OcpQP:
             L.d_ocp_qp_set_idxbu(k, ibu.ctypes.data_as(POINTER(c_int)), self.qp)
         for k in range(1, N):
             L.d_ocp_qp_set_idxbx(k, ibx.ctypes.data_as(POINTER(c_int)), self.qp)
+        self.ng = ng
+        if ng:                                        # C = 0 (constraints on the inputs only), all disregarded until set
+            for k in range(N):
+                if k > 0:
+                    self.set("C", k, np.zeros((ng, nx)))
+                self.set("D", k, np.zeros((ng, nu)))
+                self.set("lg", k, np.zeros(ng))
+                self.set("ug", k, np.zeros(ng))
+                self.set("lg_mask", k, np.zeros(ng))
+                self.set("ug_mask", k, np.zeros(ng))
         self.args, self.ws = {}, {}
         for md in modes:
             s, arg = _buf(L.d_ocp_qp_ipm_arg_strsize())
@@ -169,9 +185,12 @@ class OcpQP:
             self.args[md], self.ws[md] = arg, ws
         self._xb = np.zeros(nx)
         self._ub = np.zeros(nu)
+        self.nbu = len(idxbu)
+        self._lb = np.zeros(max(self.nbu, 1))
 
     def set(self, name, k, a):
-        """name in A B b Q S R q r lbx ubx lbu ubu; a: numpy array (matrices passed column-major)."""
+        """name in A B b Q S R q r lbx ubx lbu ubu C D lg ug lbu_mask ubu_mask lg_mask ug_mask; a: numpy array (matrices
+        passed column-major)."""
         a = np.asfortranarray(a, dtype=np.float64)
         getattr(self.L, "d_ocp_qp_set_" + name)(k, _p(a), self.qp)
 
@@ -199,3 +218,11 @@ class OcpQP:
             self.L.d_ocp_qp_sol_get_x(k + 1, self.sol, _p(self._xb))
             X[k] = self._xb
         return X, V
+
+    def lam_lbu(self):
+        """(N, nbu) multipliers of the input lower bounds (stages 0..N-1); 0 for disregarded (masked) bounds."""
+        M = np.empty((self.N, self.nbu))
+        for k in range(self.N):
+            self.L.d_ocp_qp_sol_get_lam_lbu(k, self.sol, _p(self._lb))
+            M[k] = self._lb[:self.nbu]
+        return M
