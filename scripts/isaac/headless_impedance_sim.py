@@ -51,6 +51,12 @@ parser.add_argument("--push-object", default="", help="push (C3+): slider from m
 parser.add_argument("--push-clutter", default="", help="push (C3+): extra free bodies 'kind:x,y,yaw_deg[:mass];...' "
                     "(push_scene.add_objects clutter)")
 parser.add_argument("--push-table", default="", help="push: table top x,y extent [m] (default 0.4,0.6; C3+ 0.6,0.8)")
+parser.add_argument("--no-render", action="store_true", help="headless: no viewport rendering (SimulationApp "
+                    "disable_viewport_updates; opt-in 2026-12-09: the hidden 1280x720 RTX viewport kept a 3090 at 78 %% "
+                    "with 2 instances); ignored when cameras or a video render")
+parser.add_argument("--cpu-threads", type=int, default=0, help="Kit carb.tasking / TBB thread limit (SimulationApp "
+                    "limit_cpu_threads); 0 = min(16, CPUs this process may run on) (Isaac's own min(16, os.cpu_count()) "
+                    "counts the whole node: 16 threads on a 6-CPU Slurm allocation)")
 args = parser.parse_args()
 args.camera = args.camera or bool(args.camera_config) or bool(args.camera_snapshot)
 render_cam = args.camera and not args.camera_no_render
@@ -59,9 +65,13 @@ from isaacsim import SimulationApp  # noqa: E402
 
 # camera: real-time ray tracing without DLSS (the default path tracer + DLSS at 640x400 ran out of RTX
 # resource descriptors and hung the renderer)
-app = SimulationApp({"headless": not args.gui,
+n_thr = args.cpu_threads if args.cpu_threads > 0 else min(16, len(os.sched_getaffinity(0)))
+no_render = args.no_render and not args.gui and not render_cam and not args.record_video
+app = SimulationApp({"headless": not args.gui, "limit_cpu_threads": n_thr,
+                     **({"disable_viewport_updates": True} if no_render else {}),
                      **({"renderer": "RaytracedLighting", "anti_aliasing": 0}
                         if render_cam or args.record_video else {})})
+print(f"[sim] Kit threads {n_thr}, viewport rendering {'OFF' if no_render else 'on'}", flush=True)
 
 import omni.kit.app  # noqa: E402
 import omni.timeline  # noqa: E402

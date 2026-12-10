@@ -245,7 +245,9 @@ EXTRA_SCENES = [
 def declutter_scene(s):
     """pin declutter scenes: seeds 0-5 = the src-eb held-out scenes (pin_lcs/heldout/scene<s>.json, 5 pins each),
     6 = the real zed_snap_1055 cluster (5 pins). Pin 0 = the slider, the rest PUSH_CLUTTER pins (22.6 g)."""
-    if s >= 100:    # extra real clusters (EXTRA_SCENES)
+    if s >= 1000:   # generated pin piles (scripts/h1/scenes.py, 2026-12-09): scene s - 1000 of the saved file
+        P = json.load(open(os.path.join(HERE, "..", "h1", "scenes", "generated.json")))["scenes"][str(s - 1000)]
+    elif s >= 100:    # extra real clusters (EXTRA_SCENES)
         P = [q["pose"] for q in json.load(open(os.path.expanduser(
             f"~/ci_mpc_runs/real/mpc_free/{EXTRA_SCENES[s - 100]}/scan_1/pinsee/pins.json")))["pins"]]
     elif s >= 7:      # 7-10 (11-21: held-out real clusters, see REAL_SCENES): REAL clusters, fused wrist-scan poses (2026-11-18): 1134 (6), 1200 (6), 1214 (8), 1254 (8)
@@ -469,6 +471,10 @@ _PAS = ["--admm", "3", "--g-scale", "1.0", "--set", "c3.rho_scale=3.0", "--set",
         "--set", "cp.repos_eval_contact=-1.0", "--set", "cp.policy_c=()", "--set", "cp.policy_r=()", "--set", "cp.policy_s=()",
         "--set", "cp.sample_parts=()", "--set", "c3.scale_fixed=0.043"]
 CONFIGS["PDGc3pPAS"], CONFIG_ENV["PDGc3pPAS"] = _C3N7 + _PAS, PIN_ENV
+# PASs0 (2026-12-04, user: "1:1 comparison with PA's 3 ADMM rounds"): PAS with PA's own per-mass s rule
+# (scale_fixed 0 -> s = ||A||/||D|| from the true 22.6 g pin, 9.7e-4). PAS vs PASs0 = the 11-26 A/B (9/166 vs 80/114 at
+# 16 rounds and our tuned weights) repeated with PA's released planner settings; only s differs.
+CONFIGS["PDGc3pPASs0"], CONFIG_ENV["PDGc3pPASs0"] = _C3N7 + _PAS + ["--set", "c3.scale_fixed=0.0"], PIN_ENV
 # multi-object Push Anything + s (user 2026-12-01: "multi object"): PA's multi-object model = nearest neighbour in the LCS,
 # uniform object sampling, every object with a goal at the same weight (our neighbours' goal = their current pose ->
 # extra_stay 1), object-object mu 0.3 (PA mu_per_pair_type; ours had mu_oo 0 -> mu_ground 0.46), u_lam_oo 0.5 (default).
@@ -550,6 +556,23 @@ for _k in ("PDGc3pR1844s0", "PDGc3pR1844s04", "PDGc3pR1844e013", "PDGc3pR1844e04
     CONFIGS[_k.replace("R1844", "R1844A1")], CONFIG_ENV[_k.replace("R1844", "R1844A1")] = CONFIGS[_k] + _A1, R1844_ENV
 # s_eta one step above the 22.6 g sweep's best (1.49)
 CONFIGS["PDGc3pR1844e447"], CONFIG_ENV["PDGc3pR1844e447"] = CONFIGS["PDGc3pR1844s0"] + ["--set", "c3.scale_eta=4.47"], R1844_ENV
+# H1 family (2026-12-09, S1 rebuild): the R1844 base (released weights, 3 ADMM rounds, our sampling, reach map) under
+# --protocol h1 (attempt = one planner goal; success = true pose within 5 mm AND 0.1 rad within 90 s; no graspable
+# stop / neighbour guard; push_c3plus.py). ONLY the scaling differs between the arms:
+#   PDH1p      part scale s = ||A|| / ||D|| from the true mass (c3.scale_fixed = 0)
+#   PDH1s<v>   fixed s = v for lam and eta
+#   PDH1e<v>   two-scale: lam at the part scale, eta at c_eta = v (c3.scale_eta)
+# cp.ang_tol 0.1: the controller's own goal tolerance follows the criterion (it only decides when C3+ holds).
+H1_FLAGS = ["--protocol", "h1", "--set", "cp.ang_tol=0.1", "--artifact-travel"]
+H1_S = ["0.005", "0.015", "0.043", "0.13", "0.4", "1.49", "0.075", "0.23", "0.7", "0.27", "0.6", "0.9", "2.6", "4.47"]
+H1_E = ["0.043", "0.13", "0.4", "1.49", "4.47", "0.23", "0.7", "2.6"]
+CONFIGS["PDH1p"], CONFIG_ENV["PDH1p"] = CONFIGS["PDGc3pR1844s0"] + H1_FLAGS, R1844_ENV
+for _s in H1_S:
+    CONFIGS["PDH1s" + _s.replace(".", "")], CONFIG_ENV["PDH1s" + _s.replace(".", "")] = (
+        CONFIGS["PDGc3pR1844"] + ["--set", "c3.scale_fixed=" + _s] + H1_FLAGS, R1844_ENV)
+for _s in H1_E:
+    CONFIGS["PDH1e" + _s.replace(".", "")], CONFIG_ENV["PDH1e" + _s.replace(".", "")] = (
+        CONFIGS["PDGc3pR1844s0"] + ["--set", "c3.scale_eta=" + _s] + H1_FLAGS, R1844_ENV)
 # PLANNER INTEGRATION (2026-12-08, PROGRESS step B): contact sampling restricted to the high level's push direction
 # (cp.sample_cone deg around pin centre -> goal), on the best fixed s (R1844s04). K = cone in degrees.
 for _c in ("30", "60", "90"):
@@ -682,6 +705,9 @@ def main():
     ap.add_argument("--shard", default="", help="I/N: every config of every N-th seed starting at I (one GPU per "
                     "Slurm array task on Euler, scripts/isaac/euler/run_batch.sh): all configs of a seed share a node, so "
                     "scene-paired A/B comparisons never mix hardware; default = all runs")
+    ap.add_argument("--shard-by", choices=["seed", "run"], default="seed", help="run (opt-in, 2026-12-09: 1 run per "
+                    "Slurm task, --time <= 3 h): shard I/N gets the (config, seed) runs I, I+N, ... of the seed-major "
+                    "list, so configs of one seed may run on different nodes / GPU types")
     a = ap.parse_args()
     out = os.path.abspath(os.path.expanduser(a.out))
     os.makedirs(out, exist_ok=True)
@@ -695,8 +721,11 @@ def main():
         # by SEED (2026-11-26): the old (config, seed)[si::sn] split bound each config to fixed shards, and Euler
         # assigns any GPU type to an array task (3090 / 4090 / Quadro RTX 6000 seen in one pass) -> configs ran on
         # different hardware within a pass
-        keep = set(a.seeds[si::sn])
-        jobs = [j for j in jobs if j[1] in keep]
+        if a.shard_by == "run":
+            jobs = jobs[si::sn]
+        else:
+            keep = set(a.seeds[si::sn])
+            jobs = [j for j in jobs if j[1] in keep]
     todo = [j for j in jobs if not os.path.exists(os.path.join(out, j[0], f"s{j[1]}", "summary.json"))]
     log = open(os.path.join(out, "batch.log"), "a")
 

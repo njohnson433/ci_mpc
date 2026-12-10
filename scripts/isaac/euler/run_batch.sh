@@ -2,11 +2,13 @@
 # WORKSTATION: run scripts/isaac/c3plus_batch.py inside the Euler Isaac image on a GPU node.
 #   scripts/isaac/euler/run_batch.sh NAME [c3plus_batch args...]     e.g.  GPUS=4 run_batch.sh night1 --configs PDGlsRCside --seeds $(seq 0 21)
 # Multi-GPU = a Slurm array: GPUS=N -> N tasks, each ONE GPU (Slurm isolates it, so Isaac only sees that card) with
-# CPUS cores, running c3plus_batch --shard i/N --parallel 3 (3 Isaac instances per GPU = the workstation's sweet spot);
+# CPUS cores, running c3plus_batch --shard i/N --parallel PAR (default 1: Euler profile 12-09, RTF 0.41 / 0.24 / 0.17 per
+# instance at 1 / 2 / 3 per GPU, the GPU busy with the hidden viewport's rendering);
 # tasks on one node get distinct ROS domain ranges. All tasks write into the same out dir (distinct config/seed runs).
-# Env: GPUS (1), NSHARDS (= GPUS) / ARRAY (0-(GPUS-1)): rerun selected shards, e.g. ARRAY=0 NSHARDS=6, GPU_TYPE (default nvidia_geforce_rtx_4090 = the workstation card; GPU_TYPE= for any; avoid A100: no RT cores
-#      for the camera rendering), CPUS (12 per task / GPU: 3 Isaac instances, each with its C3+ planner on the CPU), PAR (3 instances per GPU), MEM_PER_CPU (4G),
-#      TIME (04:00:00), EXCLUDE (nodes to avoid, e.g. eu-lo-g3-059: GPU device lost / ECC + wrong FP64 results 2026-11-26), SIF ($SCRATCH/isaac_build/isaac_euler.sif).
+# Env: GPUS (1), NSHARDS (= GPUS) / ARRAY (0-(GPUS-1)): rerun selected shards, e.g. ARRAY=0 NSHARDS=6, GPU_TYPE (default any
+#      RT-capable type, A100 nodes excluded; e.g. nvidia_geforce_rtx_3090 to pin one type), CPUS (6), PAR (1 instance per
+#      task), MEM_PER_CPU (2731M = 16 GB at 6 CPUs), SHARD_BY (seed | run),
+#      NO_RENDER (1: no viewport rendering; 0 = render), TIME (03:00:00), EXCLUDE (nodes to avoid, e.g. eu-lo-g3-059: GPU device lost / ECC + wrong FP64 results 2026-11-26), SIF ($SCRATCH/isaac_build/isaac_euler.sif).
 # Results: $SCRATCH/isaac_runs/NAME (fetch: rsync euler:<that>/ ~/ci_mpc_runs/euler/NAME/).
 # The current ci_mpc code is synced to $SCRATCH/isaac_code/ci_mpc and bind-mounted over the image's copy (Python / planner
 # changes need no rebuild; C++ controller changes do: build.sh). HOME inside = $SCRATCH/isaac_home (Isaac caches persist).
@@ -14,7 +16,15 @@ set -euo pipefail
 NAME=$1; shift
 ARGS=$(printf ' %q' "$@")
 HOST=${EULER_HOST:-euler}
-GPUS=${GPUS:-1}; NSHARDS=${NSHARDS:-$GPUS}; ARRAY=${ARRAY:-0-$((GPUS - 1))}; GPU_TYPE=${GPU_TYPE-nvidia_geforce_rtx_4090}; CPUS=${CPUS:-12}; PAR=${PAR:-3}; MEM_PER_CPU=${MEM_PER_CPU:-4G}; TIME=${TIME:-04:00:00}
+# Defaults since 2026-12-09 (user decision after the resource profile, PROGRESS "night, 3"): 1 run per task, 6 CPUs,
+# 16 GB, any RT-capable GPU (A100 nodes excluded: no RT cores), <= 3 h (QoS gpuhe/4: per user 996 GB / 346 CPUs / 48 GPUs;
+# > 4 h = gpuhe/24: 523 GB / 181 CPUs / 25 GPUs). Old layout: GPU_TYPE=nvidia_geforce_rtx_4090 CPUS=12 PAR=3 MEM_PER_CPU=4G.
+# SHARD_BY=run (with GPUS = NSHARDS = number of runs): one (config, seed) run per array task; default = by seed.
+GPUS=${GPUS:-1}; NSHARDS=${NSHARDS:-$GPUS}; ARRAY=${ARRAY:-0-$((GPUS - 1))}; GPU_TYPE=${GPU_TYPE-}; CPUS=${CPUS:-6}; PAR=${PAR:-1}; MEM_PER_CPU=${MEM_PER_CPU:-2731M}; TIME=${TIME:-03:00:00}
+SHARD_BY=${SHARD_BY:-seed}
+# NO_RENDER (default 1 since 2026-12-09, render-off test PROGRESS "night, 5"): headless Isaac without viewport rendering
+# (no effect on physics / control; 60 frames per sim-s kept); NO_RENDER=0 restores the rendering viewport
+NO_RENDER=${NO_RENDER:-1}; NR_ENV=""; [ "$NO_RENDER" = 1 ] && NR_ENV=" NO_RENDER=1"
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
 S=$(ssh "$HOST" 'echo $SCRATCH')
 SIF=${SIF:-$S/isaac_build/isaac_euler.sif}
@@ -28,6 +38,11 @@ rsync -az --delete --exclude .git --exclude __pycache__ --exclude 'mujoco_push/r
 # scene inputs (pins.json / heldout scenes): straight from the payload / the local runs dir (no in-image seeding)
 DATA=${DATA:-$HOME/ci_mpc_runs/euler_isaac/payload/data/ci_mpc_runs}
 rsync -az "$DATA/" "$HOST:$S/isaac_runs/data/"
+# any GPU type: keep off the A100 nodes (no RT cores for Isaac's renderer); EXCLUDE_A100=0 disables this
+if [ -z "$GPU_TYPE" ] && [ "${EXCLUDE_A100:-1}" = 1 ]; then
+  A100=$(ssh "$HOST" "sinfo -h -N -o '%N %G'" | awk '/a100/ {print $1}' | sort -u | paste -sd, -)
+  [ -n "$A100" ] && EXCLUDE=${EXCLUDE:+$EXCLUDE,}$A100
+fi
 EXCL_LINE=""; [ -n "${EXCLUDE:-}" ] && EXCL_LINE="#SBATCH --exclude=$EXCLUDE"
 ssh "$HOST" bash -s <<EOS
 cat > $S/isaac_runs/$NAME/job.sbatch <<'EOJ'
@@ -79,7 +94,7 @@ apptainer exec --nv --home \$H:/home/njohnson \$GL_BINDS --bind /scratch \
   --bind $CODE:/opt/franka_ros2_ws/src/ci_mpc \
   --bind \$H/kit/cache:\$K/cache --bind \$H/kit/data:\$K/data --bind \$H/kit/logs:\$K/logs \
   --bind $S \
-  $SIF bash -c "export ROS_LOCALHOST_ONLY=1 && cd /opt/franka_ros2_ws/src/ci_mpc && python3 scripts/isaac/c3plus_batch.py --out $S/isaac_runs/$NAME --parallel $PAR --shard \$SLURM_ARRAY_TASK_ID/$NSHARDS --domain-base \$DOMAIN_BASE$ARGS"
+  $SIF bash -c "export ROS_LOCALHOST_ONLY=1$NR_ENV && cd /opt/franka_ros2_ws/src/ci_mpc && python3 scripts/isaac/c3plus_batch.py --out $S/isaac_runs/$NAME --parallel $PAR --shard \$SLURM_ARRAY_TASK_ID/$NSHARDS --shard-by $SHARD_BY --domain-base \$DOMAIN_BASE$ARGS"
 EOJ
 sbatch $S/isaac_runs/$NAME/job.sbatch
 EOS

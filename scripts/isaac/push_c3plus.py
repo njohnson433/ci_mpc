@@ -998,10 +998,20 @@ def main():
                     "over the box, robot + estimate frozen 68 s). 0 = off; > contact coast (2 s), e.g. 4")
     ap.add_argument("--max-speed-z", type=float, default=0.0, help="vertical set-point speed limit of the streamed plan "
                     "[m/s sim]; 0 = off (default, as before). Mirrors push_c3plus_real.py --max-speed-z 0.05 (db98003)")
+    ap.add_argument("--protocol", choices=["", "h1"], default="", help="h1 (2026-12-09, S1 rebuild; needs --declutter): an "
+                    "attempt = one planner goal and ends ONLY on success (true pose within 5 mm AND 0.1 rad, symmetry from "
+                    "config/grasp_areas.yaml; ci_mpc_planner/episode_rules.py) or after 90 s sim; no graspable stop, no "
+                    "neighbour guard, no away stop; the pusher retracts after every attempt; attempts.jsonl + series/*.csv")
     ap.add_argument("--artifact-travel", action="store_true", help="ARTIFACT TRAVEL (opt-in, logging only): per C3 plan "
                     "the planned part travel minus the path-rollout travel -> log.jsonl art / ez, summary.json artifact_travel")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
+    H1 = a.protocol == "h1"
+    if H1:
+        from ci_mpc_planner import episode_rules as ER
+        assert a.declutter > 0, "--protocol h1 needs --declutter"
+        a.stop_graspable, a.neighbour_guard, a.away_stop, a.timeout = False, 0.0, 0.0, ER.T_LIMIT
+        os.makedirs(os.path.join(a.out, "series"), exist_ok=True)
     if a.artifact_travel:
         _art_init(vars(a))
 
@@ -1126,6 +1136,39 @@ def main():
         _lj = _json.load(open(os.path.expanduser(_f)))
         LANDING, LANDING_YAW = _lj["residuals"], _lj.get("yaw_mode", "target")
         print(f"push_c3plus: declutter landing model {_f} ({len(LANDING)} residuals, yaw {LANDING_YAW})", flush=True)
+
+    h1 = dict(att=None, rows=[], next=0.0)
+
+    def h1_start(t_abs):
+        """--protocol h1: open the attempt for the goal just set (true poses of all bodies at this moment)."""
+        if not H1:
+            return
+        P_, _ = all_poses()
+        kinds_ = [b_["kind"] for b_ in bodies(obj_raw())]
+        g_, gy_ = goals[gi]
+        h1["att"] = ER.Attempt(f"a{len(h1['rows']):02d}", kinds_, TARGET[0], P_, [g_[0], g_[1], gy_], t_limit=a.timeout,
+                               ee_radius=a.ee_radius)
+        h1["t_abs"], h1["next"] = float(t_abs), float(t_abs)
+        h1["pg_start"] = [bool(v_) for v_ in DC.graspable(list(P_), dgrip)]
+
+    def h1_finish(Pf):
+        """--protocol h1: close the attempt with the poses after the retract; attempts.jsonl row + series csv."""
+        att_ = h1["att"]
+        row = att_.finish(Pf)
+        pg_ = [bool(v_) for v_ in DC.graspable(list(Pf), dgrip)]
+        row.update(t_goal_set_sim=h1["t_abs"], planner_graspable=pg_[att_.k], planner_graspable_start=h1["pg_start"][att_.k],
+                   planner_graspable_all=pg_, n_planner_graspable=int(sum(pg_)))
+        with open(os.path.join(a.out, "series", f"{att_.id}.csv"), "w") as fh_:
+            fh_.write("attempt_id,t_s,pos_err_mm,yaw_err_rad,gap_mm,contact,mode\n")
+            for r_ in att_.series:
+                fh_.write(f"{att_.id},{r_['t']},{r_['pos_err_mm']},{r_['yaw_err_rad']},"
+                          f"{'' if r_['gap_mm'] is None else r_['gap_mm']},"
+                          f"{'' if r_['contact'] is None else int(r_['contact'])},{r_['mode'] or ''}\n")
+        with open(os.path.join(a.out, "attempts.jsonl"), "a") as fh_:
+            fh_.write(json.dumps(row, default=float) + "\n")
+        h1["rows"].append(row)
+        h1["att"] = None
+        return row
 
     def send_progress():
         """per push: the graspable-shortfall spec for the switch-decision log (after w_reset_goal)."""
@@ -1424,6 +1467,7 @@ def main():
     pool.submit(w_reset_goal, *goals[0]).result()
     send_progress()
     t_goal0 = now()
+    h1_start(t_goal0)
     ffa_kw = {k: float(v) for k, v in (kv.split("=", 1) for kv in a.ffa)}
     assert set(ffa_kw) <= {"up", "tau", "v_lo", "v_hi", "gap", "win", "win_fast", "normal_dir"}, f"--ffa: {set(ffa_kw)}"
     ffa = ForceAdapt(kmax=a.ff_max, **ffa_kw) if a.ff_adapt == "on" else None
@@ -1463,9 +1507,24 @@ def main():
             elif not stale and held:
                 held = False
                 next_solve = t
-        if fut is not None and fut.done() and t - fut_t >= a.min_plan_latency:
-            r = fut.result()
-            last_solve = t - fut_t
+        h1_end = None
+        if H1 and h1["att"] is not None and t >= h1["next"]:
+            h1["next"] = t + 1.0 / 60.0              # object.json is written at ~30 Hz: every new sample is judged
+            try:
+                P_h, _ = all_poses()
+                x_h, _ = state()
+            except (TypeError, KeyError):
+                P_h, x_h = None, None
+            if P_h is not None and x_h is not None:
+                h1_end = h1["att"].update(t - t_goal0, P_h, ee_xy=x_h[IPE][:2], ee_low=bool(x_h[IPE][2] < z_push + 0.003),
+                                          mode=cmd["mode"])
+        if h1_end is not None or (fut is not None and fut.done() and t - fut_t >= a.min_plan_latency):
+            if h1_end is not None:               # the attempt is over NOW (true pose / 90 s); a pending solve is dropped
+                _, ep_h, ey_h = h1["att"].last
+                r = dict(at_goal=h1_end == "success", pos_err=ep_h, ang_err=ey_h, mode="hold")
+            else:
+                r = fut.result()
+                last_solve = t - fut_t
             fut = None
             pstat = None
             if r.get("ee_gap") is not None:
@@ -1491,10 +1550,22 @@ def main():
                         dc["log"][-1]["stop"] = dict(reason="away", gap_mm=None)
                     print(f"push_c3plus: STOP push (away: {r['pos_err'] * 1e3:.0f} mm, best {ffs['err_min'] * 1e3:.0f} mm) "
                           f"after {t - t_goal0:.1f} s sim", flush=True)
-            if r["at_goal"] or pstat is not None or t - t_goal0 > a.timeout:
+            if h1_end is not None or (not H1 and (r["at_goal"] or pstat is not None or t - t_goal0 > a.timeout)):
                 ok = bool(r["at_goal"]) or pstat == "graspable"
                 res = dict(goal=gi, success=ok, time=t - t_goal0, pos_err=r["pos_err"], ang_err=r["ang_err"],
                            stop=pstat)
+                if H1:                           # stop pushing, retract straight up, let the scene settle, then log
+                    xs_r, Rs_r = state()
+                    move_to(np.r_[xs_r[IPE][:2], max(a.start[2], 0.10)], Rs_r, 1.5, settle=1.0)
+                    psi = float(np.arctan2(Rs_r[1, 0], Rs_r[0, 0]))
+                    psi_pending, held = None, False
+                    psi_cmd[0] = None
+                    xs_r, _ = state()
+                    cmd = dict(mode="hold", t=np.array([now()]), p=xs_r[IPE][None].copy(), f=np.zeros((1, 3)))
+                    row_h = h1_finish(all_poses()[0])
+                    res.update(attempt_id=row_h["attempt_id"], final_pos_err_mm=row_h["final_pos_err_mm"],
+                               final_yaw_err_rad=row_h["final_yaw_err_rad"], planner_graspable=row_h["planner_graspable"])
+                    t = now()
                 cd = clutter_disp(clutter0)
                 if cd is not None:
                     res["clutter"] = cd
@@ -1534,6 +1605,7 @@ def main():
                 pool.submit(w_reset_goal, *goals[gi]).result()
                 send_progress()
                 t_goal0, last_solve = now(), None
+                h1_start(t_goal0)
                 if ffa is not None:
                     ffa.reset()
                 ffs["err_min"] = float("inf")
@@ -1652,7 +1724,9 @@ def main():
               f"{dsum['n_pushes']} pushes ({sum(bool(e.get('success')) for e in dc['log'])} reached), "
               f"{dsum['sim_time']:.0f} s sim, stop: {dsum['stop']}, off table {dsum['off_table']}", flush=True)
     json.dump(dict(args=vars(a), results=results, reset_events=reset_events, n_retreat=n_retreat,
-                   perception=obs.stats if a.obs_source == "perception" else None, declutter=dsum, **_art_summary()),
+                   perception=obs.stats if a.obs_source == "perception" else None, declutter=dsum,
+                   **({"protocol": dict(name="h1", pos_tol=ER.POS_TOL, yaw_tol=ER.YAW_TOL, t_limit=ER.T_LIMIT),
+                       "attempts": h1["rows"]} if H1 else {}), **_art_summary()),
               open(os.path.join(a.out, "summary.json"), "w"), indent=1, default=float)
     for pr in procs:
         pr.terminate()
