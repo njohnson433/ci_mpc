@@ -1333,8 +1333,10 @@ def main():
         from ci_mpc_planner import s1_planner as SP
         from ci_mpc_planner.c3plus.controller import ControllerParams as _CP
         assert not _CP(**over["cp"]).use_predicted_x0, "--stop-and-go needs --set cp.use_predicted_x0=False"
-        assert a.declutter_select in ("score", "centroid") and not a.declutter_landing and not a.declutter_shape, \
-            "--stop-and-go: goal setter = plan_push (score / centroid) without landing model / shape set"
+        assert a.declutter_select in ("score", "centroid") and not a.declutter_landing, \
+            "--stop-and-go: goal setter = plan_push (score / centroid) without landing model"
+        # --declutter-shape: declutter's footprint is set process-wide (DC.set_shape_object in main): one object type
+        # per scene. Known module-level state, to be moved into PlanPushGoalSetter for mixed scenes.
         # ---- lockstep connection + command ack
         port_f = os.path.join(a.sync_dir, "lockstep_port")
         t_w = time.time()

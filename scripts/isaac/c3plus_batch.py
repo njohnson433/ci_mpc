@@ -686,6 +686,13 @@ CONFIGS["P+pin_clr06_prog32"], CONFIG_ENV["P+pin_clr06_prog32"] = \
 import object_set_configs  # noqa: E402
 
 object_set_configs.add_configs(CONFIGS, CONFIG_ENV, R1844_ENV)
+# S1 stop-and-go on the object set (2026-12-10, smoke: settle times of rolling objects, tipping): OS_decS_<obj> =
+# OS_decP_<obj> (part scale) under the H1 protocol + stop-and-go. TRAIN split only (held-out objects stay out of H1).
+for _k in [k for k in list(CONFIGS) if k.startswith("OS_decP_")]:
+    _o = _k[len("OS_decP_"):]
+    if object_set_configs.OS.OBJECTS.get(_o, {}).get("split") == "train":
+        CONFIGS["OS_decS_" + _o], CONFIG_ENV["OS_decS_" + _o] = (CONFIGS[_k] + H1_FLAGS + SG_FLAGS,
+                                                                dict(CONFIG_ENV[_k], LOCKSTEP="1"))
 # ============================== END OBJECT SET ==============================
 
 COMMON = ["--goals-from", "configs_combo", "--reset-per-goal", "--timeout", "60",

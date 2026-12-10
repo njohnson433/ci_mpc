@@ -107,6 +107,11 @@ def planar_yaw(q) -> float:
     return math.atan2(R[1, 1], R[0, 1]) - math.pi / 2
 
 
+def tilt(q) -> float:
+    """angle of the body z axis from the world vertical [rad] (tipping / rolling)."""
+    return float(math.acos(max(-1.0, min(1.0, quat_to_R(q)[2, 2]))))
+
+
 def quat_yaw(yaw: float) -> np.ndarray:
     return np.array([math.cos(yaw / 2), 0.0, 0.0, math.sin(yaw / 2)])
 
@@ -425,7 +430,7 @@ class Episode:
                  status=None, clock_end=math.nan, min_pos=math.inf, t_min_pos=math.nan, min_yaw=math.inf,
                  t_min_yaw=math.nan, min_margin=math.inf, t_min_margin=math.nan,
                  first={n: math.nan for n, _, _ in TOL_LEVELS}, disp=np.zeros(len(self.kinds)), min_nn=math.inf,
-                 next_ts=0.0, solve_wall=[], phantom=[], travel=[],
+                 next_ts=0.0, solve_wall=[], phantom=[], travel=[], tilt0=tilt(state.quat[k]), tilt_max=0.0,
                  clutter=[(j, np.asarray(state.pos[j], float).copy(), np.asarray(state.quat[j], float).copy(),
                            np.zeros(3), np.zeros(3)) for j in range(len(self.kinds)) if j != k],
                  desc=dict(goal_dist=1e3 * float(np.linalg.norm(d)), goal_rot=ER.yaw_error(s[2], g[2], sym),
@@ -454,6 +459,7 @@ class Episode:
             if math.isnan(a["first"][n]) and ep <= pt and ey <= yt:
                 a["first"][n] = t
         a["disp"] = np.maximum(a["disp"], np.linalg.norm(P[:, :2] - a["P0"][:, :2], axis=1))
+        a["tilt_max"] = max(a["tilt_max"], tilt(state.quat[a["k"]]))
         if ep <= c.pos_tol and ey <= c.yaw_tol:
             return "success"
         if t >= c.t_limit:
@@ -522,6 +528,7 @@ class Episode:
                    **{f"t_first_{n}": a["first"][n] for n, _, _ in TOL_LEVELS},
                    max_other_disp=1e3 * float(a["disp"][jd]) if jd is not None else 0.0, max_other_disp_id=jd,
                    min_nn_dist=1e3 * a["min_nn"], **a["desc"],
+                   tilt_start=a["tilt0"], tilt_max=a["tilt_max"], tilt_final=tilt(state.quat[k]),
                    kinds=_js(self.kinds),                    # raw body kinds by object id
                    goal_set_poses=_js(np.round(a["P0"], 6)), final_poses=_js(np.round(F, 6)),
                    final_obs_pose=_js(np.round(o, 6)) if o is not None else None,
@@ -679,6 +686,7 @@ ATTEMPT_FIELDS = (
     "pos_margin_final", "yaw_margin_final", "pos_margin_min", "yaw_margin_min",
     "t_first_5mm_0.1rad", "t_first_5mm", "t_first_5mm_0.2rad", "t_first_10mm_0.2rad",
     "max_other_disp", "max_other_disp_id", "min_nn_dist",
+    "tilt_start", "tilt_max", "tilt_final",                               # body z axis from vertical [rad]
     "goal_dist", "goal_rot", "nn_dist_start", "nn_dist_goal", "n_nb_30mm_goal", "push_dir_obj",
     "kinds", "goal_set_poses", "final_poses", "final_obs_pose",            # JSON: [[x, y, yaw], ...] by object id
     "artifact_travel_mean", "phantom_share", "solve_wall_ms_p50", "solve_wall_ms_p90", "solve_wall_ms_max",
