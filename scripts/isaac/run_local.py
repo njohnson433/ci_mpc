@@ -77,9 +77,10 @@ def main():
     ap.add_argument("--commit", default="HEAD")
     ap.add_argument("--parallel", type=int, default=MAX_PAR)
     ap.add_argument("--domain-base", type=int, default=150, help="ROS domains base..base+N (not the robot's)")
-    ap.add_argument("batch", nargs=argparse.REMAINDER)
-    a = ap.parse_args()
-    args = a.batch[1:] if a.batch[:1] == ["--"] else a.batch
+    argv = sys.argv[1:]
+    cut = argv.index("--") if "--" in argv else len(argv)          # own options before "--", batch args after
+    a = ap.parse_args(argv[:cut])
+    args = argv[cut + 1:]
     why = robot_session()
     if why:
         sys.exit(f"run_local: NOT STARTING, robot session: {why}")
