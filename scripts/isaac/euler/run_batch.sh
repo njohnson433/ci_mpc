@@ -66,6 +66,12 @@ CTRL_BIND=""; [ "${CTRL_OVERLAY:-0}" = 1 ] && CTRL_BIND="--bind $S/isaac_ctrl/in
 EXCL_LINE=""; [ -n "${EXCLUDE:-}" ] && EXCL_LINE="#SBATCH --exclude=$EXCLUDE"
 # NO_ARRAY=1 (opt-in, 2026-12-10): a plain job (one task, shard 0/1) instead of an array: Euler ignores the requested GPU
 # type for array tasks (11-26, 12-10: a quadro_rtx_6000 request ran on a 4090), so pinned-GPU checks use this
+# GPU type: Euler DROPS the type from --gpus=<type>:1 (sacct ReqTRES gres/gpu=1; 12-10: quadro / 4090 requests ran on
+# 4090 / 3090) and --gres=gpu:<type>:1 is rejected; a GPU type can only be pinned by NODELIST=<node> (works for the gpu.4h
+# nodes, e.g. eu-g3-064 quadro_rtx_6000, eu-lo-g3-028 rtx_2080_ti; NOT for the gpuhe-only 3090 / 4090 nodes)
+GPU_LINE="#SBATCH --gpus=${GPU_TYPE:+$GPU_TYPE:}1"
+[ -n "${NODELIST:-}" ] && GPU_LINE="$GPU_LINE
+#SBATCH --nodelist=$NODELIST"
 ARRAY_LINE="#SBATCH --array=$ARRAY"; OUT_PAT="job_%A_%a.out"
 [ "${NO_ARRAY:-0}" = 1 ] && { ARRAY_LINE=""; OUT_PAT="job_%j.out"; NSHARDS=1; }
 ssh "$HOST" bash -s <<EOS
@@ -73,7 +79,7 @@ cat > $S/isaac_runs/$NAME/job.sbatch <<'EOJ'
 #!/bin/bash
 #SBATCH --job-name=isaac_$NAME
 $ARRAY_LINE
-#SBATCH --gpus=${GPU_TYPE:+$GPU_TYPE:}1
+$GPU_LINE
 #SBATCH --cpus-per-task=$CPUS
 #SBATCH --mem-per-cpu=$MEM_PER_CPU
 #SBATCH --time=$TIME
