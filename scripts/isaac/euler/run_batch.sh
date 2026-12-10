@@ -14,7 +14,7 @@
 # changes need no rebuild; C++ controller changes do: build.sh). HOME inside = $SCRATCH/isaac_home (Isaac caches persist).
 set -euo pipefail
 NAME=$1; shift
-ARGS=$(printf ' %q' "$@")
+ARGS=$(printf ' %q' "$@"); [ $# -eq 0 ] && ARGS=""
 HOST=${EULER_HOST:-euler}
 # Defaults since 2026-12-09 (user decision after the resource profile, PROGRESS "night, 3"): 1 run per task, 6 CPUs,
 # 16 GB, any RT-capable GPU (A100 nodes excluded: no RT cores), <= 3 h (QoS gpuhe/4: per user 996 GB / 346 CPUs / 48 GPUs;
@@ -74,6 +74,11 @@ GPU_LINE="#SBATCH --gpus=${GPU_TYPE:+$GPU_TYPE:}1"
 #SBATCH --nodelist=$NODELIST"
 ARRAY_LINE="#SBATCH --array=$ARRAY"; OUT_PAT="job_%A_%a.out"
 [ "${NO_ARRAY:-0}" = 1 ] && { ARRAY_LINE=""; OUT_PAT="job_%j.out"; NSHARDS=1; }
+# PY_ENTRY (opt-in, 2026-12-10): run one standalone Isaac script (path relative to ci_mpc, e.g.
+# scripts/isaac/collider_probe.py) via isaac_ros.sh --python with "--out <run dir>" + the extra args, instead of
+# c3plus_batch (use with NO_ARRAY=1)
+RUN_CMD="python3 scripts/isaac/c3plus_batch.py --out $S/isaac_runs/$NAME --parallel $PAR --shard \${SLURM_ARRAY_TASK_ID:-0}/$NSHARDS --shard-by $SHARD_BY --domain-base \$DOMAIN_BASE$ARGS"
+[ -n "${PY_ENTRY:-}" ] && RUN_CMD="env -i HOME=\\\$HOME USER=\\\$USER PATH=\\\$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin OPENBLAS_CORETYPE=Haswell OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 bash scripts/isaac_ros.sh --python /opt/franka_ros2_ws/src/ci_mpc/$PY_ENTRY --out $S/isaac_runs/$NAME$ARGS"
 ssh "$HOST" bash -s <<EOS
 cat > $S/isaac_runs/$NAME/job.sbatch <<'EOJ'
 #!/bin/bash
@@ -132,7 +137,7 @@ apptainer exec --nv --home \$H:/home/njohnson \$GL_BINDS --bind /scratch \
   --bind $CODE:/opt/franka_ros2_ws/src/ci_mpc $CTRL_BIND \
   --bind \$H/kit/cache:\$K/cache --bind \$H/kit/data:\$K/data --bind \$H/kit/logs:\$K/logs \
   --bind $S \
-  \$L_SIF bash -c "export ROS_LOCALHOST_ONLY=1$NR_ENV && cd /opt/franka_ros2_ws/src/ci_mpc && python3 scripts/isaac/c3plus_batch.py --out $S/isaac_runs/$NAME --parallel $PAR --shard \${SLURM_ARRAY_TASK_ID:-0}/$NSHARDS --shard-by $SHARD_BY --domain-base \$DOMAIN_BASE$ARGS"
+  \$L_SIF bash -c "export ROS_LOCALHOST_ONLY=1$NR_ENV && cd /opt/franka_ros2_ws/src/ci_mpc && $RUN_CMD"
 EOJ
 sbatch $S/isaac_runs/$NAME/job.sbatch
 EOS
