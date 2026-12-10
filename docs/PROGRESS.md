@@ -14980,3 +14980,29 @@ pin progress.
 - Hardware groups (src-88: results[0].success, one per push): s 0.13 groups 50/56 + 6/10 + 9/11 + 48/61 = 113/138
   exactly; N12 / 8 rounds / model s 111/153 + N12 LS 4/5 = 115/158 (paper 113/158: pushes match, +2 successes);
   s 0.043 / 3 rounds 50/87 + 3/7 = 53/94 (paper 55/94: pushes match, -2). The +-2 is unexplained.
+
+### 2026-12-10 (evening) S1 / H1: HPIPM in PDS2, switch-rule bug, replay snapshots, final-QP margins (session src-sg)
+- Merged hpipm-int 5b9b86f (HPIPM with lam_nonneg / lam_off_gap / ground_dissipative) and c83996d (c3.final_zero_tol).
+  PDS2 = hpipm + cp.switch_on_infeasible; final_zero_tol stays 0 everywhere (user, after the solver session's margin
+  study: 715 of 37,765 genuine forces lie below 1e-4). PDS2*_OO = osqp + released rule, PDS2*_HO = hpipm + released.
+- BUG (mine, 801a682..56b9080): the switch_on_infeasible bypass of the close_gap hold re-tested the whole cost rule, so
+  any cheaper sample ended the hold. Found because the fix changed the replayed modes of 330 s 0.13 calls that contain
+  no infeasible current plan (c3 242 -> 69). Fixed 02d208b (pure c3_leave_on_cost + truth table; with the fix 330 / 330
+  decisions identical). PDS2 results of sg_hp3 / sg_sw2 / sg_calls4 / sg_hp4 / sg_hp5 are void; _OO / _HO are valid.
+- Infeasible current plans are an OSQP artifact: live part-scale runs, C3-mode cycles with an inf current cost:
+  osqp 353 / 1332 (26 %; 198 with a finite best), hpipm 0 / 2,239 (_HO) and 0 / 1,258 (PDS2). Under hpipm the fixed
+  switch rule never fires, so PDS2 part scale = _HO in effect. Replay of sg_calls3 (osqp, released rule): 158 of 829
+  C3 cycles inf, 93 with a finite best.
+- Smoke (2 scenes, K 4; goals ok): part scale _OO 1/14 (solve p50 626-688 ms), _HO 1/9 (92-99 ms), PDS2 (sg_hp6)
+  2/10 (94 ms); s 0.13 PDS2 4/7 (sg_hp6; 50-69 ms), vs 7/7 osqp + released (sg_smoke3). Same-config run-to-run spread
+  is 2/4..4/4 (determinism set), so 2 scenes do not separate these.
+- Final-QP zero-test margin (fraction of max |delta_lam|; near = a real force < 3e-4): part scale _OO near in 3085 /
+  6325 and 4326 / 5389 solves, smallest real force 6e-12 / 7e-14; _HO 2769 / 4777 and 2147 / 3313, smallest 1.5e-6;
+  PDS2 (sg_hp6) 2844 / 4762 and 2332 / 4425, smallest 1e-6. s 0.13: 6 / 2235 and 4 / 2058, smallest 7e-5 / 2e-4.
+  max_sub = 0 everywhere with tol 0 (exact zeros). At part scale the pusher forces span 6+ decades.
+- Replay reproducibility: the planner state (mode, repos target, buffer, progress window, close_gap hold, counters,
+  histories, RNG, rewritten C3 options, goal) was not in the logged call. Now a pre-call snapshot is logged with every
+  --sg-diag call (29efec1); test_replay (sequence + any single cycle, osqp + hpipm). On Euler: sg_calls4 1313 / 1313 and
+  203 / 203 decisions identical in both modes. Calls: ~/ci_mpc_runs/pds2_calls/{sg_calls3, sg_calls4, sg_hp4, sg_hp6}.
+- Compute: hpipm PDS2 runs take 9-15 min wall (osqp part scale ~33 min); mean 2.0-2.9 of 6 CPUs busy; max RSS up to
+  14.4 GB of 16 GB -> memory, not CPU, bounds the concurrency (6 CPU / 16 GB per run stays).
