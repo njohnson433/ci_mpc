@@ -595,9 +595,10 @@ SG2_FLAGS = ["--stop-and-go", "--set", "cp.use_predicted_x0=False", "--set", "cp
 # NotImplementedError for lam_nonneg / lam_off_gap / ground_dissipative (all three on in ROBOT_1706), so PDS2 stays on osqp
 # until then (add "c3.qp_solver=hpipm" to PDS2_OURS and define the _HO variant). Released-system configs keep osqp + the
 # released rule. sg_smoke3 / sg_det4 / sg_det5 / sg_calls3 ran PDS2 BEFORE this (osqp + released rule) = PDS2*_OO now.
-# final_zero_tol (c83996d, user 12-10): the final QP's "delta_lam == 0" test relative to max |delta_lam| (PDS2 only;
-# released configs leave it 0 = the exact test, bit-identical). PDS2_OURS[2:] = hpipm only (the _HO variant).
-PDS2_OURS = ["--set", "cp.switch_on_infeasible=True", "--set", "c3.qp_solver=hpipm", "--set", "c3.final_zero_tol=1e-4"]
+# c3.final_zero_tol stays 0 (exact "delta_lam == 0" test) everywhere, PDS2 included (user 12-10, solver session's
+# margin study: with HPIPM the active set already gives exact zeros; 1e-4 would zero 715 of 37,765 genuine forces).
+# sg_hp4's PDS2pK4Diag / PDS2s013K4Diag ran with 1e-4 (superseded). PDS2_OURS[2:4] = hpipm only (the _HO variant).
+PDS2_OURS = ["--set", "cp.switch_on_infeasible=True", "--set", "c3.qp_solver=hpipm"]
 for _k in [k for k in list(CONFIGS) if k.startswith("PDH1")]:
     CONFIGS["PDS1" + _k[4:]], CONFIG_ENV["PDS1" + _k[4:]] = CONFIGS[_k] + SG_FLAGS, dict(CONFIG_ENV[_k], LOCKSTEP="1")
 for _src, _dst in (("PDH1p", "PDS2p"), ("PDH1s013", "PDS2s013")):
