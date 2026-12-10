@@ -51,6 +51,7 @@ Read this before starting work (and before re-investigating something "new").
   planner's goals (2-D rule, 12 mm) are not graspable by the 3-D hand even when reached exactly.
 - Position only (5 mm at some step): 0.65-0.67 at s 0.13 / 0.4, i.e. 12-18 points above the full criterion; the yaw
   tolerance costs most at s 1.49 and two-scale (0.42-0.56 position-only vs 0.18-0.31 full).
+- Reach map in the pilot (checked 12-10): very likely YES, not proven from logs. Neither code tree (ci_mpc_h1s1, ci_mpc_h1s1b) holds an .npz (rsync excludes them), but every PDH1 config sets DECLUTTER_REACH_MAP via R1844_ENV, which falls back to ~/ci_mpc_runs/reach_map_pin.npz = isaac_runs/data/reach_map_pin.npz in the container; that file exists (since 11-20) and has the same md5 as the repo copy (50ba472f...). The run logs print nothing on loading and both trees still have the old loader (silent +inf if the file were missing), so there is no positive log evidence.
 
 ## 2026-12-09 (night, 5): Euler layout applied, render-off test (job 24236991), robot plan latency, H1 / PPO estimates
 - User decisions (after "night, 3"): (1) no vectorized build here; the vec-env session works on branch vec-env (jobs
