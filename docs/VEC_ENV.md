@@ -374,3 +374,11 @@ Missing on the vec side:
 6. Launcher: Euler job array over launches from the owner's manifest (scripts/h1/make_manifest.py), result collection
    into the owner's H1 layout (attempts / cycles per run, label_sg.py post hoc), resubmission of failed launches.
 7. Euler permission beyond the vec_ limits: ~10 jobs x 32 CPUs x 1 GPU x <= 4 h, and its priority vs the owner's runs.
+
+### 2026-12-10 — bias check (last determinism item; determinism work stopped after this, user decision)
+16 seeds, PDS2s013 + hpipm, s1: fresh start at 1 s: 83/96 = 0.865 (5.19 goals / job); fresh start at 60 s (no reset, only a
+longer home hold): 82/103 = 0.796 (5.12); after one history job (park reset): 72/92 = 0.783 (4.50). Paired goals / job:
+late - fresh -0.06 (sd 2.08, 95 % CI [-1.06, 0.94]); history - fresh -0.69 ([-1.31, -0.06]); history - late -0.62
+([-1.62, 0.31]). A fresh job that only starts later scatters as much as a reset job; history vs the late fresh start is not
+significant. No clear reset bias -> per-env resets (park reset) are fine for evaluations (user rule 12-10); resolution of
+this test ~1 goal / job (n = 16).
