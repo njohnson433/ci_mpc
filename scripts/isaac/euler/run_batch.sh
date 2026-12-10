@@ -14,7 +14,7 @@
 # changes need no rebuild; C++ controller changes do: build.sh). HOME inside = $SCRATCH/isaac_home (Isaac caches persist).
 set -euo pipefail
 NAME=$1; shift
-ARGS=$(printf ' %q' "$@")
+ARGS=$(printf ' %q' "$@"); [ $# -eq 0 ] && ARGS=""
 HOST=${EULER_HOST:-euler}
 # Defaults since 2026-12-09 (user decision after the resource profile, PROGRESS "night, 3"): 1 run per task, 6 CPUs,
 # 16 GB, any RT-capable GPU (A100 nodes excluded: no RT cores), <= 3 h (QoS gpuhe/4: per user 996 GB / 346 CPUs / 48 GPUs;

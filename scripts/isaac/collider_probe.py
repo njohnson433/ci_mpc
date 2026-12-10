@@ -25,7 +25,7 @@ ap.add_argument("--out", required=True)
 ap.add_argument("--objects", nargs="*", default=["pin", "cube_wood", "pa_T", "nut_m8", "ycb_wrench"])
 ap.add_argument("--scene", default="/home/njohnson/ci_mpc_assets/fr3_scene.usd")
 ap.add_argument("--frames", type=int, default=120)
-args = ap.parse_args()
+args, _extra = ap.parse_known_args()      # tolerates the launcher's empty "" arg
 os.makedirs(args.out, exist_ok=True)
 
 from isaacsim import SimulationApp  # noqa: E402
