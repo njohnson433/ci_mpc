@@ -11,7 +11,7 @@ CPUS=${CPUS:-32}; MEM_PER_CPU=${MEM_PER_CPU:-3G}; TIME=${TIME:-03:00:00}; GPU_TY
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 S=$(ssh "$HOST" 'echo $SCRATCH' 2>/dev/null)
 SIF=$S/isaac_build/isaac_euler.sif
-CODE=$S/isaac_code/vec_env
+CODE=$S/isaac_code/vec_env_$NAME                        # per job: a later sync never changes a running job
 OUT=$S/isaac_runs/vec_env/$NAME
 ssh "$HOST" "mkdir -p $CODE $OUT $S/isaac_runs/data/vec_env/ref/PDGc3pR1844s04/s0" 2>/dev/null
 NPZ_INC=$(cd "$ROOT" && git ls-files '*.npz' | grep -v '^docs/' | sed 's|^|--include=/|' | tr '\n' ' ')
