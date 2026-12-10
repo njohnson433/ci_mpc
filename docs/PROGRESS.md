@@ -15052,3 +15052,20 @@ runner's direct overrides: pp.n_obstacle forced 0 with other pins present, cp.sa
   and cube at 5 / 22.6 / 200 / 500 / 1000 g: 13 variants x 20 layouts x 3 replicates), est. 1,940 GPU-h ~ 65 h at 30
   concurrent runs (per-run times measured on the pin only). Standoff not yet set (h1_coarse.STANDOFF).
 - Vec session not reachable from this machine's session list; path handed to the user.
+
+### 2026-12-10 ~18:30 H1 standoff set to 12 mm; coarse pass waits for the vec fidelity check; OPEN robot issue: pusher-tip calibration (src-h1)
+- User decision: runner-approach standoff 12 mm for H1 (`h1_coarse.STANDOFF = 0.012`). In the sweep, 12 mm matched 8 mm
+  on cycles to first contact (median 2) and push-side fallbacks (3), vs 25 mm (3 / 6). 8 mm is not used because of the
+  robot tip offset below. Retry ladder at 12 mm: 12 / 9.6 / 7.2 mm.
+- Coarse-pass manifest regenerated: `~/ci_mpc_runs/h1_coarse/manifest_sh12.json`. 7888 runs, 365 configs, every config
+  carries `--sg-start-head 0.012` (checked). Est. 1,939 GPU-h, still from pin timings at 25 mm.
+- Not submitted. The vec session checks fidelity against sg_fidelity1. If that passes, the coarse pass runs on vec
+  (~16-22 h) from h1_coarse.py + make_manifest.py. If it fails, it runs single-env on Euler with 3 replicates (2 if
+  the user says so).
+- **OPEN robot issue (before the next hardware session): pusher-tip calibration.**
+  - 12-02 runs: tip-to-outline gap at pin-motion onsets p50 +6.0 to +7.2 mm (should be ~0).
+  - A fitted constant tip shift per run was ~+8 mm in x (entry "2026-12-02 ... (B) C3 episodes ..."). The per-run
+    best offsets also change between sessions.
+  - Lead: kinematic tip vs wrist-camera track (calibration). Not confirmed.
+  - To do: measure and fix the tip calibration (tool length / TCP, camera extrinsics). After that, 8 mm can be
+    reconsidered. Until then the 8 mm standoff (4.8 mm touch-down clearance) is unsafe on the robot.
