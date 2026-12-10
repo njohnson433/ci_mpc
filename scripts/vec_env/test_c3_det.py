@@ -95,7 +95,9 @@ def build_sequence(run, n):
         k = int(np.clip(np.searchsorted(T, r["t"]), 0, len(T) - 1))
         i = p["pin"]
         x = np.zeros(19)
-        x[0:3] = np.array(r["sw"]["ee"]) - [0, 0, tz] if r.get("sw") else pins[k, i, :3] - [0.05, 0, tz]
+        # sw.ee is the planner's x[IPE], already table-relative (planner frame); fixed 2026-12-10 (the first version
+        # subtracted table_z again: tip 0.2 m below the table, "curr" candidate infeasible in every call)
+        x[0:3] = np.array(r["sw"]["ee"]) if r.get("sw") else pins[k, i, :3] - [0.05, 0, tz]
         x[3:7] = pins[k, i, 3:7]                 # wxyz (StepLogger)
         x[7:10] = pins[k, i, :3] - [0, 0, tz]
         x[13:16] = pv[k, i, 3:6]

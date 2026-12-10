@@ -41,6 +41,7 @@ def _worker(conn, wid, threads, cpu):
     fns = {n: getattr(P, n) for n in ("w_init", "w_reset_goal", "w_set_progress", "w_cycle", "w_sg_init", "w_sg_plan")}
     from ci_mpc_planner import s1_planner as SP
     planners = {}                               # env -> s1_planner.C3Planner (several envs per worker, kept apart)
+    goal_setters = {}                           # env -> s1_planner.PlanPushGoalSetter
     conn.send(("ready", os.getpid()))
     while True:
         msg = conn.recv()
@@ -55,6 +56,14 @@ def _worker(conn, wid, threads, cpu):
                 out = None
             elif name == "sg_plan":
                 out = planners[env].plan(*args)
+            elif name == "gs_init":             # s1_planner.PlanPushGoalSetter per env (its own avoid list)
+                goal_setters[env] = SP.PlanPushGoalSetter(**args[0])
+                out = None
+            elif name == "gs_next":             # GoalRequest state -> ((target, goal) | None, why)
+                g = goal_setters[env].next_goal(*args)
+                out = (g, goal_setters[env].last_why)
+            elif name == "gs_report":
+                out = goal_setters[env].report(*args)
             else:                               # push_c3plus worker functions: module state, ONE env per worker
                 if name in ("w_init", "w_sg_init"):
                     P._C.clear()

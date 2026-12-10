@@ -41,6 +41,8 @@ ap.add_argument("--out", default=os.path.expanduser("~/ci_mpc_runs/vec_env/sg"))
 ap.add_argument("--tag", default="")
 AppLauncher.add_app_launcher_args(ap)
 args = ap.parse_args()
+if os.path.exists(os.path.expanduser("~/.ci_mpc_robot.lock")):     # robot workstation: no Isaac while the robot runs
+    sys.exit("sg_vec: ~/.ci_mpc_robot.lock exists (robot in use): not starting")
 args.headless = True
 app = AppLauncher(args).app
 
@@ -110,9 +112,10 @@ class Job:
             obs_pos_std=a.obs_pos_std, obs_yaw_std=a.obs_yaw_std, clutter_snapshot=bool(a.multi_static),
             ee_radius=a.ee_radius, latency_samples=lat, seed=a.seed, max_goals=max_goals)
         dreg = [float(v) for v in a.declutter_region.split(",")]
-        self.gs = SP.PlanPushGoalSetter(margin=a.grasp_margin, region=tuple(dreg), select=a.declutter_select,
-                                        tool_r=a.ee_radius, keep_free=a.keep_free, w_sep=a.w_sep, r_cap=a.sep_cap,
-                                        table_z=a.table_z, max_pushes=max_goals)
+        # goal setter: runs in the env's pool worker (gs_init / gs_next / gs_report), same constructor arguments
+        self.gs_args = dict(margin=a.grasp_margin, region=tuple(dreg), select=a.declutter_select, tool_r=a.ee_radius,
+                            keep_free=a.keep_free, w_sep=a.w_sep, r_cap=a.sep_cap, table_z=a.table_z,
+                            max_pushes=max_goals)
         self.meta = dict(run=args.tag or "vec", config=spec["config"], slot=spec["slot"], order=spec["order"],
                          job=spec["job"], scene=spec["scene"], manifest=digest, sim="vec")
         self.ep = SE.Episode(self.cfg_e, kinds, scene_id=f"s{spec['scene']}", meta=self.meta)
@@ -204,6 +207,7 @@ def main():
     done_all = [False] * n
     tm = dict(physics=0.0, control=0.0, state=0.0, episode=0.0, plan=0.0, goal=0.0, reset=0.0, io=0.0)
     n_plan_calls, n_plans, n_ticks = 0, 0, 0
+    pause_log = []                                      # per tick with plans: (t, pause, n, max solve, median, busiest worker)
 
     def start_jobs(env_ids):
         """per-env reset to the scene layout + controller re-activation + a new Job / planner."""
@@ -225,6 +229,7 @@ def main():
             inits[e] = cur[e].init_args
             settle_left[e] = int(round(args.settle * 60 / frames))
         pool.call("sg_init", inits)
+        pool.call("gs_init", {e: (cur[e].gs_args,) for e in env_ids})
         tm["reset"] += time.time() - t0
 
     def states():
@@ -278,19 +283,21 @@ def main():
             j.traj.append((t_sim, T[e], pp[e]))
         tm["episode"] += time.time() - t0
         # ---- answer requests (lockstep: physics waits); requests may chain
+        t_pause0, tick_solves, tick_worker = time.time(), [], {}
         while True:
             goals = [e for e, o in outs.items() if o.freeze and o.goal_request is not None]
             plans = [e for e, o in outs.items() if o.freeze and o.plan_request is not None]
             if not goals and not plans:
                 break
             t0 = time.time()
+            gres = pool.call("gs_next", {e: (outs[e].goal_request.state,) for e in goals}) if goals else {}
             for e in goals:
                 j = cur[e]
-                g = j.gs.next_goal(outs[e].goal_request.state)
+                g, why = gres[e]
                 j.logs["goals"].append(dict(t=t_sim, attempt_idx=outs[e].goal_request.attempt_idx,
                                             target=None if g is None else g[0],
                                             goal=None if g is None else json.dumps(np.asarray(g[1]).tolist()),
-                                            why=json.dumps(j.gs.last_why, default=float)))
+                                            why=json.dumps(why, default=float)))
                 outs[e] = j.ep.set_goal(*(g if g is not None else (None,)))
             tm["goal"] += time.time() - t0
             if plans:
@@ -300,17 +307,29 @@ def main():
                 n_plan_calls += 1
                 n_plans += len(plans)
                 for e in plans:
+                    tick_solves.append(pool.wall[e])
+                    w_ = pool.worker_of(e)
+                    tick_worker[w_] = tick_worker.get(w_, 0.0) + pool.wall[e]
+                for e in plans:
                     pl = res[e]
                     pl.solve.update(cpu_model=platform.processor() or "", node=platform.node(), cpu_load1=os.getloadavg()[0])
                     cur[e].n_plans += 1
                     outs[e] = cur[e].ep.set_plan(pl)
+        if tick_solves:
+            pause_log.append((t_sim, time.time() - t_pause0, len(tick_solves), max(tick_solves),
+                              float(np.median(tick_solves)), max(tick_worker.values())))
         # ---- events, logs, commands
         t0 = time.time()
+        reps = {}
         for e, o in outs.items():
-            j = cur[e]
             for ev in o.events:
                 if ev["event"] == "attempt_end":
-                    j.gs.report(ev["target"], ev["goal"], ev["status"] == "success")
+                    reps.setdefault(e, []).append((ev["target"], ev["goal"], ev["status"] == "success"))
+        while reps:                                     # in event order per env (at most one per env per round)
+            pool.call("gs_report", {e: r.pop(0) for e, r in reps.items()})
+            reps = {e: r for e, r in reps.items() if r}
+        for e, o in outs.items():
+            j = cur[e]
             for k, v in j.ep.drain_logs().items():
                 j.logs[k] += v
             c = o.command
@@ -376,9 +395,20 @@ def main():
                   f"in {n_plan_calls} lockstep calls; " + ", ".join(f"{k} {v:.0f}" for k, v in tm.items()), flush=True)
     wall = time.time() - t_wall
     tm_ = dict(tm, physics_net=tm["physics"] - tm["control"])
+    PL = np.array(pause_log) if pause_log else np.zeros((0, 6))
+    np.savez_compressed(os.path.join(out, "pauses.npz"), pauses=PL,
+                        cols=np.array(["t_sim", "pause_s", "n_plans", "max_solve_s", "median_solve_s", "busiest_worker_s"]))
+    pause = dict(n_ticks_paused=len(PL), share_of_ticks=len(PL) / max(1, n_ticks),
+                 pause_s_median=float(np.median(PL[:, 1])) if len(PL) else None,
+                 pause_s_p95=float(np.percentile(PL[:, 1], 95)) if len(PL) else None,
+                 pause_s_total=float(PL[:, 1].sum()) if len(PL) else 0.0,
+                 plans_per_paused_tick=float(PL[:, 2].mean()) if len(PL) else None,
+                 straggler_share=float(PL[:, 3].sum() / max(1e-9, PL[:, 1].sum())) if len(PL) else None,
+                 busiest_worker_share=float(PL[:, 5].sum() / max(1e-9, PL[:, 1].sum())) if len(PL) else None,
+                 median_solve_s=float(np.median(PL[:, 4])) if len(PL) else None)
     json.dump(dict(n=n, sim_s=t_sim, wall_s=wall, sim_per_wall_per_env=t_sim / wall, aggregate=n * t_sim / wall,
                    n_ticks=n_ticks, n_plans=n_plans, n_plan_calls=n_plan_calls, plans_per_call=n_plans / max(1, n_plan_calls),
-                   timing_s=tm_, manifest=digest, config=args.config, scene=args.scene, node=platform.node()),
+                   timing_s=tm_, pause=pause, workers=args.workers or n, manifest=digest, config=args.config, scene=args.scene, node=platform.node()),
               open(os.path.join(out, "timing.json"), "w"), indent=1)
     print(f"[sg] done: {t_sim:.1f} sim s x {n} envs in {wall:.0f} s wall ({n * t_sim / wall:.2f}x aggregate); "
           + ", ".join(f"{k} {v:.0f} s" for k, v in tm_.items()), flush=True)
