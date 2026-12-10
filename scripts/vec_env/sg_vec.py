@@ -1,0 +1,390 @@
+"""vec_env: closed-loop S1 stop-and-go in N vectorized envs (shared s1_episode / s1_planner, C3+ in a process pool).
+
+Mirrors push_c3plus.py stop_and_go() (the pipeline's loop) per env:
+  control tick = a.sg_frames / 60 s (default 1/60 = 4 physics steps); per tick: true state -> Episode.step(); any
+  GoalRequest / PlanRequest is answered BEFORE physics advances (global lockstep: all requests of a tick are solved in
+  parallel, one planner process per env; requests can chain: set_goal may lead straight to a PlanRequest); the tick's
+  PusherCommand goes to the torch impedance controller as the pipeline's publish() builds the MpcCommand (TCP = tip +
+  table z - R_yaw z * pusher_offset, quaternion of R_yaw(yaw), twist = (v, 0), wrench = (ff, 0), fixed K / D of
+  PUSH_FIXED_GAINS, integral flag) and is applied from the first physics step of the tick.
+Jobs: slots.py queues (scene, seed, config); each job starts with a per-env reset (arm home, pins at the scene layout,
+controller re-activated, 1 s settle with the arm holding home), then Episode.reset(state). Scene geometry is authored once
+(one scene per launch); every job of a launch must use that scene.
+
+Outputs <out>/: manifest.json (slots), per job <config>/s<scene>_seed<seed>_slot<k>_o<order>/{attempts,cycles,series,
+settle}.csv + traj.npz (pins + pusher per tick, float32) + run_config.json; timing.json for the whole launch.
+
+    OMNI_KIT_ACCEPT_EULA=YES ~/IsaacLab/.venv/bin/python scripts/vec_env/sg_vec.py --config PDS1p --scene 1 --n 16
+"""
+import argparse
+import csv
+import json
+import os
+import platform
+import sys
+import time
+
+from isaaclab.app import AppLauncher
+
+ap = argparse.ArgumentParser()
+ap.add_argument("--config", default="PDS1p")
+ap.add_argument("--scene", type=int, default=1)
+ap.add_argument("--n", type=int, default=16)
+ap.add_argument("--seeds", default="", help="comma list: one job per seed (default: the scene index, as the batch)")
+ap.add_argument("--repeat", type=int, default=0, help="each job this many times (same job in many slots); 0 = n / jobs")
+ap.add_argument("--queue", default="", help="explicit slot queues as json [[{seed..}, ..], ..] (history test)")
+ap.add_argument("--budget", type=float, default=0.0, help="sim s per job (0 = the runner's declutter budget)")
+ap.add_argument("--max-goals", type=int, default=-1, help="-1 = the runner's --declutter")
+ap.add_argument("--settle", type=float, default=1.0, help="sim s at home after a (re)set, before the episode")
+ap.add_argument("--workers", type=int, default=0, help="planner processes (0 = n)")
+ap.add_argument("--out", default=os.path.expanduser("~/ci_mpc_runs/vec_env/sg"))
+ap.add_argument("--tag", default="")
+AppLauncher.add_app_launcher_args(ap)
+args = ap.parse_args()
+args.headless = True
+app = AppLauncher(args).app
+
+import numpy as np  # noqa: E402
+import torch  # noqa: E402
+import isaaclab.sim as sim_utils  # noqa: E402
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), "ci_mpc_planner"))
+import slots as SL  # noqa: E402
+from c3_pool import C3Pool  # noqa: E402
+from cic_torch import BatchedCIC, Q_HOME  # noqa: E402
+from s1_vec_scene import S1VecScene  # noqa: E402
+from vec_cfg import run_config  # noqa: E402
+from ci_mpc_planner import s1_episode as SE  # noqa: E402
+from ci_mpc_planner import s1_planner as SP  # noqa: E402
+from ci_mpc_planner.c3plus.controller import ControllerParams  # noqa: E402
+
+
+def R_yaw(psi):
+    """push_c3plus.R_yaw: hand pointing down, hand x = (cos psi, sin psi, 0)."""
+    x = np.array([np.cos(psi), np.sin(psi), 0.0])
+    z = np.array([0.0, 0.0, -1.0])
+    return np.column_stack([x, np.cross(z, x), z])
+
+
+def mat_to_quat(R):
+    """push_c3plus.mat_to_quat (x, y, z, w)."""
+    w = np.sqrt(max(0.0, 1 + R[0, 0] + R[1, 1] + R[2, 2])) / 2
+    x = np.sqrt(max(0.0, 1 + R[0, 0] - R[1, 1] - R[2, 2])) / 2
+    y = np.sqrt(max(0.0, 1 - R[0, 0] + R[1, 1] - R[2, 2])) / 2
+    z = np.sqrt(max(0.0, 1 - R[0, 0] - R[1, 1] + R[2, 2])) / 2
+    x = np.copysign(x, R[2, 1] - R[1, 2])
+    y = np.copysign(y, R[0, 2] - R[2, 0])
+    z = np.copysign(z, R[1, 0] - R[0, 1])
+    q = np.array([x, y, z, w])
+    return q / np.linalg.norm(q)
+
+
+def read_gains(path):
+    K = D = None
+    for ln in open(path):
+        t_ = ln.split("#")[0].strip()
+        if t_.startswith("stiffness:"):
+            K = [float(v) for v in json.loads(t_.split(":", 1)[1])]
+        elif t_.startswith("damping:"):
+            D = [float(v) for v in json.loads(t_.split(":", 1)[1])]
+    return K, D
+
+
+class Job:
+    """one (scene, seed, config) episode in one slot: the pipeline's EpisodeConfig / goal setter / planner cfg."""
+
+    def __init__(self, spec, R, kinds, masses, lat, out_root, digest):
+        a, cfg = R["a"], R["cfg"]
+        self.spec, self.a = spec, a
+        over_cp = cfg["over"]["cp"]
+        z_push = ControllerParams(**over_cp).z_push
+        dt_tick = a.sg_frames / 60.0
+        sv = [float(v) for v in a.sg_settle.split(",")] if a.sg_settle else [0.001, 0.002, 0.5]
+        max_goals = a.declutter if args.max_goals < 0 else args.max_goals
+        self.cfg_e = SE.EpisodeConfig(
+            t_limit=a.timeout, K=a.sg_k, control_dt=dt_tick, settle_v_obj=sv[0], settle_v_pusher=sv[1], settle_max=sv[2],
+            table_z=a.table_z, z_push=z_push, start=tuple(a.start), retract_z=max(a.start[2], 0.10), yaw_air=a.yaw_air,
+            max_speed_z=a.max_speed_z, max_rot_speed=a.max_rot_speed, ff_force=a.ff_force == "on", ff_max=a.ff_max,
+            obs_pos_std=a.obs_pos_std, obs_yaw_std=a.obs_yaw_std, clutter_snapshot=bool(a.multi_static),
+            ee_radius=a.ee_radius, latency_samples=lat, seed=a.seed, max_goals=max_goals)
+        dreg = [float(v) for v in a.declutter_region.split(",")]
+        self.gs = SP.PlanPushGoalSetter(margin=a.grasp_margin, region=tuple(dreg), select=a.declutter_select,
+                                        tool_r=a.ee_radius, keep_free=a.keep_free, w_sep=a.w_sep, r_cap=a.sep_cap,
+                                        table_z=a.table_z, max_pushes=max_goals)
+        self.meta = dict(run=args.tag or "vec", config=spec["config"], slot=spec["slot"], order=spec["order"],
+                         job=spec["job"], scene=spec["scene"], manifest=digest, sim="vec")
+        self.ep = SE.Episode(self.cfg_e, kinds, scene_id=f"s{spec['scene']}", meta=self.meta)
+        # planner: the runner's cfg, eval_workers 0 (one process per env; plans identical, test_c3_det.py)
+        self.pcfg = dict(cfg, over={**cfg["over"], "cp": {**over_cp, "eval_workers": 0}})
+        self.init_args = (self.pcfg, kinds, masses, vars(a))
+        self.logs = {k: [] for k in ("attempts", "cycles", "series", "settle", "goals")}
+        self.dir = os.path.join(out_root, spec["config"],
+                                f"s{spec['scene']}_seed{spec['seed']}_slot{spec['slot']}_o{spec['order']}")
+        self.budget = args.budget or a.declutter_budget
+        self.traj = []
+        self.t_start = None
+        self.n_plans = 0
+
+    def write(self, extra):
+        os.makedirs(self.dir, exist_ok=True)
+        for name, rows in self.logs.items():
+            cols = list(dict.fromkeys(k for r in rows for k in r))
+            with open(os.path.join(self.dir, f"{name}.csv"), "w", newline="") as fh:
+                w = csv.DictWriter(fh, fieldnames=cols)
+                w.writeheader()
+                w.writerows(rows)
+        if self.traj:
+            T = np.array([r[0] for r in self.traj])
+            np.savez_compressed(os.path.join(self.dir, "traj.npz"), t=T,
+                                pins=np.array([r[1] for r in self.traj], np.float32),
+                                pusher=np.array([r[2] for r in self.traj], np.float32))
+        att = self.logs["attempts"]
+        json.dump(dict(spec=self.spec, episode=dict(self.cfg_e.__dict__, latency_samples=len(self.cfg_e.latency_samples)),
+                       planner_cfg=self.pcfg, runner_args=vars(self.a), n_attempts=len(att),
+                       n_success=int(sum(bool(r["success"]) for r in att)), n_plans=self.n_plans, **extra),
+                  open(os.path.join(self.dir, "run_config.json"), "w"), indent=1, default=str)
+
+
+def main():
+    out = os.path.expanduser(args.out)
+    os.makedirs(out, exist_ok=True)
+    n = args.n
+    seeds = [int(s) for s in args.seeds.split(",")] if args.seeds else [args.scene]
+    if args.queue:
+        Q = json.loads(args.queue)
+        plan = [dict(scene=args.scene, seed=int(j["seed"]), config=args.config, slot=s, order=o, job=10_000 + 100 * s + o)
+                for s, q in enumerate(Q) for o, j in enumerate(q)]
+        assert len(Q) == n
+    else:
+        rep = args.repeat or max(1, n // len(seeds))
+        jobs = [dict(scene=args.scene, seed=sd, config=args.config, rep=r) for sd in seeds for r in range(rep)]
+        js = sorted(jobs, key=lambda j: (j["config"], j["scene"], j["seed"], j["rep"]))
+        plan = [dict(j, slot=i % n, order=i // n, job=i) for i, j in enumerate(js)]
+    queues = SL.queues(plan, n)
+    digest = SL.digest(plan)
+    SL.write_manifest(os.path.join(out, "manifest.json"), plan, n,
+                      extra=dict(config=args.config, scene=args.scene, tag=args.tag))
+    print(f"[sg] {len(plan)} jobs on {n} slots (manifest {digest}); queue lengths {[len(q) for q in queues]}", flush=True)
+
+    Rs = {sd: run_config(args.config, args.scene, sd) for sd in sorted({p["seed"] for p in plan})}
+    R0 = Rs[seeds[0] if not args.queue else plan[0]["seed"]]
+    a0 = R0["a"]
+    import ci_mpc_planner as cmp
+    lf = a0.sg_latency or os.path.join(os.path.dirname(cmp.__file__), "..", "config", "robot_plan_latency.json")
+    lat = tuple(json.load(open(os.path.expanduser(lf)))["samples"]) if a0.sg_latency != "none" else ()
+    K_fix, D_fix = read_gains(R0["env"]["PUSH_FIXED_GAINS"])
+
+    sim = sim_utils.SimulationContext(sim_utils.SimulationCfg(dt=1.0 / 240.0, device="cuda:0"))
+    ref = os.path.expanduser("~/ci_mpc_runs/vec_env/ref/PDGc3pR1844s04/s0/physics_settings.json")
+    sc = S1VecScene(sim, n, config=args.config, scene=args.scene, ref_settings=ref, stacked=True)
+    print("[sg] physics scene diff vs reference:", sc.settings_diff, flush=True)
+    sim.reset()
+    sc.post_reset()
+    P_ = sc.P
+    kinds = ["pin"] * P_
+    masses = [a0.mass] * P_
+    ids = torch.arange(n)
+    qh = torch.zeros(n, sc.D, dtype=torch.float64)
+    qh[:, :7] = torch.tensor(Q_HOME, dtype=torch.float64)
+    pins0 = sc.pin_poses().cpu().double()               # authored layout (before any settling)
+    ctrl = BatchedCIC(n)
+    off, tz = a0.pusher_offset, a0.table_z
+    frames = a0.sg_frames
+    sub = 4 * frames                                    # physics steps per control tick (240 Hz / 60 Hz per frame)
+    Kt = torch.tensor(K_fix, dtype=torch.float64).repeat(n, 1)
+    Dt = torch.tensor(D_fix, dtype=torch.float64).repeat(n, 1)
+    pool = C3Pool(args.workers or n)
+
+    # ---- slot state
+    cur = [None] * n                                    # current Job per slot
+    qi = [0] * n                                        # next queue index
+    settle_left = np.zeros(n, int)                      # ticks left in the post-reset home settle
+    done_all = [False] * n
+    tm = dict(physics=0.0, control=0.0, state=0.0, episode=0.0, plan=0.0, goal=0.0, reset=0.0, io=0.0)
+    n_plan_calls, n_plans, n_ticks = 0, 0, 0
+
+    def start_jobs(env_ids):
+        """per-env reset to the scene layout + controller re-activation + a new Job / planner."""
+        if not env_ids:
+            return
+        t0 = time.time()
+        e_ = torch.as_tensor(env_ids)
+        m = len(env_ids)
+        sc.set_arm_state(e_, qh[e_], torch.zeros(m, sc.D, dtype=torch.float64))
+        sc.set_pins(e_, pins0[e_], torch.zeros(m, P_, 6, dtype=torch.float64))
+        qa = torch.zeros(n, 7, dtype=torch.float64)
+        qa[e_] = qh[e_, :7]
+        ctrl.activate(e_, qa, torch.zeros(n, 7, dtype=torch.float64))
+        inits = {}
+        for e in env_ids:
+            spec = queues[e][qi[e]]
+            qi[e] += 1
+            cur[e] = Job(spec, Rs[spec["seed"]], kinds, masses, lat, out, digest)
+            inits[e] = cur[e].init_args
+            settle_left[e] = int(round(args.settle * 60 / frames))
+        pool.call("sg_init", inits)
+        tm["reset"] += time.time() - t0
+
+    def states():
+        """per-env SimState from one batched read (pins, arm FK through the controller's model)."""
+        q, dq = sc.q()[:, :7].double().cpu(), sc.dq()[:, :7].double().cpu()
+        mo = ctrl.model.compute(q.numpy(), dq.numpy())
+        _, _, J, pos, R = mo
+        z = R[:, :, 2]
+        p = pos + z * off
+        dqn = dq.numpy()
+        w = np.einsum("nij,nj->ni", J[:, 3:], dqn)
+        v = np.einsum("nij,nj->ni", J[:, :3], dqn) + np.cross(w, z * off)
+        pp = p - np.array([0.0, 0.0, tz])
+        T = sc.pin_poses().cpu().double().numpy()           # x y z qx qy qz qw
+        V = sc.pin_vels().cpu().double().numpy()            # lin, ang
+        quat = np.concatenate([T[..., 6:7], T[..., 3:6]], -1)
+        yaw = np.arctan2(R[:, 1, 0], R[:, 0, 0])
+        return (q, dq, mo), [SE.SimState(t_sim, T[e, :, :3], quat[e], V[e, :, :3], V[e, :, 3:], pp[e], v[e],
+                                         hand_yaw=float(yaw[e])) for e in range(n)], T, pp
+
+    t_sim = 0.0
+    start_jobs(list(range(n)))
+    t_wall = time.time()
+    last_print = t_wall
+    cmd_p = np.zeros((n, 3))
+    cmd_q = np.zeros((n, 4))
+    cmd_tw = np.zeros((n, 6))
+    cmd_wr = np.zeros((n, 6))
+    cmd_int = np.zeros(n)
+    have_cmd = np.zeros(n, bool)
+    while not all(done_all):
+        t0 = time.time()
+        (q, dq, mo), S, T, pp = states()
+        tm["state"] += time.time() - t0
+        # ---- episodes
+        t0 = time.time()
+        outs, pend = {}, {}
+        for e in range(n):
+            j = cur[e]
+            if j is None:
+                continue
+            if settle_left[e] > 0:
+                settle_left[e] -= 1
+                if settle_left[e] == 0:
+                    j.ep.reset(S[e])
+                    j.t_start = t_sim
+                continue
+            if j.ep.done or t_sim - j.t_start >= j.budget:
+                continue
+            outs[e] = j.ep.step(S[e])
+            j.traj.append((t_sim, T[e], pp[e]))
+        tm["episode"] += time.time() - t0
+        # ---- answer requests (lockstep: physics waits); requests may chain
+        while True:
+            goals = [e for e, o in outs.items() if o.freeze and o.goal_request is not None]
+            plans = [e for e, o in outs.items() if o.freeze and o.plan_request is not None]
+            if not goals and not plans:
+                break
+            t0 = time.time()
+            for e in goals:
+                j = cur[e]
+                g = j.gs.next_goal(outs[e].goal_request.state)
+                j.logs["goals"].append(dict(t=t_sim, attempt_idx=outs[e].goal_request.attempt_idx,
+                                            target=None if g is None else g[0],
+                                            goal=None if g is None else json.dumps(np.asarray(g[1]).tolist()),
+                                            why=json.dumps(j.gs.last_why, default=float)))
+                outs[e] = j.ep.set_goal(*(g if g is not None else (None,)))
+            tm["goal"] += time.time() - t0
+            if plans:
+                t0 = time.time()
+                res = pool.call("sg_plan", {e: (outs[e].plan_request,) for e in plans})
+                tm["plan"] += time.time() - t0
+                n_plan_calls += 1
+                n_plans += len(plans)
+                for e in plans:
+                    pl = res[e]
+                    pl.solve.update(cpu_model=platform.processor() or "", node=platform.node(), cpu_load1=os.getloadavg()[0])
+                    cur[e].n_plans += 1
+                    outs[e] = cur[e].ep.set_plan(pl)
+        # ---- events, logs, commands
+        t0 = time.time()
+        for e, o in outs.items():
+            j = cur[e]
+            for ev in o.events:
+                if ev["event"] == "attempt_end":
+                    j.gs.report(ev["target"], ev["goal"], ev["status"] == "success")
+            for k, v in j.ep.drain_logs().items():
+                j.logs[k] += v
+            c = o.command
+            if c is None:
+                continue
+            Rd = R_yaw(c.yaw)
+            cmd_p[e] = c.p + [0.0, 0.0, tz] - Rd[:, 2] * off
+            cmd_q[e] = mat_to_quat(Rd)
+            cmd_tw[e, :3], cmd_tw[e, 3:] = c.v, 0.0
+            cmd_wr[e, :3], cmd_wr[e, 3:] = (c.ff if np.any(c.ff) else 0.0), 0.0
+            cmd_int[e] = float(bool(c.integral))
+            have_cmd[e] = True
+        newm = torch.zeros(n, dtype=torch.bool)
+        for e in outs:
+            newm[e] = bool(have_cmd[e])
+        if bool(newm.any()):
+            tt = lambda x: torch.as_tensor(x, dtype=torch.float64)  # noqa: E731
+            ctrl.command(newm, pose_p=tt(cmd_p), pose_q_xyzw=tt(cmd_q), twist=tt(cmd_tw), wrench=tt(cmd_wr),
+                         stiffness=Kt, damping=Dt, integral=tt(cmd_int))
+        # finished jobs: write, then next job in the slot (per-env reset) or idle
+        nxt = []
+        for e in range(n):
+            j = cur[e]
+            if j is None or settle_left[e] > 0 or j.t_start is None:
+                continue
+            if j.ep.done or t_sim - j.t_start >= j.budget:
+                for k, v in j.ep.drain_logs().items():
+                    j.logs[k] += v
+                j.write(dict(t_end=t_sim, budget_hit=not j.ep.done))
+                att = j.logs["attempts"]
+                print(f"[sg] slot {e} job {j.spec['job']} (seed {j.spec['seed']}, order {j.spec['order']}) done at sim "
+                      f"{t_sim:.1f} s: {sum(bool(r['success']) for r in att)}/{len(att)} goals, {j.n_plans} plans", flush=True)
+                cur[e] = None
+                if qi[e] < len(queues[e]):
+                    nxt.append(e)
+                else:
+                    done_all[e] = True
+        tm["io"] += time.time() - t0
+        start_jobs(nxt)
+        if nxt:                                         # reset envs: the controller must see the written state
+            q, dq = sc.q()[:, :7].double().cpu(), sc.dq()[:, :7].double().cpu()
+            mo = ctrl.model.compute(q.numpy(), dq.numpy())
+        # ---- physics: the tick's command from the first substep on
+        t0 = time.time()
+        for k in range(sub):
+            if k:
+                qk, dqk = sc.q()[:, :7].double().cpu(), sc.dq()[:, :7].double().cpu()
+                tc = time.time()
+                tau = ctrl.step(qk, dqk, new_cmd_mask=torch.zeros(n, dtype=torch.bool))
+            else:
+                tc = time.time()
+                tau = ctrl.step(q, dq, new_cmd_mask=newm, model_out=mo)
+            tm["control"] += time.time() - tc
+            sc.set_effort(tau)
+            sim.step(render=False)
+            t_sim += 1.0 / 240.0
+        tm["physics"] += time.time() - t0
+        n_ticks += 1
+        if time.time() - last_print > 60:
+            last_print = time.time()
+            el = time.time() - t_wall
+            print(f"[sg] sim {t_sim:.1f} s, wall {el:.0f} s ({t_sim / el:.3f} sim s / wall s per env), plans {n_plans} "
+                  f"in {n_plan_calls} lockstep calls; " + ", ".join(f"{k} {v:.0f}" for k, v in tm.items()), flush=True)
+    wall = time.time() - t_wall
+    tm_ = dict(tm, physics_net=tm["physics"] - tm["control"])
+    json.dump(dict(n=n, sim_s=t_sim, wall_s=wall, sim_per_wall_per_env=t_sim / wall, aggregate=n * t_sim / wall,
+                   n_ticks=n_ticks, n_plans=n_plans, n_plan_calls=n_plan_calls, plans_per_call=n_plans / max(1, n_plan_calls),
+                   timing_s=tm_, manifest=digest, config=args.config, scene=args.scene, node=platform.node()),
+              open(os.path.join(out, "timing.json"), "w"), indent=1)
+    print(f"[sg] done: {t_sim:.1f} sim s x {n} envs in {wall:.0f} s wall ({n * t_sim / wall:.2f}x aggregate); "
+          + ", ".join(f"{k} {v:.0f} s" for k, v in tm_.items()), flush=True)
+    pool.close()
+    app.close()
+
+
+if __name__ == "__main__":
+    main()
