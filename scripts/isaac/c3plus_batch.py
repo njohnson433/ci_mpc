@@ -581,7 +581,8 @@ SG_FLAGS = ["--stop-and-go", "--set", "cp.use_predicted_x0=False"]
 for _k in [k for k in list(CONFIGS) if k.startswith("PDH1")]:
     CONFIGS["PDS1" + _k[4:]], CONFIG_ENV["PDS1" + _k[4:]] = CONFIGS[_k] + SG_FLAGS, dict(CONFIG_ENV[_k], LOCKSTEP="1")
 for _kk in ("1", "2", "4"):
-    CONFIGS["PDS1pK" + _kk], CONFIG_ENV["PDS1pK" + _kk] = CONFIGS["PDS1p"] + ["--sg-k", _kk], CONFIG_ENV["PDS1p"]
+    for _b in ("PDS1p", "PDS1s013"):
+        CONFIGS[_b + "K" + _kk], CONFIG_ENV[_b + "K" + _kk] = CONFIGS[_b] + ["--sg-k", _kk], CONFIG_ENV[_b]
 for _k in ("PDS1p", "PDS1s013", "PDS1s04"):          # debug printout (--sg-diag)
     CONFIGS[_k + "Diag"], CONFIG_ENV[_k + "Diag"] = CONFIGS[_k] + ["--sg-diag"], CONFIG_ENV[_k]
 # PLANNER INTEGRATION (2026-12-08, PROGRESS step B): contact sampling restricted to the high level's push direction
@@ -695,6 +696,9 @@ for _k in [k for k in list(CONFIGS) if k.startswith("OS_decP_")]:
     if object_set_configs.OS.OBJECTS.get(_o, {}).get("split") == "train":
         CONFIGS["OS_decS_" + _o], CONFIG_ENV["OS_decS_" + _o] = (CONFIGS[_k] + H1_FLAGS + SG_FLAGS,
                                                                 dict(CONFIG_ENV[_k], LOCKSTEP="1"))
+        # fixed s 0.13 (pushes happen; part scale mostly touches and stops): mustard tipping check
+        CONFIGS["OS_decSF013_" + _o], CONFIG_ENV["OS_decSF013_" + _o] = (
+            CONFIGS["OS_decF013_" + _o] + H1_FLAGS + SG_FLAGS, dict(CONFIG_ENV["OS_decF013_" + _o], LOCKSTEP="1"))
 # ============================== END OBJECT SET ==============================
 
 COMMON = ["--goals-from", "configs_combo", "--reset-per-goal", "--timeout", "60",

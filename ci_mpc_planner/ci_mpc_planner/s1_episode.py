@@ -472,6 +472,7 @@ class Episode:
             self.cyc["K_done"] = False
             self.logs["cycles"].append(self.cyc)
         a["status"], a["clock_end"] = end, a["clock"]
+        a["pose_end"] = state.poses[a["k"]].copy()          # retraction pose change: end of pushing -> final
         self.phase, self.t_ret0 = "retract", float(state.t)
         self.p_ret0 = np.asarray(state.pusher, float).copy()
         self.hold, self.psi_pend, self.sp_z = self.p_ret0.copy(), None, None
@@ -529,6 +530,8 @@ class Episode:
                    max_other_disp=1e3 * float(a["disp"][jd]) if jd is not None else 0.0, max_other_disp_id=jd,
                    min_nn_dist=1e3 * a["min_nn"], **a["desc"],
                    tilt_start=a["tilt0"], tilt_max=a["tilt_max"], tilt_final=tilt(state.quat[k]),
+                   retract_dpos=1e3 * float(np.linalg.norm(F[k][:2] - a["pose_end"][:2])),
+                   retract_dyaw=ER.yaw_error(F[k][2], a["pose_end"][2]),
                    kinds=_js(self.kinds),                    # raw body kinds by object id
                    goal_set_poses=_js(np.round(a["P0"], 6)), final_poses=_js(np.round(F, 6)),
                    final_obs_pose=_js(np.round(o, 6)) if o is not None else None,
@@ -687,6 +690,7 @@ ATTEMPT_FIELDS = (
     "t_first_5mm_0.1rad", "t_first_5mm", "t_first_5mm_0.2rad", "t_first_10mm_0.2rad",
     "max_other_disp", "max_other_disp_id", "min_nn_dist",
     "tilt_start", "tilt_max", "tilt_final",                               # body z axis from vertical [rad]
+    "retract_dpos", "retract_dyaw",                                       # target pose change during the retract
     "goal_dist", "goal_rot", "nn_dist_start", "nn_dist_goal", "n_nb_30mm_goal", "push_dir_obj",
     "kinds", "goal_set_poses", "final_poses", "final_obs_pose",            # JSON: [[x, y, yaw], ...] by object id
     "artifact_travel_mean", "phantom_share", "solve_wall_ms_p50", "solve_wall_ms_p90", "solve_wall_ms_max",
