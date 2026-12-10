@@ -318,38 +318,8 @@ class Poller:
             tcp = np.asarray(self.tcp.get_world_poses()[0]).reshape(-1)[:3]
             print(f"[sim] TCP world {np.round(tcp, 5).tolist()} (frame {self.frame})", flush=True)
         if self.frame % self.every == 0:
-            pos, quat = self.slider.get_world_poses()  # quaternion w, x, y, z
-            p = np.asarray(pos).reshape(-1)[:3].tolist()
-            q = np.asarray(quat).reshape(-1)[:4].tolist()
-            out = {"cube": p, "quat_wxyz": q, "size": OBJECT_SIZE}
-            if self.body is not None:   # world-frame velocities + sim time (C3+ node state)
-                lin, ang = self.body.get_velocities()
-                lin = np.asarray(lin).reshape(-1)[:3]
-                ang = np.asarray(ang).reshape(-1)[:3]
-                if OBJECT_COM is not None and any(OBJECT_COM):
-                    # PhysX reports the COM velocity; the planner state wants the origin's: v_o = v_c - w x (R c)
-                    w_, x_, y_, z_ = q
-                    Rq = np.array([[1 - 2 * (y_ * y_ + z_ * z_), 2 * (x_ * y_ - z_ * w_), 2 * (x_ * z_ + y_ * w_)],
-                                   [2 * (x_ * y_ + z_ * w_), 1 - 2 * (x_ * x_ + z_ * z_), 2 * (y_ * z_ - x_ * w_)],
-                                   [2 * (x_ * z_ - y_ * w_), 2 * (y_ * z_ + x_ * w_), 1 - 2 * (x_ * x_ + y_ * y_)]])
-                    out["lin_vel_com"] = lin.tolist()
-                    lin = lin - np.cross(ang, Rq @ np.asarray(OBJECT_COM))
-                out.update(lin_vel=lin.tolist(), ang_vel=ang.tolist(), t=float(self.timeline.get_current_time()))
-                if self.clutter:   # body origin poses + origin velocities (multi-object planner state)
-                    cl = []
-                    for body, c in zip(self.clutter, CLUTTER):
-                        cp, cq = body.get_world_poses()
-                        cq = np.asarray(cq).reshape(-1)[:4]
-                        cv, cw = body.get_velocities()
-                        cv, cw = np.asarray(cv).reshape(-1)[:3], np.asarray(cw).reshape(-1)[:3]
-                        w_, x_, y_, z_ = cq
-                        Rc = np.array([[1 - 2 * (y_ * y_ + z_ * z_), 2 * (x_ * y_ - z_ * w_), 2 * (x_ * z_ + y_ * w_)],
-                                       [2 * (x_ * y_ + z_ * w_), 1 - 2 * (x_ * x_ + z_ * z_), 2 * (y_ * z_ - x_ * w_)],
-                                       [2 * (x_ * z_ - y_ * w_), 2 * (y_ * z_ + x_ * w_), 1 - 2 * (x_ * x_ + y_ * y_)]])
-                        cv = cv - np.cross(cw, Rc @ np.asarray(c[5]))       # COM -> origin velocity
-                        cl.append(dict(kind=c[0], pos=np.asarray(cp).reshape(-1)[:3].tolist(), quat_wxyz=cq.tolist(),
-                                       lin_vel=cv.tolist(), ang_vel=cw.tolist(), mass=c[6]))
-                    out["clutter"] = cl
+            out = self.state()
+            p, q = out["cube"], out["quat_wxyz"]
             if self.clog is not None:
                 rp = rq = None
                 if self.rod is not None:
@@ -363,3 +333,40 @@ class Poller:
             tmp = os.path.join(self.sync_dir, "object.json.tmp")
             json.dump(out, open(tmp, "w"))
             os.replace(tmp, os.path.join(self.sync_dir, "object.json"))
+
+    def state(self):
+        """slider (+ velocities, sim time, clutter with --clutter) as written to object.json; also the lockstep server's
+        body state (S1 stop-and-go, 2026-12-10)."""
+        pos, quat = self.slider.get_world_poses()  # quaternion w, x, y, z
+        p = np.asarray(pos).reshape(-1)[:3].tolist()
+        q = np.asarray(quat).reshape(-1)[:4].tolist()
+        out = {"cube": p, "quat_wxyz": q, "size": OBJECT_SIZE}
+        if self.body is not None:   # world-frame velocities + sim time (C3+ node state)
+            lin, ang = self.body.get_velocities()
+            lin = np.asarray(lin).reshape(-1)[:3]
+            ang = np.asarray(ang).reshape(-1)[:3]
+            if OBJECT_COM is not None and any(OBJECT_COM):
+                # PhysX reports the COM velocity; the planner state wants the origin's: v_o = v_c - w x (R c)
+                w_, x_, y_, z_ = q
+                Rq = np.array([[1 - 2 * (y_ * y_ + z_ * z_), 2 * (x_ * y_ - z_ * w_), 2 * (x_ * z_ + y_ * w_)],
+                               [2 * (x_ * y_ + z_ * w_), 1 - 2 * (x_ * x_ + z_ * z_), 2 * (y_ * z_ - x_ * w_)],
+                               [2 * (x_ * z_ - y_ * w_), 2 * (y_ * z_ + x_ * w_), 1 - 2 * (x_ * x_ + y_ * y_)]])
+                out["lin_vel_com"] = lin.tolist()
+                lin = lin - np.cross(ang, Rq @ np.asarray(OBJECT_COM))
+            out.update(lin_vel=lin.tolist(), ang_vel=ang.tolist(), t=float(self.timeline.get_current_time()))
+            if self.clutter:   # body origin poses + origin velocities (multi-object planner state)
+                cl = []
+                for body, c in zip(self.clutter, CLUTTER):
+                    cp, cq = body.get_world_poses()
+                    cq = np.asarray(cq).reshape(-1)[:4]
+                    cv, cw = body.get_velocities()
+                    cv, cw = np.asarray(cv).reshape(-1)[:3], np.asarray(cw).reshape(-1)[:3]
+                    w_, x_, y_, z_ = cq
+                    Rc = np.array([[1 - 2 * (y_ * y_ + z_ * z_), 2 * (x_ * y_ - z_ * w_), 2 * (x_ * z_ + y_ * w_)],
+                                   [2 * (x_ * y_ + z_ * w_), 1 - 2 * (x_ * x_ + z_ * z_), 2 * (y_ * z_ - x_ * w_)],
+                                   [2 * (x_ * z_ - y_ * w_), 2 * (y_ * z_ + x_ * w_), 1 - 2 * (x_ * x_ + y_ * y_)]])
+                    cv = cv - np.cross(cw, Rc @ np.asarray(c[5]))       # COM -> origin velocity
+                    cl.append(dict(kind=c[0], pos=np.asarray(cp).reshape(-1)[:3].tolist(), quat_wxyz=cq.tolist(),
+                                   lin_vel=cv.tolist(), ang_vel=cw.tolist(), mass=c[6]))
+                out["clutter"] = cl
+        return out

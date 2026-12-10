@@ -3,6 +3,55 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-10: H1 / S1 PILOT sweep, final report (PILOT, ASYNCHRONOUS COUPLING; not the tuning sweep)
+- Status (user decision 2026-12-10): everything below is a PILOT. It ran with the old asynchronous sim / planner
+  coupling (push_c3plus --protocol h1). The reported tuning and test stages will be rerun with stop-and-go by the
+  setup-rebuild session, which owns all H1 runs from now on. No power calculation, no test stage from this data.
+- Data: Euler 24239762 (h1_tune, 12 configs x 62 tuning scenes, pins) + 24300274 (h1_tune_rerun, 16 runs, same code
+  tree ci_mpc_h1s1) + 24302960 (h1_tune_ref, fixed s 0.075 / 0.23 / 0.27, cancelled by the user). Local copies
+  ~/ci_mpc_runs/euler/{h1_tune, h1_tune_rerun, h1_tune_ref}/attempts.csv; table: scripts/h1/pilot_table.py.
+  4,392 attempts in 777 runs. Criterion 5 mm AND 0.1 rad at some step within 90 s simulated; [..] = Wilson 95 %.
+- Missing / partial (node failures, timeouts): no attempt at all for fixed s 0.13 scene 18 and fixed s 1.49 scene 20;
+  3 more runs without summary.json (two-scale 0.4 scene 21, fixed s 0.043 scene 9, two-scale 4.47 scene 1004) and
+  pilot tasks _711 / _735 (hung on eu-g3-062, cancelled) contribute only the attempts logged before they died.
+  Refinement: 3 of 186 runs complete; 35 scenes contribute their first 1-3 attempts only (75 attempts in total).
+- Pin flip: the sweep judged with the 180 deg symmetry (rule of 12-09); with flip = failure (rule of 12-10) only 2 of
+  1,032 successes change (final yaw error near pi; counted as failures in the table). CORRECTION to my earlier "26
+  flipped": those were successes whose pin turned AFTER the criterion was met; 113 of 1,032 successes end > 0.1 rad off
+  in yaw at the logged final pose (after the retract). The success label is the first-hit rule of the spec.
+
+| config | scenes | goal success (flip = failure) | first goals | flipped arrivals | within 5 mm (position only) | hand_graspable | goal_pose_graspable | goal+ hand+ | goal+ hand- | goal- hand+ | goal- hand- |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| part scale | 62 | 7/430 = 0.02 [0.01, 0.03] | 0/62 | 0 | 11/430 = 0.03 [0.01, 0.05] | 184/430 = 0.43 [0.38, 0.48] | 290/430 = 0.67 [0.63, 0.72] | 6 | 1 | 178 | 245 |
+| fixed s 0.005 | 62 | 7/448 = 0.02 [0.01, 0.03] | 1/62 | 0 | 9/448 = 0.02 [0.01, 0.04] | 202/448 = 0.45 [0.41, 0.50] | 298/448 = 0.67 [0.62, 0.71] | 3 | 4 | 199 | 242 |
+| fixed s 0.015 | 62 | 18/428 = 0.04 [0.03, 0.07] | 4/62 | 0 | 22/428 = 0.05 [0.03, 0.08] | 217/428 = 0.51 [0.46, 0.55] | 290/428 = 0.68 [0.63, 0.72] | 13 | 5 | 204 | 206 |
+| fixed s 0.043 | 62 | 75/328 = 0.23 [0.19, 0.28] | 18/62 | 0 | 88/328 = 0.27 [0.22, 0.32] | 187/328 = 0.57 [0.52, 0.62] | 224/328 = 0.68 [0.63, 0.73] | 50 | 25 | 137 | 116 |
+| fixed s 0.075 | 12 | 16/23 = 0.70 [0.49, 0.84] | 8/12 | 0 | 18/23 = 0.78 [0.58, 0.90] | 9/23 = 0.39 [0.22, 0.59] | 11/23 = 0.48 [0.29, 0.67] | 7 | 9 | 2 | 5 |
+| fixed s 0.13 | 61 | 166/312 = 0.53 [0.48, 0.59] | 38/61 | 0 | 202/312 = 0.65 [0.59, 0.70] | 182/312 = 0.58 [0.53, 0.64] | 196/312 = 0.63 [0.57, 0.68] | 102 | 64 | 80 | 66 |
+| fixed s 0.23 | 12 | 21/28 = 0.75 [0.57, 0.87] | 9/12 | 0 | 24/28 = 0.86 [0.69, 0.94] | 14/28 = 0.50 [0.33, 0.67] | 17/28 = 0.61 [0.42, 0.76] | 11 | 10 | 3 | 4 |
+| fixed s 0.27 | 11 | 17/24 = 0.71 [0.51, 0.85] | 7/11 | 0 | 19/24 = 0.79 [0.60, 0.91] | 13/24 = 0.54 [0.35, 0.72] | 10/24 = 0.42 [0.24, 0.61] | 8 | 9 | 5 | 2 |
+| fixed s 0.4 | 62 | 141/286 = 0.49 [0.44, 0.55] | 32/62 | 0 | 192/286 = 0.67 [0.61, 0.72] | 180/286 = 0.63 [0.57, 0.68] | 182/286 = 0.64 [0.58, 0.69] | 89 | 52 | 91 | 54 |
+| fixed s 1.49 | 61 | 88/319 = 0.28 [0.23, 0.33] | 19/61 | 1 | 144/319 = 0.45 [0.40, 0.51] | 195/319 = 0.61 [0.56, 0.66] | 204/319 = 0.64 [0.59, 0.69] | 56 | 32 | 139 | 92 |
+| two-scale c_eta 0.043 | 62 | 105/339 = 0.31 [0.26, 0.36] | 22/62 | 0 | 151/339 = 0.45 [0.39, 0.50] | 218/339 = 0.64 [0.59, 0.69] | 220/339 = 0.65 [0.60, 0.70] | 72 | 33 | 146 | 88 |
+| two-scale c_eta 0.13 | 62 | 95/370 = 0.26 [0.21, 0.30] | 19/62 | 0 | 165/370 = 0.45 [0.40, 0.50] | 249/370 = 0.67 [0.62, 0.72] | 249/370 = 0.67 [0.62, 0.72] | 63 | 32 | 186 | 89 |
+| two-scale c_eta 0.4 | 62 | 65/366 = 0.18 [0.14, 0.22] | 9/62 | 0 | 155/366 = 0.42 [0.37, 0.47] | 236/366 = 0.64 [0.59, 0.69] | 228/366 = 0.62 [0.57, 0.67] | 42 | 23 | 194 | 107 |
+| two-scale c_eta 1.49 | 62 | 104/349 = 0.30 [0.25, 0.35] | 23/62 | 0 | 194/349 = 0.56 [0.50, 0.61] | 209/349 = 0.60 [0.55, 0.65] | 227/349 = 0.65 [0.60, 0.70] | 67 | 37 | 142 | 103 |
+| two-scale c_eta 4.47 | 62 | 105/342 = 0.31 [0.26, 0.36] | 20/62 | 1 | 163/342 = 0.48 [0.42, 0.53] | 225/342 = 0.66 [0.61, 0.71] | 221/342 = 0.65 [0.59, 0.69] | 71 | 34 | 154 | 83 |
+
+- Fixed s: best at 0.13 (0.53) and 0.4 (0.49), intervals overlap; 0.043 and 1.49 are at half of that, <= 0.015 fails.
+  Part scale 0.02: it does not even reach 5 mm (0.03), so the failure is position, not the yaw tolerance.
+- Refinement rows (0.075 / 0.23 / 0.27) are NOT comparable to the full rows: early attempts only, and an attempt cut
+  off mid-way is not logged (bias towards success). On the same (scene, attempt) pairs: s 0.075 16/23 vs s 0.13 17/23
+  vs s 0.4 13/23; s 0.23 21/28 vs 21/28 vs 14/28; s 0.27 17/24 vs 17/24 vs 11/24. So 0.075-0.27 is level with 0.13 on
+  this small sample and nothing in between beats it; s 0.4 is lower on these pairs (n too small to rank).
+- Two-scale: flat at 0.26-0.31 with a dip at c_eta 0.4 (0.18), no optimum inside 0.043-4.47; best value at the lower
+  edge. For the stop-and-go sweep (user, 12-10): add c_eta 0.015 and 0.005 (not run here: no new jobs).
+- hand_graspable is only weakly tied to goal success: at s 0.13, 64 of 166 successes end not hand-graspable and 80 of
+  146 failures end hand-graspable. goal_pose_graspable is 0.62-0.69 in every full config: about a third of the
+  planner's goals (2-D rule, 12 mm) are not graspable by the 3-D hand even when reached exactly.
+- Position only (5 mm at some step): 0.65-0.67 at s 0.13 / 0.4, i.e. 12-18 points above the full criterion; the yaw
+  tolerance costs most at s 1.49 and two-scale (0.42-0.56 position-only vs 0.18-0.31 full).
+
 ## 2026-12-09 (night, 5): Euler layout applied, render-off test (job 24236991), robot plan latency, H1 / PPO estimates
 - User decisions (after "night, 3"): (1) no vectorized build here; the vec-env session works on branch vec-env (jobs
   vec_*, results isaac_runs/vec_env/, docs/VEC_ENV.md are theirs); the H1 sweep has priority on the per-user caps.

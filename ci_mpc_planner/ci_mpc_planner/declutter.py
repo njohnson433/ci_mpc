@@ -492,7 +492,11 @@ def reach_margin(x, y):
         f = os.environ.get("DECLUTTER_REACH_MAP", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "config",
                                                                "reach_map_pin.npz"))
         _REACH["m"] = None
-        if f and os.path.exists(f):
+        if f and not os.path.exists(f):
+            # 2026-12-10: a missing map used to switch the reach check off silently (every Euler run since the
+            # code sync excluded *.npz); a configured map that is not there is now an error
+            raise FileNotFoundError(f"DECLUTTER_REACH_MAP {f} does not exist (set DECLUTTER_REACH_MAP= to run without)")
+        if f:
             d = np.load(f)
             _REACH.update(m=d["margin"], xs=d["xs"], ys=d["ys"])
     M = _REACH["m"]

@@ -17,7 +17,7 @@ def test_yaw_error_wrap_and_symmetry():
 
 
 def test_config_symmetries():
-    assert ER.yaw_symmetry("pin") == pytest.approx(math.pi)       # user decision: a flipped pin is not a failure
+    assert ER.yaw_symmetry("pin") == 0.0                          # user decision 2026-12-10: a flipped pin IS a failure
     assert ER.yaw_symmetry("os_pa_T") == 0.0
     assert ER.yaw_symmetry("os_nut_m8") == pytest.approx(math.pi / 3)
     assert len(ER.grasp_areas()["objects"]) == 14
@@ -74,11 +74,13 @@ def test_timeout_after_90_s_only():
     assert r["end_pos_margin"] == pytest.approx(10.0)
 
 
-def test_flipped_pin_counts():
+def test_flipped_pin_fails():
     att, P0 = _att()
     P = P0.copy()
-    P[0] = [0.45, 0.0, 0.3 + math.pi]
-    assert att.update(1.0, P) == "success"
+    P[0] = [0.45, 0.0, 0.3 + math.pi]               # in position, flipped by 180 deg: not a success (2026-12-10)
+    assert att.update(1.0, P) is None
+    P[0] = [0.45, 0.0, 0.3]
+    assert att.update(1.1, P) == "success"
 
 
 def test_series_rate_and_other_displacement():

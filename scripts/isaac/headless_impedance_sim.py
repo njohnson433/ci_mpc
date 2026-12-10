@@ -57,6 +57,9 @@ parser.add_argument("--no-render", action="store_true", help="headless: no viewp
 parser.add_argument("--cpu-threads", type=int, default=0, help="Kit carb.tasking / TBB thread limit (SimulationApp "
                     "limit_cpu_threads); 0 = min(16, CPUs this process may run on) (Isaac's own min(16, os.cpu_count()) "
                     "counts the whole node: 16 threads on a 6-CPU Slurm allocation)")
+parser.add_argument("--lockstep", action="store_true", help="S1 stop-and-go (opt-in, 2026-12-10; push scene only): after "
+                    "bring-up the sim free-runs until the runner sends 'lock', then advances only on its requests "
+                    "(scripts/isaac/lockstep_server.py; port in <sync_dir>/lockstep_port)")
 args = parser.parse_args()
 args.camera = args.camera or bool(args.camera_config) or bool(args.camera_snapshot)
 render_cam = args.camera and not args.camera_no_render
@@ -207,6 +210,11 @@ if asm_lib:
     gripper = asm_lib["Poller"](args.sync_dir, args.automate)
 wrist_ft = runpy.run_path(os.path.join(here, "wrist_ft.py"), run_name="lib")["WristFT"](args.sync_dir, home_lib["ROOT"]) \
     if args.wrist_ft else None
+lockstep = None
+if args.lockstep:
+    assert push_lib and getattr(gripper, "body", None) is not None, "--lockstep needs the push scene with body velocities"
+    lockstep = runpy.run_path(os.path.join(here, "lockstep_server.py"), run_name="lib")["LockstepServer"](
+        args.sync_dir, app, timeline, gripper, home_lib, home_lib["ROOT"])
 open(os.path.join(args.sync_dir, "home_done"), "w").close()
 
 t0_wall, t0_sim = time.time(), timeline.get_current_time()
@@ -224,6 +232,9 @@ while not os.path.exists(done) and time.time() - t0_wall < args.timeout:
     if wrist_ft:
         wrist_ft.poll()
     app.update()
+    if lockstep is not None and lockstep.poll_free():
+        lockstep.serve()                  # the runner drives every step from here on; returns at its "quit"
+        break
     if video:
         video.poll(timeline.get_current_time())
     if cam_lib and snap:
