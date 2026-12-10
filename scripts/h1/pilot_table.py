@@ -3,6 +3,12 @@
     pilot_table.py BATCH [BATCH ...]      (attempts.csv from collect.py; later batches fill missing (config, scene) runs)
 Runs judged with the 180 deg pin symmetry ended an attempt on a flipped arrival; such an attempt is counted as failed
 here (lower bound: under the strict rule it would have continued to 90 s). Position-only = within 5 mm at some step."""
+import os as _os  # noqa: E402  (environment check before numpy is imported)
+import sys as _sys  # noqa: E402
+if __name__ == "__main__":
+    _sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "..", "..", "ci_mpc_planner"))
+    from ci_mpc_planner import run_env as _run_env
+    _run_env.require(_os.path.basename(__file__))
 import json, os, sys
 import numpy as np, pandas as pd
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))

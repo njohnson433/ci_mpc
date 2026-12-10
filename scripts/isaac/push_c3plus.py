@@ -281,9 +281,60 @@ def w_sg_init(cfg, kinds, masses, args):
     _C["sgp"] = SP.C3Planner(cfg, kinds=kinds, masses=masses, art_args=args)
 
 
-def w_sg_plan(req):
-    """--stop-and-go: PlanRequest -> Plan (latency compensation off; s1_planner.C3Planner.plan)."""
-    return _C["sgp"].plan(req)
+def w_sg_plan(req, snap=False):
+    """--stop-and-go: PlanRequest -> Plan (latency compensation off; s1_planner.C3Planner.plan). snap (--sg-diag):
+    (Plan, the planner's state BEFORE this call) so a logged call replays alone (C3Planner.restore + plan)."""
+    if not snap:
+        return _C["sgp"].plan(req)
+    s_ = _C["sgp"].snapshot()
+    return _C["sgp"].plan(req), s_
+
+
+def _kill_pool_tree(pool):
+    """kill the solver pool's processes and everything below them, without waiting."""
+    # pin_learn smoke (2026-11-18): with cp.eval_workers the solver process owns a nested pool whose workers never exit;
+    # a waiting shutdown hung the finished run for the whole job timeout -> kill the tree below the solver, no wait
+    _procs = list(getattr(pool, "_processes", {}).values())
+    _kids = {}
+    for _d in os.listdir("/proc"):
+        if _d.isdigit():
+            try:
+                _kids.setdefault(int(open(f"/proc/{_d}/stat").read().rsplit(")", 1)[1].split()[1]), []).append(int(_d))
+            except (OSError, IndexError, ValueError):
+                pass
+    _tree, _stack = [], [p_.pid for p_ in _procs]
+    while _stack:
+        for _c in _kids.get(_stack.pop(), []):
+            _tree.append(_c)
+            _stack.append(_c)
+    for _pid in reversed(_tree):
+        try:
+            os.kill(_pid, signal.SIGKILL)
+        except OSError:
+            pass
+    pool.shutdown(wait=False, cancel_futures=True)
+    for _p in _procs:
+        try:
+            _p.kill()
+            _p.join(2.0)
+        except Exception:                                      # noqa: BLE001
+            pass
+
+
+def _gpu_name():
+    try:
+        import subprocess
+        return subprocess.run(["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"], capture_output=True, text=True,
+                              timeout=10).stdout.strip().splitlines()[0]
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _cpu_model():
+    try:
+        return next(ln.split(":", 1)[1].strip() for ln in open("/proc/cpuinfo") if ln.startswith("model name"))
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def _np_blas_info():
@@ -1049,6 +1100,15 @@ def main():
                     "Isaac; robot-vs-sim configuration checks)")
     ap.add_argument("--sg-goals", default="", help="--stop-and-go: 'x,y,yaw;x,y,yaw;...' fixed goals for body 0 instead of "
                     "plan_push (single-object push scenes, e.g. the mustard tipping check)")
+    ap.add_argument("--physics-check", choices=["", "rest", "push"], default="", help="--stop-and-go: physics check "
+                    "instead of an episode (12-10, mass sweep): rest = 10 s untouched; push = scripted straight push of "
+                    "body 0 along +x at 0.05 m/s for 0.10 m; both report PhysX mass / inertia -> physics_check.json")
+    ap.add_argument("--sg-rep", type=int, default=0, help="--stop-and-go replicate: planner + episode seeds = seed + "
+                    "7919 rep (latency draws, observation noise, sampler); the scene stays the one of --seed")
+    ap.add_argument("--sg-start-head", type=float, default=0.025, help="--stop-and-go runner approach: standoff from the "
+                    "pin head face [m] (robot --start-head); retries at 0.8x / 0.6x of it (pin_approach.HEAD_LADDER)")
+    ap.add_argument("--expect-qp-solver", default="", help="--stop-and-go: the run fails unless the planner's effective "
+                    "c3.qp_solver is this (and c3.final_zero_tol is 0); set per config by c3plus_batch")
     ap.add_argument("--sg-diag", action="store_true", help="--stop-and-go: per-cycle diagnostic printout (gap, planned vs "
                     "actual pusher at the executed knots, settle, clock split, goal error) + every PlanRequest pickled to "
                     "<out>/diag_requests.pkl for offline replanning")
@@ -1060,11 +1120,13 @@ def main():
     if rm_ and not os.path.exists(rm_):
         print(f"push_c3plus: FAIL reach map {rm_} missing (code tree synced without its .npz inputs?)", flush=True)
         return 2
-    if a.stop_and_go and os.environ.get("OPENBLAS_CORETYPE") != "Haswell":
-        # determinism across machines (user 2026-12-10): numpy's OpenBLAS kernel choice differs by CPU otherwise
-        print(f"push_c3plus: FAIL OPENBLAS_CORETYPE is {os.environ.get('OPENBLAS_CORETYPE')!r}, must be 'Haswell' "
-              "(set by run_batch.sh / run_local.py)", flush=True)
-        return 2
+    if a.stop_and_go:
+        # determinism across machines + 1 BLAS thread per process (user 2026-12-10): ci_mpc_planner.run_env.REQUIRED
+        from ci_mpc_planner import run_env
+        bad = run_env.problems()
+        if bad:
+            print(f"push_c3plus: FAIL environment: {'; '.join(bad)} (set by run_batch.sh / run_local.py)", flush=True)
+            return 2
     if a.stop_and_go:
         assert H1, "--stop-and-go needs --protocol h1"
         assert a.ff_adapt != "on" and a.obs_source != "perception" and a.retreat_z <= 0, \
@@ -1072,7 +1134,7 @@ def main():
         a.artifact_travel = True                        # cycle log: artifact travel per plan (logging only)
     if H1:
         from ci_mpc_planner import episode_rules as ER
-        assert a.declutter > 0, "--protocol h1 needs --declutter"
+        assert a.declutter > 0 or a.physics_check, "--protocol h1 needs --declutter"
         a.stop_graspable, a.neighbour_guard, a.away_stop, a.timeout = False, 0.0, 0.0, ER.T_LIMIT
         os.makedirs(os.path.join(a.out, "series"), exist_ok=True)
     if a.artifact_travel:
@@ -1101,10 +1163,17 @@ def main():
     spec = make_object(a.object, a.mass)
     OBJ_PARTS = [(tuple(p.pos[:2]), tuple(p.size[:2]) if p.kind == "box" else (p.size[0], p.size[0])) for p in spec.parts]
     cfg = dict(object=a.object, mass=a.mass, mu_ee=a.mu_ee, mu_ground=a.mu_ground, ee_radius=a.ee_radius, N=a.N, admm=a.admm,
-               samples=a.samples, seed=a.seed, g_scale=a.g_scale, over=over, aware=a.clutter_aware, route=a.route,
+               samples=a.samples, seed=a.seed + 7919 * a.sg_rep, g_scale=a.g_scale, over=over, aware=a.clutter_aware, route=a.route,
                route_mode=a.route_mode, multi=a.multi, table_z=a.table_z, obs_r_min=a.obs_r_min,
                executor=a.executor, line_v=a.line_v, line_k=a.line_k, line_lat=a.line_lat, period=a.period)
     z_push = ControllerParams(**over["cp"]).z_push
+    if a.stop_and_go:                         # solver check (user 2026-12-10): effective planner cfg vs the config's intent
+        qs_ = cfg["over"]["c3"].get("qp_solver", "osqp")
+        zt_ = float(cfg["over"]["c3"].get("final_zero_tol", 0.0))
+        if not a.expect_qp_solver or qs_ != a.expect_qp_solver or zt_ != 0.0:
+            print(f"push_c3plus: FAIL solver check: qp_solver {qs_!r} (expected {a.expect_qp_solver or 'unset'!r}), "
+                  f"final_zero_tol {zt_} (must be 0)", flush=True)
+            return 2
     if a.dump_planner_cfg:
         json.dump(cfg, open(a.dump_planner_cfg, "w"), indent=1, default=str)
         print(f"push_c3plus: planner cfg -> {a.dump_planner_cfg}", flush=True)
@@ -1357,6 +1426,101 @@ def main():
             x[3:7], x[7:10], x[13:16], x[16:19] = qo, po - [0, 0, a.table_z], ao, lo
         return x, R
 
+    def physics_check(req, send, kinds, masses, dt_tick):
+        """--physics-check (mass sweep prerequisite, user 12-10). rest: the arm holds still above the table, every body
+        untouched for 10 s: drift, speeds after 1 s, z range (penetration / jitter), tilt. push: the pusher goes to 15 mm
+        behind body 0 (approach_moves), pushes along +x at 0.05 m/s for 0.10 m, holds 1 s: body motion, tracking lag /
+        lateral error, force estimates (stiffness 2500 N/m x lag; mu m g from the steady push). PhysX mass / inertia."""
+        from ci_mpc_planner import pin_approach as PA
+        from ci_mpc_planner import s1_episode as SE_
+        mp = req("massprops")
+        out = dict(mode=a.physics_check, kinds=kinds, masses_cfg=masses, massprops=mp.get("massprops"), dt_tick=dt_tick)
+        xs_, R_ = state()
+        psi = float(np.arctan2(R_[1, 0], R_[0, 0]))
+        p_hold = xs_[IPE].copy()
+
+        def snap():
+            s_ = LS["s"]
+            B = s_["bodies"]
+            return (float(s_["t"]), np.array([b_["pos"] for b_ in B], float), np.array([b_["quat_wxyz"] for b_ in B], float),
+                    np.array([b_["lin_vel"] for b_ in B], float), np.array([b_["ang_vel"] for b_ in B], float))
+        rows = []
+        if a.physics_check == "rest":
+            send(p_hold, np.zeros(3), R_yaw(psi), True)
+            for _ in range(int(round(10.0 / 0.1))):
+                req("step", n=6)
+                rows.append(snap())
+            P0 = rows[0][1]
+            body = []
+            for j in range(len(kinds)):
+                pos = np.array([r_[1][j] for r_ in rows])
+                late = [r_ for r_ in rows if r_[0] - rows[0][0] >= 1.0]
+                body.append(dict(
+                    id=j, kind=kinds[j], drift_xy_mm=1e3 * float(np.linalg.norm(pos[-1, :2] - P0[j, :2])),
+                    drift_xy_max_mm=1e3 * float(np.max(np.linalg.norm(pos[:, :2] - P0[j, :2], axis=1))),
+                    z_range_mm=1e3 * float(pos[:, 2].max() - pos[:, 2].min()), z_first_mm=1e3 * float(pos[0, 2]),
+                    z_min_mm=1e3 * float(pos[:, 2].min()),
+                    v_max_after_1s_mm_s=1e3 * float(max(np.linalg.norm(r_[3][j]) for r_ in late)),
+                    w_max_after_1s=float(max(np.linalg.norm(r_[4][j]) for r_ in late)),
+                    tilt_max=float(max(SE_.tilt(r_[2][j]) for r_ in rows))))
+            out["bodies"] = body
+            print("PHYSICS rest: " + "; ".join(f"{b_['id']} drift {b_['drift_xy_max_mm']:.3f} mm z-range "
+                                               f"{b_['z_range_mm']:.3f} mm v>1s {b_['v_max_after_1s_mm_s']:.2f} mm/s"
+                                               for b_ in body), flush=True)
+        else:
+            t0, P0 = snap()[0], snap()[1]
+            o = P0[0]
+            from ci_mpc_planner.c3plus import object_set as OS_
+            nm_ = kinds[0][3:] if str(kinds[0]).startswith("os_") else kinds[0]
+            half = max(abs(r_[0]) + r_[2] for r_ in OS_.footprint_rects(nm_)) if nm_ in OS_.OBJECTS else 0.02
+            u = np.array([1.0, 0.0])
+            start = o[:2] - (half + a.ee_radius + 0.015) * u
+            p_last = p_hold.copy()
+            for p1, T, settle in PA.approach_moves(p_hold, start, z_push, 0.03, 0.06, 0.03, 0.8):
+                p0_ = p_last
+                n_ = int(np.ceil((T + settle) / dt_tick))
+                for i_ in range(n_):
+                    p_, v_ = PA.minjerk(p0_, p1, T, (i_ + 1) * dt_tick)
+                    send(p_, np.zeros(3), R_yaw(psi), True)
+                    req("step", n=a.sg_frames)
+                p_last = p1.copy()
+            v_push, L = 0.05, 0.10
+            n_push, n_hold = int(round(L / v_push / dt_tick)), int(round(1.0 / dt_tick))
+            for i_ in range(n_push + n_hold):
+                tau = min((i_ + 1) * dt_tick, L / v_push)
+                p_cmd = p_last + np.r_[u * v_push * tau, 0.0]
+                v_cmd = np.r_[u * v_push, 0.0] if i_ < n_push else np.zeros(3)
+                send(p_cmd, v_cmd, R_yaw(psi), True)
+                req("step", n=a.sg_frames)
+                xs2, _ = state()
+                t_, P_, Q_, V_, W_ = snap()
+                rows.append(dict(t=t_, p_cmd=p_cmd.tolist(), p_meas=xs2[IPE].tolist(), body0=P_[0].tolist(),
+                                 v0=V_[0].tolist(), tilt0=SE_.tilt(Q_[0]), pushing=i_ < n_push))
+            pc = np.array([r_["p_cmd"] for r_ in rows])
+            pm = np.array([r_["p_meas"] for r_ in rows])
+            ob = np.array([r_["body0"] for r_ in rows])
+            vb = np.array([r_["v0"] for r_ in rows])
+            ps = np.array([r_["pushing"] for r_ in rows])
+            lag = (pc[:, :2] - pm[:, :2]) @ u
+            lat = np.abs((pc[:, :2] - pm[:, :2]) @ np.array([-u[1], u[0]]))
+            steady = ps & (np.arange(len(rows)) * dt_tick >= 0.8)      # after the first 0.8 s of the push
+            m0 = masses[0]
+            out.update(push=dict(
+                body_disp_mm=1e3 * float(np.linalg.norm(ob[-1, :2] - P0[0, :2])),
+                body_v_steady_mm_s=1e3 * float(np.mean(vb[steady, :2] @ u)) if steady.any() else None,
+                lag_mean_mm=1e3 * float(lag[steady].mean()) if steady.any() else None, lag_max_mm=1e3 * float(lag.max()),
+                lateral_max_mm=1e3 * float(lat.max()), z_err_max_mm=1e3 * float(np.abs(pc[:, 2] - pm[:, 2]).max()),
+                force_est_stiffness_N=2500.0 * float(lag[steady].mean()) if steady.any() else None,
+                force_mu_m_g_N=0.46 * m0 * 9.81, tilt_max=float(max(r_["tilt0"] for r_ in rows))), series=rows)
+            print(f"PHYSICS push: {json.dumps(out['push'])}", flush=True)
+        print(f"PHYSICS massprops: {json.dumps(out['massprops'])}", flush=True)
+        json.dump(out, open(os.path.join(a.out, "physics_check.json"), "w"), indent=1, default=float)
+        json.dump(dict(args=vars(a), physics_check=a.physics_check, n_attempts=0, n_success=0, results=[]),
+                  open(os.path.join(a.out, "summary.json"), "w"), indent=1, default=float)
+        print(f"SUMMARY isaac physics check {a.physics_check}", flush=True)
+        req("quit")
+        return 0
+
     def stop_and_go():
         """S1 stop-and-go episode on the lockstep sim (2026-12-10). Physics advances only here (req "step"); every command
         is acknowledged by the controller before the step that uses it; the episode (ci_mpc_planner/s1_episode.py) and
@@ -1420,6 +1584,8 @@ def main():
         masses[0] = a.mass
         CONFIG_NAME = os.path.basename(os.path.dirname(os.path.abspath(a.out)))      # <root>/<run>/<config>/s<seed>
         RUN_NAME = os.path.basename(os.path.dirname(os.path.dirname(os.path.abspath(a.out))))
+        if a.physics_check:
+            return physics_check(req, send, kinds, masses, dt_tick)
         pool.submit(w_sg_init, cfg, kinds, masses, vars(a)).result()
 
         def sim_state():
@@ -1442,7 +1608,8 @@ def main():
                                  retract_z=max(a.start[2], 0.10), yaw_air=a.yaw_air, max_speed_z=a.max_speed_z,
                                  max_rot_speed=a.max_rot_speed, ff_force=a.ff_force == "on", ff_max=a.ff_max,
                                  obs_pos_std=a.obs_pos_std, obs_yaw_std=a.obs_yaw_std, clutter_snapshot=bool(a.multi_static),
-                                 ee_radius=a.ee_radius, latency_samples=lat, seed=a.seed, max_goals=a.declutter,
+                                 ee_radius=a.ee_radius, latency_samples=lat, seed=a.seed + 7919 * a.sg_rep,
+                                 max_goals=a.declutter,
                                  first_contact=a.sg_first_contact, hand_yaw_rule=a.sg_hand_yaw)
         ra = None
         if a.sg_first_contact == "runner":
@@ -1450,6 +1617,7 @@ def main():
             cpe = _CP(**over["cp"])
             tool_ = a.sg_tool or os.path.join(os.path.dirname(_cmp2.__file__), "..", "config", "robot_tool_1040.yaml")
             ra = SP.RobotApproach(a.ee_radius, cpe.sample_clearance, cpe.ws_lo, cpe.ws_hi, table_z=a.table_z,
+                                  start_head=a.sg_start_head, kinds=kinds, sample_parts=tuple(cpe.sample_parts),
                                   yaw=dict(urdf=a.urdf, pusher_offset=a.pusher_offset, tool=tool_)
                                   if a.sg_hand_yaw == "cost" else None)
         if a.sg_goals:
@@ -1512,12 +1680,15 @@ def main():
                     st_, psi_, inf_ = ra.plan(out.approach_request)
                     log_fh.write(json.dumps(dict(t=ss.t, approach=out.approach_request.attempt_id, start=st_.tolist(),
                                                  hand_yaw=psi_, info=inf_), default=float) + "\n")
-                    out = ep.set_approach(st_, psi_)
+                    out = ep.set_approach(st_, psi_, info=inf_)
                 else:
                     rq = out.plan_request
                     if diag is not None and diag["plan"] is not None:
                         diag_print_cycle(ss)
-                    plan = pool.submit(w_sg_plan, rq).result()
+                    plan = pool.submit(w_sg_plan, rq, diag is not None).result()
+                    snap_ = None
+                    if diag is not None:
+                        plan, snap_ = plan
                     plan.solve.update(hw, cpu_load1=os.getloadavg()[0])
                     log_fh.write(json.dumps(dict(t=ss.t, t_planner=rq.t_planner, attempt=rq.attempt_id, cycle=rq.cycle,
                                                  mode=plan.mode, wall_ms=plan.solve.get("wall_ms"),
@@ -1544,7 +1715,7 @@ def main():
                               flush=True)
                         diag.update(plan=plan, t0=ss.t, knots=[], n=rq.cycle,
                                     clock0=(att_["clock"], att_["t_push"], att_["t_settle"], att_["t_solve"]))
-                        diag_reqs.append(dict(req=rq, pre_v=diag["pre_v"], plan=plan))
+                        diag_reqs.append(dict(req=rq, pre_v=diag["pre_v"], plan=plan, state=snap_))
                         if len(diag_reqs) % 20 == 0:          # partial dump: offline replans while the run goes on
                             import pickle
                             pickle.dump(dict(planner_cfg=cfg, kinds=kinds, masses=masses, args=vars(a), K=a.sg_k,
@@ -1602,10 +1773,27 @@ def main():
                        pusher_velocity="J(q) dq with computeJointJacobians (stop-and-go fix 2026-12-10)",
                        host=platform.node(), executor=os.environ.get("S1_EXECUTOR", ""),
                        openblas_coretype=os.environ.get("OPENBLAS_CORETYPE"), numpy_blas=_np_blas_info(),
-                       code_commit=os.environ.get("S1_CODE_COMMIT", ""), args=vars(a))
+                       run_env={k: os.environ.get(k) for k in ("OPENBLAS_CORETYPE", "OPENBLAS_NUM_THREADS",
+                                                               "OMP_NUM_THREADS", "MKL_NUM_THREADS")},
+                       code_commit=os.environ.get("S1_CODE_COMMIT", ""), args=vars(a),
+                       qp_solver=cfg["over"]["c3"].get("qp_solver", "osqp"),
+                       final_zero_tol=float(cfg["over"]["c3"].get("final_zero_tol", 0.0)),
+                       start_head=a.sg_start_head, gpu=_gpu_name(), cpu_model=_cpu_model(),
+                       load1_end=os.getloadavg()[0])
         json.dump(run_cfg, open(os.path.join(a.out, "run_config.json"), "w"), indent=1, default=str)
         att = logs["attempts"]
+        cyc_ = logs["cycles"]
+
+        def _fm(k, f):
+            v_ = [c_.get(k) for c_ in cyc_ if c_.get(k) is not None and np.isfinite(c_.get(k))]
+            return f(v_) if v_ else None
+        final_margin = dict(                            # final-QP zero-test margin over every C3 solve of the run
+            solves=int(sum(c_.get("solve.fm_n") or 0 for c_ in cyc_)),
+            near_3x=int(sum(c_.get("solve.fm_near") or 0 for c_ in cyc_)),
+            min_nonzero_frac=_fm("solve.fm_min_nonzero", min), max_sub_frac=_fm("solve.fm_max_sub", max),
+            final_zero_tol=cfg["over"]["c3"].get("final_zero_tol", 0.0))
         json.dump(dict(args=vars(a), stop_and_go=True, n_attempts=len(att), n_success=int(sum(r_["success"] for r_ in att)),
+                       final_margin=final_margin,
                        results=[dict(goal=r_["attempt_idx"], success=r_["success"], time=r_["clock_end"],
                                      pos_err=r_["pos_err_final"] * 1e-3, ang_err=r_["yaw_err_final"]) for r_ in att]),
                   open(os.path.join(a.out, "summary.json"), "w"), indent=1, default=float)
@@ -1709,7 +1897,11 @@ def main():
         print("push_c3plus: no joint state / object.json (PUSH_PUSHER=fingers?)", flush=True)
         return 2
     if a.stop_and_go:
-        return stop_and_go()
+        rc = stop_and_go()
+        # sg_smoke3 (12-10): the stop-and-go path returned before this teardown and every finished run hung until the
+        # job time limit (the planner's nested eval pool never exits)
+        _kill_pool_tree(pool)
+        return rc
     if a.declutter:
         a.reset_per_goal = False             # declutter chains pushes on the current scene (batch COMMON sets it)
         plan0 = declutter_plan()
@@ -2095,33 +2287,7 @@ def main():
     for _ in range(50):
         rclpy.spin_once(node, timeout_sec=0.002)
         publish(x[IPE] + [0, 0, 0.05], np.zeros(3), R_yaw(psi), True)
-    # pin_learn smoke (2026-11-18): with cp.eval_workers the solver process owns a nested pool whose workers never exit;
-    # a waiting shutdown hung the finished run for the whole job timeout -> kill the tree below the solver, no wait
-    _procs = list(getattr(pool, "_processes", {}).values())
-    _kids = {}
-    for _d in os.listdir("/proc"):
-        if _d.isdigit():
-            try:
-                _kids.setdefault(int(open(f"/proc/{_d}/stat").read().rsplit(")", 1)[1].split()[1]), []).append(int(_d))
-            except (OSError, IndexError, ValueError):
-                pass
-    _tree, _stack = [], [p_.pid for p_ in _procs]
-    while _stack:
-        for _c in _kids.get(_stack.pop(), []):
-            _tree.append(_c)
-            _stack.append(_c)
-    for _pid in reversed(_tree):
-        try:
-            os.kill(_pid, signal.SIGKILL)
-        except OSError:
-            pass
-    pool.shutdown(wait=False, cancel_futures=True)
-    for _p in _procs:
-        try:
-            _p.kill()
-            _p.join(2.0)
-        except Exception:                                      # noqa: BLE001
-            pass
+    _kill_pool_tree(pool)
     return 0
 
 

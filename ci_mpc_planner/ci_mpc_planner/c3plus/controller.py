@@ -413,6 +413,38 @@ class SamplingC3:
         self.fac_fine.obstacles = self.obstacles
 
     # ------------------------------------------------------------------------------------------ goal / cost
+    # ---- replay (user 2026-12-10): everything a planning / switching decision depends on besides the request
+    _NO_STATE = ("pool", "fac", "fac_fine", "c3", "geom", "pp", "cp")
+
+    def state_dict(self):
+        """the controller's mutable decision state (mode, repos target, buffer, progress window, close_gap hold, counters,
+        histories, sampler RNG, ...) + the C3 options it rewrites each step + the LCS factory's per-step inputs. With
+        load_state_dict before a step, that step reproduces the logged one exactly (test_replay)."""
+        import copy as _copy
+        d = {}
+        for k, v in vars(self).items():
+            if k in self._NO_STATE or callable(v):
+                continue
+            if k == "last_cmd" and v is not None:               # only t / p / mode are read (predict_x0); drop info
+                v = _copy.copy(v)
+                v.info = {}
+            d[k] = _copy.deepcopy(v)
+        d["__c3o"] = _copy.deepcopy(self.c3.o)
+        d["__fac"] = {k: _copy.deepcopy(getattr(self.fac, k, None)) for k in ("extras", "obstacles", "pad_axis", "pad_axis_at")}
+        return d
+
+    def load_state_dict(self, d):
+        import copy as _copy
+        d = _copy.deepcopy(d)
+        self.c3.o = d.pop("__c3o")
+        for k, v in d.pop("__fac").items():
+            setattr(self.fac, k, v)
+            setattr(self.fac_fine, k, _copy.deepcopy(v))
+        for k in [k for k, v in vars(self).items() if k not in self._NO_STATE and not callable(v) and k not in d]:
+            delattr(self, k)                                    # lazily created after the snapshot (cg_hold, ...)
+        for k, v in d.items():
+            setattr(self, k, v)
+
     def reset_goal(self, goal_xy, goal_yaw):
         self.ref_p0, self.ref_t0, self.ref_now = None, None, None
         self.goal_xy = None if goal_xy is None else np.asarray(goal_xy, float)
@@ -980,21 +1012,21 @@ class SamplingC3:
             # designed approach: C3+'s samples are not where it would go (the module picks the standoff), so 'a sample
             # is cheaper' is no reason to leave; only observed lack of progress is (Isaac-settings check 11-24: 366
             # cheaper-sample switches -> ~75 approach / contact cycles per push, 62 vs 100 % reached)
-            f_cheap = c3_cost_switch(curr, best, f_c3r) and not cp.approach_designed
             # close_gap: after an approach to contact only observed lack of progress may end the phase, for one full
             # progress window (gap_fake 12-03: 19 of 21 contacts left by 'cheaper sample' after p50 0.3 s: the curr
             # cost jumps once the planner sees the tip AT the pin, so the cost comparison undid every approach)
+            hold = False
             if cp.close_gap and getattr(self, "cg_hold", False):
                 if self.progress.full():
                     self.cg_hold = False
                 else:
-                    f_cheap = False
+                    hold = True
+            ctg_sw = None
             if ctg is not None:                       # rollout cost-to-go decides (seconds, additive hysteresis)
-                f_cheap = bool(ctg[0] > ctg[ib] + cp.ctg_hyst or (self.ctg_exhausted and np.isfinite(ctg[ib]))) \
-                    and not cp.approach_designed
-            if (cp.switch_on_infeasible and not cp.approach_designed and not f_cheap
-                    and c3_cost_switch(curr, best, f_c3r, switch_on_infeasible=True)):
-                f_cheap = True                        # past the close_gap hold and the ctg rule too
+                ctg_sw = bool(ctg[0] > ctg[ib] + cp.ctg_hyst or (self.ctg_exhausted and np.isfinite(ctg[ib])))
+            f_cheap = c3_leave_on_cost(curr, best, f_c3r, hold=hold, ctg_switch=ctg_sw,
+                                       approach_designed=cp.approach_designed,
+                                       switch_on_infeasible=cp.switch_on_infeasible)
             if prog_fail:
                 reason = "progress"
             elif f_inf:
@@ -1102,7 +1134,8 @@ class SamplingC3:
             sample_wall_ms=[float(p.get("eval_ms", np.nan)) for p in plans],
             admm_rounds=int(p0.get("admm_rounds", self.c3.o.admm_iter)), osqp_iters=list(p0.get("qp_iters", [])),
             final_qp_ms=float(p0["qp_ms"][-1]) if p0.get("qp_ms") else float("nan"),
-            warm_start=bool(p0.get("warm_start", False)), eval_workers=int(cp.eval_workers))
+            warm_start=bool(p0.get("warm_start", False)), eval_workers=int(cp.eval_workers),
+            **_margin_cols(plans))
         return cmd
 
     # ---- features of the learned decision rule
@@ -1474,6 +1507,35 @@ def _worker_init(fac, fac_fine, c3, cp):
 
 def _worker_ping():
     return os.getpid()
+
+
+def _margin_cols(plans):
+    """final-QP zero-test margin over this step's C3 solves (c3plus.final_margin): fm_min_nonzero = min over solves,
+    fm_max_sub = max, fm_near = solves with a real force within 3x of the threshold, fm_n = solves with a margin;
+    fm0_* = the executed (current) plan's own solve."""
+    ms = [p.get("final_margin") for p in plans if isinstance(p, dict) and p.get("final_margin")]
+    nz = [m["min_nonzero"] for m in ms if np.isfinite(m["min_nonzero"])]
+    sb = [m["max_sub"] for m in ms if np.isfinite(m["max_sub"])]
+    m0 = plans[0].get("final_margin") if isinstance(plans[0], dict) else None
+    return dict(fm_min_nonzero=min(nz) if nz else float("nan"), fm_max_sub=max(sb) if sb else float("nan"),
+                fm_near=int(sum(m["near"] for m in ms)), fm_n=len(ms),
+                fm0_min_nonzero=m0["min_nonzero"] if m0 else float("nan"), fm0_max_sub=m0["max_sub"] if m0 else float("nan"))
+
+
+def c3_leave_on_cost(curr, best, frac, hold=False, ctg_switch=None, approach_designed=False,
+                     switch_on_infeasible=False):
+    """C3 mode: leave for the best sample on cost? Order as before 12-10: the released relative rule (not with a designed
+    approach), off during the close_gap hold, replaced by the rollout cost-to-go rule when given (cp.ctg_score), and
+    with switch_on_infeasible an infeasible current plan (inf cost, finite best) always switches. ONLY that case: the
+    first version re-tested the whole rule there and so ended every close_gap hold on any cheaper sample."""
+    f = c3_cost_switch(curr, best, frac) and not approach_designed
+    if hold:
+        f = False
+    if ctg_switch is not None:
+        f = bool(ctg_switch) and not approach_designed
+    if switch_on_infeasible and not approach_designed and not f and not np.isfinite(curr) and np.isfinite(best):
+        f = True
+    return f
 
 
 def c3_cost_switch(curr, best, frac, switch_on_infeasible=False):

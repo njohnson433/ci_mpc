@@ -35,7 +35,7 @@ import time
 
 import numpy as np
 
-from .c3plus import final_lam_zero, lcs_rollout, project, scale_lcs_terms
+from .c3plus import final_lam_zero, final_margin, lcs_rollout, project, scale_lcs_terms
 
 NU = 3
 BOX_X = np.array([0, 1, 2, 7, 8, 9, 10, 11, 12])     # tip pos, pin pos, tip vel (x indices with a box at knots 1..N-1)
@@ -418,6 +418,7 @@ def solve_hpipm(self, lcs, x0, Q, R, QN, xg, slab=None, warm=None, final_eq=None
     Gf = G.copy().reshape(N, 2, nl)
     dl = delta.reshape(N, 2, nl)
     fz = final_lam_zero(dl[:, 0], o)
+    fmargin = final_margin(dl[:, 0], o, fz)
     for k in range(N):
         for jj, j in enumerate(o.final_idx):
             if fz[k, jj]:
@@ -452,4 +453,4 @@ def solve_hpipm(self, lcs, x0, Q, R, QN, xg, slab=None, warm=None, final_eq=None
             "comp": float(np.abs(Lam / s * Eta).max()), "scale": s, "scale_eta": s_e, "time": t,
             "dec_contact": dec_contact, "dec_k0": dec_k0,
             "qp_iters": [it_ for _, it_ in self.qp_status], "qp_ms": qp_ms, "admm_rounds": int(o.admm_iter),
-            "warm_start": warm is not None, "qp_solver_used": used}
+            "warm_start": warm is not None, "qp_solver_used": used, "final_margin": fmargin}

@@ -15,6 +15,12 @@ Scene i is generated from numpy seed SEED0 + i only, so any scene can be rebuilt
     scenes.py stats               generated vs real scans
 Batch seed of a generated scene: 1000 + i (c3plus_batch.declutter_scene).
 """
+import os as _os  # noqa: E402  (environment check before numpy is imported)
+import sys as _sys  # noqa: E402
+if __name__ == "__main__":
+    _sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "..", "..", "ci_mpc_planner"))
+    from ci_mpc_planner import run_env as _run_env
+    _run_env.require(_os.path.basename(__file__))
 import argparse
 import json
 import math

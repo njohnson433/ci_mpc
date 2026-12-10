@@ -161,6 +161,24 @@ def final_lam_zero(dl_lam, o):
     return d <= tol * float(np.abs(dl_lam).max())
 
 
+FINAL_MARGIN_REF = 1e-4      # reference threshold for the near-miss count when final_zero_tol is 0 (PDS2's value)
+
+
+def final_margin(dl_lam, o, fz):
+    """margin of the final-QP zero test (user 2026-12-10), as fractions of max |delta_lam| of this solve: the smallest
+    pusher delta_lam counted as NON-zero, and the largest one counted as zero (sub-threshold residue; 0 = exact zeros).
+    near: a real force within 3x of the threshold (final_zero_tol, or FINAL_MARGIN_REF when the option is 0)."""
+    d = np.asarray(dl_lam)[:, list(o.final_idx)]
+    m = float(np.abs(dl_lam).max()) if np.size(dl_lam) else 0.0
+    if m <= 0:
+        return dict(min_nonzero=float("nan"), max_sub=float("nan"), near=False)
+    nz, z = d[~fz], d[fz]
+    mn = float(nz.min()) / m if nz.size else float("nan")
+    tol = getattr(o, "final_zero_tol", 0.0)
+    return dict(min_nonzero=mn, max_sub=float(z.max()) / m if z.size else float("nan"),
+                near=bool(nz.size and mn < 3 * (tol if tol > 0 else FINAL_MARGIN_REF)))
+
+
 def project(a, b, u_lam, u_eta):
     """c3_plus.cc SolveSingleProjection (eq. 12), elementwise; a = lam + w, b = eta + w."""
     eta_larger = b * np.sqrt(u_eta) > a * np.sqrt(u_lam)
@@ -459,6 +477,7 @@ class C3Plus:
         Gf = G.copy().reshape(N, 2, nl)
         dl = delta.reshape(N, 2, nl)
         fz = final_lam_zero(dl[:, 0], o)
+        fmargin = final_margin(dl[:, 0], o, fz)
         for k in range(N):
             for jj, j in enumerate(o.final_idx):
                 if fz[k, jj]:
@@ -503,7 +522,7 @@ class C3Plus:
                 "comp": float(np.abs(Lam / s * Eta).max()), "scale": s, "scale_eta": s_e, "time": t,
                 "dec_contact": dec_contact, "dec_k0": dec_k0,
                 "qp_iters": [it for _, it in self.qp_status], "qp_ms": qp_ms, "admm_rounds": int(o.admm_iter),
-                "warm_start": warm is not None}
+                "warm_start": warm is not None, "final_margin": fmargin}
 
 
 def lcs_rollout(lcs: LCS, x0, U, relin=None):

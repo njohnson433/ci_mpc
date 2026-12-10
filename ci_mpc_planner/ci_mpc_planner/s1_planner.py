@@ -42,6 +42,13 @@ def planner_state(req: SE.PlanRequest, table_z: float, kinds, masses):
     return x, clutter
 
 
+def _decision(inf):
+    """the switching decision of this step (cycle log + replay check): reason, previous mode, current / best cost."""
+    f = lambda v: None if v is None else float(v)  # noqa: E731
+    return dict(reason=inf.get("reason", ""), mode_prev=inf.get("mode_prev"), curr_cost=f(inf.get("curr")),
+                best_cost=f(inf.get("best")))
+
+
 class C3Planner:
     """cfg = push_c3plus's planner cfg dict (object, mass, mu_ee, mu_ground, ee_radius, N, admm, samples, seed, g_scale,
     over {pp, c3, cp}, aware, route, route_mode, multi, table_z, obs_r_min); kinds / masses per object id (clutter
@@ -151,6 +158,19 @@ class C3Planner:
         self.ctrl.set_extras(geoms)
         return xs
 
+    # ---- replay (user 2026-12-10): the planner's state before a call; restore() + plan(req) = the logged decision
+    def snapshot(self):
+        import copy
+        return dict(ctrl=self.ctrl.state_dict(),
+                    planner=copy.deepcopy(dict(final=self.final, route=self.route, route_items=self.route_items,
+                                               n_route=self.n_route)))
+
+    def restore(self, snap):
+        import copy
+        self.ctrl.load_state_dict(snap["ctrl"])
+        for k, v in copy.deepcopy(snap["planner"]).items():
+            setattr(self, k, v)
+
     # ---- one plan
     def plan(self, req: SE.PlanRequest) -> SE.Plan:
         from ci_mpc_planner.c3plus.lcs import IPE, IPO, IQ, yaw_of
@@ -185,7 +205,8 @@ class C3Planner:
                        f=np.asarray(cmd.f, float), mode=cmd.mode, pred_pusher=Xp,
                        pred_obj=Xo if cmd.mode == "c3" else None,
                        repos_target=None if c.repos_target is None else np.array(c.repos_target, float),
-                       artifact_travel=art, solve=dict(inf.get("timing", {}), wall_ms=wall_ms))
+                       artifact_travel=art, solve=dict(inf.get("timing", {}), wall_ms=wall_ms,
+                                                       **_decision(inf)))
 
 
 class PlanPushGoalSetter:
@@ -273,9 +294,12 @@ class RobotApproach:
     yaw=None: no yaw (hand_yaw_rule face). Needs pinocchio (ROS python) for the yaw."""
 
     def __init__(self, ee_radius, sample_clearance, ws_lo, ws_hi, reach=(0.25, 0.80), start_head=0.025, start_z=0.03,
-                 table_z=0.2, yaw=None):
+                 table_z=0.2, yaw=None, kinds=None, sample_parts=None):
+        # kinds: per body id (generalized approach rule for non-pins, pin_approach.push_faces); sample_parts = the
+        # planner's cp.sample_parts (pins: the head, as the robot runner forces)
         self.kw = dict(ee_radius=ee_radius, sample_clearance=sample_clearance, ws_lo=ws_lo, ws_hi=ws_hi, reach=reach,
                        start_head=start_head)
+        self.kinds, self.sample_parts = (list(kinds) if kinds else None), sample_parts
         self.start_z, self.table_z, self.yc = start_z, table_z, None
         if yaw is not None:
             import os
@@ -295,7 +319,9 @@ class RobotApproach:
         s, k = req.state, req.target
         P = s.poses
         others = [P[j] for j in range(len(P)) if j != k]
-        start, info = PA.start_point(P[k][:2], P[k][2], req.goal[:2], others, **self.kw)
+        kd = self.kinds or ["pin"] * len(P)
+        start, info = PA.start_point(P[k][:2], P[k][2], req.goal[:2], others, **self.kw, kind=kd[k],
+                                     other_kinds=[kd[j] for j in range(len(P)) if j != k], sample_parts=self.sample_parts)
         psi = None
         if self.yc is not None:
             assert s.q is not None, "hand-yaw cost needs SimState.q"

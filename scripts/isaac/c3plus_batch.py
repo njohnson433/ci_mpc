@@ -265,6 +265,7 @@ def declutter_scene(s):
 
 def seed_extra(c, s):
     """(extra args, extra env) for config c, seed s: per-seed goal sets / clutter layouts."""
+    c = SEED_ALIAS.get(c, c)
     if c.startswith("OS_"):          # S1 object set (2026-12-08): object_set_configs.py layouts
         return object_set_configs.seed_extra(c, s)
     if c.startswith("PD"):
@@ -595,22 +596,40 @@ SG2_FLAGS = ["--stop-and-go", "--set", "cp.use_predicted_x0=False", "--set", "cp
 # NotImplementedError for lam_nonneg / lam_off_gap / ground_dissipative (all three on in ROBOT_1706), so PDS2 stays on osqp
 # until then (add "c3.qp_solver=hpipm" to PDS2_OURS and define the _HO variant). Released-system configs keep osqp + the
 # released rule. sg_smoke3 / sg_det4 / sg_det5 / sg_calls3 ran PDS2 BEFORE this (osqp + released rule) = PDS2*_OO now.
-PDS2_OURS = ["--set", "cp.switch_on_infeasible=True"]
+# c3.final_zero_tol stays 0 (exact "delta_lam == 0" test) everywhere, PDS2 included (user 12-10, solver session's
+# margin study: with HPIPM the active set already gives exact zeros; 1e-4 would zero 715 of 37,765 genuine forces).
+# sg_hp4's PDS2pK4Diag / PDS2s013K4Diag ran with 1e-4 (superseded). PDS2_OURS[2:4] = hpipm only (the _HO variant).
+PDS2_OURS = ["--set", "cp.switch_on_infeasible=True", "--set", "c3.qp_solver=hpipm"]
 for _k in [k for k in list(CONFIGS) if k.startswith("PDH1")]:
     CONFIGS["PDS1" + _k[4:]], CONFIG_ENV["PDS1" + _k[4:]] = CONFIGS[_k] + SG_FLAGS, dict(CONFIG_ENV[_k], LOCKSTEP="1")
 for _src, _dst in (("PDH1p", "PDS2p"), ("PDH1s013", "PDS2s013")):
     CONFIGS[_dst] = CONFIGS[_src] + ROBOT_1706 + SG2_FLAGS + PDS2_OURS
     CONFIGS[_dst + "_OO"] = CONFIGS[_src] + ROBOT_1706 + SG2_FLAGS                         # osqp + released rule
+    CONFIGS[_dst + "_HO"] = CONFIGS[_src] + ROBOT_1706 + SG2_FLAGS + PDS2_OURS[2:4]        # hpipm + released rule
     # the measured tool radius in the sim rod too (PUSH_ROD radius,length,offset)
     CONFIG_ENV[_dst] = dict(CONFIG_ENV[_src], LOCKSTEP="1", PUSH_ROD="0.003184" + CONFIG_ENV[_src]["PUSH_ROD"][6:])
 for _kk in ("1", "2", "4"):
     for _b in ("PDS1p", "PDS1s013", "PDS2p", "PDS2s013"):
         CONFIGS[_b + "K" + _kk], CONFIG_ENV[_b + "K" + _kk] = CONFIGS[_b] + ["--sg-k", _kk], CONFIG_ENV[_b]
     for _b in ("PDS2p", "PDS2s013"):
-        for _v in ("_OO",):
+        for _v in ("_OO", "_HO"):
             CONFIGS[_b + "K" + _kk + _v], CONFIG_ENV[_b + "K" + _kk + _v] = CONFIGS[_b + _v] + ["--sg-k", _kk], CONFIG_ENV[_b]
-for _k in ("PDS1p", "PDS1s013", "PDS1s04", "PDS2pK4", "PDS2s013K4"):   # debug printout (--sg-diag) + pickled requests
+for _k in ("PDS1p", "PDS1s013", "PDS1s04", "PDS2pK4", "PDS2s013K4", "PDS2pK4_OO", "PDS2pK4_HO", "PDS2s013K4_OO",
+           "PDS2s013K4_HO"):   # debug printout (--sg-diag) + pickled requests with the planner snapshot
     CONFIGS[_k + "Diag"], CONFIG_ENV[_k + "Diag"] = CONFIGS[_k] + ["--sg-diag"], CONFIG_ENV[_k]
+# hpipm vs osqp at the best s (user 12-10): PDS2 at s 0.13 with qp_solver osqp (fixed rule, final_zero_tol 0)
+CONFIGS["PDS2s013K4_OSQP"], CONFIG_ENV["PDS2s013K4_OSQP"] = (CONFIGS["PDS2s013K4"] + ["--set", "c3.qp_solver=osqp"],
+                                                            CONFIG_ENV["PDS2s013K4"])
+# standoff sweep (user 12-10): runner-approach standoff behind the head face {8, 12, 16, 25} mm (retries 0.8x / 0.6x),
+# PDS2 s 0.13 K 4; replicates _R<r> (--sg-rep: other latency / noise / sampler draws on the same scene)
+for _mm in ("08", "12", "16", "25"):
+    for _r in range(3):
+        CONFIGS[f"PDS2s013K4_SH{_mm}_R{_r}"] = CONFIGS["PDS2s013K4"] + ["--sg-start-head", f"0.0{_mm}", "--sg-rep", str(_r)]
+        CONFIG_ENV[f"PDS2s013K4_SH{_mm}_R{_r}"] = CONFIG_ENV["PDS2s013K4"]
+# fidelity references for the vec sim (user 12-10): PDS2s013K4 (hpipm, final_zero_tol 0, K 4, 25 mm) on FIDELITY_SCENES
+import numpy as np  # noqa: E402
+FIDELITY_SCENES = [int(v) for v in np.random.default_rng(0).permutation(
+    json.load(open(os.path.join(HERE, "..", "h1", "scenes", "tuning.json")))["batch_seeds"])[:10]]
 # PLANNER INTEGRATION (2026-12-08, PROGRESS step B): contact sampling restricted to the high level's push direction
 # (cp.sample_cone deg around pin centre -> goal), on the best fixed s (R1844s04). K = cone in degrees.
 for _c in ("30", "60", "90"):
@@ -745,6 +764,65 @@ ENV = dict(PUSH="1", PUSH_PUSHER="fingers", PUSH_SIZE="0.10,0.10,0.06", PUSH_MAS
            OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1", MKL_NUM_THREADS="1")
 
 
+# physics checks for the cube mass sweep (user 12-10): PHYS_<rest|push>_<alone|layout>_m<g> on cube_wood (arranging
+# layout 0 = alone, declutter layout 0 = with its copies); stop-and-go lockstep, --physics-check instead of an episode
+SEED_ALIAS = {}
+for _mode, _task, _g in (("rest", "arr", 5), ("rest", "arr", 1000), ("rest", "dec", 5), ("rest", "dec", 1000),
+                         ("push", "arr", 5), ("push", "arr", 1000)):
+    _b = object_set_configs.add_mass_variant(CONFIGS, CONFIG_ENV, f"OS_{_task}B_cube_wood", _g)
+    _n = f"PHYS_{_mode}_{'alone' if _task == 'arr' else 'layout'}_m{_g}"
+    CONFIGS[_n] = CONFIGS[_b] + H1_FLAGS + SG_FLAGS + ["--physics-check", _mode]
+    CONFIG_ENV[_n] = dict(CONFIG_ENV[_b], LOCKSTEP="1")
+    SEED_ALIAS[_n] = _b
+
+
+# ===== H1 COARSE PASS (user 12-10): configs from the shared definition ci_mpc_planner/h1_coarse.py (the vec sim
+# imports the same module). Pin: PDS2H1_<v> on PDH1p; objects: OS_decH1<v>r<rep>_<obj>[__m<g>] on OS_decP_<obj> (object
+# args, true mass, z_push, yaw symmetry, declutter shape) + the PDS2 deltas; per-object reach map; replicates --sg-rep.
+from ci_mpc_planner import h1_coarse as H1C  # noqa: E402
+
+QP_INTENT = {}
+
+
+def _h1c_sets(c3, cp):
+    return [x for k, v in c3.items() for x in ("--set", f"c3.{k}={v}")] + \
+        [x for k, v in cp.items() for x in ("--set", f"cp.{k}={v}")]
+
+
+for _obj, _g in H1C.units():
+    for _v, _c3, _cp in H1C.variants(_obj):
+        for _r in range(H1C.N_REPS_PIN if _obj == "pin" else H1C.N_REPS_OBJECT):
+            _n = H1C.config_name(_obj, None, _v, _r)
+            if _n not in CONFIGS:
+                _base, _env = (CONFIGS["PDH1p"], CONFIG_ENV["PDS2p"]) if _obj == "pin" else \
+                    (CONFIGS[f"OS_decP_{_obj}"] + H1_FLAGS, CONFIG_ENV[f"OS_decP_{_obj}"])
+                CONFIGS[_n] = (_base + ROBOT_1706 + SG2_FLAGS + ["--sg-k", "4"] + _h1c_sets(_c3, _cp)
+                               + (["--sg-rep", str(_r)] if _r else [])
+                               + (["--sg-start-head", f"{H1C.STANDOFF}"] if H1C.STANDOFF else []))
+                CONFIG_ENV[_n] = dict(_env, LOCKSTEP="1", PUSH_ROD="0.003184" + _env["PUSH_ROD"][6:],
+                                      DECLUTTER_REACH_MAP=H1C.reach_map(_obj))
+                QP_INTENT[_n] = _c3.get("qp_solver", "osqp")
+            if _g is not None:
+                _m = object_set_configs.add_mass_variant(CONFIGS, CONFIG_ENV, _n, _g)
+                QP_INTENT[_m] = QP_INTENT[_n]
+H1C_RUNS = H1C.batch_runs()
+
+
+def _qp_intent(name):
+    """the INTENDED qp_solver of a stop-and-go config (user 12-10): hpipm for PDS2 ("ours") except the intentional osqp
+    references (_OO = osqp + released rule, _OSQP = PDS2 on osqp); osqp for every older family. push_c3plus fails if
+    the effective planner cfg differs (or c3.final_zero_tol != 0)."""
+    if name in QP_INTENT:
+        return QP_INTENT[name]
+    if name.startswith("PDS2") and "_OO" not in name and "_OSQP" not in name:
+        return "hpipm"
+    return "osqp"
+
+
+for _k in [k for k, v in CONFIGS.items() if "--stop-and-go" in v]:
+    CONFIGS[_k] = CONFIGS[_k] + ["--expect-qp-solver", _qp_intent(_k)]
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
@@ -766,6 +844,11 @@ def main():
     ap.add_argument("--executor", default=os.environ.get("S1_EXECUTOR", ""), help="executor name of this batch "
                     "(local / euler): --manifest filter + S1_EXECUTOR in every run's environment (run_config.json)")
     a = ap.parse_args()
+    if any("--stop-and-go" in CONFIGS[c] for c in a.configs):     # S1 / H1 runs: run_env.REQUIRED (user 2026-12-10)
+        import sys
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "ci_mpc_planner"))
+        from ci_mpc_planner import run_env
+        run_env.require("c3plus_batch")
     out = os.path.abspath(os.path.expanduser(a.out))
     os.makedirs(out, exist_ok=True)
     mp_file = os.path.join(out, "max_parallel")
@@ -777,6 +860,8 @@ def main():
         man = json.load(open(os.path.expanduser(a.manifest)))
         mine = {(r["config"], int(r["seed"])) for r in man["runs"] if r["executor"] == a.executor}
         jobs = [j for j in jobs if (j[0], int(j[1])) in mine]
+        order = {(r["config"], int(r["seed"])): i for i, r in enumerate(man["runs"])}
+        jobs.sort(key=lambda j: order[(j[0], int(j[1]))])       # manifest order (shuffled: shard <-> config independent)
         json.dump(man, open(os.path.join(out, "manifest.json"), "w"), indent=0)
     if a.shard:
         si, sn = (int(v) for v in a.shard.split("/"))

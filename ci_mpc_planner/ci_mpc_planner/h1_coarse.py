@@ -1,0 +1,97 @@
+"""H1 coarse pass (user 2026-12-10): the run definition shared by the Isaac batch (scripts/isaac/c3plus_batch.py builds
+its configs from it) and the vectorized sim (imports this module). Data + small helpers only, no Isaac / ROS imports.
+
+H1: the right contact-force scale s depends on the object (mass). Per object (and per cube mass) every planner
+variant below runs on the same scenes; everything else is PDS2 ("ours": the robot's planner configuration of
+pinpush_1706, runner-driven first contact with the generalized approach rule, hand-yaw cost, stop-and-go K 4,
+qp_solver hpipm, cp.switch_on_infeasible, final_zero_tol 0), except the two intentional osqp references.
+
+Objects: the training split without rolling / tipping objects (marker, mustard out): nut 6 g, pin 22.6 g, cube 50 g,
+T 50 g, wrench 252 g. Mass sweep (sim only): cube_wood with every body at 5 / 22.6 / 50 / 200 / 500 / 1000 g (the 50 g
+point IS the cube object; inertia follows from the colliders in PhysX, planner mass = true mass).
+Scenes: pin = the 62-scene tuning set (scripts/h1/scenes/tuning.json batch seeds; 1 replicate); every other object and
+mass = declutter layouts 0-19 of scripts/isaac/object_set_layouts.json, 3 replicates each (replicate r: planner +
+episode seeds = scene seed + 7919 r, same scene).
+"""
+from __future__ import annotations
+
+import json
+import os
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
+
+OBJECTS = ("pin", "nut_m8", "cube_wood", "pa_T", "ycb_wrench")
+MASS_SWEEP_OBJECT = "cube_wood"
+MASS_SWEEP_G = (5, 22.6, 50, 200, 500, 1000)          # 50 g = cube_wood's own mass (shared with the object runs)
+S_COARSE = (0.005, 0.015, 0.043, 0.13, 0.4, 1.49, 4.47)   # fixed s (lam and eta); every other step of H1_S
+CETA_COARSE = (0.043, 0.13, 0.4, 1.49)                # two-scale: lam at the part scale, eta at c_eta
+N_LAYOUTS, N_REPS_OBJECT, N_REPS_PIN = 20, 3, 1
+STANDOFF = None                                       # runner-approach standoff [m]: set from the standoff sweep
+
+# planner variants: name -> (c3 overrides, cp overrides); applied on top of PDS2
+PDS2_C3 = dict(qp_solver="hpipm")
+PDS2_CP = dict(switch_on_infeasible=True)
+
+
+def variants(obj):
+    """[(name, c3 overrides, cp overrides)] of the coarse pass for one object (the pin also gets the osqp reference)."""
+    v = [("pO", dict(scale_fixed=0.0, qp_solver="osqp"), dict(switch_on_infeasible=False)),    # released-like
+         ("pH", dict(scale_fixed=0.0, **PDS2_C3), dict(PDS2_CP))]                              # PDS2 part scale
+    v += [(f"s{_tag(s)}", dict(scale_fixed=s, **PDS2_C3), dict(PDS2_CP)) for s in S_COARSE]
+    v += [(f"e{_tag(e)}", dict(scale_fixed=0.0, scale_eta=e, **PDS2_C3), dict(PDS2_CP)) for e in CETA_COARSE]
+    if obj == "pin":
+        v.append(("s013Q", dict(scale_fixed=0.13, qp_solver="osqp"), dict(PDS2_CP)))         # hpipm vs osqp at best s
+    return v
+
+
+def _tag(x):
+    """0.043 -> '0043', 1.49 -> '149', 4.47 -> '447' (the H1 config naming)."""
+    return f"{x:g}".replace(".", "")
+
+
+def pin_scenes():
+    return list(json.load(open(os.path.join(ROOT, "scripts", "h1", "scenes", "tuning.json")))["batch_seeds"])
+
+
+def reach_map(obj):
+    """per-object reach map (scripts/real/reach_map.py at the object's cp.z_push, tool_0937 like the pin map)."""
+    return os.path.join(ROOT, "ci_mpc_planner", "config", f"reach_map_{obj}.npz")
+
+
+def units():
+    """[(object, mass_g or None)]: the five objects at their own mass + the cube mass sweep (50 g shared)."""
+    u = [(o, None) for o in OBJECTS]
+    u += [(MASS_SWEEP_OBJECT, g) for g in MASS_SWEEP_G if g != 50]
+    return u
+
+
+def runs():
+    """every run of the coarse pass: dict(object, mass_g, variant, scene, rep)."""
+    out = []
+    for obj, g in units():
+        scenes = pin_scenes() if obj == "pin" else list(range(N_LAYOUTS))
+        reps = N_REPS_PIN if obj == "pin" else N_REPS_OBJECT
+        for name, _, _ in variants(obj):
+            for sc in scenes:
+                for r in range(reps):
+                    out.append(dict(object=obj, mass_g=g, variant=name, scene=sc, rep=r))
+    return out
+
+
+def config_name(obj, mass_g, variant, rep):
+    """batch config name of one (object, mass, variant, replicate): pins PDS2H1_<v> (pin piles by batch seed), other
+    objects OS_decH1<v>r<rep>_<obj>[__m<g>] (object-set declutter layouts by seed; mass suffix = every body)."""
+    if obj == "pin":
+        return f"PDS2H1_{variant}"
+    return f"OS_decH1{variant}r{rep}_{obj}" + (f"__m{mass_g:g}" if mass_g is not None else "")
+
+
+def qp_solver(variant_name, obj="pin"):
+    """the intended qp_solver of a variant (push_c3plus --expect-qp-solver)."""
+    return dict((n, c3.get("qp_solver", "osqp")) for n, c3, _ in variants(obj))[variant_name]
+
+
+def batch_runs():
+    """[(config name, batch seed)] of the whole coarse pass (seed = pin tuning scene or layout index)."""
+    return [(config_name(r["object"], r["mass_g"], r["variant"], r["rep"]), r["scene"]) for r in runs()]

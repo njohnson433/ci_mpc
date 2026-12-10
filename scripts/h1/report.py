@@ -14,6 +14,12 @@ Definitions
 Tests (test stage): exact McNemar on first goals; scene bootstrap (10,000 resamples, paired scenes) of the difference in
 per-scene reach rate and in the full-declutter rate; Holm over the two contrasts part vs fixed, part vs two-scale.
 """
+import os as _os  # noqa: E402  (environment check before numpy is imported)
+import sys as _sys  # noqa: E402
+if __name__ == "__main__":
+    _sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "..", "..", "ci_mpc_planner"))
+    from ci_mpc_planner import run_env as _run_env
+    _run_env.require(_os.path.basename(__file__))
 import argparse
 import json
 import math

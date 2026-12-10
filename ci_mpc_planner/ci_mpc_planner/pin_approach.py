@@ -20,6 +20,9 @@ from ci_mpc_planner import declutter as DC
 # robot runner defaults for pins (push_c3plus_real: --start-back 0.12 -> 0.04 and --start-z -1 -> 0.03 for pins,
 # --start-head 0.025, --move-speed 0.06, --reach 0.25,0.80, flat-push descent speed 0.03)
 START_BACK, START_Z, START_HEAD = 0.04, 0.03, 0.025
+# retry ladder behind a head face as fractions of the standoff (user 2026-12-10): 25 mm -> 25 / 20 / 15 mm = the robot
+# runner's fixed (start_head, 0.020, 0.015) exactly; smaller standoffs get proportionally smaller retries
+HEAD_LADDER = (1.0, 0.8, 0.6)
 MOVE_SPEED, DESCENT_SPEED, MOVE_SETTLE = 0.06, 0.03, 0.8
 REACH = (0.25, 0.80)
 HEAD_FACES = [((0.016, 0.0), (1.0, 0.0)), ((0.006, 0.005), (0.0, 1.0)), ((0.006, -0.005), (0.0, -1.0))]
@@ -35,15 +38,65 @@ def poly_gap(pt, P):
     return float(np.min(np.linalg.norm(P + tt[:, None] * e - pt, axis=1)))
 
 
+def push_faces(kind, sample_parts=(), ee_radius=0.003184):
+    """generalized approach faces (user 2026-12-10): the EXPOSED edges of the footprint rectangles (episode_rules.rects)
+    of the parts C3+ samples on (cp.sample_parts; () = all). Exposure is probed at 7 interior points of each edge
+    (1/8 .. 7/8): the pusher centre touching there (one pusher radius out along the normal) must lie outside every
+    other part of the same object. A fully exposed edge gives its exact centre; a partly covered one gives one face per
+    exposed run (its mean point). [(centre_xy, outward normal)] in the body frame, per part in the order
+    +x, +y, -y, -x. Pin with sample_parts (0,) = the head = HEAD_FACES exactly (the back edge touches the shank)."""
+    from ci_mpc_planner import episode_rules as ER
+    R = ER.rects(kind)
+    polys = [np.array([[cx - hx, cy - hy], [cx + hx, cy - hy], [cx + hx, cy + hy], [cx - hx, cy + hy]]) for cx, cy, hx, hy in R]
+    out = []
+    for i in (sample_parts or range(len(R))):
+        cx, cy, hx, hy = R[i]
+        for c_, n_, half_ in (((cx + hx, cy), (1.0, 0.0), hy), ((cx, cy + hy), (0.0, 1.0), hx),
+                              ((cx, cy - hy), (0.0, -1.0), hx), ((cx - hx, cy), (-1.0, 0.0), hy)):
+            t_dir = np.array([-n_[1], n_[0]])
+            pts = [np.asarray(c_) + (k / 4.0 - 1.0) * half_ * t_dir for k in range(1, 8)]     # 1/8 .. 7/8 of the edge
+            ok = [all(poly_gap(p_ + ee_radius * np.asarray(n_), polys[j]) > 1e-9 for j in range(len(R)) if j != i)
+                  for p_ in pts]
+            if all(ok):
+                out.append((c_, n_))                                   # fully exposed: the exact edge centre
+                continue
+            run = []                                                   # partly covered: one face per exposed run
+            for p_, o_ in zip(pts + [None], ok + [False]):
+                if o_:
+                    run.append(p_)
+                elif run:
+                    m_ = np.mean(run, axis=0)
+                    out.append(((float(m_[0]), float(m_[1])), n_))
+                    run = []
+    return out
+
+
+def _polys(kind, pose):
+    """footprint polygons of a body (pins: declutter.pin_polys, bit-identical to the robot runner's)."""
+    from ci_mpc_planner import episode_rules as ER
+    return DC.pin_polys(pose) if ER.object_name(kind) == "pin" else ER._polys(kind, pose)
+
+
 def start_point(box_xy, box_yaw, goal_xy, others, ee_radius, sample_clearance, ws_lo, ws_hi, reach=REACH,
-                start_back=START_BACK, start_head=START_HEAD):
-    """start xy of the runner's approach for a pin at (box_xy, box_yaw) pushed toward goal_xy; others = poses (x, y,
-    yaw) of the other pins. Returns (start_xy, info dict(rule, back, dang, face_score, face_dist))."""
+                start_back=START_BACK, start_head=START_HEAD, head_ladder=HEAD_LADDER, kind="pin", other_kinds=None,
+                sample_parts=None):
+    """start xy of the runner's approach for a body of `kind` (default pin) at (box_xy, box_yaw) pushed toward goal_xy;
+    others = poses (x, y, yaw) of the other bodies (kinds other_kinds, default pins). Faces: push_faces(kind,
+    sample_parts); pins default to the head (0,) as the robot runner forces. The fallback back-off is at least the
+    body's bounding radius + clearance + 5 mm (pins: 40 mm unchanged). Returns (start_xy, info dict(rule, back, dang,
+    face_score, face_dist, head_faces))."""
+    from ci_mpc_planner import episode_rules as ER
     box_xy = np.asarray(box_xy, float)
     goal_xy = None if goal_xy is None else np.asarray(goal_xy, float)
-    own_polys = DC.pin_polys((box_xy[0], box_xy[1], box_yaw))
-    other_polys = [poly for o_ in (others or []) for poly in DC.pin_polys(o_)]
+    is_pin = ER.object_name(kind) == "pin"
+    if sample_parts is None or (is_pin and not sample_parts):
+        sample_parts = (0,) if is_pin else ()
+    faces = HEAD_FACES if is_pin and tuple(sample_parts) == (0,) else push_faces(kind, sample_parts, ee_radius)
+    other_kinds = other_kinds or ["pin"] * len(others or [])
+    own_polys = _polys(kind, (box_xy[0], box_xy[1], box_yaw))
+    other_polys = [poly for o_, k_ in zip(others or [], other_kinds) for poly in _polys(k_, o_)]
     clr = ee_radius + sample_clearance
+    start_back = max(start_back, ER._body_radius(kind) + clr + 0.005)
     ws_lo, ws_hi = np.asarray(ws_lo, float), np.asarray(ws_hi, float)
 
     def start_clear(xy):
@@ -87,23 +140,30 @@ def start_point(box_xy, box_yaw, goal_xy, others, ee_radius, sample_clearance, w
         cy_, sy_ = math.cos(box_yaw), math.sin(box_yaw)
         Rb_ = np.array([[cy_, -sy_], [sy_, cy_]])
         best_ = None
-        for (fc_, fn_) in HEAD_FACES:
+        reject = []
+        for (fc_, fn_) in faces:
             c_w = box_xy + Rb_ @ np.asarray(fc_)
             n_w = Rb_ @ np.asarray(fn_)
             score_ = -float(n_w @ d_)
             if score_ < 0.3:
+                reject.append("misaligned")
                 continue
-            for dist_ in (start_head, 0.020, 0.015):
-                if dist_ > start_head + 1e-9:
-                    continue
+            why_ = None
+            for dist_ in [round(f_ * start_head, 9) for f_ in head_ladder]:
                 sp_ = c_w + dist_ * n_w
                 td_ok = not other_polys or min(poly_gap(sp_, P_) for P_ in other_polys) > clr
                 path_ok = all(min(poly_gap(c_w + (ee_radius + k_ * (dist_ - ee_radius) / 8) * n_w, P_)
                                   for P_ in other_polys) > ee_radius + 0.002 for k_ in range(9)) if other_polys else True
                 if td_ok and path_ok:
-                    if best_ is None or score_ > best_[0]:
-                        best_ = (score_, sp_, n_w, dist_)
+                    back_ = float(c_w @ d_)          # non-pins: equal alignment -> the face furthest back along the push
+                    if best_ is None or score_ > best_[0] + (1e-9 if not is_pin else 0.0) or \
+                            (not is_pin and abs(score_ - best_[0]) <= 1e-9 and back_ < best_[4]):
+                        best_ = (score_, sp_, n_w, dist_, back_)
+                    why_ = "ok" if dist_ == round(head_ladder[0] * start_head, 9) else "ok closer"
                     break
+                why_ = why_ or ("touch-down" if not td_ok else "path")      # the reason at the full standoff
+            reject.append(why_)
+        info["head_faces"] = reject                  # per head face: ok / misaligned / touch-down / path (neighbour)
         if best_ is not None:
             start = best_[1]
             info.update(rule="head face", face_score=float(best_[0]), face_dist=float(best_[3]))
