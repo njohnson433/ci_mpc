@@ -5,7 +5,8 @@ ADMM rounds, G schedule, projection, final-QP weights, GetFullSolution, x_from_r
 solved differently:
   - eta substituted out (exact): stage input v_k = (u_k, lam_k), cost with cross terms; x_0 eliminated (stage 0 has no
     state, b_0 = A x0 + d); u box -> input bounds, tip pos / pin pos / tip vel boxes at knots 1..N-1 -> state bounds.
-  - HPIPM (Riccati IPM, pinned binaries: hpipm_lib) in mode "balance" (tol 1e-8, mu0 10, 100 iterations); a QP that does not
+  - HPIPM (Riccati IPM, pinned binaries: hpipm_lib) in mode "balance" (eq / ineq / comp tol 1e-8, stationarity tol
+    max(1e-8, 1e-14 x max |diag Hessian|), mu0 10, 100 iterations); a QP that does not
     converge is solved again in mode "robust", then by OSQP with the configured settings (cold) -> three-stage fallback.
     If all fail: c3.cc SetFallbackSolution as in C3Plus.solve (ok False).
   - The QP structure (dimensions, bounds, workspaces) is built once per process; per C3+ solve only A, B, b change, per QP
@@ -25,6 +26,8 @@ from .c3plus import lcs_rollout, project, scale_lcs_terms
 
 NU = 3
 BOX_X = np.array([0, 1, 2, 7, 8, 9, 10, 11, 12])     # tip pos, pin pos, tip vel (x indices with a box at knots 1..N-1)
+TOL = 1e-8                                              # HPIPM tolerances (eq / ineq / comp absolute; stationarity: below)
+TOL_STAT_REL = 1e-14                                    # stationarity tolerance = max(TOL, TOL_STAT_REL x max |diag Hessian|)
 _QP = {}                                                # (N, nx, nv) -> hpipm_lib.OcpQP, per process
 _BOUNDS = {}
 
@@ -41,7 +44,7 @@ def _ocp(N, nx, nv):
     key = (N, nx, nv)
     if key not in _QP:
         from .hpipm_lib import OcpQP
-        _QP[key] = OcpQP(N, nx, nv, idxbu=np.arange(NU), idxbx=BOX_X)
+        _QP[key] = OcpQP(N, nx, nv, idxbu=np.arange(NU), idxbx=BOX_X, tol=TOL)
     return _QP[key]
 
 
@@ -198,6 +201,12 @@ def solve_hpipm(self, lcs, x0, Q, R, QN, xg, slab=None, warm=None, final_eq=None
         r = 2.0 * np.einsum("ia,ki->ka", Nv, ge * ce)
         r[:, NU:] += -2.0 * gl * T[:, 0]
         q = qx0 + 2.0 * np.einsum("ia,ki->ka", E, ge * ce)
+        # stationarity tolerance relative to the QP's Hessian scale: the final QP (final_scaling 1000 x rho_scale^rounds) has
+        # Hessian diagonals up to ~4e9; there the residual stalls at ~1e-16 x that (FP64 floor, eq / ineq / comp at 1e-14) and an
+        # absolute 1e-8 is unreachable (s 0.043: 20 % of final QPs fell through to cold OSQP). Converged QPs reach <= 2e-14 x h.
+        h = max(float(np.abs(np.diagonal(Hvv, axis1=1, axis2=2)).max()), float(np.abs(np.diagonal(Hxx, axis1=1, axis2=2)).max()),
+                float(np.abs(np.diag(QN2)).max()))
+        qp.set_tol_stat(max(TOL, TOL_STAT_REL * h))
         qp.set("R", 0, Hvv[0])
         qp.set("r", 0, r[0] + S[0] @ x0)                               # x_0 fixed: cross term -> linear in v_0
         for k in range(1, N):

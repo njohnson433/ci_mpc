@@ -175,6 +175,12 @@ class OcpQP:
         a = np.asfortranarray(a, dtype=np.float64)
         getattr(self.L, "d_ocp_qp_set_" + name)(k, _p(a), self.qp)
 
+    def set_tol_stat(self, v):
+        """stationarity tolerance of every mode's argument set (per QP; the other tolerances stay as constructed)"""
+        dv = c_double(v)
+        for arg in self.args.values():
+            self.L.d_ocp_qp_ipm_arg_set_tol_stat(byref(dv), arg)
+
     def solve(self, mode):
         L = self.L
         L.d_ocp_qp_ipm_solve(self.qp, self.sol, self.args[mode], self.ws[mode])

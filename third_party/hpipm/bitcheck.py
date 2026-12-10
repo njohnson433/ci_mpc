@@ -107,6 +107,7 @@ def run(src):
         for name in names:
             for k in sorted(int(f.split("_")[3]) for f in z.files if f.startswith(f"{i}_qp_{name}_")):
                 qp.set(name, k, z[f"{i}_qp_{name}_{k}"])
+        qp.set_tol_stat(1e-8)                # fixed (c3plus_hpipm sets it per QP; the structure is shared)
         st, it = qp.solve("balance")
         X, V = qp.solution()
         lv["qp"].append(h(X, V, [st, it]))
