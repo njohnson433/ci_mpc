@@ -349,3 +349,28 @@ Per-seed difference sd 1.35 (independent seed draws: ~1.48) -> the spread is see
 95 % CI [-1.31, -0.06]: a possible bias, n = 16, cause not found (candidate: a later absolute start time, ~60 s vs 1 s).
 Decision rule: spread not larger than (c), bias not cleared -> reported evaluations on fresh starts, per-env resets for PPO
 only, until a start-time test and a 64-seed paired test clear it.
+
+### 2026-12-10 — ESTIMATE: H1 coarse pass on vec (if the fidelity check passes)
+Assumptions (to replace with the owner's exact counts): ~6000 runs (config x scene x seed), full declutter episodes of
+~450 s sim each (s1 pins today: 393-515 s) -> ~2.7 M sim-s. Throughput per vec job (1 GPU, 32 CPUs, 256 envs, HPIPM):
+13.3 sim-s / s measured (Euler EPYC 7742, PDS2s013, busy node). Per-user cap gpuhe/4 (<= 4 h): 346 CPUs / 48 GPUs ->
+10 concurrent vec jobs at 32 CPUs (CPU-bound; 12 at 28 CPUs).
+- Fresh starts only (one job per slot, one launch = 256 runs): episode lengths differ -> the launch waits for its longest
+  episode, ~85 % utilisation; 256 x 450 s / 13.3 / 0.85 = 2.8 h per launch (+ ~5 min start-up) -> 24 launches = 3 waves
+  of 10 -> ~9 h wall (~6 h at 12 concurrent: 2 waves).
+- Per-env resets allowed (slot queues, ~95 % utilisation): 2.7 M / (10 x 13.3 x 0.95) = ~6 h wall, in <= 4 h jobs.
+- Single-env pipeline under the same cap: 48 GPUs x RTF 0.41 = 19.7 sim-s / s -> ~38 h. vec ~4-6x faster.
+Uncertain: per-object episode length and physics cost (nut / wrench mesh colliders, cube 1 kg), queue waits, node load.
+
+Missing on the vec side:
+1. Objects other than pins: S1VecScene builds its rigid-body views from the pin names and sg_vec hard-codes kinds = pin;
+   generalise to the bodies push_scene.add_objects authors (obj_kind / clutter kinds: nut, cube, T, wrench) and their kinds.
+2. Cube mass sweep 5-1000 g: one launch per mass (scene authored once) or per-env mass / inertia via the tensor API
+   (to verify: inertia must scale with the mass as the pipeline authors it).
+3. Per-object physics check vs the pipeline: settings diff (exists) + a short open-loop replay per object (mesh colliders).
+4. Goal setter per object: reach map per object (PlanPushGoalSetter(reach_map=...)) and declutter's module-level shape
+   state (interface point 8): safe only with ONE object type per launch (pool workers serve several envs) -> enforce it.
+5. Generalised approach rule: import as is from the owner's module (RobotApproach / pin_approach generalisation).
+6. Launcher: Euler job array over launches from the owner's manifest (scripts/h1/make_manifest.py), result collection
+   into the owner's H1 layout (attempts / cycles per run, label_sg.py post hoc), resubmission of failed launches.
+7. Euler permission beyond the vec_ limits: ~10 jobs x 32 CPUs x 1 GPU x <= 4 h, and its priority vs the owner's runs.
