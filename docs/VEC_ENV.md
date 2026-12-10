@@ -476,3 +476,9 @@ s1020 1/2 1/2, s1029 5/6 4/4, s1030 0/2 1/4, s1037 2/5 4/6. Trajectories diverge
 the construction differences; the distributions agree. Caveat: 10 scenes x ~3 goals is coarse (F2 CI +-0.15), and F5
 is the closest to its limit (goal-pose graspable +0.078).
 Timing: launches 3-22 min; longest episode 310 s sim; 1-env launches run at 0.26-0.43x.
+
+### Coarse pass ready state (2026-12-10)
+- Merged perception-3b 1b57208: `h1_coarse.STANDOFF = 0.012`. Every one of the 7108 plannable runs in plan `h1c` carries `--sg-start-head 0.012`. The fidelity check (fid1) ran at the reference 25 mm.
+- Manifest `~/ci_mpc_runs/vec_env/h1c_manifest.json` is identical to the earlier one (the standoff lives in the config args, not the manifest).
+- Plan `h1c`: 7108 runs, 44 physics groups, 52 launches of 39–196 jobs.
+- Not planned: 780 `ycb_wrench` runs, because `object_set_configs.seed_extra` raises KeyError 'ycb_wrench' (no wrench layouts in object_set_layouts.json).
