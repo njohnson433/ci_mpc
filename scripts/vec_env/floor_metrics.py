@@ -30,6 +30,8 @@ def main():
     S = np.load(os.path.join(ref, "steps.npz"))
     F = np.load(os.path.join(flo, "steps.npz"))
     shift = json.load(open(os.path.join(flo, "replay.json")))["shift"]
+    if os.path.exists(os.path.join(ref, "replay.json")):    # the reference is itself a replay of the same stream
+        shift -= json.load(open(os.path.join(ref, "replay.json")))["shift"]
     model = PinModel()
     D0 = np.load(os.path.join(ref, "c0.npz"))
     sched = D0["sched"]
@@ -66,10 +68,22 @@ def main():
     mf, nf = match(of, orf)
     res["T2_fullrun"] = dict(onsets_ref=nr, onsets_floor=nf, ref_matched=mr, floor_matched=mf,
                              passed=bool(nr and nf and mr >= 0.9 and mf >= 0.9))
+    pr, pf = wxyz_to_xyzw(S["pins"].astype(np.float64)), wxyz_to_xyzw(F["pins"].astype(np.float64))
+    # object xy divergence over time (whole run; the per-object open-loop check has no goal segments)
+    kk = np.arange(k0, min(Kr, Kf - D))
+    ex = np.linalg.norm(pf[kk + D, :, :2] - pr[kk, :, :2], axis=2).max(1) * 1e3
+    tk = S["t"][kk]
+    res["objects_xy"] = dict(at_s={str(x): round(float(ex[np.argmin(abs(tk - x))]), 3) for x in (15, 30, 45, 60)},
+                             max_mm=round(float(ex.max()), 3),
+                             first_over_1mm_s=float(tk[np.argmax(ex > 1)]) if (ex > 1).any() else None)
+    if not os.path.exists(os.path.join(ref, "traj.npz")):
+        print(json.dumps(res, indent=1))
+        if a.json:
+            json.dump(res, open(a.json, "w"), indent=1)
+        return
     # pin poses at the reference segment ends
     cmds = np.load(os.path.join(ref, "cmds.npz"))["cmds"]
     segs = segments(ref, S, cmds, sched, int(D0["k_act"]))
-    pr, pf = wxyz_to_xyzw(S["pins"].astype(np.float64)), wxyz_to_xyzw(F["pins"].astype(np.float64))
     E = []
     for _, k1, g in segs:
         kf = min(k1 - 1 + D, Kf - 1)

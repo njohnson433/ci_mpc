@@ -412,3 +412,35 @@ this test ~1 goal / job (n = 16).
   Now the layout is written after a STEPPED parked tick: start offsets <= 0.07 um in every scene.
 - Note for the owner: `PDS2s013_OO` / `PDS2p_OO` have no CONFIG_ENV entry (c3plus_batch.py line 603) -> they run with the
   default env (PUSH_OBJECT unset, PUSH_PUSHER fingers, mass 0.05) instead of PDS2s013's. Looks unintended.
+- Euler test of the launcher (batch h1test, 10 runs: PDS2s013 / PDS2s013K2 scenes 1 4 7 in one launch, nut scenes 0-3 in
+  four launches by body count; jobs 24354473 / 24355749): all launches rc 0; resubmit of 2 deleted runs -> new launch,
+  completed, collected, labelled by label_sg.py. Launch overhead ~60 s (Kit start); 1-env launches are expensive, so
+  the coarse-pass manifest should pack scenes by body count.
+
+### 2026-12-10 — per-object physics check (settings diff + one open-loop replay per object)
+Setup: the pin reference's command stream (PDGc3pR1844s04 s0, first 60 s) replayed open loop through the single-env
+pipeline (`record_ref.py --env-override` + `replay_cmds.py --until 60`) with ONE body of the object at the reference
+slider pose, then through vec (`replay_vec.py`, VEC_ENV_OVERRIDE, decoded schedule: C0 PASS for all three, max 9e-7 Nm).
+Floor = the pipeline replaying the same stream again (`floor_metrics.py`, now also for replay references: relative shift,
+object xy divergence when there are no goal segments). Results in ~/ci_mpc_runs/vec_env/objcheck/.
+
+| object | first contact | moved | vec T1 p95 (floor) | object xy vs pipeline, max / end: vec (floor) |
+|---|---|---|---|---|
+| cube_wood (box) | 12.7 s | 44 mm | 0.08 mm (1.14) | < 1 / 0.01 mm (1.12 / 0.16) |
+| pa_T (10 hulls) | 6.5 s | 13 mm | 1.08 mm (1.58) | < 5 / 0.28 mm (0.68 / 0.06) |
+| **nut_m8 (12 hulls, 6 g)** | 23.2 s | 35 mm | 0.07 mm (1.70) | **33 / 33 mm** (1.10 / 1.10) |
+
+- Settings diff `{}` for all three (scene level). Per body (new `diag_bodies.py`): collider and material attributes equal,
+  rod -> PusherMaterial (mu 0.2, min), nut / table -> SurfaceMaterial (0.46), runtime mass 5.96 g.
+- **Deviation: nut.** The first push (23.2-23.5 s) turns the nut +14.6 deg in the pipeline (floor +14.4 deg) but +24.6 deg
+  in vec, with xy only 0.72 mm apart; vec keeps rod contact ~0.07 s longer. The second push (30 s) then diverges (33 mm).
+  The floor arm is 25x further off than vec's, yet the floor nut agrees to 0.2 deg: not sensitivity to the arm.
+  Ruled out (bit-identical or same rotation): PhysxRigidBodyAPI on the body (the pipeline has it applied with fallback
+  values, vec not; applying it changed nothing), stacked envs (n 1 identical), the start-state write (park start: same
+  rotation). Mechanism still open; next candidates: runtime collision shape data (cooked hulls, contact / rest offsets
+  from the PhysX shape view in both sims).
+- T: T1 p95 1.08 mm (> 1 mm) is from the rod jamming into the T (up to 79 N in 6-20 s; pins < 0.2 N); the floor is
+  worse (1.58 mm). Within floor x 1.5.
+- Wrench not checked (no layout in seed_extra).
+- Fixed on the way: `c0_decode` re-exec'd itself when imported after Kit start (replay_vec) -> endless Kit relaunches in
+  one process, each taking a Kit data-store lock (256 max); the guard now runs only when it is the main module.

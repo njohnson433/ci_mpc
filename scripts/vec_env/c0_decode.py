@@ -2,7 +2,8 @@ import os as _os
 import sys as _sys
 _ENV = {"OPENBLAS_CORETYPE": "Haswell",                  # numpy's OpenBLAS: same kernels on every machine (Euler AMD nodes
         "OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1", "MKL_NUM_THREADS": "1"}   # pick AVX-512 otherwise); 1 thread
-if any(_os.environ.get(k) != v for k, v in _ENV.items()):     # must be set before Python loads numpy -> re-exec with them
+if __name__ == "__main__" and any(_os.environ.get(k) != v for k, v in _ENV.items()):   # direct runs only: an
+    # importer (replay_vec) has its own guard, and re-exec after Kit started (Kit changes a thread var) loops forever     # must be set before Python loads numpy -> re-exec with them
     _os.environ.update(_ENV)
     _os.execv(_sys.executable, [_sys.executable] + _sys.argv)
 #!/usr/bin/env python3

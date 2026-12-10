@@ -167,7 +167,8 @@ def cmd_status(a):
         d = sum((j["config"], f"s{j['seed']}") in done for j in L["jobs"])
         tot += d
         print(f"L{i:03d}: {d}/{len(L['jobs'])} runs done ({L['group']} bodies, n {L['n']})")
-    print(f"total {tot}/{P['n_runs']}")
+    planned = {(j["config"], f"s{j['seed']}") for L in P["launches"] for j in L["jobs"]}
+    print(f"total {len(planned & done)}/{P['n_runs']} runs done (unique; resubmitted launches repeat runs)")
     print(sh(f"ssh {HOST} 'squeue -u $USER -h -n vec_h1_{a.batch} -o \"%i %T %M %N\"' 2>/dev/null", check=False))
 
 
