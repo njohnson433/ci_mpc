@@ -48,6 +48,8 @@ ap.add_argument("--workers", type=int, default=0, help="planner processes (0 = n
 ap.add_argument("--out", default=os.path.expanduser("~/ci_mpc_runs/vec_env/sg"))
 ap.add_argument("--tag", default="")
 ap.add_argument("--set", action="append", default=[], help="planner override grp.key=value, e.g. c3.qp_solver=hpipm")
+ap.add_argument("--reset-park", type=int, default=1, help="1 (default): per-env reset parks the pins 2 m above the table for one tick "
+                "(table contacts break, PhysX's cached contact / friction state goes) before writing the layout")
 ap.add_argument("--profile", action="store_true", help="cProfile the Episode calls; step() time per episode phase")
 AppLauncher.add_app_launcher_args(ap)
 args = ap.parse_args()
@@ -235,6 +237,7 @@ def main():
     cur = [None] * n                                    # current Job per slot
     qi = [0] * n                                        # next queue index
     settle_left = np.zeros(n, int)                      # ticks left in the post-reset home settle
+    park = np.zeros(n, bool)                            # --reset-park: layout still to be written
     done_all = [False] * n
     tm = dict(physics=0.0, control=0.0, state=0.0, episode=0.0, plan=0.0, goal=0.0, reset=0.0, io=0.0)
     n_plan_calls, n_plans, n_ticks = 0, 0, 0
@@ -253,7 +256,13 @@ def main():
         e_ = torch.as_tensor(env_ids)
         m = len(env_ids)
         sc.set_arm_state(e_, qh[e_], torch.zeros(m, sc.D, dtype=torch.float64))
-        sc.set_pins(e_, pins0[e_], torch.zeros(m, P_, 6, dtype=torch.float64))
+        if args.reset_park:                             # park first; the layout is written on the next tick
+            pk = pins0[e_].clone()
+            pk[..., 2] += 2.0
+            sc.set_pins(e_, pk, torch.zeros(m, P_, 6, dtype=torch.float64))
+            park[e_.numpy()] = True
+        else:
+            sc.set_pins(e_, pins0[e_], torch.zeros(m, P_, 6, dtype=torch.float64))
         qa = torch.zeros(n, 7, dtype=torch.float64)
         qa[e_] = qh[e_, :7]
         ctrl.activate(e_, qa, torch.zeros(n, 7, dtype=torch.float64))
@@ -300,6 +309,10 @@ def main():
     cmd_int = np.zeros(n)
     have_cmd = np.zeros(n, bool)
     while not all(done_all):
+        if park.any():                                  # --reset-park: second half of the per-env reset
+            ep_ = torch.as_tensor(np.flatnonzero(park))
+            sc.set_pins(ep_, pins0[ep_], torch.zeros(len(ep_), P_, 6, dtype=torch.float64))
+            park[:] = False
         t0 = time.time()
         (q, dq, mo), S, T, pp = states()
         tm["state"] += time.time() - t0
