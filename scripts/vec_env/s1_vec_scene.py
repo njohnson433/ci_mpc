@@ -137,6 +137,14 @@ class S1VecScene:
         flat, push = author_template(self.env)
         self.pin_names = ["Slider"] + [c[1].split("/")[-1] for c in push["CLUTTER"]]
         self.P = len(self.pin_names)
+        # bodies as push_scene authors / reports them (object.json): kinds of the clutter items, their masses, and every
+        # body's COM in its own frame (PhysX velocities are at the COM; the pipeline reports the ORIGIN's velocity)
+        self.clutter_kinds = [c[0] for c in push["CLUTTER"]]
+        self.clutter_masses = [float(c[6]) for c in push["CLUTTER"]]
+        com0 = push.get("OBJECT_COM")
+        self.coms = torch.tensor([list(com0) if com0 is not None else [0.0, 0.0, 0.0]]
+                                 + [list(c[5]) if c[5] is not None else [0.0, 0.0, 0.0] for c in push["CLUTTER"]],
+                                 dtype=torch.float64)
         stage = omni.usd.get_context().get_stage()
         layer = stage.GetRootLayer()
         cols = int(math.ceil(math.sqrt(n)))
@@ -270,8 +278,21 @@ class S1VecScene:
         out[..., :3] -= self.org[:, None]
         return out
 
-    def pin_vels(self):
-        return torch.stack([self._t(v.get_velocities()).clone() for v in self.pins], 1)
+    def pin_vels(self, origin=True):
+        """(n, P, 6) linear + angular; origin=True: linear velocity of the body ORIGIN (v_o = v_c - w x R c), as
+        push_scene.state() reports it (object.json); the COM velocity otherwise (what PhysX returns)."""
+        V = torch.stack([self._t(v.get_velocities()).clone() for v in self.pins], 1)
+        if origin and bool((self.coms != 0).any()):
+            T = self.pin_poses()
+            q = T[..., 3:7].double()
+            x, y, z, w = q.unbind(-1)
+            R = torch.stack([1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w),
+                             2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w),
+                             2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)], -1).reshape(*q.shape[:-1], 3, 3)
+            rc = torch.einsum("npij,pj->npi", R, self.coms.to(R.device))
+            V = V.double()
+            V[..., :3] = V[..., :3] - torch.cross(V[..., 3:], rc, dim=-1)
+        return V
 
     def rod_pin_force(self):
         """(n, P) norm of the hand(+rod)-pin contact force [N] in the last step."""

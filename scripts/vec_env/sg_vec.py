@@ -219,8 +219,14 @@ def main():
     sim.reset()
     sc.post_reset()
     P_ = sc.P
-    kinds = ["pin"] * P_
-    masses = [a0.mass] * P_
+    # kinds / masses as push_c3plus stop_and_go: [--object, clutter kinds], [--mass, clutter masses] (object.json)
+    kinds = [a0.object] + list(sc.clutter_kinds)
+    masses = [a0.mass] + list(sc.clutter_masses)
+    assert len(kinds) == P_, (kinds, P_)
+    if len(set(kinds)) > 1 or kinds[0] != "pin":
+        # declutter keeps per-object-type state at module level (interface point 8) and a pool worker serves several
+        # envs: one object type per launch
+        assert len({k_ for k_ in kinds}) == 1, f"one object type per launch (vec pool): {kinds}"
     ids = torch.arange(n)
     qh = torch.zeros(n, sc.D, dtype=torch.float64)
     qh[:, :7] = torch.tensor(Q_HOME, dtype=torch.float64)
