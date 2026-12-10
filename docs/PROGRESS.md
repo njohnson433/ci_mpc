@@ -14931,3 +14931,52 @@ pin progress.
   with G = 5 mm: pushes 1 / 2 / 3 / 5 stay on the right pin (max 2.5-4.3 mm from the first fit), push 4 (real 27 mm push in
   contact) unaffected (0 held). The tracker node itself not run (fake robot has one pin); first test on the robot.
 - Push 4: pile contact continued once (tip 4.7 mm), stopped at 8.9 s (tip > 5 mm, pin moved 27 mm).
+
+### 2026-12-10 (afternoon) S1 / H1: PDS2 smoke, determinism, HPIPM merge, switch-rule fix, env pinning (session src-sg)
+- sg_smoke3 (PDS2 = robot config of pinpush_1706 + runner approach + cost hand yaw; osqp + released switch rule; commit
+  b39d287; 2 scenes): s 0.13 K4 7/7 goals (median clock 37 / 45 s per goal, 0 settle-cap hits, solve p50 264 ms);
+  s 0.13 K2 2/9; part scale K4 1/13, K2 0/13 (solve p50 ~630 ms). User decision: K = 4 for all H1 configs.
+- sg_mustard2: the standing mustard tips in the first push (tilt 1.59 rad) and stays on its side; 0/3. User: mustard
+  OUT of H1 (a lying bottle rolls). Heaviest stable non-rolling training object = ycb_wrench 252 g (marker rolls, out)
+  -> real-object H1 range 6 g (nut) .. 252 g. Mass effect isolated by a sim-only cube_wood mass sweep (5, 22.6, 50,
+  200, 500, 1000 g; user: part of H1).
+- Euler GPU types: --gpus=<type>:1 is silently dropped (sacct ReqTRES gres/gpu=1; "quadro" / "4090" jobs ran on 4090 /
+  3090), --gres=gpu:<type>:1 is rejected; only NODELIST=<node> pins a type, and only for gpu.4h nodes (Quadro RTX 6000,
+  2080 Ti), not the gpuhe-only 3090 / 4090 nodes (run_batch NODELIST, 40fdaf7). Every earlier "pinned GPU" pair was not.
+- Determinism (sg_det5, PDS2s013K4 seed 0, e18f9e2 = OPENBLAS_CORETYPE=Haswell but no thread caps): 3090 (eu-g4-015)
+  vs 3090 (eu-g4-017) vs Quadro (eu-g3-064, node-pinned) vs local 4090: NOT bit-identical, not even the same-GPU-type
+  pair. Goal request, approach start, hand yaw and goal-to-first-plan time (11.633 s) are identical in all four; the
+  pusher at the first plan differs by 1.6-6.3 um (pin identical). The gap grows chaotically: > 1 um at cycle 0-1,
+  > 1 mm at cycle 10-21 -> outcomes 4/4, 3/4, 3/4, 2/4 goals (454 / 345 / 497 / 568 cycles). The source is in the
+  sim before any plan (scripted approach + impedance control), not BLAS or the planner. Lead (not verified): the
+  ros2_control controller updates on its own loop, not once per lockstep physics step, so the number of controller
+  updates per step depends on wall timing. Consequence: one (config, scene) run is one draw of a noisy process.
+- Exit hang: every stop-and-go run hung after SUMMARY until the job time limit (the planner's nested eval pool never
+  exits; the stop-and-go path returned before the pool teardown of the old path, known since 11-18). Fixed c30d475.
+  Finished runs of sg_smoke2/3, sg_calls2/3, sg_det3/4/5, sg_mustard2 were freed by killing only their pool workers by
+  exact PID (runs with SUMMARY only; no scancel).
+- HPIPM merged (hpipm-int 191c0a6 -> 9c2b345). It raises NotImplementedError for lam_nonneg / lam_off_gap /
+  ground_dissipative, all on in PDS2 -> PDS2 stays on osqp until the solver session adds them (user: no tuning sweep
+  on osqp: its error depends on s). PDS2 = ours = cp.switch_on_infeasible (801a682); PDS2*_OO = osqp + released rule.
+- Switch rule: the comparison curr > best + frac curr is the released dairlib rule (sampling_based_c3_controller.cc
+  ~1151, 9d988c835); the inf comes from OUR evaluator (_evaluate returns inf when the C3 solve fails), which makes it
+  inf > inf = False. controller.c3_cost_switch + test_switch_rule.py.
+- Env: OPENBLAS_CORETYPE=Haswell + OPENBLAS / OMP / MKL_NUM_THREADS=1 in every launcher, checked at startup
+  (ci_mpc_planner/run_env.py; 27a7b8e, c351d6a). Local: an uncapped replay of mine ran at 566 % CPU on the shared robot
+  workstation; stopped; heavy work -> Euler.
+- nearest_neighbour exact pruning (vec-env option d): bit-identical on ~6,000 random + 1,586 logged configs, 6.6 ->
+  0.50 ms per call (1ae0d55).
+- Approach standoff (user question): 25 mm came from 92ce5fb (11-20, fake 1106 push 2: the old start on the shank
+  side; no stated reason for 25 mm). close_gap fires only when a REPOS ends (controller._close_gap_step: mode c3 with
+  prev_mode repos), never after the runner's scripted approach, on the robot and in the sim alike (same code; the
+  approach phase is emitted as "repos" commands). Sim PDS2 smoke: gap at the first plan median 22.6 mm (robot 1536:
+  19-23 mm); cycles to first contact median 2 at s 0.13 (2 of 7 attempts ~12.5 s) but 24 (~12.5 s) at part scale.
+  Hardware fallbacks (491 runner-approach pin pushes since 11-20): head face at 25 mm 242, at 20 / 15 mm 117, push
+  side 121, any clear 9, base 2; causes: neighbour at the touch-down point 128, on the approach line 9, no aligned
+  face 2; table / reach never.
+- Problem size (PDS1 vs PDS2, s 0.13 request): identical LCS (nx 32 = target 13 + nearest neighbour 13 + pusher 6;
+  lambda 32 = 8 pairs x 4 edges: ee 1, ground 6, oo 1); per QP 725 variables; rows 555 vs 989 (+224 lam_nonneg bounds,
+  +168 table-edge >= 0, +42 dissipation rows). n_obstacle is 0 in both (runner forces 0 with other pins present).
+- Hardware groups (src-88: results[0].success, one per push): s 0.13 groups 50/56 + 6/10 + 9/11 + 48/61 = 113/138
+  exactly; N12 / 8 rounds / model s 111/153 + N12 LS 4/5 = 115/158 (paper 113/158: pushes match, +2 successes);
+  s 0.043 / 3 rounds 50/87 + 3/7 = 53/94 (paper 55/94: pushes match, -2). The +-2 is unexplained.
