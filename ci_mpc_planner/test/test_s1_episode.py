@@ -256,3 +256,18 @@ def test_c3planner_first_knot_is_measured_state():
     np.testing.assert_allclose(p1.p[0][:2], s.pusher[:2], atol=1e-9)
     np.testing.assert_array_equal(p1.p, p2.p)
     assert "n_samples" in p1.solve and "osqp_iters" in p1.solve
+
+
+def test_c3planner_eval_pool_path():
+    """with cp.eval_workers the candidate solves run in the pool (the timing wrapper must exist in the workers too: the
+    first Euler dev run fell back to serial evaluation)."""
+    from ci_mpc_planner import s1_planner as SP
+    cfg = dict(object="pin", mass=0.0226, mu_ee=0.2, mu_ground=0.46, ee_radius=0.0031, N=7, admm=3, samples=4, seed=0,
+               g_scale=1.0, table_z=TZ, over=dict(pp={}, c3={}, cp={"use_predicted_x0": False, "eval_workers": 2}))
+    pl = SP.C3Planner(cfg, kinds=["pin"], masses=[0.0226])
+    sim = ToySim([(0.45, 0.0, 0.3)])
+    sim.p = np.array([0.43, 0.004, 0.008])
+    s = sim.state()
+    p = pl.plan(SE.PlanRequest("a0", 0, 0, np.array([0.50, 0.02, 0.3]), s, s.pos[0], s.quat[0], [], 12.0, True, 0.0))
+    assert pl.ctrl.pool is not None, "eval pool fell back to serial"
+    assert p.solve["n_samples"] >= 2 and all(np.isfinite(p.solve["sample_wall_ms"]))

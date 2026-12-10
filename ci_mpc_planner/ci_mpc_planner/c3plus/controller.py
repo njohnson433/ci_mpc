@@ -1442,6 +1442,7 @@ def face_slab(geom, x, margin=0.0):
 class _Evaluator:
     """the part of SamplingC3 a candidate evaluation needs (LCS factories, C3 solver, params), for pool workers"""
     _evaluate = SamplingC3._evaluate
+    _evaluate_timed = SamplingC3._evaluate_timed         # _evaluate wraps it (timing, 2026-12-10)
     _rollout_cost = SamplingC3._rollout_cost
     _rollout_cost_qs = SamplingC3._rollout_cost_qs      # cp.rank_rollout = "qs" (without it the pool failed -> serial)
 
