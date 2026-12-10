@@ -328,3 +328,24 @@ Fidelity check and spread tests now on PDS2s013 + hpipm (the evaluated configura
   controller's activate() resets all of its own state): > 1 um at 1.3 s, > 1 mm at 17 s. Closed-loop amplification of any
   um-level perturbation means a reset job behaves like a perturbed fresh job, not bit-identical; reproducible given the slot
   queue (manifest). Paired test (16 seeds after one history job vs fresh, park reset) running.
+
+### 2026-12-10 — scaling on Euler, PDS2s013 (robot config), OSQP vs HPIPM, nn pruning in, job 24340894
+Node eu-lo-g3-033: AMD EPYC 7742 (32 of 128 cores allocated), RTX 2080 Ti; node load 75-120 throughout (other users'
+jobs on the remaining cores). 60 s sim / job, first goal, seeds 1-16, 24 workers.
+
+| envs | solver | aggregate | plan | Episode.step | goal | physics | control | pause med / p95 | plans / paused tick | straggler | solve med |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 64 | OSQP | 4.10x | 593 s (62 %) | 65 s (7 %) | 12 s | 204 s (21 %) | 93 s (10 %) | 733 / 1457 ms | 6.2 | 0.91 | 625 ms |
+| 64 | HPIPM | 7.83x | 133 s (27 %) | 71 s (14 %) | 12 s | 206 s (41 %) | 93 s (19 %) | 150 / 318 ms | 5.9 | 0.84 | 133 ms |
+| 256 | OSQP | 8.65x | 897 s (50 %) | 231 s (13 %) | 43 s | 399 s (22 %) | 234 s (13 %) | 839 / 2417 ms | 23.0 | 0.68 | 631 ms |
+| 256 | HPIPM | 13.32x | 202 s (17 %) | 267 s (23 %) | 43 s | 408 s (35 %) | 236 s (20 %) | 200 / 637 ms | 23.1 | 0.58 | 137 ms |
+Episode.step per call on the EPYC: exec 0.51-0.55 ms, settle 0.53-0.58 ms, approach 0.02-0.03 ms (the series row's
+nearest_neighbour no longer dominates). PDS2's OSQP solve (625 ms median per replan, lam_nonneg / ground_dissipative /
+qs ranking) is 4.7x HPIPM's. At 256 envs with HPIPM the GPU-side work (physics + controller, 55 %) is the largest cost.
+
+### 2026-12-10 — paired history test (park reset): 16 seeds fresh (c) vs the same seeds after one earlier job
+Success rate 83/96 = 0.865 fresh vs 72/92 = 0.783 after history; goals per job 5.19 vs 4.50; 0/16 identical sequences.
+Per-seed difference sd 1.35 (independent seed draws: ~1.48) -> the spread is seed-like; mean -0.69 goals / job, bootstrap
+95 % CI [-1.31, -0.06]: a possible bias, n = 16, cause not found (candidate: a later absolute start time, ~60 s vs 1 s).
+Decision rule: spread not larger than (c), bias not cleared -> reported evaluations on fresh starts, per-env resets for PPO
+only, until a start-time test and a 64-seed paired test clear it.
