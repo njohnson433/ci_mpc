@@ -58,6 +58,10 @@ def _worker(conn, wid, threads, cpu):
                 out = None
             elif name == "sg_plan":
                 out = planners[env].plan(*args)
+            elif name == "sg_plan_snap":        # planner-call logging (push_c3plus --sg-diag): the planner state BEFORE
+                import pickle                   # the call, serialized before plan() runs (no later in-place edits)
+                s_ = pickle.dumps(planners[env].snapshot())
+                out = (planners[env].plan(*args), s_)
             elif name == "gs_init":             # s1_planner.PlanPushGoalSetter per env (its own avoid list)
                 goal_setters[env] = SP.PlanPushGoalSetter(**args[0])
                 out = None
@@ -122,9 +126,10 @@ class C3Pool:
         return e % self.n
 
     def call(self, name, args_by_env):
-        """lockstep: send to every env's worker, then collect (a worker serves its envs in send order)."""
+        """lockstep: send to every env's worker, then collect (a worker serves its envs in send order). name: one
+        function name, or {env: name}."""
         for e, args in args_by_env.items():
-            self.conns[self.worker_of(e)].send((name, e, tuple(args)))
+            self.conns[self.worker_of(e)].send((name[e] if isinstance(name, dict) else name, e, tuple(args)))
         out = {}
         errs = []
         for e in args_by_env:

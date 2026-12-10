@@ -16,6 +16,7 @@ share the physics set-up (object, masses, friction, controller, camera: the env 
 """
 import argparse
 import json
+import shutil
 import os
 import subprocess
 import sys
@@ -77,6 +78,14 @@ def cmd_plan(a):
         groups.setdefault(k, []).append(r)
     for why, rs in unplanned.items():
         print(f"NOT PLANNED: {len(rs)} runs ({sorted({r['config'] for r in rs})[:3]}...): {why}")
+    diag = set()                    # --diag-sample: one run per config (first replicate is the config's own; lowest scene)
+    if a.diag_sample:
+        first = {}
+        for rs in groups.values():
+            for r in rs:
+                if r["config"] not in first or int(r["seed"]) < int(first[r["config"]]["seed"]):
+                    first[r["config"]] = r
+        diag = {(c, int(r["seed"])) for c, r in first.items()}
     launches = []
     for k, rs in sorted(groups.items(), key=lambda kv: -len(kv[1])):
         rs = sorted(rs, key=lambda r: (r["config"], int(r["seed"])))
@@ -84,13 +93,18 @@ def cmd_plan(a):
         for i in range(0, len(rs), sz):
             part = rs[i:i + sz]
             launches.append(dict(group=json.loads(k)["n_bodies"], n=min(a.n, len(part)),
-                                 jobs=[dict(config=r["config"], scene=int(r["seed"]), seed=int(r["seed"])) for r in part]))
+                                 jobs=[dict(config=r["config"], scene=int(r["seed"]), seed=int(r["seed"]),
+                                            **({"diag": True} if (r["config"], int(r["seed"])) in diag else {}))
+                                       for r in part]))
     os.makedirs(bdir(a.batch), exist_ok=True)
     json.dump(dict(manifest=os.path.abspath(a.manifest), executor=a.executor, n=a.n, jobs_per_launch=a.jobs_per_launch,
                    n_runs=len(runs) - sum(map(len, unplanned.values())), n_groups=len(groups),
+                   diag_sample=a.diag_sample or None, n_diag=len(diag),
                    unplanned={w: [dict(config=r["config"], seed=r["seed"]) for r in rs] for w, rs in unplanned.items()},
                    launches=launches),
               open(os.path.join(bdir(a.batch), "plan.json"), "w"), indent=1)
+    if diag:
+        print(f"planner-call logging (sg-diag) for {len(diag)} runs, one per config -> pds2_calls/{a.diag_sample}")
     print(f"{sum(map(len, groups.values()))} runs in {len(groups)} physics groups -> {len(launches)} launches "
           f"(jobs per launch {[len(L['jobs']) for L in launches]})")
 
@@ -193,6 +207,51 @@ def cmd_collect(a):
     py = os.path.expanduser("~/IsaacLab/.venv/bin/python")         # coal for the hand check
     env = "OPENBLAS_CORETYPE=Haswell OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1"
     print(sh(f"{env} {py} {ROOT}/scripts/h1/label_sg.py {bdir(a.batch)}/runs"))
+    P = json.load(open(os.path.join(bdir(a.batch), "plan.json")))
+    if P.get("diag_sample"):
+        collect_diag(a.batch, P)
+
+
+DIAG_README = """# {name}: planner calls of the vec H1 coarse pass (batch {batch})
+
+One run per config ({n_cfg} configs here, {n_have} collected so far): the config's lowest scene; the replicate is part
+of the config name (r0/r1/r2). Logged with the vec equivalent of push_c3plus --sg-diag
+(scripts/vec_env/sg_vec.py, job field "diag"): every planner call of the run.
+
+<config>/diag_requests.pkl  pickle dict, push_c3plus --sg-diag format:
+    planner_cfg, kinds, masses, args, K, cycles = [dict(req=PlanRequest, pre_v=pusher velocity over the last executed
+    interval before the stop of the previous cycle (None for the first plan or if that cycle stopped before knot K-1), plan=Plan, state=C3Planner.snapshot() BEFORE
+    the call)], plus sim="vec", config, scene, seed.
+    Replay one call: P = s1_planner.C3Planner(planner_cfg, kinds=kinds, masses=masses, art_args=args)  (args: the dict);
+    P.restore(c["state"]); P.plan(c["req"])  (thread env: OPENBLAS_CORETYPE=Haswell, *_NUM_THREADS=1).
+<config>/run_config.json, summary.json, attempts.csv  the run itself (h1 layout copy).
+
+Logging does not change results: the snapshot is serialized in the planner worker before plan() and nothing is fed
+back (A/B check in docs/VEC_ENV.md: attempts / series / traj identical with and without logging).
+Source runs: ~/ci_mpc_runs/vec_env/h1/{batch}/runs/<config>/s<scene>/. Objects not in this batch (nut, wrench) follow
+with their launch.
+"""
+
+
+def collect_diag(batch, P):
+    name = P["diag_sample"]
+    dst = os.path.expanduser(f"~/ci_mpc_runs/pds2_calls/{name}")
+    jobs = [j for L in P["launches"] for j in L["jobs"] if j.get("diag")]
+    have = 0
+    for j in {(j["config"], j["seed"]): j for j in jobs}.values():
+        src = os.path.join(bdir(batch), "runs", j["config"], f"s{j['seed']}")
+        if not os.path.exists(os.path.join(src, "diag_requests.pkl")):
+            continue
+        d = os.path.join(dst, j["config"])
+        os.makedirs(d, exist_ok=True)
+        for f in ("diag_requests.pkl", "run_config.json", "summary.json", "attempts.csv"):
+            if os.path.exists(os.path.join(src, f)):
+                shutil.copy2(os.path.join(src, f), d)
+        have += 1
+    os.makedirs(dst, exist_ok=True)
+    open(os.path.join(dst, "README.md"), "w").write(DIAG_README.format(
+        name=name, batch=batch, n_cfg=len({j["config"] for j in jobs}), n_have=have))
+    print(f"planner calls: {have}/{len({j['config'] for j in jobs})} configs in {dst}")
 
 
 def cmd_resubmit(a):
@@ -230,6 +289,8 @@ def main():
     ap.add_argument("--mem-per-cpu", default="3G")
     ap.add_argument("--time", default="03:00:00")
     ap.add_argument("--launches", default="")
+    ap.add_argument("--diag-sample", default="", help="plan: planner-call logging for one run per config (lowest "
+                    "scene); collect copies them to ~/ci_mpc_runs/pds2_calls/<name>/<config>/")
     ap.add_argument("--extra", default="", help="extra sg_vec arguments for every launch (configs as the owner defines them: none by default)")
     a = ap.parse_args()
     dict(plan=cmd_plan, submit=cmd_submit, status=cmd_status, collect=cmd_collect, resubmit=cmd_resubmit)[a.cmd](a)

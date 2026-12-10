@@ -118,6 +118,9 @@ class Job:
         self.kinds, self.masses = list(kinds), list(masses)
         a, cfg = R["a"], R["cfg"]
         self.spec, self.a = spec, a
+        # planner-call logging (push_c3plus --sg-diag): {req, pre_v, plan, state} per call -> diag_requests.pkl
+        self.diag = [] if spec.get("diag") else None
+        self.dg = dict(plan=None, t0=None, nk=0, pre_v=None)
         over_cp = cfg["over"]["cp"]
         z_push = ControllerParams(**over_cp).z_push
         dt_tick = a.sg_frames / 60.0
@@ -172,6 +175,12 @@ class Job:
 
     def write(self, extra):
         os.makedirs(self.dir, exist_ok=True)
+        if self.diag:                                   # push_c3plus --sg-diag format (C3Planner.restore + plan replays)
+            import pickle
+            pickle.dump(dict(planner_cfg=self.pcfg, kinds=self.kinds, masses=self.masses, args=vars(self.a),
+                             K=self.cfg_e.K, cycles=self.diag, sim="vec", config=self.spec["config"],
+                             scene=self.spec["scene"], seed=self.spec["seed"]),
+                        open(os.path.join(self.dir, "diag_requests.pkl"), "wb"))
         for name, rows in self.logs.items():
             cols = list(dict.fromkeys(k for r in rows for k in r))
             with open(os.path.join(self.dir, f"{name}.csv"), "w", newline="") as fh:
@@ -189,7 +198,8 @@ class Job:
                        K=self.cfg_e.K, kinds=self.kinds, masses=self.masses, planner_cfg=self.pcfg,
                        args=vars(self.a), runner_args=vars(self.a), host=platform.node(), executor="vec",
                        openblas_coretype=os.environ.get("OPENBLAS_CORETYPE"), n_attempts=len(att),
-                       n_success=int(sum(bool(r["success"]) for r in att)), n_plans=self.n_plans, **extra),
+                       n_success=int(sum(bool(r["success"]) for r in att)), n_plans=self.n_plans, massprops=MASSPROPS.get("bodies"),
+                       **extra),
                   open(os.path.join(self.dir, "run_config.json"), "w"), indent=1, default=str)
         json.dump(dict(args=vars(self.a), stop_and_go=True, sim="vec", n_attempts=len(att),
                        n_success=int(sum(bool(r["success"]) for r in att)),
@@ -199,6 +209,33 @@ class Job:
 
 
 LAYOUT_KEYS = ("PUSH_CLUTTER", "PUSH_XY", "PUSH_YAW")
+MASSPROPS = {}                                          # runtime PhysX mass / inertia per body (env 0), filled at start
+
+
+def check_massprops(sc, kinds, masses):
+    """Runtime mass / diagonal inertia of every body, as PhysX resolved them from the authored MassAPI mass (inertia
+    from the collider at uniform density). Fails the launch if a body's mass differs from its configured mass, if envs
+    differ, or if bodies of one kind have different inertia / mass (geometry-only)."""
+    out = []
+    for j, v in enumerate(sc.pins):
+        T_ = lambda x: (x.cpu() if torch.is_tensor(x) else torch.as_tensor(x.numpy())).double()   # noqa: E731 (warp)
+        m = T_(v.get_masses()).reshape(-1)
+        I = T_(v.get_inertias()).reshape(m.shape[0], -1)
+        assert (m - m[0]).abs().max() < 1e-6 * max(1.0, float(m[0])), f"body {j}: mass differs across envs"
+        assert (I - I[0]).abs().max() <= 1e-6 * float(I[0].abs().max()), f"body {j}: inertia differs across envs"
+        if masses[j] is not None:
+            assert abs(float(m[0]) - float(masses[j])) <= 1e-6 * float(masses[j]), \
+                f"body {j} ({kinds[j]}): runtime mass {float(m[0])} != configured {masses[j]}"
+        Id = I[0].reshape(3, 3).diagonal() if I.shape[1] == 9 else I[0]
+        out.append(dict(kind=kinds[j], mass=float(m[0]), inertia_diag=Id.tolist(),
+                        inertia_per_kg=(Id / m[0]).tolist()))
+    for k in set(kinds):
+        r = torch.tensor([o["inertia_per_kg"] for o in out if o["kind"] == k])
+        assert (r - r[0]).abs().max() <= 1e-4 * float(r[0].abs().max()), f"{k}: inertia / mass differs between bodies"
+    MASSPROPS["bodies"] = out
+    return out
+
+
 PHYS_ARGS = ("object", "mass", "pusher_offset", "table_z", "sg_frames", "urdf")
 
 
@@ -252,7 +289,7 @@ def main():
     if args.jobs:
         J = json.load(open(args.jobs))
         jobs = [dict(config=j["config"], scene=int(j["scene"]), seed=int(j.get("seed", j["scene"])),
-                     **{k: j[k] for k in ("max_goals", "budget", "role") if k in j}) for j in J]
+                     **{k: j[k] for k in ("max_goals", "budget", "role", "diag") if k in j}) for j in J]
         plan = SL.assign(jobs, n)
     elif args.queue:
         Q = json.loads(args.queue)
@@ -292,6 +329,9 @@ def main():
     kinds = [a0.object] + list(sc.clutter_kinds)
     masses = [a0.mass] + list(sc.clutter_masses)
     assert len(kinds) == P_, (kinds, P_)
+    mp_ = check_massprops(sc, kinds, masses)
+    print(f"[sg] massprops (env 0): " + "; ".join(f"{o['kind']} m {o['mass']:.6g} kg I/m {[round(x, 8) for x in o['inertia_per_kg']]}"
+                                                for o in mp_[:2]) + f" ... ({len(mp_)} bodies)", flush=True)
     if len(set(kinds)) > 1 or kinds[0] != "pin":
         # declutter keeps per-object-type state at module level (interface point 8) and a pool worker serves several
         # envs: one object type per launch
@@ -419,6 +459,13 @@ def main():
             if j.ep.done or t_sim - j.t_start >= j.budget:
                 continue
             ph_ = j.ep.phase
+            if j.diag is not None and j.dg["plan"] is not None and ph_ in ("exec", "settle"):
+                # as push_c3plus diag: pusher velocity over the last executed interval (knot K-1 .. K), before the stop
+                tau_ = S[e].t - j.dg["t0"]
+                if j.dg["nk"] <= j.cfg_e.K and tau_ >= float(j.dg["plan"].t_rel[j.dg["nk"]]) - 1e-9:
+                    j.dg["nk"] += 1
+                if j.dg["nk"] == j.cfg_e.K - 1:
+                    j.dg["pre_v"] = np.array(S[e].pusher_vel, dtype=float).copy()
             tp_ = time.perf_counter()
             if prof is not None:
                 prof.enable()
@@ -460,7 +507,8 @@ def main():
             tm["goal"] += time.time() - t0
             if plans:
                 t0 = time.time()
-                res = pool.call("sg_plan", {e: (outs[e].plan_request,) for e in plans})
+                res = pool.call({e: "sg_plan" if cur[e].diag is None else "sg_plan_snap" for e in plans},
+                                {e: (outs[e].plan_request,) for e in plans})
                 tm["plan"] += time.time() - t0
                 n_plan_calls += 1
                 n_plans += len(plans)
@@ -470,6 +518,12 @@ def main():
                     tick_worker[w_] = tick_worker.get(w_, 0.0) + pool.wall[e]
                 for e in plans:
                     pl = res[e]
+                    if cur[e].diag is not None:
+                        import pickle
+                        pl, snap_ = res[e]
+                        rq_ = outs[e].plan_request
+                        cur[e].diag.append(dict(req=rq_, pre_v=cur[e].dg["pre_v"], plan=pl, state=pickle.loads(snap_)))
+                        cur[e].dg.update(plan=pl, t0=rq_.state.t, nk=0, pre_v=None)
                     pl.solve.update(cpu_model=platform.processor() or "", node=platform.node(), cpu_load1=os.getloadavg()[0])
                     cur[e].n_plans += 1
                     outs[e] = cur[e].ep.set_plan(pl)
