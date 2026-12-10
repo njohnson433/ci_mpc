@@ -43,6 +43,9 @@ ap.add_argument("--seeds", default="", help="comma list: one job per seed (defau
 ap.add_argument("--repeat", type=int, default=0, help="each job this many times (same job in many slots); 0 = n / jobs")
 ap.add_argument("--jobs", default="", help="json file: list of {config, scene, seed[, max_goals, budget]} (H1 launches): "
                 "configs and scenes may differ per job if they share the physics set-up (checked); slots by slots.assign")
+ap.add_argument("--part", default="", help="i/P: this process runs jobs[i::P] of --jobs (several lockstep processes per "
+                "GPU: a plan call blocks only its own process's envs)")
+ap.add_argument("--skip-done", action="store_true", help="--layout h1: skip jobs whose run dir has summary.json")
 ap.add_argument("--layout", default="vec", choices=["vec", "h1"], help="h1: job dirs <out>/<config>/s<seed> "
                 "(+ summary.json, run_config args) as push_c3plus stop_and_go writes them (label_sg.py / collect)")
 ap.add_argument("--queue", default="", help="explicit slot queues as json [[{seed..}, ..], ..] (history test)")
@@ -290,6 +293,18 @@ def main():
         J = json.load(open(args.jobs))
         jobs = [dict(config=j["config"], scene=int(j["scene"]), seed=int(j.get("seed", j["scene"])),
                      **{k: j[k] for k in ("max_goals", "budget", "role", "diag") if k in j}) for j in J]
+        if args.part:
+            i_, P_ = map(int, args.part.split("/"))
+            jobs = jobs[i_::P_]
+        if args.skip_done and args.layout == "h1":
+            n0_ = len(jobs)
+            jobs = [j for j in jobs if not os.path.exists(os.path.join(args.out, j["config"], f"s{j['seed']}",
+                                                                       "summary.json"))]
+            print(f"[sg] --skip-done: {n0_ - len(jobs)} of {n0_} jobs already done", flush=True)
+        if not jobs:
+            print("[sg] no jobs left", flush=True)
+            os._exit(0)
+        n = min(n, len(jobs))
         plan = SL.assign(jobs, n)
     elif args.queue:
         Q = json.loads(args.queue)

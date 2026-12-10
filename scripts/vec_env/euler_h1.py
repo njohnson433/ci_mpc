@@ -158,17 +158,25 @@ K=""; for t in 1 2 3; do K=$(apptainer exec $SIF cat /opt/kit_dir) && break; sle
 [ -n "$K" ] || {{ echo "container start failed on $(hostname)"; exit 1; }}
 GL=""; for f in /usr/share/vulkan/icd.d/nvidia_icd.json /etc/vulkan/icd.d/nvidia_icd.json /usr/share/glvnd/egl_vendor.d/10_nvidia.json; do [ -f $f ] && GL="$GL --bind $f:$f"; done
 {{ echo "launch $L job $SLURM_JOB_ID host $(hostname) start $(date +%T) load $(cut -d' ' -f1-3 /proc/loadavg)"; lscpu | grep "Model name"; nvidia-smi --query-gpu=name --format=csv,noheader; }} > {R}/logs/$L.node
-apptainer exec --nv --home $H:/home/njohnson $GL --bind /scratch --bind {code}:/opt/franka_ros2_ws/src/ci_mpc \\
-  --bind $H/kit/cache:$K/cache --bind $H/kit/data:$K/data --bind $H/kit/logs:$K/logs --bind {S} $SIF \\
-  bash -c "export OMNI_KIT_ACCEPT_EULA=YES OPENBLAS_CORETYPE=Haswell OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 && cd /opt/franka_ros2_ws/src/ci_mpc && /opt/IsaacLab/.venv/bin/python scripts/vec_env/sg_vec.py --jobs {R}/launches/$L.json --layout h1 --n ${{NS[$I]}} --workers {a.cpus - 4} --out {R}/runs --tag $L {a.extra}" > {R}/logs/$L.log 2>&1 &
-P=$!
+PROCS={a.procs}; W=$(( ({a.cpus} - 4) / PROCS )); [ $W -ge 1 ] || W=1
+PIDS=""
+for p in $(seq 0 $((PROCS - 1))); do
+  LG={R}/logs/$L$( [ $PROCS -gt 1 ] && echo p$p ).log
+  apptainer exec --nv --home $H:/home/njohnson $GL --bind /scratch --bind {code}:/opt/franka_ros2_ws/src/ci_mpc \\
+    --bind $H/kit/cache:$K/cache --bind $H/kit/data:$K/data --bind $H/kit/logs:$K/logs --bind {S} $SIF \\
+    bash -c "export OMNI_KIT_ACCEPT_EULA=YES OPENBLAS_CORETYPE=Haswell OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 && cd /opt/franka_ros2_ws/src/ci_mpc && /opt/IsaacLab/.venv/bin/python scripts/vec_env/sg_vec.py --jobs {R}/launches/$L.json --layout h1 --skip-done --part $p/$PROCS --n ${{NS[$I]}} --workers $W --out {R}/runs --tag $L.p$p {a.extra}" > $LG 2>&1 &
+  PIDS="$PIDS $!"
+  sleep 20                                   # staggered Kit starts
+done
 # any PhysX error (e.g. a GPU buffer overflow: "will miss interactions") invalidates the launch: stop it, fail the task
-while kill -0 $P 2>/dev/null; do
-  if grep -q "PhysX error" {R}/logs/$L.log 2>/dev/null; then echo "PhysX error in $L: killed" >> {R}/logs/$L.node; kill $P; sleep 20; kill -9 $P 2>/dev/null; wait $P; exit 3; fi
+while true; do
+  alive=0; for P in $PIDS; do kill -0 $P 2>/dev/null && alive=1; done
+  [ $alive = 1 ] || break
+  if grep -q "PhysX error" {R}/logs/$L*.log 2>/dev/null; then echo "PhysX error in $L: killed" >> {R}/logs/$L.node; kill $PIDS; sleep 20; kill -9 $PIDS 2>/dev/null; exit 3; fi
   sleep 15
 done
-wait $P; rc=$?
-grep -q "PhysX error" {R}/logs/$L.log && {{ echo "PhysX error in $L" >> {R}/logs/$L.node; exit 3; }}
+rc=0; for P in $PIDS; do wait $P; r=$?; [ $r -gt $rc ] && rc=$r; done
+grep -q "PhysX error" {R}/logs/$L*.log && {{ echo "PhysX error in $L" >> {R}/logs/$L.node; exit 3; }}
 echo "end $(date +%T) rc $rc load $(cut -d' ' -f1-3 /proc/loadavg)" >> {R}/logs/$L.node
 exit $rc
 """
@@ -299,6 +307,8 @@ def main():
     ap.add_argument("--launches", default="")
     ap.add_argument("--diag-sample", default="", help="plan: planner-call logging for one run per config (lowest "
                     "scene); collect copies them to ~/ci_mpc_runs/pds2_calls/<name>/<config>/")
+    ap.add_argument("--procs", type=int, default=1, help="sg_vec processes per task (GPU shared; jobs split i::P, "
+                    "workers (cpus-4)/P): a plan call blocks only its own process")
     ap.add_argument("--extra", default="", help="extra sg_vec arguments for every launch (configs as the owner defines them: none by default)")
     a = ap.parse_args()
     dict(plan=cmd_plan, submit=cmd_submit, status=cmd_status, collect=cmd_collect, resubmit=cmd_resubmit)[a.cmd](a)
