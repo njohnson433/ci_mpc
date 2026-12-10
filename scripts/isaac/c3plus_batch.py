@@ -598,7 +598,7 @@ for _src, _dst in (("PDH1p", "PDS2p"), ("PDH1s013", "PDS2s013")):
 for _kk in ("1", "2", "4"):
     for _b in ("PDS1p", "PDS1s013", "PDS2p", "PDS2s013"):
         CONFIGS[_b + "K" + _kk], CONFIG_ENV[_b + "K" + _kk] = CONFIGS[_b] + ["--sg-k", _kk], CONFIG_ENV[_b]
-for _k in ("PDS1p", "PDS1s013", "PDS1s04"):          # debug printout (--sg-diag)
+for _k in ("PDS1p", "PDS1s013", "PDS1s04", "PDS2pK4", "PDS2s013K4"):   # debug printout (--sg-diag) + pickled requests
     CONFIGS[_k + "Diag"], CONFIG_ENV[_k + "Diag"] = CONFIGS[_k] + ["--sg-diag"], CONFIG_ENV[_k]
 # PLANNER INTEGRATION (2026-12-08, PROGRESS step B): contact sampling restricted to the high level's push direction
 # (cp.sample_cone deg around pin centre -> goal), on the best fixed s (R1844s04). K = cone in degrees.
