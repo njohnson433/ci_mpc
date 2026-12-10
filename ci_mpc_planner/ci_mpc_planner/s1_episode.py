@@ -341,8 +341,9 @@ class Episode:
         out.events = ev + out.events
         return out
 
-    def set_approach(self, start_xy, hand_yaw=None) -> StepOut:
-        """answer to the ApproachRequest: runner start point (xy) and, with hand_yaw_rule "cost", the hand yaw."""
+    def set_approach(self, start_xy, hand_yaw=None, info=None) -> StepOut:
+        """answer to the ApproachRequest: runner start point (xy) and, with hand_yaw_rule "cost", the hand yaw. info:
+        the start rule's record (pin_approach.start_point: rule, face_dist, head_faces), copied into the attempt row."""
         assert self._frozen is not None and self._frozen[0] == "approach", "set_approach without a pending ApproachRequest"
         state = self._frozen[1]
         self._frozen = None
@@ -359,6 +360,13 @@ class Episode:
                          start=np.asarray(start_xy, float).copy())
         a["approach_start"] = np.asarray(start_xy, float).copy()
         a["approach_yaw"] = psi
+        inf_ = info or {}
+        a["approach_info"] = dict(approach_rule=inf_.get("rule"),
+                                  approach_face_dist=None if inf_.get("face_dist") is None else 1e3 * float(inf_["face_dist"]),
+                                  approach_head_faces=",".join(str(v) for v in inf_.get("head_faces", [])) or None)
+        # descent check (standoff sweep, user 12-10): footprint gaps while the pusher is below the start height, and
+        # how far every body moved during the whole approach (contact during the descent)
+        a["desc_appr"] = dict(gap_t=math.inf, gap_n=math.inf, gap_n_id=None, P0=np.array(state.poses, float))
         a["t_approach"] = 0.0
         self.psi = psi
         self.phase = "approach"
@@ -410,6 +418,16 @@ class Episode:
         if self.phase == "approach":
             ap = self.appr
             self.att["t_approach"] += dt
+            da = self.att.get("desc_appr")
+            if da is not None and state.pusher[2] < self.cfg.approach_start_z - 0.002:
+                P_ = state.poses
+                k_ = self.att["k"]
+                for j_ in range(len(self.kinds)):
+                    g_ = ER.pusher_gap(self.kinds[j_], P_[j_], state.pusher[:2], self.cfg.ee_radius)
+                    if j_ == k_:
+                        da["gap_t"] = min(da["gap_t"], g_)
+                    elif g_ < da["gap_n"]:
+                        da["gap_n"], da["gap_n_id"] = g_, j_
             while ap["i"] < len(ap["moves"]):
                 p1, T, settle = ap["moves"][ap["i"]]
                 tau = t - ap["t0"]
@@ -428,6 +446,10 @@ class Episode:
                 ap["t0"] += T + settle
                 ap["p0"] = p1.copy()
             self.preroll_done = True                           # the runner approach replaces the pre-roll
+            da = self.att.get("desc_appr")
+            if da is not None:
+                d_ = np.linalg.norm(np.array(state.poses, float)[:, :2] - da["P0"][:, :2], axis=1)
+                da["disp_max"], da["disp_id"] = float(d_.max()), int(d_.argmax())
             self._start_settle(t)
             dt = 0.0
         if self.phase == "preroll":
@@ -622,6 +644,8 @@ class Episode:
                    approach_start_x=1e3 * a["approach_start"][0] if "approach_start" in a else None,
                    approach_start_y=1e3 * a["approach_start"][1] if "approach_start" in a else None,
                    approach_yaw=a.get("approach_yaw"),
+                   **a.get("approach_info", dict(approach_rule=None, approach_face_dist=None, approach_head_faces=None)),
+                   **_desc_cols(a.get("desc_appr")),
                    retract_dpos=1e3 * float(np.linalg.norm(F[k][:2] - a["pose_end"][:2])),
                    retract_dyaw=ER.yaw_error(F[k][2], a["pose_end"][2]),
                    kinds=_js(self.kinds),                    # raw body kinds by object id
@@ -670,7 +694,9 @@ class Episode:
         opos, oq = self._observe(state, k)
         a["obs_last"] = np.array([opos[0], opos[1], planar_yaw(oq)])
         ep, ey = ER.pose_error(P[k], a["goal"], a["sym"])
+        g_t, g_n, g_id = _gaps(self.kinds, P, k, state.pusher, c.ee_radius)
         cy = dict(**self.meta, scene_id=self.scene_id, attempt_id=a["id"], cycle=self.ncyc, clock_start=a["clock"],
+                  gap_target=1e3 * g_t, gap_nbr=1e3 * g_n, gap_nbr_id=g_id,
                   sim_t_plan=float(state.t), plan_mode=None, K=c.K, K_done=True,
                   settle_time=st, settle_cap_hit=bool(cap_hit), v_obj_max=1e3 * vo, v_obj_max_id=vid,
                   v_pusher=1e3 * vp, true_x=1e3 * P[k][0], true_y=1e3 * P[k][1], true_yaw=float(P[k][2]),
@@ -790,6 +816,8 @@ ATTEMPT_FIELDS = (
     "tilt_all_max", "tilt_all_id", "n_tipped_final",                      # ALL bodies; tipped = tilt > 0.3 rad
     "retract_dpos", "retract_dyaw",                                       # target pose change during the retract
     "first_contact", "hand_yaw_rule", "t_approach", "approach_start_x", "approach_start_y", "approach_yaw",
+    "approach_rule", "approach_face_dist", "approach_head_faces", "descent_gap_target", "descent_gap_nbr",
+    "descent_gap_nbr_id", "approach_disp_max", "approach_disp_id",
     "goal_dist", "goal_rot", "nn_dist_start", "nn_dist_goal", "n_nb_30mm_goal", "push_dir_obj",
     "kinds", "goal_set_poses", "final_poses", "final_obs_pose",            # JSON: [[x, y, yaw], ...] by object id
     "artifact_travel_mean", "phantom_share", "solve_wall_ms_p50", "solve_wall_ms_p90", "solve_wall_ms_max",
@@ -801,8 +829,31 @@ LABEL_FIELDS = (
     "grasp_final", "grasp_final_best_clearance", "grasp_final_closest_id", "table_contact_final",   # grasp_*: JSON
     "grasp_goal", "grasp_goal_best_clearance", "grasp_goal_closest_id", "table_contact_goal",      # per candidate
 )
+
+def _gaps(kinds, P, k, pusher, r):
+    """footprint gap pusher rod -> target k and -> the nearest other body [m] (inf / None if alone)."""
+    g_t = ER.pusher_gap(kinds[k], P[k], pusher[:2], r)
+    g_n, g_id = math.inf, None
+    for j, kd in enumerate(kinds):
+        if j != k:
+            g = ER.pusher_gap(kd, P[j], pusher[:2], r)
+            if g < g_n:
+                g_n, g_id = g, j
+    return g_t, g_n, g_id
+
+
+def _desc_cols(da):
+    """attempt columns of the runner-approach descent check [mm]."""
+    if da is None:
+        return dict(descent_gap_target=None, descent_gap_nbr=None, descent_gap_nbr_id=None, approach_disp_max=None,
+                    approach_disp_id=None)
+    f = lambda v: None if v is None or not math.isfinite(v) else 1e3 * v  # noqa: E731
+    return dict(descent_gap_target=f(da["gap_t"]), descent_gap_nbr=f(da["gap_n"]), descent_gap_nbr_id=da["gap_n_id"],
+                approach_disp_max=f(da.get("disp_max")), approach_disp_id=da.get("disp_id"))
+
 CYCLE_FIELDS = (
     "run", "config", "scene_id", "attempt_id", "cycle", "clock_start", "sim_t_plan", "plan_mode", "K",
+    "gap_target", "gap_nbr", "gap_nbr_id",
     "K_done",                                             # False: the attempt ended inside the segment
     "settle_time", "settle_cap_hit", "v_obj_max", "v_obj_max_id", "v_pusher",
     "true_x", "true_y", "true_yaw", "obs_x", "obs_y", "obs_yaw", "pusher_x", "pusher_y", "pusher_z",

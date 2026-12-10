@@ -616,6 +616,19 @@ for _kk in ("1", "2", "4"):
 for _k in ("PDS1p", "PDS1s013", "PDS1s04", "PDS2pK4", "PDS2s013K4", "PDS2pK4_OO", "PDS2pK4_HO", "PDS2s013K4_OO",
            "PDS2s013K4_HO"):   # debug printout (--sg-diag) + pickled requests with the planner snapshot
     CONFIGS[_k + "Diag"], CONFIG_ENV[_k + "Diag"] = CONFIGS[_k] + ["--sg-diag"], CONFIG_ENV[_k]
+# hpipm vs osqp at the best s (user 12-10): PDS2 at s 0.13 with qp_solver osqp (fixed rule, final_zero_tol 0)
+CONFIGS["PDS2s013K4_OSQP"], CONFIG_ENV["PDS2s013K4_OSQP"] = (CONFIGS["PDS2s013K4"] + ["--set", "c3.qp_solver=osqp"],
+                                                            CONFIG_ENV["PDS2s013K4"])
+# standoff sweep (user 12-10): runner-approach standoff behind the head face {8, 12, 16, 25} mm (retries 0.8x / 0.6x),
+# PDS2 s 0.13 K 4; replicates _R<r> (--sg-rep: other latency / noise / sampler draws on the same scene)
+for _mm in ("08", "12", "16", "25"):
+    for _r in range(3):
+        CONFIGS[f"PDS2s013K4_SH{_mm}_R{_r}"] = CONFIGS["PDS2s013K4"] + ["--sg-start-head", f"0.0{_mm}", "--sg-rep", str(_r)]
+        CONFIG_ENV[f"PDS2s013K4_SH{_mm}_R{_r}"] = CONFIG_ENV["PDS2s013K4"]
+# fidelity references for the vec sim (user 12-10): PDS2s013K4 (hpipm, final_zero_tol 0, K 4, 25 mm) on FIDELITY_SCENES
+import numpy as np  # noqa: E402
+FIDELITY_SCENES = [int(v) for v in np.random.default_rng(0).permutation(
+    json.load(open(os.path.join(HERE, "..", "h1", "scenes", "tuning.json")))["batch_seeds"])[:10]]
 # PLANNER INTEGRATION (2026-12-08, PROGRESS step B): contact sampling restricted to the high level's push direction
 # (cp.sample_cone deg around pin centre -> goal), on the best fixed s (R1844s04). K = cone in degrees.
 for _c in ("30", "60", "90"):
@@ -748,6 +761,19 @@ ENV = dict(PUSH="1", PUSH_PUSHER="fingers", PUSH_SIZE="0.10,0.10,0.06", PUSH_MAS
            # night1 (2026-11-23): uncapped BLAS in the C3+ eval-pool workers ran each at 330-460 % CPU, load 39 on
            # 32 cores with 3 instances (RTF 0.37 vs qd2 0.26) -> one BLAS / OpenMP thread per process
            OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1", MKL_NUM_THREADS="1")
+
+
+def _qp_intent(name):
+    """the INTENDED qp_solver of a stop-and-go config (user 12-10): hpipm for PDS2 ("ours") except the intentional osqp
+    references (_OO = osqp + released rule, _OSQP = PDS2 on osqp); osqp for every older family. push_c3plus fails if
+    the effective planner cfg differs (or c3.final_zero_tol != 0)."""
+    if name.startswith("PDS2") and "_OO" not in name and "_OSQP" not in name:
+        return "hpipm"
+    return "osqp"
+
+
+for _k in [k for k, v in CONFIGS.items() if "--stop-and-go" in v]:
+    CONFIGS[_k] = CONFIGS[_k] + ["--expect-qp-solver", _qp_intent(_k)]
 
 
 def main():

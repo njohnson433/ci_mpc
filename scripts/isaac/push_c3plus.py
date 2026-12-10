@@ -321,6 +321,22 @@ def _kill_pool_tree(pool):
             pass
 
 
+def _gpu_name():
+    try:
+        import subprocess
+        return subprocess.run(["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"], capture_output=True, text=True,
+                              timeout=10).stdout.strip().splitlines()[0]
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _cpu_model():
+    try:
+        return next(ln.split(":", 1)[1].strip() for ln in open("/proc/cpuinfo") if ln.startswith("model name"))
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def _np_blas_info():
     """numpy's BLAS build + the OpenBLAS core type it runs (run_config: determinism record)."""
     try:
@@ -1084,6 +1100,12 @@ def main():
                     "Isaac; robot-vs-sim configuration checks)")
     ap.add_argument("--sg-goals", default="", help="--stop-and-go: 'x,y,yaw;x,y,yaw;...' fixed goals for body 0 instead of "
                     "plan_push (single-object push scenes, e.g. the mustard tipping check)")
+    ap.add_argument("--sg-rep", type=int, default=0, help="--stop-and-go replicate: planner + episode seeds = seed + "
+                    "7919 rep (latency draws, observation noise, sampler); the scene stays the one of --seed")
+    ap.add_argument("--sg-start-head", type=float, default=0.025, help="--stop-and-go runner approach: standoff from the "
+                    "pin head face [m] (robot --start-head); retries at 0.8x / 0.6x of it (pin_approach.HEAD_LADDER)")
+    ap.add_argument("--expect-qp-solver", default="", help="--stop-and-go: the run fails unless the planner's effective "
+                    "c3.qp_solver is this (and c3.final_zero_tol is 0); set per config by c3plus_batch")
     ap.add_argument("--sg-diag", action="store_true", help="--stop-and-go: per-cycle diagnostic printout (gap, planned vs "
                     "actual pusher at the executed knots, settle, clock split, goal error) + every PlanRequest pickled to "
                     "<out>/diag_requests.pkl for offline replanning")
@@ -1138,10 +1160,17 @@ def main():
     spec = make_object(a.object, a.mass)
     OBJ_PARTS = [(tuple(p.pos[:2]), tuple(p.size[:2]) if p.kind == "box" else (p.size[0], p.size[0])) for p in spec.parts]
     cfg = dict(object=a.object, mass=a.mass, mu_ee=a.mu_ee, mu_ground=a.mu_ground, ee_radius=a.ee_radius, N=a.N, admm=a.admm,
-               samples=a.samples, seed=a.seed, g_scale=a.g_scale, over=over, aware=a.clutter_aware, route=a.route,
+               samples=a.samples, seed=a.seed + 7919 * a.sg_rep, g_scale=a.g_scale, over=over, aware=a.clutter_aware, route=a.route,
                route_mode=a.route_mode, multi=a.multi, table_z=a.table_z, obs_r_min=a.obs_r_min,
                executor=a.executor, line_v=a.line_v, line_k=a.line_k, line_lat=a.line_lat, period=a.period)
     z_push = ControllerParams(**over["cp"]).z_push
+    if a.stop_and_go:                         # solver check (user 2026-12-10): effective planner cfg vs the config's intent
+        qs_ = cfg["over"]["c3"].get("qp_solver", "osqp")
+        zt_ = float(cfg["over"]["c3"].get("final_zero_tol", 0.0))
+        if not a.expect_qp_solver or qs_ != a.expect_qp_solver or zt_ != 0.0:
+            print(f"push_c3plus: FAIL solver check: qp_solver {qs_!r} (expected {a.expect_qp_solver or 'unset'!r}), "
+                  f"final_zero_tol {zt_} (must be 0)", flush=True)
+            return 2
     if a.dump_planner_cfg:
         json.dump(cfg, open(a.dump_planner_cfg, "w"), indent=1, default=str)
         print(f"push_c3plus: planner cfg -> {a.dump_planner_cfg}", flush=True)
@@ -1479,7 +1508,8 @@ def main():
                                  retract_z=max(a.start[2], 0.10), yaw_air=a.yaw_air, max_speed_z=a.max_speed_z,
                                  max_rot_speed=a.max_rot_speed, ff_force=a.ff_force == "on", ff_max=a.ff_max,
                                  obs_pos_std=a.obs_pos_std, obs_yaw_std=a.obs_yaw_std, clutter_snapshot=bool(a.multi_static),
-                                 ee_radius=a.ee_radius, latency_samples=lat, seed=a.seed, max_goals=a.declutter,
+                                 ee_radius=a.ee_radius, latency_samples=lat, seed=a.seed + 7919 * a.sg_rep,
+                                 max_goals=a.declutter,
                                  first_contact=a.sg_first_contact, hand_yaw_rule=a.sg_hand_yaw)
         ra = None
         if a.sg_first_contact == "runner":
@@ -1487,6 +1517,7 @@ def main():
             cpe = _CP(**over["cp"])
             tool_ = a.sg_tool or os.path.join(os.path.dirname(_cmp2.__file__), "..", "config", "robot_tool_1040.yaml")
             ra = SP.RobotApproach(a.ee_radius, cpe.sample_clearance, cpe.ws_lo, cpe.ws_hi, table_z=a.table_z,
+                                  start_head=a.sg_start_head,
                                   yaw=dict(urdf=a.urdf, pusher_offset=a.pusher_offset, tool=tool_)
                                   if a.sg_hand_yaw == "cost" else None)
         if a.sg_goals:
@@ -1549,7 +1580,7 @@ def main():
                     st_, psi_, inf_ = ra.plan(out.approach_request)
                     log_fh.write(json.dumps(dict(t=ss.t, approach=out.approach_request.attempt_id, start=st_.tolist(),
                                                  hand_yaw=psi_, info=inf_), default=float) + "\n")
-                    out = ep.set_approach(st_, psi_)
+                    out = ep.set_approach(st_, psi_, info=inf_)
                 else:
                     rq = out.plan_request
                     if diag is not None and diag["plan"] is not None:
@@ -1644,7 +1675,11 @@ def main():
                        openblas_coretype=os.environ.get("OPENBLAS_CORETYPE"), numpy_blas=_np_blas_info(),
                        run_env={k: os.environ.get(k) for k in ("OPENBLAS_CORETYPE", "OPENBLAS_NUM_THREADS",
                                                                "OMP_NUM_THREADS", "MKL_NUM_THREADS")},
-                       code_commit=os.environ.get("S1_CODE_COMMIT", ""), args=vars(a))
+                       code_commit=os.environ.get("S1_CODE_COMMIT", ""), args=vars(a),
+                       qp_solver=cfg["over"]["c3"].get("qp_solver", "osqp"),
+                       final_zero_tol=float(cfg["over"]["c3"].get("final_zero_tol", 0.0)),
+                       start_head=a.sg_start_head, gpu=_gpu_name(), cpu_model=_cpu_model(),
+                       load1_end=os.getloadavg()[0])
         json.dump(run_cfg, open(os.path.join(a.out, "run_config.json"), "w"), indent=1, default=str)
         att = logs["attempts"]
         cyc_ = logs["cycles"]

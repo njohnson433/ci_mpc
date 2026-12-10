@@ -20,6 +20,9 @@ from ci_mpc_planner import declutter as DC
 # robot runner defaults for pins (push_c3plus_real: --start-back 0.12 -> 0.04 and --start-z -1 -> 0.03 for pins,
 # --start-head 0.025, --move-speed 0.06, --reach 0.25,0.80, flat-push descent speed 0.03)
 START_BACK, START_Z, START_HEAD = 0.04, 0.03, 0.025
+# retry ladder behind a head face as fractions of the standoff (user 2026-12-10): 25 mm -> 25 / 20 / 15 mm = the robot
+# runner's fixed (start_head, 0.020, 0.015) exactly; smaller standoffs get proportionally smaller retries
+HEAD_LADDER = (1.0, 0.8, 0.6)
 MOVE_SPEED, DESCENT_SPEED, MOVE_SETTLE = 0.06, 0.03, 0.8
 REACH = (0.25, 0.80)
 HEAD_FACES = [((0.016, 0.0), (1.0, 0.0)), ((0.006, 0.005), (0.0, 1.0)), ((0.006, -0.005), (0.0, -1.0))]
@@ -36,7 +39,7 @@ def poly_gap(pt, P):
 
 
 def start_point(box_xy, box_yaw, goal_xy, others, ee_radius, sample_clearance, ws_lo, ws_hi, reach=REACH,
-                start_back=START_BACK, start_head=START_HEAD):
+                start_back=START_BACK, start_head=START_HEAD, head_ladder=HEAD_LADDER):
     """start xy of the runner's approach for a pin at (box_xy, box_yaw) pushed toward goal_xy; others = poses (x, y,
     yaw) of the other pins. Returns (start_xy, info dict(rule, back, dang, face_score, face_dist))."""
     box_xy = np.asarray(box_xy, float)
@@ -87,15 +90,16 @@ def start_point(box_xy, box_yaw, goal_xy, others, ee_radius, sample_clearance, w
         cy_, sy_ = math.cos(box_yaw), math.sin(box_yaw)
         Rb_ = np.array([[cy_, -sy_], [sy_, cy_]])
         best_ = None
+        reject = []
         for (fc_, fn_) in HEAD_FACES:
             c_w = box_xy + Rb_ @ np.asarray(fc_)
             n_w = Rb_ @ np.asarray(fn_)
             score_ = -float(n_w @ d_)
             if score_ < 0.3:
+                reject.append("misaligned")
                 continue
-            for dist_ in (start_head, 0.020, 0.015):
-                if dist_ > start_head + 1e-9:
-                    continue
+            why_ = None
+            for dist_ in [round(f_ * start_head, 9) for f_ in head_ladder]:
                 sp_ = c_w + dist_ * n_w
                 td_ok = not other_polys or min(poly_gap(sp_, P_) for P_ in other_polys) > clr
                 path_ok = all(min(poly_gap(c_w + (ee_radius + k_ * (dist_ - ee_radius) / 8) * n_w, P_)
@@ -103,7 +107,11 @@ def start_point(box_xy, box_yaw, goal_xy, others, ee_radius, sample_clearance, w
                 if td_ok and path_ok:
                     if best_ is None or score_ > best_[0]:
                         best_ = (score_, sp_, n_w, dist_)
+                    why_ = "ok" if dist_ == round(head_ladder[0] * start_head, 9) else "ok closer"
                     break
+                why_ = why_ or ("touch-down" if not td_ok else "path")      # the reason at the full standoff
+            reject.append(why_)
+        info["head_faces"] = reject                  # per head face: ok / misaligned / touch-down / path (neighbour)
         if best_ is not None:
             start = best_[1]
             info.update(rule="head face", face_score=float(best_[0]), face_dist=float(best_[3]))
