@@ -1108,15 +1108,7 @@ def main():
 
     def ee_state():
         if LS["s"] is not None:
-            # joint velocities: Isaac's DOF velocity API reads 0 in lockstep (sg_diag1, 2026-12-10) -> the finite
-            # difference of the joint positions over the last step request when the API gives all zeros
-            dq_ = LS["s"]["dq"]
-            if not any(abs(v_) > 1e-12 for v_ in dq_) and "dq_fd" in LS["s"]:
-                dq_ = LS["s"]["dq_fd"]
-                LS["vel_source"] = "fd"
-            else:
-                LS["vel_source"] = "api"
-            jq = dict(zip(ARM, zip(LS["s"]["q"], dq_)))
+            jq = dict(zip(ARM, zip(LS["s"]["q"], LS["s"]["dq"])))    # Isaac DOF velocities (they are fine)
         elif not all(n in js for n in ARM):
             return None
         else:
@@ -1126,6 +1118,11 @@ def main():
         for n, i in zip(ARM, qidx):
             q[i], dq[i] = jq[n]
         pin.forwardKinematics(model, data, q, dq)
+        if a.stop_and_go:
+            # 2026-12-10 (sg_diag2): getFrameJacobian reads data.J, which forwardKinematics does NOT fill: without this
+            # the pusher velocity was exactly 0 in every push_c3plus run since 2026-11-06 (the old protocol keeps that
+            # behaviour for reproducibility; user decision pending). push_c3plus_real.fk has the same pattern.
+            pin.computeJointJacobians(model, data, q)
         pin.updateFramePlacements(model, data)
         M = data.oMf[fid]
         J = pin.getFrameJacobian(model, data, fid, pin.LOCAL_WORLD_ALIGNED)
@@ -1553,7 +1550,7 @@ def main():
                        obs="planner sees the target with seeded per-plan noise (pos std %.4f m, yaw std %.4f rad); "
                            "success / errors / labels on true poses" % (a.obs_pos_std, a.obs_yaw_std),
                        ack_resends=n_resend[0], kinds=kinds, masses=masses, config=CONFIG_NAME,
-                       joint_velocity_source=LS.get("vel_source"),
+                       pusher_velocity="J(q) dq with computeJointJacobians (stop-and-go fix 2026-12-10)",
                        host=platform.node(), executor=os.environ.get("S1_EXECUTOR", ""),
                        code_commit=os.environ.get("S1_CODE_COMMIT", ""), args=vars(a))
         json.dump(run_cfg, open(os.path.join(a.out, "run_config.json"), "w"), indent=1, default=str)
