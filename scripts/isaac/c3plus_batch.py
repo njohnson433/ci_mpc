@@ -581,10 +581,11 @@ for _s in H1_E:
 SG_FLAGS = ["--stop-and-go", "--set", "cp.use_predicted_x0=False", "--set", "cp.progress_window_s=5.1",
             "--sg-first-contact", "c3plus", "--sg-hand-yaw", "face"]          # PDS1 / OS_decS: the old sim rules
 # PDS2 family (user 2026-12-10): the sim adopts the ROBOT's planner configuration of the latest s 0.13 hardware runs
-# (pinpush_1402..1706, effective values from summary.json planner_sets) and the robot runner's behaviour (first contact
+# (pinpush_1402..1706, effective values from summary.json planner_sets + the runner's direct overrides: it forces
+# pp.n_obstacle = 0 with other pins present, = R1844's value) and the robot runner's behaviour (first contact
 # by the runner approach, hand-yaw cost); same stop-and-go fixes. Differences to R1844 (= the robot of 12-01):
 ROBOT_1706 = ["--set", "c3.lam_nonneg=True", "--set", "c3.lam_off_gap=0.010", "--set", "c3.ground_dissipative=True",
-              "--set", "pp.n_obstacle=2", "--set", "cp.repos_speed=0.1", "--set", "cp.repos_height=0.03",
+              "--set", "cp.repos_speed=0.1", "--set", "cp.repos_height=0.03",
               "--set", "cp.eval_workers=4", "--set", "cp.close_gap=True", "--set", "cp.rank_rollout=qs",
               "--set", "cp.rank_cost=position", "--ee-radius", "0.003184"]
 SG2_FLAGS = ["--stop-and-go", "--set", "cp.use_predicted_x0=False", "--set", "cp.progress_window_s=5.1",
