@@ -78,7 +78,7 @@ ARRAY_LINE="#SBATCH --array=$ARRAY"; OUT_PAT="job_%A_%a.out"
 # scripts/isaac/collider_probe.py) via isaac_ros.sh --python with "--out <run dir>" + the extra args, instead of
 # c3plus_batch (use with NO_ARRAY=1)
 RUN_CMD="python3 scripts/isaac/c3plus_batch.py --out $S/isaac_runs/$NAME --parallel $PAR --shard \${SLURM_ARRAY_TASK_ID:-0}/$NSHARDS --shard-by $SHARD_BY --domain-base \$DOMAIN_BASE$ARGS"
-[ -n "${PY_ENTRY:-}" ] && RUN_CMD="env -i HOME=\$HOME USER=\$USER PATH=\$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin OPENBLAS_CORETYPE=Haswell OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 bash scripts/isaac_ros.sh --python /opt/franka_ros2_ws/src/ci_mpc/$PY_ENTRY --out $S/isaac_runs/$NAME$ARGS"
+[ -n "${PY_ENTRY:-}" ] && RUN_CMD="env -i HOME=\\\$HOME USER=\\\$USER PATH=\\\$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin OPENBLAS_CORETYPE=Haswell OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 bash scripts/isaac_ros.sh --python /opt/franka_ros2_ws/src/ci_mpc/$PY_ENTRY --out $S/isaac_runs/$NAME$ARGS"
 ssh "$HOST" bash -s <<EOS
 cat > $S/isaac_runs/$NAME/job.sbatch <<'EOJ'
 #!/bin/bash
