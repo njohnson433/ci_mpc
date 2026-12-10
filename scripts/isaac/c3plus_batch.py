@@ -776,10 +776,44 @@ for _mode, _task, _g in (("rest", "arr", 5), ("rest", "arr", 1000), ("rest", "de
     SEED_ALIAS[_n] = _b
 
 
+# ===== H1 COARSE PASS (user 12-10): configs from the shared definition ci_mpc_planner/h1_coarse.py (the vec sim
+# imports the same module). Pin: PDS2H1_<v> on PDH1p; objects: OS_decH1<v>r<rep>_<obj>[__m<g>] on OS_decP_<obj> (object
+# args, true mass, z_push, yaw symmetry, declutter shape) + the PDS2 deltas; per-object reach map; replicates --sg-rep.
+from ci_mpc_planner import h1_coarse as H1C  # noqa: E402
+
+QP_INTENT = {}
+
+
+def _h1c_sets(c3, cp):
+    return [x for k, v in c3.items() for x in ("--set", f"c3.{k}={v}")] + \
+        [x for k, v in cp.items() for x in ("--set", f"cp.{k}={v}")]
+
+
+for _obj, _g in H1C.units():
+    for _v, _c3, _cp in H1C.variants(_obj):
+        for _r in range(H1C.N_REPS_PIN if _obj == "pin" else H1C.N_REPS_OBJECT):
+            _n = H1C.config_name(_obj, None, _v, _r)
+            if _n not in CONFIGS:
+                _base, _env = (CONFIGS["PDH1p"], CONFIG_ENV["PDS2p"]) if _obj == "pin" else \
+                    (CONFIGS[f"OS_decP_{_obj}"] + H1_FLAGS, CONFIG_ENV[f"OS_decP_{_obj}"])
+                CONFIGS[_n] = (_base + ROBOT_1706 + SG2_FLAGS + ["--sg-k", "4"] + _h1c_sets(_c3, _cp)
+                               + (["--sg-rep", str(_r)] if _r else [])
+                               + (["--sg-start-head", f"{H1C.STANDOFF}"] if H1C.STANDOFF else []))
+                CONFIG_ENV[_n] = dict(_env, LOCKSTEP="1", PUSH_ROD="0.003184" + _env["PUSH_ROD"][6:],
+                                      DECLUTTER_REACH_MAP=H1C.reach_map(_obj))
+                QP_INTENT[_n] = _c3.get("qp_solver", "osqp")
+            if _g is not None:
+                _m = object_set_configs.add_mass_variant(CONFIGS, CONFIG_ENV, _n, _g)
+                QP_INTENT[_m] = QP_INTENT[_n]
+H1C_RUNS = H1C.batch_runs()
+
+
 def _qp_intent(name):
     """the INTENDED qp_solver of a stop-and-go config (user 12-10): hpipm for PDS2 ("ours") except the intentional osqp
     references (_OO = osqp + released rule, _OSQP = PDS2 on osqp); osqp for every older family. push_c3plus fails if
     the effective planner cfg differs (or c3.final_zero_tol != 0)."""
+    if name in QP_INTENT:
+        return QP_INTENT[name]
     if name.startswith("PDS2") and "_OO" not in name and "_OSQP" not in name:
         return "hpipm"
     return "osqp"
@@ -826,6 +860,8 @@ def main():
         man = json.load(open(os.path.expanduser(a.manifest)))
         mine = {(r["config"], int(r["seed"])) for r in man["runs"] if r["executor"] == a.executor}
         jobs = [j for j in jobs if (j[0], int(j[1])) in mine]
+        order = {(r["config"], int(r["seed"])): i for i, r in enumerate(man["runs"])}
+        jobs.sort(key=lambda j: order[(j[0], int(j[1]))])       # manifest order (shuffled: shard <-> config independent)
         json.dump(man, open(os.path.join(out, "manifest.json"), "w"), indent=0)
     if a.shard:
         si, sn = (int(v) for v in a.shard.split("/"))
