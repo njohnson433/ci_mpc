@@ -95,9 +95,14 @@ def main():
     # runtime per-shape offsets as PhysX resolved them (auto when physxCollision:* is unauthored): slider pieces, the
     # rod (on the hand link), the table
     rep["runtime_offsets"] = {}
-    for nm, pat in (("slider", f"{pre}/Push/Slider"),):
-        v_ = sc.sv.create_rigid_body_view(pat)
-        rep["runtime_offsets"][nm] = dict(contact=T_(v_.get_contact_offsets()), rest=T_(v_.get_rest_offsets()))
+    from s1_vec_scene import HAND_REL
+    for nm, pat in (("slider", f"{pre}/Push/Slider"), ("hand", f"{pre}/{HAND_REL}"), ("table", f"{pre}/Push/Table")):
+        try:
+            v_ = sc.sv.create_rigid_body_view(pat)
+            rep["runtime_offsets"][nm] = dict(contact=T_(v_.get_contact_offsets()), rest=T_(v_.get_rest_offsets()),
+                                              masses=T_(v_.get_masses()))
+        except Exception as e:  # noqa: BLE001
+            rep["runtime_offsets"][nm] = repr(e)
     try:
         rep["runtime_offsets"]["robot_links"] = dict(contact=T_(sc.art.get_contact_offsets()),
                                                     rest=T_(sc.art.get_rest_offsets()), links=sc.link_names)

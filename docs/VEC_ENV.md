@@ -513,3 +513,24 @@ Differences, all at scene, process or reset level:
    240 Hz), rest 0; robot links 0.34 / 0.62 mm. The single-env values have not been read back yet (owner).
 Cooked hull vertex counts are not read back on either side. They matter for the wrench (9 pieces > 64 vertices); the
 owner's offline-reduced hulls will make them explicit.
+- Read-back vs the owner's collider_probe (colprobe4, single-env):
+  - Nut: per-shape contact offsets 0.3406 mm × 12 and rest offsets 0 are identical. Mass 5.96 g, COM and inertia
+    (incl. the -1.06° inertia-frame yaw) are bit-identical. Cooked hulls: 8 vertices per piece.
+  - Rod contact offset 0.341 mm on both sides.
+  - The probe's hand link has 2 shapes (1.264 mm + rod) because the probe scene has no wrist camera mount. The real
+    pipeline run (objcheck nut physics_settings.json) and vec both have rod + camera_1/body + camera_2/body (0.62 mm).
+  - The static table's offset is not readable through the tensor API (vec: no view of static bodies; probe: a
+    kinematic copy reads 4 mm).
+  - Conclusion: no collider or mass-property difference found for the nut. The 33 mm deviation is still unexplained by
+    the collider setup.
+
+### Coarse launch 1, first attempt cancelled (24385715 / test 24385952), relaunched as 24386471
+- 195 stacked envs overflowed the GPU broadphase found/lost pairs buffer at reset and at the layout write (PhysX: "needs
+  foundLostPairsCapacity 5971290, otherwise the simulation will miss interactions"; the Isaac Lab default was 2^21).
+  Fix: capacities scaled with n (s1_vec_scene.set_capacities). Any PhysX error now kills the launch and fails the task (euler_h1).
+- All 383 T runs finished at 1.0 s with 0 goals. The pool workers' declutter used the pin footprint, because
+  `set_shape_object(--object)` with `--declutter-shape` happens in push_c3plus main and never in the vec workers.
+  Every T counted as graspable. Fix: gs_init sets the shape in the worker. Offline check on the same state: 3/6 graspable, goal T2.
+  Pins and the fidelity check are unaffected (pin shape = default).
+- Owner b018dcf (spawn at object_set.spawn_z): T now spawns at rest and settles (0.35° tilt) during the 4 post_reset steps.
+  The layout formula check therefore compares against the USD-authored poses (4.3e-08).
