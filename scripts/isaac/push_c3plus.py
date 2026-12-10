@@ -1134,7 +1134,7 @@ def main():
         a.artifact_travel = True                        # cycle log: artifact travel per plan (logging only)
     if H1:
         from ci_mpc_planner import episode_rules as ER
-        assert a.declutter > 0, "--protocol h1 needs --declutter"
+        assert a.declutter > 0 or a.physics_check, "--protocol h1 needs --declutter"
         a.stop_graspable, a.neighbour_guard, a.away_stop, a.timeout = False, 0.0, 0.0, ER.T_LIMIT
         os.makedirs(os.path.join(a.out, "series"), exist_ok=True)
     if a.artifact_travel:
@@ -1617,7 +1617,7 @@ def main():
             cpe = _CP(**over["cp"])
             tool_ = a.sg_tool or os.path.join(os.path.dirname(_cmp2.__file__), "..", "config", "robot_tool_1040.yaml")
             ra = SP.RobotApproach(a.ee_radius, cpe.sample_clearance, cpe.ws_lo, cpe.ws_hi, table_z=a.table_z,
-                                  start_head=a.sg_start_head,
+                                  start_head=a.sg_start_head, kinds=kinds, sample_parts=tuple(cpe.sample_parts),
                                   yaw=dict(urdf=a.urdf, pusher_offset=a.pusher_offset, tool=tool_)
                                   if a.sg_hand_yaw == "cost" else None)
         if a.sg_goals:

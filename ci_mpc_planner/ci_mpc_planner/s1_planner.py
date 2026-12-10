@@ -294,9 +294,12 @@ class RobotApproach:
     yaw=None: no yaw (hand_yaw_rule face). Needs pinocchio (ROS python) for the yaw."""
 
     def __init__(self, ee_radius, sample_clearance, ws_lo, ws_hi, reach=(0.25, 0.80), start_head=0.025, start_z=0.03,
-                 table_z=0.2, yaw=None):
+                 table_z=0.2, yaw=None, kinds=None, sample_parts=None):
+        # kinds: per body id (generalized approach rule for non-pins, pin_approach.push_faces); sample_parts = the
+        # planner's cp.sample_parts (pins: the head, as the robot runner forces)
         self.kw = dict(ee_radius=ee_radius, sample_clearance=sample_clearance, ws_lo=ws_lo, ws_hi=ws_hi, reach=reach,
                        start_head=start_head)
+        self.kinds, self.sample_parts = (list(kinds) if kinds else None), sample_parts
         self.start_z, self.table_z, self.yc = start_z, table_z, None
         if yaw is not None:
             import os
@@ -316,7 +319,9 @@ class RobotApproach:
         s, k = req.state, req.target
         P = s.poses
         others = [P[j] for j in range(len(P)) if j != k]
-        start, info = PA.start_point(P[k][:2], P[k][2], req.goal[:2], others, **self.kw)
+        kd = self.kinds or ["pin"] * len(P)
+        start, info = PA.start_point(P[k][:2], P[k][2], req.goal[:2], others, **self.kw, kind=kd[k],
+                                     other_kinds=[kd[j] for j in range(len(P)) if j != k], sample_parts=self.sample_parts)
         psi = None
         if self.yc is not None:
             assert s.q is not None, "hand-yaw cost needs SimState.q"
