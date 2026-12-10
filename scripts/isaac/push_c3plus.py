@@ -281,9 +281,13 @@ def w_sg_init(cfg, kinds, masses, args):
     _C["sgp"] = SP.C3Planner(cfg, kinds=kinds, masses=masses, art_args=args)
 
 
-def w_sg_plan(req):
-    """--stop-and-go: PlanRequest -> Plan (latency compensation off; s1_planner.C3Planner.plan)."""
-    return _C["sgp"].plan(req)
+def w_sg_plan(req, snap=False):
+    """--stop-and-go: PlanRequest -> Plan (latency compensation off; s1_planner.C3Planner.plan). snap (--sg-diag):
+    (Plan, the planner's state BEFORE this call) so a logged call replays alone (C3Planner.restore + plan)."""
+    if not snap:
+        return _C["sgp"].plan(req)
+    s_ = _C["sgp"].snapshot()
+    return _C["sgp"].plan(req), s_
 
 
 def _kill_pool_tree(pool):
@@ -1550,7 +1554,10 @@ def main():
                     rq = out.plan_request
                     if diag is not None and diag["plan"] is not None:
                         diag_print_cycle(ss)
-                    plan = pool.submit(w_sg_plan, rq).result()
+                    plan = pool.submit(w_sg_plan, rq, diag is not None).result()
+                    snap_ = None
+                    if diag is not None:
+                        plan, snap_ = plan
                     plan.solve.update(hw, cpu_load1=os.getloadavg()[0])
                     log_fh.write(json.dumps(dict(t=ss.t, t_planner=rq.t_planner, attempt=rq.attempt_id, cycle=rq.cycle,
                                                  mode=plan.mode, wall_ms=plan.solve.get("wall_ms"),
@@ -1577,7 +1584,7 @@ def main():
                               flush=True)
                         diag.update(plan=plan, t0=ss.t, knots=[], n=rq.cycle,
                                     clock0=(att_["clock"], att_["t_push"], att_["t_settle"], att_["t_solve"]))
-                        diag_reqs.append(dict(req=rq, pre_v=diag["pre_v"], plan=plan))
+                        diag_reqs.append(dict(req=rq, pre_v=diag["pre_v"], plan=plan, state=snap_))
                         if len(diag_reqs) % 20 == 0:          # partial dump: offline replans while the run goes on
                             import pickle
                             pickle.dump(dict(planner_cfg=cfg, kinds=kinds, masses=masses, args=vars(a), K=a.sg_k,

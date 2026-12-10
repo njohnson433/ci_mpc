@@ -413,6 +413,38 @@ class SamplingC3:
         self.fac_fine.obstacles = self.obstacles
 
     # ------------------------------------------------------------------------------------------ goal / cost
+    # ---- replay (user 2026-12-10): everything a planning / switching decision depends on besides the request
+    _NO_STATE = ("pool", "fac", "fac_fine", "c3", "geom", "pp", "cp")
+
+    def state_dict(self):
+        """the controller's mutable decision state (mode, repos target, buffer, progress window, close_gap hold, counters,
+        histories, sampler RNG, ...) + the C3 options it rewrites each step + the LCS factory's per-step inputs. With
+        load_state_dict before a step, that step reproduces the logged one exactly (test_replay)."""
+        import copy as _copy
+        d = {}
+        for k, v in vars(self).items():
+            if k in self._NO_STATE or callable(v):
+                continue
+            if k == "last_cmd" and v is not None:               # only t / p / mode are read (predict_x0); drop info
+                v = _copy.copy(v)
+                v.info = {}
+            d[k] = _copy.deepcopy(v)
+        d["__c3o"] = _copy.deepcopy(self.c3.o)
+        d["__fac"] = {k: _copy.deepcopy(getattr(self.fac, k, None)) for k in ("extras", "obstacles", "pad_axis", "pad_axis_at")}
+        return d
+
+    def load_state_dict(self, d):
+        import copy as _copy
+        d = _copy.deepcopy(d)
+        self.c3.o = d.pop("__c3o")
+        for k, v in d.pop("__fac").items():
+            setattr(self.fac, k, v)
+            setattr(self.fac_fine, k, _copy.deepcopy(v))
+        for k in [k for k, v in vars(self).items() if k not in self._NO_STATE and not callable(v) and k not in d]:
+            delattr(self, k)                                    # lazily created after the snapshot (cg_hold, ...)
+        for k, v in d.items():
+            setattr(self, k, v)
+
     def reset_goal(self, goal_xy, goal_yaw):
         self.ref_p0, self.ref_t0, self.ref_now = None, None, None
         self.goal_xy = None if goal_xy is None else np.asarray(goal_xy, float)
