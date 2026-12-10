@@ -265,6 +265,7 @@ def declutter_scene(s):
 
 def seed_extra(c, s):
     """(extra args, extra env) for config c, seed s: per-seed goal sets / clutter layouts."""
+    c = SEED_ALIAS.get(c, c)
     if c.startswith("OS_"):          # S1 object set (2026-12-08): object_set_configs.py layouts
         return object_set_configs.seed_extra(c, s)
     if c.startswith("PD"):
@@ -761,6 +762,18 @@ ENV = dict(PUSH="1", PUSH_PUSHER="fingers", PUSH_SIZE="0.10,0.10,0.06", PUSH_MAS
            # night1 (2026-11-23): uncapped BLAS in the C3+ eval-pool workers ran each at 330-460 % CPU, load 39 on
            # 32 cores with 3 instances (RTF 0.37 vs qd2 0.26) -> one BLAS / OpenMP thread per process
            OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1", MKL_NUM_THREADS="1")
+
+
+# physics checks for the cube mass sweep (user 12-10): PHYS_<rest|push>_<alone|layout>_m<g> on cube_wood (arranging
+# layout 0 = alone, declutter layout 0 = with its copies); stop-and-go lockstep, --physics-check instead of an episode
+SEED_ALIAS = {}
+for _mode, _task, _g in (("rest", "arr", 5), ("rest", "arr", 1000), ("rest", "dec", 5), ("rest", "dec", 1000),
+                         ("push", "arr", 5), ("push", "arr", 1000)):
+    _b = object_set_configs.add_mass_variant(CONFIGS, CONFIG_ENV, f"OS_{_task}B_cube_wood", _g)
+    _n = f"PHYS_{_mode}_{'alone' if _task == 'arr' else 'layout'}_m{_g}"
+    CONFIGS[_n] = CONFIGS[_b] + H1_FLAGS + SG_FLAGS + ["--physics-check", _mode]
+    CONFIG_ENV[_n] = dict(CONFIG_ENV[_b], LOCKSTEP="1")
+    SEED_ALIAS[_n] = _b
 
 
 def _qp_intent(name):

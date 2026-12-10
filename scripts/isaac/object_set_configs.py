@@ -76,15 +76,39 @@ def add_configs(CONFIGS, CONFIG_ENV, env_base):
                                      PUSH_MU=f"{OS.TABLE_MU},{o['mu_ee']}")
 
 
+def mass_suffix(c):
+    """'OS_decB_cube_wood__m1000' -> ('OS_decB_cube_wood', 1.0 kg); no suffix -> (c, None). Mass sweep (user 12-10): the
+    suffix sets the true mass of EVERY body of the scene (sim PUSH_MASS / clutter masses and the planner's --mass)."""
+    if "__m" in c:
+        base, g = c.rsplit("__m", 1)
+        return base, float(g) * 1e-3
+    return c, None
+
+
+def add_mass_variant(CONFIGS, CONFIG_ENV, c, grams):
+    """CONFIGS[c + '__m<grams>'] = config c with every body at <grams> g (planner model = true mass; inertia follows
+    in PhysX from the colliders and the mass); returns the name."""
+    name = f"{c}__m{grams:g}"
+    args = list(CONFIGS[c])
+    i = len(args) - 1 - args[::-1].index("--mass")             # the last --mass wins in argparse
+    args[i + 1] = f"{grams * 1e-3:g}"
+    CONFIGS[name] = args
+    CONFIG_ENV[name] = dict(CONFIG_ENV[c], PUSH_MASS=f"{grams * 1e-3:g}")
+    return name
+
+
 def parse(c):
-    """'OS_decB_pa_book' -> ('dec', 'B', 'pa_book')."""
+    """'OS_decB_pa_book' -> ('dec', 'B', 'pa_book') (a mass suffix __m<g> is ignored)."""
+    c = mass_suffix(c)[0]
     head, name = c[3:].split("_", 1)
     return head[:3], head[3:], name
 
 
 def seed_extra(c, s):
     task, _, name = parse(c)
-    o = OS.OBJECTS[name]
+    o = dict(OS.OBJECTS[name])
+    if mass_suffix(c)[1] is not None:
+        o["mass"] = mass_suffix(c)[1]
     if task == "arr":
         L = LAYOUTS[name]["arrange"][s]
         (x, y, yaw), g = L["start"], L["goal"]

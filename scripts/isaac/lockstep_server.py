@@ -4,6 +4,7 @@
 #   {"op": "lock"}           -> enter lockstep; reply state
 #   {"op": "step", "n": N}   -> N app updates (1/60 sim s each = 4 physics steps at 240 Hz); reply state
 #   {"op": "state"}          -> reply state without stepping
+#   {"op": "massprops"}      -> per body the mass and inertia PhysX uses (physics check); no step
 #   {"op": "home"}           -> joint-space re-home of the arm (set_home_pose), no step; reply state
 #   {"op": "quit"}           -> reply {"ok": true}, leave the loop
 # One JSON object per line on a localhost TCP socket; the port is written to <sync_dir>/lockstep_port.
@@ -124,6 +125,18 @@ class LockstepServer:
                     self.app.update()
                     self.n_steps += 1
                 self._send(self.state())
+            elif op == "massprops":              # physics check (12-10): the mass / inertia PhysX uses per body
+                out = []
+                rps = [("slider", getattr(self.poller, "body", None))] + \
+                    [(f"clutter{i}", c) for i, c in enumerate(getattr(self.poller, "clutter", []) or [])]
+                for name, rp in rps:
+                    try:
+                        m = np.asarray(rp.get_masses()).reshape(-1).astype(float).tolist()
+                        inertia = np.asarray(rp.get_inertias()).reshape(-1).astype(float).tolist()
+                        out.append(dict(body=name, mass=m, inertia=inertia))
+                    except Exception as e:  # noqa: BLE001
+                        out.append(dict(body=name, error=repr(e)))
+                self._send(dict(massprops=out))
             elif op == "home":
                 self.home_lib["set_home_pose"]()
                 self._send(self.state())

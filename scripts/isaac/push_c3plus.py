@@ -1100,6 +1100,9 @@ def main():
                     "Isaac; robot-vs-sim configuration checks)")
     ap.add_argument("--sg-goals", default="", help="--stop-and-go: 'x,y,yaw;x,y,yaw;...' fixed goals for body 0 instead of "
                     "plan_push (single-object push scenes, e.g. the mustard tipping check)")
+    ap.add_argument("--physics-check", choices=["", "rest", "push"], default="", help="--stop-and-go: physics check "
+                    "instead of an episode (12-10, mass sweep): rest = 10 s untouched; push = scripted straight push of "
+                    "body 0 along +x at 0.05 m/s for 0.10 m; both report PhysX mass / inertia -> physics_check.json")
     ap.add_argument("--sg-rep", type=int, default=0, help="--stop-and-go replicate: planner + episode seeds = seed + "
                     "7919 rep (latency draws, observation noise, sampler); the scene stays the one of --seed")
     ap.add_argument("--sg-start-head", type=float, default=0.025, help="--stop-and-go runner approach: standoff from the "
@@ -1423,6 +1426,101 @@ def main():
             x[3:7], x[7:10], x[13:16], x[16:19] = qo, po - [0, 0, a.table_z], ao, lo
         return x, R
 
+    def physics_check(req, send, kinds, masses, dt_tick):
+        """--physics-check (mass sweep prerequisite, user 12-10). rest: the arm holds still above the table, every body
+        untouched for 10 s: drift, speeds after 1 s, z range (penetration / jitter), tilt. push: the pusher goes to 15 mm
+        behind body 0 (approach_moves), pushes along +x at 0.05 m/s for 0.10 m, holds 1 s: body motion, tracking lag /
+        lateral error, force estimates (stiffness 2500 N/m x lag; mu m g from the steady push). PhysX mass / inertia."""
+        from ci_mpc_planner import pin_approach as PA
+        from ci_mpc_planner import s1_episode as SE_
+        mp = req("massprops")
+        out = dict(mode=a.physics_check, kinds=kinds, masses_cfg=masses, massprops=mp.get("massprops"), dt_tick=dt_tick)
+        xs_, R_ = state()
+        psi = float(np.arctan2(R_[1, 0], R_[0, 0]))
+        p_hold = xs_[IPE].copy()
+
+        def snap():
+            s_ = LS["s"]
+            B = s_["bodies"]
+            return (float(s_["t"]), np.array([b_["pos"] for b_ in B], float), np.array([b_["quat_wxyz"] for b_ in B], float),
+                    np.array([b_["lin_vel"] for b_ in B], float), np.array([b_["ang_vel"] for b_ in B], float))
+        rows = []
+        if a.physics_check == "rest":
+            send(p_hold, np.zeros(3), R_yaw(psi), True)
+            for _ in range(int(round(10.0 / 0.1))):
+                req("step", n=6)
+                rows.append(snap())
+            P0 = rows[0][1]
+            body = []
+            for j in range(len(kinds)):
+                pos = np.array([r_[1][j] for r_ in rows])
+                late = [r_ for r_ in rows if r_[0] - rows[0][0] >= 1.0]
+                body.append(dict(
+                    id=j, kind=kinds[j], drift_xy_mm=1e3 * float(np.linalg.norm(pos[-1, :2] - P0[j, :2])),
+                    drift_xy_max_mm=1e3 * float(np.max(np.linalg.norm(pos[:, :2] - P0[j, :2], axis=1))),
+                    z_range_mm=1e3 * float(pos[:, 2].max() - pos[:, 2].min()), z_first_mm=1e3 * float(pos[0, 2]),
+                    z_min_mm=1e3 * float(pos[:, 2].min()),
+                    v_max_after_1s_mm_s=1e3 * float(max(np.linalg.norm(r_[3][j]) for r_ in late)),
+                    w_max_after_1s=float(max(np.linalg.norm(r_[4][j]) for r_ in late)),
+                    tilt_max=float(max(SE_.tilt(r_[2][j]) for r_ in rows))))
+            out["bodies"] = body
+            print("PHYSICS rest: " + "; ".join(f"{b_['id']} drift {b_['drift_xy_max_mm']:.3f} mm z-range "
+                                               f"{b_['z_range_mm']:.3f} mm v>1s {b_['v_max_after_1s_mm_s']:.2f} mm/s"
+                                               for b_ in body), flush=True)
+        else:
+            t0, P0 = snap()[0], snap()[1]
+            o = P0[0]
+            from ci_mpc_planner.c3plus import object_set as OS_
+            nm_ = kinds[0][3:] if str(kinds[0]).startswith("os_") else kinds[0]
+            half = max(abs(r_[0]) + r_[2] for r_ in OS_.footprint_rects(nm_)) if nm_ in OS_.OBJECTS else 0.02
+            u = np.array([1.0, 0.0])
+            start = o[:2] - (half + a.ee_radius + 0.015) * u
+            p_last = p_hold.copy()
+            for p1, T, settle in PA.approach_moves(p_hold, start, z_push, 0.03, 0.06, 0.03, 0.8):
+                p0_ = p_last
+                n_ = int(np.ceil((T + settle) / dt_tick))
+                for i_ in range(n_):
+                    p_, v_ = PA.minjerk(p0_, p1, T, (i_ + 1) * dt_tick)
+                    send(p_, np.zeros(3), R_yaw(psi), True)
+                    req("step", n=a.sg_frames)
+                p_last = p1.copy()
+            v_push, L = 0.05, 0.10
+            n_push, n_hold = int(round(L / v_push / dt_tick)), int(round(1.0 / dt_tick))
+            for i_ in range(n_push + n_hold):
+                tau = min((i_ + 1) * dt_tick, L / v_push)
+                p_cmd = p_last + np.r_[u * v_push * tau, 0.0]
+                v_cmd = np.r_[u * v_push, 0.0] if i_ < n_push else np.zeros(3)
+                send(p_cmd, v_cmd, R_yaw(psi), True)
+                req("step", n=a.sg_frames)
+                xs2, _ = state()
+                t_, P_, Q_, V_, W_ = snap()
+                rows.append(dict(t=t_, p_cmd=p_cmd.tolist(), p_meas=xs2[IPE].tolist(), body0=P_[0].tolist(),
+                                 v0=V_[0].tolist(), tilt0=SE_.tilt(Q_[0]), pushing=i_ < n_push))
+            pc = np.array([r_["p_cmd"] for r_ in rows])
+            pm = np.array([r_["p_meas"] for r_ in rows])
+            ob = np.array([r_["body0"] for r_ in rows])
+            vb = np.array([r_["v0"] for r_ in rows])
+            ps = np.array([r_["pushing"] for r_ in rows])
+            lag = (pc[:, :2] - pm[:, :2]) @ u
+            lat = np.abs((pc[:, :2] - pm[:, :2]) @ np.array([-u[1], u[0]]))
+            steady = ps & (np.arange(len(rows)) * dt_tick >= 0.8)      # after the first 0.8 s of the push
+            m0 = masses[0]
+            out.update(push=dict(
+                body_disp_mm=1e3 * float(np.linalg.norm(ob[-1, :2] - P0[0, :2])),
+                body_v_steady_mm_s=1e3 * float(np.mean(vb[steady, :2] @ u)) if steady.any() else None,
+                lag_mean_mm=1e3 * float(lag[steady].mean()) if steady.any() else None, lag_max_mm=1e3 * float(lag.max()),
+                lateral_max_mm=1e3 * float(lat.max()), z_err_max_mm=1e3 * float(np.abs(pc[:, 2] - pm[:, 2]).max()),
+                force_est_stiffness_N=2500.0 * float(lag[steady].mean()) if steady.any() else None,
+                force_mu_m_g_N=0.46 * m0 * 9.81, tilt_max=float(max(r_["tilt0"] for r_ in rows))), series=rows)
+            print(f"PHYSICS push: {json.dumps(out['push'])}", flush=True)
+        print(f"PHYSICS massprops: {json.dumps(out['massprops'])}", flush=True)
+        json.dump(out, open(os.path.join(a.out, "physics_check.json"), "w"), indent=1, default=float)
+        json.dump(dict(args=vars(a), physics_check=a.physics_check, n_attempts=0, n_success=0),
+                  open(os.path.join(a.out, "summary.json"), "w"), indent=1, default=float)
+        print(f"SUMMARY isaac physics check {a.physics_check}", flush=True)
+        req("quit")
+        return 0
+
     def stop_and_go():
         """S1 stop-and-go episode on the lockstep sim (2026-12-10). Physics advances only here (req "step"); every command
         is acknowledged by the controller before the step that uses it; the episode (ci_mpc_planner/s1_episode.py) and
@@ -1486,6 +1584,8 @@ def main():
         masses[0] = a.mass
         CONFIG_NAME = os.path.basename(os.path.dirname(os.path.abspath(a.out)))      # <root>/<run>/<config>/s<seed>
         RUN_NAME = os.path.basename(os.path.dirname(os.path.dirname(os.path.abspath(a.out))))
+        if a.physics_check:
+            return physics_check(req, send, kinds, masses, dt_tick)
         pool.submit(w_sg_init, cfg, kinds, masses, vars(a)).result()
 
         def sim_state():
