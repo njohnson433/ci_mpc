@@ -767,6 +767,7 @@ def main():
                     "(local / euler): --manifest filter + S1_EXECUTOR in every run's environment (run_config.json)")
     a = ap.parse_args()
     if any("--stop-and-go" in CONFIGS[c] for c in a.configs):     # S1 / H1 runs: run_env.REQUIRED (user 2026-12-10)
+        import sys
         sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "ci_mpc_planner"))
         from ci_mpc_planner import run_env
         run_env.require("c3plus_batch")
