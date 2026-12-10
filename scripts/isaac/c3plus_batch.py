@@ -766,6 +766,10 @@ def main():
     ap.add_argument("--executor", default=os.environ.get("S1_EXECUTOR", ""), help="executor name of this batch "
                     "(local / euler): --manifest filter + S1_EXECUTOR in every run's environment (run_config.json)")
     a = ap.parse_args()
+    if any("--stop-and-go" in CONFIGS[c] for c in a.configs):     # S1 / H1 runs: run_env.REQUIRED (user 2026-12-10)
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "ci_mpc_planner"))
+        from ci_mpc_planner import run_env
+        run_env.require("c3plus_batch")
     out = os.path.abspath(os.path.expanduser(a.out))
     os.makedirs(out, exist_ok=True)
     mp_file = os.path.join(out, "max_parallel")

@@ -7,6 +7,12 @@ Whole SCENES go to one executor (every config of a scene on the same machine: wi
 GPU with Euler's). The N local scenes = the first N of a seeded permutation of the seed list; the rest -> euler.
 c3plus_batch.py --manifest OUT.json --executor local|euler runs only its share; the file is copied into the result dir.
 """
+import os as _os  # noqa: E402  (environment check before numpy is imported)
+import sys as _sys  # noqa: E402
+if __name__ == "__main__":
+    _sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "..", "..", "ci_mpc_planner"))
+    from ci_mpc_planner import run_env as _run_env
+    _run_env.require(_os.path.basename(__file__))
 import argparse
 import json
 

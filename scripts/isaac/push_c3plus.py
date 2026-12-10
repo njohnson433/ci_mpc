@@ -1060,11 +1060,13 @@ def main():
     if rm_ and not os.path.exists(rm_):
         print(f"push_c3plus: FAIL reach map {rm_} missing (code tree synced without its .npz inputs?)", flush=True)
         return 2
-    if a.stop_and_go and os.environ.get("OPENBLAS_CORETYPE") != "Haswell":
-        # determinism across machines (user 2026-12-10): numpy's OpenBLAS kernel choice differs by CPU otherwise
-        print(f"push_c3plus: FAIL OPENBLAS_CORETYPE is {os.environ.get('OPENBLAS_CORETYPE')!r}, must be 'Haswell' "
-              "(set by run_batch.sh / run_local.py)", flush=True)
-        return 2
+    if a.stop_and_go:
+        # determinism across machines + 1 BLAS thread per process (user 2026-12-10): ci_mpc_planner.run_env.REQUIRED
+        from ci_mpc_planner import run_env
+        bad = run_env.problems()
+        if bad:
+            print(f"push_c3plus: FAIL environment: {'; '.join(bad)} (set by run_batch.sh / run_local.py)", flush=True)
+            return 2
     if a.stop_and_go:
         assert H1, "--stop-and-go needs --protocol h1"
         assert a.ff_adapt != "on" and a.obs_source != "perception" and a.retreat_z <= 0, \
@@ -1602,6 +1604,8 @@ def main():
                        pusher_velocity="J(q) dq with computeJointJacobians (stop-and-go fix 2026-12-10)",
                        host=platform.node(), executor=os.environ.get("S1_EXECUTOR", ""),
                        openblas_coretype=os.environ.get("OPENBLAS_CORETYPE"), numpy_blas=_np_blas_info(),
+                       run_env={k: os.environ.get(k) for k in ("OPENBLAS_CORETYPE", "OPENBLAS_NUM_THREADS",
+                                                               "OMP_NUM_THREADS", "MKL_NUM_THREADS")},
                        code_commit=os.environ.get("S1_CODE_COMMIT", ""), args=vars(a))
         json.dump(run_cfg, open(os.path.join(a.out, "run_config.json"), "w"), indent=1, default=str)
         att = logs["attempts"]
