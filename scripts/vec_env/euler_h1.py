@@ -178,7 +178,8 @@ def cmd_collect(a):
     sh(f"rsync -az {HOST}:{S}/isaac_runs/vec_env/h1/{a.batch}/runs/ {bdir(a.batch)}/runs/")
     sh(f"rsync -az {HOST}:{S}/isaac_runs/vec_env/h1/{a.batch}/logs/ {bdir(a.batch)}/logs/")
     py = os.path.expanduser("~/IsaacLab/.venv/bin/python")         # coal for the hand check
-    print(sh(f"{py} {ROOT}/scripts/h1/label_sg.py {bdir(a.batch)}/runs"))
+    env = "OPENBLAS_CORETYPE=Haswell OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1"
+    print(sh(f"{env} {py} {ROOT}/scripts/h1/label_sg.py {bdir(a.batch)}/runs"))
 
 
 def cmd_resubmit(a):
