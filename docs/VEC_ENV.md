@@ -482,3 +482,34 @@ Timing: launches 3-22 min; longest episode 310 s sim; 1-env launches run at 0.26
 - Manifest `~/ci_mpc_runs/vec_env/h1c_manifest.json` is identical to the earlier one (the standoff lives in the config args, not the manifest).
 - Plan `h1c`: 7108 runs, 44 physics groups, 52 launches of 39–196 jobs.
 - Not planned: 780 `ycb_wrench` runs, because `object_set_configs.seed_extra` raises KeyError 'ycb_wrench' (no wrench layouts in object_set_layouts.json).
+
+### Coarse pass launch 1 (h1c1, 2026-12-10)
+- Euler array 24385715: 47 launches (39 physics groups), 6328 runs (pin 868, cube 4680 incl. mass sweep, T 780).
+  7 concurrent × 32 CPUs × 1 GPU, 2900 MB/CPU (650 GB < 664 GB cap), ≤ 4 h. Nut held (per-object deviation); wrench has no layouts.
+- New in sg_vec: `check_massprops` at launch start reads the runtime PhysX mass and inertia of every body. The launch
+  fails if a mass differs from its config, if envs differ, or if bodies of one kind differ in I/m.
+  Values go into each run_config.json (`massprops`). Local smoke test, cube 500 g: m 0.5 kg; I/m 2.667e-4 m² = a²/6 for a = 40 mm (solid cube).
+- Planner-call logging for one run per config (287 configs, lowest scene): job field `diag`. It writes
+  `diag_requests.pkl` in the push_c3plus `--sg-diag` format, and `euler_h1 collect` copies it to
+  `~/ci_mpc_runs/pds2_calls/h1c_sample/<config>/` with a README.
+  A/B check (cube 500 g, scene 3, 20 s, 24 calls): traj / attempts / series / settle are bit-identical with logging on and
+  off, and cycles differ only in wall-clock columns. restore() + plan() reproduces 8 logged calls exactly (40 arrays, max diff 0).
+
+### Collider comparison vs docs/OBJECT_SET_COLLIDERS.md (owner, 80b2f29)
+The vec env_0 is the pipeline's own authoring (`push_scene.add_objects` on an in-memory stage, Sdf.CopySpec per env),
+so per-prim collider data is identical by construction. `diag_bodies` confirms it: colliders {} and materials {} differ,
+same bindings (pieces and table → SurfaceMaterial 0.46; rod → PusherMaterial 0.2, combine min). Same install
+(Isaac Sim 6.2, omni.physx 110.4.4), so the cooking code is the same too.
+Differences, all at scene, process or reset level:
+1. PhysicsScene: vec applies PhysxSceneAPI and sets the dynamics keys (SCENE_KEYS) to the reference run's values
+   (diff {} after setting). Isaac Lab also authors gravity explicitly (same value) and GPU capacities.
+2. Stacked mode: invertCollisionGroupFilter plus one collision group per env (n = 1 gives an identical result, so no effect).
+3. App: Isaac Lab AppLauncher experience vs SimulationApp; both GPU 0.
+4. PhysxRigidBodyAPI: present in the reference (fallback values), not applied in vec. Applying it changed nothing (earlier test).
+5. Start pose: written through the tensor API after a parked tick vs authored in USD. The wrench would start 0.96 mm
+   inside the table on both sides (same template z), but the push-out happens after a tensor write in vec.
+   `--park-start` gave the same nut rotation, so this is not the nut cause.
+6. Runtime auto offsets read back in vec (`diag_bodies` runtime_offsets): nut pieces contact 0.3406 mm (= 2·g·dt² at
+   240 Hz), rest 0; robot links 0.34 / 0.62 mm. The single-env values have not been read back yet (owner).
+Cooked hull vertex counts are not read back on either side. They matter for the wrench (9 pieces > 64 vertices); the
+owner's offline-reduced hulls will make them explicit.

@@ -92,6 +92,17 @@ def main():
     T_ = lambda x: torch.as_tensor(x).tolist() if not hasattr(x, "numpy") else x.numpy().tolist()   # noqa: E731
     rep["runtime_slider"] = dict(mass=T_(rv.get_masses()), com=T_(rv.get_coms()),
                                  inertia=T_(rv.get_inertias()))
+    # runtime per-shape offsets as PhysX resolved them (auto when physxCollision:* is unauthored): slider pieces, the
+    # rod (on the hand link), the table
+    rep["runtime_offsets"] = {}
+    for nm, pat in (("slider", f"{pre}/Push/Slider"),):
+        v_ = sc.sv.create_rigid_body_view(pat)
+        rep["runtime_offsets"][nm] = dict(contact=T_(v_.get_contact_offsets()), rest=T_(v_.get_rest_offsets()))
+    try:
+        rep["runtime_offsets"]["robot_links"] = dict(contact=T_(sc.art.get_contact_offsets()),
+                                                    rest=T_(sc.art.get_rest_offsets()), links=sc.link_names)
+    except Exception as e:  # noqa: BLE001
+        rep["runtime_offsets"]["robot_links"] = repr(e)
     print("DIAG " + json.dumps(rep, indent=1, default=str), flush=True)
     app.close()
 
