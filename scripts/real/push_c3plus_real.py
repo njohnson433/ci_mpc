@@ -364,6 +364,10 @@ def parse_args():
                     "reports a wider opening [m] (pusher = closed fingertips); < 0 = skip the check")
     ap.add_argument("--z-floor", type=float, default=0.012, help="pusher centre at least this above the table [m]")
     ap.add_argument("--reach", default="0.25,0.80", help="pusher xy radius limits from the base axis [m]")
+    ap.add_argument("--log-yaw-inputs", action="store_true", help="(opt-in, 2026-12-10; prepared, NOT deployed) log every "
+                    "hand-yaw cost choice with its inputs to summary.json hand_yaw_inputs: stage (look / start), the joint "
+                    "state q passed to the chooser, pusher target, pin pose, current yaw, chosen yaw and every candidate's "
+                    "cost: lets the sim port (s1_planner.RobotApproach) be checked one-to-one on hardware runs")
     ap.add_argument("--fix-ee-velocity", action="store_true", help="(opt-in, 2026-12-10; part of the prepared robot "
                     "stop-and-go mode, NOT deployed) pusher velocity from J(q) dq with pin.computeJointJacobians: fk() read "
                     "data.J after forwardKinematics only, which leaves J = 0, so the planner's pusher velocity was always 0 "
@@ -1246,9 +1250,15 @@ def main():
             if yawc is not None:
                 hint_ = [float(v) for v in a.pin_hint.split(",")]
                 p_h_, _, R_h_, *_ = ee()
-                psi_c, rows_ = yawc.choose(st["q"].copy(), p_look, (hint_[0], hint_[1],
-                                           math.radians(hint_[2]) if len(hint_) > 2 else 0.0), psi0,
+                q_y_ = st["q"].copy()
+                pin_y_ = (hint_[0], hint_[1], math.radians(hint_[2]) if len(hint_) > 2 else 0.0)
+                psi_c, rows_ = yawc.choose(q_y_, p_look, pin_y_, psi0,
                                            tick=lambda: (spin(0.0), publish(s["sp"], np.zeros(3), R_h_, True)))
+                if a.log_yaw_inputs:
+                    out.setdefault("hand_yaw_inputs", []).append(dict(
+                        stage="look", q=np.asarray(q_y_, float).tolist(), p=np.asarray(p_look, float).tolist(),
+                        pin=list(pin_y_), psi_now=float(psi0), psi=None if psi_c is None else float(psi_c),
+                        rows=[(float(r_["psi"]), float(r_["cost"]), r_.get("why", "")) for r_ in rows_]))
                 if psi_c is None:
                     raise Abort("hand yaw: no feasible yaw at the look pose (IK / joint limits)")
                 rb_ = min(rows_, key=lambda r_: r_["cost"])
@@ -1399,8 +1409,15 @@ def main():
         # face_yaw turned the hand to -115 deg, joint 7 went 0.01 rad past its limit -> joint_velocity_violation reflex)
         if a.hand_yaw == "cost" and yawc is not None:
             _, _, R_h_, *_ = ee()
-            psi, rows_ = yawc.choose(st["q"].copy(), start, (box_xy[0], box_xy[1], box_yaw), psi0,
+            q_y_ = st["q"].copy()
+            psi, rows_ = yawc.choose(q_y_, start, (box_xy[0], box_xy[1], box_yaw), psi0,
                                      tick=lambda: (spin(0.0), publish(s["sp"], np.zeros(3), R_h_, True)))
+            if a.log_yaw_inputs:
+                out.setdefault("hand_yaw_inputs", []).append(dict(
+                    stage="start", q=np.asarray(q_y_, float).tolist(), p=np.asarray(start, float).tolist(),
+                    pin=[float(box_xy[0]), float(box_xy[1]), float(box_yaw)], psi_now=float(psi0),
+                    psi=None if psi is None else float(psi),
+                    rows=[(float(r_["psi"]), float(r_["cost"]), r_.get("why", "")) for r_ in rows_]))
             if psi is None:
                 raise Abort("hand yaw: no feasible yaw at the start pose (IK / joint limits)")
             rb_ = min(rows_, key=lambda r_: r_["cost"])
