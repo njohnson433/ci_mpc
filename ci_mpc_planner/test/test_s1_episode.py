@@ -211,3 +211,17 @@ def test_neighbour_blocks_grasp():
     assert r["goal_pose_graspable"] is False
     free = SE.CoalGraspChecker().check(0, ["pin", "pin"], np.array([(0.45, 0.0, 0.0), (0.60, 0.1, 0.0)]))
     assert free["graspable"] is True
+
+
+def test_phantom_flag_from_executed_segment():
+    # the plan predicts the pin 10 mm toward the goal over the horizon, but the pusher never touches it: phantom
+    def phantom(req, base=LinePlanner(speed=0.0)):
+        p = base(req)
+        g, o = req.goal, req.state.poses[req.target]
+        u = (g[:2] - o[:2]) / np.linalg.norm(g[:2] - o[:2])
+        p.pred_obj = np.array([[*(o[:2] + u * 0.0025 * i), o[2]] for i in range(len(p.t_rel))])
+        p.phantom = None
+        return p
+    _, L, _ = run([(0, (0.60, 0.0, 0.0))], phantom, cfg=SE.EpisodeConfig(seed=0, t_limit=2.0))
+    full = [c for c in L["cycles"] if c["K_done"]]
+    assert full and all(c["phantom"] is True and c["plan_g"] == pytest.approx(10.0, abs=0.01) for c in full)

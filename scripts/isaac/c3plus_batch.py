@@ -573,6 +573,15 @@ for _s in H1_S:
 for _s in H1_E:
     CONFIGS["PDH1e" + _s.replace(".", "")], CONFIG_ENV["PDH1e" + _s.replace(".", "")] = (
         CONFIGS["PDGc3pR1844s0"] + ["--set", "c3.scale_eta=" + _s] + H1_FLAGS, R1844_ENV)
+# S1 stop-and-go family (2026-12-10, user spec): every PDH1<x> as PDS1<x> under --stop-and-go (brake, settle < 1 mm/s,
+# plan from the resting state with latency compensation OFF, execute K knot intervals; physics steps only on request:
+# LOCKSTEP=1 in the sim; the controller must have the mpc_command ack: Euler CTRL_OVERLAY=1 after build_ctrl.sh).
+# Same K for all H1 configs (default 4); PDS1pK<k> = part scale at other K (smoke comparison K = 1, 2, 4).
+SG_FLAGS = ["--stop-and-go", "--set", "cp.use_predicted_x0=False"]
+for _k in [k for k in list(CONFIGS) if k.startswith("PDH1")]:
+    CONFIGS["PDS1" + _k[4:]], CONFIG_ENV["PDS1" + _k[4:]] = CONFIGS[_k] + SG_FLAGS, dict(CONFIG_ENV[_k], LOCKSTEP="1")
+for _kk in ("1", "2", "4"):
+    CONFIGS["PDS1pK" + _kk], CONFIG_ENV["PDS1pK" + _kk] = CONFIGS["PDS1p"] + ["--sg-k", _kk], CONFIG_ENV["PDS1p"]
 # PLANNER INTEGRATION (2026-12-08, PROGRESS step B): contact sampling restricted to the high level's push direction
 # (cp.sample_cone deg around pin centre -> goal), on the best fixed s (R1844s04). K = cone in degrees.
 for _c in ("30", "60", "90"):

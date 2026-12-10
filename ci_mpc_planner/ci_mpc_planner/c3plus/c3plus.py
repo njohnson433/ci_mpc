@@ -328,6 +328,7 @@ class C3Plus:
         solver = osqp.OSQP()
         state = {"setup": False}
         self.qp_status = []                       # (OSQP status_val, iterations) per QP of this solve (diagnostics)
+        qp_ms = []                                # wall time per QP [ms] (S1 cycle log, 2026-12-10)
 
         def qp(Gv, target):
             Pd = np.zeros(n)
@@ -341,7 +342,9 @@ class C3Plus:
                 state["setup"] = True
             else:
                 solver.update(Px=Pm.data, q=q)
+            t_q = time.perf_counter()
             res = solver.solve(raise_error=False)
+            qp_ms.append((time.perf_counter() - t_q) * 1e3)
             self.qp_status.append((int(res.info.status_val), int(res.info.iter)))
             if res.x is None or not np.all(np.isfinite(res.x)) or res.info.status_val not in (1, 2):
                 return None
@@ -471,7 +474,9 @@ class C3Plus:
                 "warm": (delta.copy(), w.copy()),
                 "X_full": X_full, "U_full": u_full, "Lam_full": lam_full,
                 "comp": float(np.abs(Lam / s * Eta).max()), "scale": s, "scale_eta": s_e, "time": t,
-                "dec_contact": dec_contact, "dec_k0": dec_k0}
+                "dec_contact": dec_contact, "dec_k0": dec_k0,
+                "qp_iters": [it for _, it in self.qp_status], "qp_ms": qp_ms, "admm_rounds": int(o.admm_iter),
+                "warm_start": warm is not None}
 
 
 def lcs_rollout(lcs: LCS, x0, U, relin=None):

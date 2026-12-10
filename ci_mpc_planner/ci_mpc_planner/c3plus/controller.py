@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import atexit
 import os
+import time
 from collections import deque
 from dataclasses import dataclass, field
 
@@ -229,6 +230,9 @@ class ControllerParams:
     kd_roll: tuple = (0.5, 0.5, 0.5)
     roll_resolution: int = 4
     solve_time_alpha: float = 0.95       # solve_time_filter_alpha
+    # False (S1 stop-and-go, 2026-12-10): plan from the MEASURED state (the world is at rest at the planning moment and
+    # the plan is executed from its first knot); True = dairlib ResolvePredictedEEState (predict_x0), unchanged default
+    use_predicted_x0: bool = True
     nominal_solve_time: float = 0.07     # lockstep (sim paused while solving): stands in for the filtered solve
     # predict_x0 clamp time [s]; 0 = dairlib rule (dt = min(0.1, filtered solve time)). The clamp (+-2 dt^2 position,
     # +-2 dt velocity) scales with the solve time, so a faster solver (eval_workers: ~36 ms vs ~100 ms) shrinks the
@@ -679,6 +683,12 @@ class SamplingC3:
 
     # ------------------------------------------------------------------------------------------ evaluation
     def _evaluate(self, x, Q, R, xg):
+        t_e = time.perf_counter()
+        cost, plan = self._evaluate_timed(x, Q, R, xg)
+        plan["eval_ms"] = (time.perf_counter() - t_e) * 1e3   # this candidate's solve + rollout ranking (wall)
+        return cost, plan
+
+    def _evaluate_timed(self, x, Q, R, xg):
         L = self.fac.build(x)
         slab = face_slab(self.fac.geom, x, self.c3.o.face_slab_margin) if self.c3.o.face_slab else None
         plan = self.c3.solve(L, x, Q, R, Q, xg, slab=slab)
@@ -812,13 +822,14 @@ class SamplingC3:
         self.fst = (1 - a) * seconds + a * self.fst
 
     def step(self, x, t):
+        t_s0 = time.perf_counter()
         cp = self.cp
         if getattr(self, "line_p0", None) is None and self.goal_xy is not None:
             self.line_p0 = np.asarray(x[IPO][:2], float).copy()
         z_meas = float(x[IPE][2])     # MEASURED tip height: the repos -> C3 height check must not use the prediction
         self._z_meas = z_meas
         x_meas = x                     # designed approach: arrival / gap / travel on the MEASURED tip (pinpush_1840)
-        x = self.predict_x0(x, t)      # (pinpush_1658 push 9: predicted ~11 mm while the tip was at 19 mm -> C3 started high,
+        x = self.predict_x0(x, t) if cp.use_predicted_x0 else x   # (pinpush_1658 push 9: predicted ~11 mm while the tip was at 19 mm -> C3 started high,
                                        #  the diagonal descent landed on the pin top, 9.5 N abort; 1607 push 3 the same)
         xg = self._goal_state(x)
         Q, R = self._costs(x, xg)
@@ -886,6 +897,7 @@ class SamplingC3:
             if 0 < gap <= cp.repos_eval_contact_max:
                 x_curr_c = x.copy()
                 x_curr_c[IPE] = x[IPE] + (gap + cp.repos_eval_contact) * np.array([nrm[0], nrm[1], 0.0])
+        t_e0 = time.perf_counter()
         if self.extras and cp.multi_scope == "current" and self.pool is not None:
             # candidates single-object in the pool (fair comparison incl. the current contact), the executed plan of the
             # current contact multi-object here, in parallel
@@ -903,6 +915,7 @@ class SamplingC3:
                 evals = list(self._evaluate_all(xs_all, Q, R, xg_eval))
         else:
             evals = list(self._evaluate_all(xss + ([x_curr_c] if x_curr_c is not None else []), Q, R, xg_eval))
+        t_e1 = time.perf_counter()
         curr_c = evals.pop()[0] if x_curr_c is not None else None
         costs, plans = [], []
         for (c, plan), tag in zip(evals, tags):
@@ -1069,6 +1082,15 @@ class SamplingC3:
                              mode_prev=prev_mode, reason=reason, xg=xg, crossed=self.crossed, cfg_cost=cfg,
                              ref=None if getattr(self, "ref_now", None) is None else self.ref_now.tolist(),
                              solve_ms=np.array([p.get("time", np.nan) for p in plans]) * 1e3))
+        p0 = plans[0]
+        t_end = time.perf_counter()
+        cmd.info["timing"] = dict(                     # S1 cycle log (2026-12-10); wall times [ms]
+            wall_ms=(t_end - t_s0) * 1e3, eval_wall_ms=(t_e1 - t_e0) * 1e3,
+            sample_rank_ms=((t_e0 - t_s0) + (t_end - t_e1)) * 1e3, n_samples=len(plans),
+            sample_wall_ms=[float(p.get("eval_ms", np.nan)) for p in plans],
+            admm_rounds=int(p0.get("admm_rounds", self.c3.o.admm_iter)), osqp_iters=list(p0.get("qp_iters", [])),
+            final_qp_ms=float(p0["qp_ms"][-1]) if p0.get("qp_ms") else float("nan"),
+            warm_start=bool(p0.get("warm_start", False)), eval_workers=int(cp.eval_workers))
         return cmd
 
     # ---- features of the learned decision rule

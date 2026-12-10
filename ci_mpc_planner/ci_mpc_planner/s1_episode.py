@@ -98,6 +98,7 @@ class PlanRequest:
     goal: np.ndarray                           # (3,)
     state: SimState                            # the exact state the plan starts from (plan from state.obs_poses)
     new_goal: bool                             # first cycle of this attempt (planner: reset its goal / warm start)
+    latency_drawn: float = 0.0                 # [s] added to the episode clock for this plan (planner time may include it)
 
 
 @dataclass
@@ -223,6 +224,7 @@ class Episode:
         if plan.pred_obj is not None:
             q = plan.pred_obj[K]
             cy.update(pred_obj_x=1e3 * float(q[0]), pred_obj_y=1e3 * float(q[1]), pred_obj_yaw=float(q[2]))
+            self._pred_obj0 = np.asarray(plan.pred_obj[0], float)
         a["solve_wall"].append(cy["solve_wall_ms"])
         a["phantom"].append(plan.phantom)
         a["travel"].append(cy["artifact_travel"])
@@ -464,7 +466,7 @@ class Episode:
         if a["clock"] >= c.t_limit:                # the drawn latency ran out the 90 s: no plan
             self.logs["cycles"].append(cy)
             return self._end_attempt(state, "timeout", ev)
-        self.req = PlanRequest(a["id"], self.ncyc, k, a["goal"].copy(), state, new_goal=self.ncyc == 0)
+        self.req = PlanRequest(a["id"], self.ncyc, k, a["goal"].copy(), state, new_goal=self.ncyc == 0, latency_drawn=lat)
         self.ncyc += 1
         self.phase = "plan"
         return StepOut(None, freeze=True, plan_request=self.req, events=ev)
@@ -482,6 +484,17 @@ class Episode:
         if "pred_obj_x" in cy:
             cy["err_obj_pos"] = float(math.hypot(cy["pred_obj_x"] - cy["act_obj_x"], cy["pred_obj_y"] - cy["act_obj_y"]))
             cy["err_obj_yaw"] = ER.yaw_error(cy["act_obj_yaw"], cy["pred_obj_yaw"])
+            if cy["phantom"] is None:
+                # phantom plan (scripts/metrics/artifact_table.py, paper): planned target travel toward the goal > 2 mm
+                # while the actual travel toward the goal < 1 mm, both over the K executed knot intervals
+                g, s0 = self.att["goal"][:2], np.array([cy["true_x"], cy["true_y"]]) * 1e-3
+                u = g - s0
+                n = float(np.linalg.norm(u))
+                if n > 1e-9:
+                    u = u / n
+                    plan_g = 1e3 * float(np.dot(np.array([cy["pred_obj_x"], cy["pred_obj_y"]]) * 1e-3 - self._pred_obj0[:2], u))
+                    act_g = 1e3 * float(np.dot(P[k][:2] - s0, u))
+                    cy.update(plan_g=plan_g, act_g=act_g, phantom=bool(plan_g > 2.0 and act_g < 1.0))
         self.logs["cycles"].append(cy)
 
     @staticmethod

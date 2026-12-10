@@ -50,6 +50,9 @@ BAD_NODES=${BAD_NODES-eu-g3-062}
 # STAGE_SIF=1 (opt-in): copy the 10.9 GB image to node-local \$TMPDIR at job start (apptainer's squashfuse mount of the
 # shared copy timed out once in 744 tasks, h1_tune task 47); default: retry the first container start 3x, 30 s apart
 STAGE_SIF=${STAGE_SIF:-0}; TMP_LINE=""; [ "$STAGE_SIF" = 1 ] && TMP_LINE="#SBATCH --tmp=16G"
+# CTRL_OVERLAY=1 (opt-in): the controller built by build_ctrl.sh ($SCRATCH/isaac_ctrl/install) over the image's copy
+# (needed for the S1 stop-and-go runner: /cartesian_impedance_controller/mpc_command_ack)
+CTRL_BIND=""; [ "${CTRL_OVERLAY:-0}" = 1 ] && CTRL_BIND="--bind $S/isaac_ctrl/install/cartesian_impedance_control:/opt/franka_ros2_ws/install/cartesian_impedance_control"
 EXCL_LINE=""; [ -n "${EXCLUDE:-}" ] && EXCL_LINE="#SBATCH --exclude=$EXCLUDE"
 ssh "$HOST" bash -s <<EOS
 cat > $S/isaac_runs/$NAME/job.sbatch <<'EOJ'
@@ -103,7 +106,7 @@ for f in /usr/share/vulkan/icd.d/nvidia_icd.json /etc/vulkan/icd.d/nvidia_icd.js
 done
 # HOME inside = /home/$USER of the workstation (njohnson): scripts and USD files carry absolute /home/njohnson/... paths
 apptainer exec --nv --home \$H:/home/njohnson \$GL_BINDS --bind /scratch \
-  --bind $CODE:/opt/franka_ros2_ws/src/ci_mpc \
+  --bind $CODE:/opt/franka_ros2_ws/src/ci_mpc $CTRL_BIND \
   --bind \$H/kit/cache:\$K/cache --bind \$H/kit/data:\$K/data --bind \$H/kit/logs:\$K/logs \
   --bind $S \
   \$L_SIF bash -c "export ROS_LOCALHOST_ONLY=1$NR_ENV && cd /opt/franka_ros2_ws/src/ci_mpc && python3 scripts/isaac/c3plus_batch.py --out $S/isaac_runs/$NAME --parallel $PAR --shard \$SLURM_ARRAY_TASK_ID/$NSHARDS --shard-by $SHARD_BY --domain-base \$DOMAIN_BASE$ARGS"
