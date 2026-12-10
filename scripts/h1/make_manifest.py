@@ -47,10 +47,31 @@ def h1_coarse(a):
         print(f"  ~{gpu_h:.0f} GPU-h -> ~{gpu_h / conc:.0f} h wall at {conc} concurrent runs")
 
 
+def h1_ablation(a):
+    """the ablation chain (ci_mpc_planner/h1_ablation.py), same rules as h1_coarse; prepared, not launched."""
+    from ci_mpc_planner import h1_ablation as H1A
+    R = H1A.runs()
+    perm = np.random.default_rng(a.perm_seed).permutation(len(R))
+    runs = [dict(config=f"ABL_{R[i]['step']}_{R[i]['scale']}", seed=int(R[i]["scene"]), executor="euler", **R[i])
+            for i in perm]
+    mins = [WALL_MIN["pH"] if r["scale"] == "p" else WALL_MIN["s"] for r in runs]   # hpipm timings (pin, PDS2)
+    gpu_h = sum(mins) / 60.0
+    json.dump(dict(rule=f"H1 ablation chain, all euler, order = permutation(seed {a.perm_seed})",
+                   best_s_placeholder=H1A.BEST_S_IS_PLACEHOLDER, best_s=H1A.BEST_S,
+                   configs=sorted({r["config"] for r in runs}), seeds=sorted({r["seed"] for r in runs}),
+                   n_runs=len(runs), gpu_hours_est=gpu_h, runs=runs), open(a.out, "w"), indent=0)
+    print(f"H1 ablation chain: {len(runs)} runs ({len({r['config'] for r in runs})} configs; {len(H1A.STEPS)} steps x "
+          f"{len(H1A.scales())} scales x {len(H1A.scenes())} scenes x {H1A.N_REPS} rep) -> {a.out}"
+          + ("  [best s = PLACEHOLDER]" if H1A.BEST_S_IS_PLACEHOLDER else ""))
+    for conc in (30, 38):
+        print(f"  ~{gpu_h:.0f} GPU-h -> ~{gpu_h / conc:.0f} h wall at {conc} concurrent runs (single-env Euler)")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("out")
     ap.add_argument("--h1-coarse", action="store_true", help="the H1 coarse pass from ci_mpc_planner/h1_coarse.py")
+    ap.add_argument("--h1-ablation", action="store_true", help="the ablation chain from ci_mpc_planner/h1_ablation.py")
     ap.add_argument("--configs", nargs="+")
     ap.add_argument("--seeds", nargs="+", type=int)
     ap.add_argument("--local-scenes", type=int, default=0)
@@ -58,6 +79,8 @@ def main():
     a = ap.parse_args()
     if a.h1_coarse:
         return h1_coarse(a)
+    if a.h1_ablation:
+        return h1_ablation(a)
     assert a.configs and a.seeds, "--configs and --seeds (or --h1-coarse)"
     perm = list(np.random.default_rng(a.perm_seed).permutation(a.seeds))
     local = set(int(s) for s in perm[:a.local_scenes])
