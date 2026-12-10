@@ -34,6 +34,7 @@ _THREAD_VARS = ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "V
 def _worker(conn, wid, threads, cpu):
     for k in _THREAD_VARS:                      # before numpy: spawned process, nothing imported yet
         os.environ[k] = str(threads)
+    os.environ["OPENBLAS_CORETYPE"] = "Haswell"  # same OpenBLAS kernels on every machine (Euler AMD: AVX-512 otherwise)
     if cpu is not None:
         os.sched_setaffinity(0, {cpu})
     sys.path.insert(0, ISAAC)
@@ -78,6 +79,7 @@ class C3Pool:
         """pin_cpus: list of CPU ids (worker i -> pin_cpus[i % len]); None = no affinity.
         force_serial_eval: cfg["over"]["cp"]["eval_workers"] = 0 in init() (one process per env)."""
         ctx = mp.get_context("spawn")
+        os.environ["OPENBLAS_CORETYPE"] = "Haswell"   # inherited by the workers (also set again inside _worker)
         self.n, self.force_serial_eval = n_workers, force_serial_eval
         self.conns, self.procs = [], []
         # spawn re-imports the caller's __main__ script in every child: an Isaac Lab script would start a whole Kit

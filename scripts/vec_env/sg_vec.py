@@ -16,7 +16,13 @@ settle}.csv + traj.npz (pins + pusher per tick, float32) + run_config.json; timi
 
     OMNI_KIT_ACCEPT_EULA=YES ~/IsaacLab/.venv/bin/python scripts/vec_env/sg_vec.py --config PDS1p --scene 1 --n 16
 """
+import os as _os
+import sys as _sys
+if _os.environ.get("OPENBLAS_CORETYPE") != "Haswell":   # numpy's OpenBLAS: same kernels on every machine (Euler AMD nodes
+    _os.environ["OPENBLAS_CORETYPE"] = "Haswell"         # pick AVX-512 otherwise, results differ); must be set before
+    _os.execv(_sys.executable, [_sys.executable] + _sys.argv)   # Python loads numpy -> re-exec with it set
 import argparse
+import ast
 import csv
 import json
 import os
@@ -39,6 +45,7 @@ ap.add_argument("--settle", type=float, default=1.0, help="sim s at home after a
 ap.add_argument("--workers", type=int, default=0, help="planner processes (0 = n)")
 ap.add_argument("--out", default=os.path.expanduser("~/ci_mpc_runs/vec_env/sg"))
 ap.add_argument("--tag", default="")
+ap.add_argument("--set", action="append", default=[], help="planner override grp.key=value, e.g. c3.qp_solver=hpipm")
 ap.add_argument("--profile", action="store_true", help="cProfile the Episode calls; step() time per episode phase")
 AppLauncher.add_app_launcher_args(ap)
 args = ap.parse_args()
@@ -123,6 +130,14 @@ class Job:
         self.ep = SE.Episode(self.cfg_e, kinds, scene_id=f"s{spec['scene']}", meta=self.meta)
         # planner: the runner's cfg, eval_workers 0 (one process per env; plans identical, test_c3_det.py)
         self.pcfg = dict(cfg, over={**cfg["over"], "cp": {**over_cp, "eval_workers": 0}})
+        for s_ in args.set:                                          # --set grp.key=value (as push_c3plus --set)
+            k_, v_ = s_.split("=", 1)
+            grp, key = k_.split(".", 1)
+            try:
+                v_ = ast.literal_eval(v_)
+            except (ValueError, SyntaxError):
+                pass
+            self.pcfg["over"] = {**self.pcfg["over"], grp: {**self.pcfg["over"][grp], key: v_}}
         self.init_args = (self.pcfg, kinds, masses, vars(a))
         self.logs = {k: [] for k in ("attempts", "cycles", "series", "settle", "goals")}
         self.dir = os.path.join(out_root, spec["config"],

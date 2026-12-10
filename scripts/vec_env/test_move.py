@@ -1,6 +1,11 @@
 """Synthetic check of the vec loop (no reference run needed): N envs at the home pose, torch controller activated,
 then MpcCommands at 60 Hz: 5 cm min-jerk move in x over 2 s with the fixed push gains (integral off), 1 s hold
 (integral on). Reports set-point tracking of the TCP and the env-to-env spread (determinism)."""
+import os as _os
+import sys as _sys
+if _os.environ.get("OPENBLAS_CORETYPE") != "Haswell":   # numpy's OpenBLAS: same kernels on every machine (Euler AMD nodes
+    _os.environ["OPENBLAS_CORETYPE"] = "Haswell"         # pick AVX-512 otherwise, results differ); must be set before
+    _os.execv(_sys.executable, [_sys.executable] + _sys.argv)   # Python loads numpy -> re-exec with it set
 import argparse
 import os
 import sys

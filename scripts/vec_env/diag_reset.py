@@ -7,6 +7,11 @@ the write, per variant of how the write is done.
     --variant targets   also zero the dof position / velocity targets and actuation forces before the write
     --variant links     also write the root (base) pose / velocity
 """
+import os as _os
+import sys as _sys
+if _os.environ.get("OPENBLAS_CORETYPE") != "Haswell":   # numpy's OpenBLAS: same kernels on every machine (Euler AMD nodes
+    _os.environ["OPENBLAS_CORETYPE"] = "Haswell"         # pick AVX-512 otherwise, results differ); must be set before
+    _os.execv(_sys.executable, [_sys.executable] + _sys.argv)   # Python loads numpy -> re-exec with it set
 import argparse
 import os
 import sys

@@ -11,6 +11,11 @@ every configuration returns bit-identical outputs:
 
     python3 scripts/vec_env/test_c3_det.py --run ~/ci_mpc_runs/vec_env/ref/PDGc3pR1844s04/s1 --n 120
 """
+import os as _os
+import sys as _sys
+if _os.environ.get("OPENBLAS_CORETYPE") != "Haswell":   # numpy's OpenBLAS: same kernels on every machine (Euler AMD nodes
+    _os.environ["OPENBLAS_CORETYPE"] = "Haswell"         # pick AVX-512 otherwise, results differ); must be set before
+    _os.execv(_sys.executable, [_sys.executable] + _sys.argv)   # Python loads numpy -> re-exec with it set
 import argparse
 import ast
 import hashlib
@@ -137,10 +142,19 @@ def main():
     ap.add_argument("--envs", type=int, default=16)
     ap.add_argument("--out", default=os.path.expanduser("~/ci_mpc_runs/vec_env/c3_det"))
     ap.add_argument("--skip", default="", help="comma list of tests to skip")
+    ap.add_argument("--set", action="append", default=[], help="extra planner override grp.key=value (e.g. c3.qp_solver=hpipm)")
     a = ap.parse_args()
     skip = set(a.skip.split(",")) if a.skip else set()
     os.makedirs(a.out, exist_ok=True)
     cfg, seq = build_sequence(os.path.expanduser(a.run), a.n)
+    for s_ in a.set:
+        k, v = s_.split("=", 1)
+        grp, key = k.split(".", 1)
+        try:
+            v = ast.literal_eval(v)
+        except (ValueError, SyntaxError):
+            pass
+        cfg["over"][grp][key] = v
     nc = sum(1 for n, _ in seq if n == "w_cycle")
     print(f"sequence: {len(seq)} calls ({nc} w_cycle), eval_workers in run cfg: "
           f"{cfg['over']['cp'].get('eval_workers', 0)}", flush=True)
@@ -207,7 +221,8 @@ def main():
                 hashes.setdefault("first_diff", {})[k] = j
                 break
     print(json.dumps({k: v for k, v in hashes.items()}, indent=1), flush=True)
-    json.dump(hashes, open(os.path.join(a.out, f"det_{os.path.basename(os.path.normpath(a.run))}.json"), "w"), indent=1)
+    tag = "_".join(x.replace("=", "-") for x in a.set)
+    json.dump(hashes, open(os.path.join(a.out, f"det_{os.path.basename(os.path.normpath(a.run))}{tag}.json"), "w"), indent=1)
 
 
 if __name__ == "__main__":

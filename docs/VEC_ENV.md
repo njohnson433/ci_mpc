@@ -210,3 +210,60 @@ scale 0.02), 1219 plans each, trajectories bit-identical in all 16 slots over th
 (part-scale rows: goal setter still in the main process; s 0.13 rows: in the pool. straggler = slowest solve / pause.)
 Episode.step() per call (64 / 256 envs): exec 0.90 ms, settle 0.80 ms, preroll 0.02 ms; offline profile: 85 % in
 episode_rules._poly_dist (the 10 Hz series row's nearest_neighbour / pusher_gap polygon distances, ~12 ms per row).
+
+### 2026-12-10 — PROPOSED closed-loop fidelity thresholds (task 6; for agreement BEFORE any data)
+Comparison: vec vs the owner's single-env stop-and-go pipeline, 10 scenes, same seeds, s 0.13 and part scale, same
+qp_solver, same code tree (the owner's pusher-velocity / settle-hold / stall-window fixes in both: vec computes the true
+pusher velocity already, so until the pipeline fix lands the two differ in every settle decision).
+Known spreads: vec slot spread = 0 (16 slots bit-identical over 518 s, s1 part scale); vec reset residue: open loop
+1e-10 rad -> mm (closed-loop size from tests (a)-(c)); pipeline: not bit-identical across GPU types (4090 vs RTX 6000),
+same-GPU reproducibility being checked by the owner. Vec and pipeline differ by construction in the controller port
+(C0: 99.95 % of steps within 1e-3 Nm), command delivery (pipeline: ROS with ack per tick; vec: direct) and the initial
+settle (pipeline: bring-up time; vec: 1 s at home). So trajectories WILL diverge; the check is on distributions.
+
+Reference spread R = the pipeline's own spread for the same 10 scenes x configs: two pipeline runs on DIFFERENT GPU types
+(4090 vs Quadro RTX 6000; the floor a GPU-type change already costs). Metrics computed identically for vec-vs-pipeline and
+pipeline-vs-pipeline (R). Floor rule as in the spike: where R exceeds a threshold, the threshold is 1.5 x R.
+
+| id | metric | PASS if |
+|---|---|---|
+| F1 | trajectory agreement: per scene, sim time from the episode start until the target pin or the pusher first differs by > 1 mm (traj at 60 Hz) | median over scenes >= 0.5 x the median of R (and the first plan of the first goal identical in >= 8 / 10 scenes: same target, same mode) |
+| F2 | goal success rate per config (5 mm AND 0.1 rad within 90 s clock; pooled attempts) | abs difference <= max(0.10, 1.5 x R) AND inside the 95 % interval of a paired-by-scene bootstrap of the difference |
+| F3 | time per goal (clock_end of successful attempts) | medians within 20 % (or 1.5 x R) AND two-sample KS p > 0.05 |
+| F4 | settled final pose of the target (after retract + settle): pos_err_final, yaw_err_final over all attempts | medians within 2 mm / 0.05 rad (or 1.5 x R) AND KS p > 0.05 each |
+| F5 | hand_graspable / goal_pose_graspable rates (label_sg.py on both sides' attempts.csv) | abs difference <= max(0.10, 1.5 x R) |
+| F6 | per-attempt process: n_cycles per attempt, settle_cap_hit share, plan_mode shares (c3 / repos) | medians within 20 % / shares within 0.10 (or 1.5 x R) |
+
+Overall PASS = F2-F5 pass for BOTH configs; F1 and F6 are diagnostic (reported, not gating) unless R shows the pipeline is
+bit-identical run-to-run on one GPU type, in which case F1 also gates. With 10 scenes x ~8 goals, a success-rate difference
+of 0.10 is ~1.5 standard errors: the test is coarse; it catches a systematic shift, not a few points.
+
+### 2026-12-10 — Episode.step() cost and proposal for the owner (s1_episode.py / episode_rules.py unchanged here)
+Profile (cProfile of every step() call, 256 envs x 20 s, s 0.13; per-call cost does not depend on the env count; the 64-env
+runs' own phase timer agrees: exec 0.90-0.91 ms, settle 0.80-0.81 ms per call, OSQP and HPIPM alike):
+
+| part of step() | share | per call |
+|---|---|---|
+| `_series` 10 Hz row, of which `ER.nearest_neighbour` (only feeds attempts column `min_nn_dist`) | 87.7 % | 6.2 ms per row (6 pins: 5 bodies x 2x2 rect pairs x 32 point-segment distances in Python) |
+| `_series` rest (pusher_gap, pose_error, dict) | 2.5 % | |
+| SimState.poses (quat -> planar yaw) | 3.8 % | 28 us |
+| settle check `_speeds` | 3.7 % | 98 us |
+| success / tolerance tracking `_track` | 3.4 % | 44 us |
+| command shaping `_cmd` + plan interpolation | 1.7 % | 28 us |
+| clock bookkeeping / phase dispatch | < 1 % | |
+
+Options: (a) a fast path for "executing, nothing to decide" skips only the ~10 % outside the series row (the row must
+still be written at 10 Hz) -> <= 10 % gain. (b) step() at a lower rate during execution: the 10 Hz row costs the same;
+gain <= 10 %, and it changes results: settle (< 1 mm/s) is detected up to one period later -> later plan -> different
+trajectory; first-time-within-tolerance (TOL_LEVELS) and success clock quantized to the call period; `_cmd` interpolates
+the plan per call -> held set-points -> different physics. Not identical; not recommended. (c) vectorizing the whole
+per-env state machine: large rewrite for a cost that sits in one pure function; batched float math is not guaranteed
+bit-identical to the scalar code.
+RECOMMENDED (d): exact pruning in `ER.nearest_neighbour`: per body pair and per rect pair, a bounding-circle lower bound
+(centre distance - radii); visit in increasing bound, skip when bound - 1e-9 > best so far. Exact: the minimum is still
+the same `_poly_dist` call on the same polygons, so the value is bit-identical. Prototype `scripts/vec_env/nn_prefilter_proto.py`
+on 14 184 real 10 Hz pin configurations (s1, 4 jobs): 0 differences, 3.57 -> 0.73 ms per call (4.9x).
+Expected: step() exec ~0.90 -> ~0.30 ms; 64 envs HPIPM: Episode 174 -> ~55 s, wall 494 -> ~375 s (7.9x -> ~10.4x
+aggregate); 256 envs: Episode ~700 -> ~230 s. Further (needs a tolerance decision): vectorised `_poly_dist` (numpy over all
+point-segment pairs) ~10-20x more on that call but not guaranteed bit-identical (norm vs sqrt order).
+Goal setter: in the worker pool since 5510249 (bit-identical); 64 envs: 8.3 s (OSQP) / 10.0 s (HPIPM) of 573 / 494 s wall.

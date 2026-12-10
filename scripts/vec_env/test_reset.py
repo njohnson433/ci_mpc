@@ -14,6 +14,11 @@ the replay over. Checks:
     OMNI_KIT_ACCEPT_EULA=YES ~/IsaacLab/.venv/bin/python scripts/vec_env/test_reset.py \
         --ref ~/ci_mpc_runs/vec_env/ref/PDGc3pR1844s04/s1
 """
+import os as _os
+import sys as _sys
+if _os.environ.get("OPENBLAS_CORETYPE") != "Haswell":   # numpy's OpenBLAS: same kernels on every machine (Euler AMD nodes
+    _os.environ["OPENBLAS_CORETYPE"] = "Haswell"         # pick AVX-512 otherwise, results differ); must be set before
+    _os.execv(_sys.executable, [_sys.executable] + _sys.argv)   # Python loads numpy -> re-exec with it set
 import argparse
 import json
 import os
