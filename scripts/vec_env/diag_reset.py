@@ -9,9 +9,11 @@ the write, per variant of how the write is done.
 """
 import os as _os
 import sys as _sys
-if _os.environ.get("OPENBLAS_CORETYPE") != "Haswell":   # numpy's OpenBLAS: same kernels on every machine (Euler AMD nodes
-    _os.environ["OPENBLAS_CORETYPE"] = "Haswell"         # pick AVX-512 otherwise, results differ); must be set before
-    _os.execv(_sys.executable, [_sys.executable] + _sys.argv)   # Python loads numpy -> re-exec with it set
+_ENV = {"OPENBLAS_CORETYPE": "Haswell",                  # numpy's OpenBLAS: same kernels on every machine (Euler AMD nodes
+        "OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1", "MKL_NUM_THREADS": "1"}   # pick AVX-512 otherwise); 1 thread
+if any(_os.environ.get(k) != v for k, v in _ENV.items()):     # must be set before Python loads numpy -> re-exec with them
+    _os.environ.update(_ENV)
+    _os.execv(_sys.executable, [_sys.executable] + _sys.argv)
 import argparse
 import os
 import sys

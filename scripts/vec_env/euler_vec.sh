@@ -53,7 +53,7 @@ for spec in $RUNS; do
   node "start \$rn"
   apptainer exec --nv --home \$H:/home/njohnson \$GL_BINDS --bind /scratch --bind $CODE:/opt/franka_ros2_ws/src/ci_mpc \
     --bind \$H/kit/cache:\$K/cache --bind \$H/kit/data:\$K/data --bind \$H/kit/logs:\$K/logs --bind $S \
-    $SIF bash -c "export OMNI_KIT_ACCEPT_EULA=YES OPENBLAS_CORETYPE=Haswell && cd /opt/franka_ros2_ws/src/ci_mpc && /opt/IsaacLab/.venv/bin/python scripts/vec_env/sg_vec.py --out $OUT/\$rn --tag \$rn \$ra" \
+    $SIF bash -c "export OMNI_KIT_ACCEPT_EULA=YES OPENBLAS_CORETYPE=Haswell OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 && cd /opt/franka_ros2_ws/src/ci_mpc && /opt/IsaacLab/.venv/bin/python scripts/vec_env/sg_vec.py --out $OUT/\$rn --tag \$rn \$ra" \
     > $OUT/\$rn.log 2>&1
   node "end \$rn rc \$?"
   grep -E "^\[sg\] done" $OUT/\$rn.log >> $OUT/node.txt || true
