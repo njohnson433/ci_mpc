@@ -3,6 +3,142 @@
 Running log of what has been done, what was found, and where to resume. Newest entry on top.
 Read this before starting work (and before re-investigating something "new").
 
+## 2026-12-10: robot vs sim planner configuration (effective dataclasses, not flags) (owner: H1 session)
+- Robot horizons in ~/ci_mpc_runs/real/mpc_free (summary.json args + planner_sets): N 12 / ADMM 8 / declutter-cost preset /
+  s from model 11-19..11-26 (183 pushes; the paper's "our weights, 8 rounds" 113/158 group); N 7 / ADMM 3 / s 0.13
+  12-02..12-03 (150 pushes; the 113/138 group); N 7 in every other robot config. Knot dt 0.075 everywhere.
+- Effective C3Options / ControllerParams / PlannerParams, robot s 0.13 (pinpush_1706 = 1402..1706 group with qs ranking;
+  pinpush_1619_2 = group without) vs sim PDS1s013 (planner cfg pickled by sg_diag2): IDENTICAL in N 7, dt, Q / R / G
+  weights, U_lambda / U_eta, ADMM 3, rho (rho_scale 3.0), scale 0.13, sampling (4 samples, clearance 7.5 mm, buffer
+  8 mm, policy_s), progress rule, mu, mass, multi 1, rate limits (z 0.05 m/s, yaw 0.6 rad/s), yaw_air, grasp margin.
+  Differences (robot / sim): c3.lam_nonneg True / False; c3.lam_off_gap 0.010 / 0; c3.ground_dissipative True / False;
+  pp.n_obstacle 2 / 0 (robot: scanned pins as LCS obstacle discs); cp.repos_speed 0.10 / 0.18; cp.repos_height 0.03 /
+  0.1064; cp.eval_workers 4 / 2; cp.close_gap True / False and cp.rank_rollout qs + rank_cost position / lcs + full
+  (1402..1706 group only); cp.ang_tol 0.2 / 0.1 (H1 criterion); pp.ee_radius 3.18 mm (measured tool) / 3.1;
+  use_predicted_x0 + predict_clamp_dt 0.025 / off (stop-and-go by design); runner: hand yaw "cost" / face rule,
+  first contact "runner" / C3+, neighbour guard 1.5 mm / off (H1 spec), timeout 120 / 90 s (H1 spec).
+- Sim values come from c3plus_batch: PDS1s013 = PDH1s013 = PDGc3pR1844 (+ c3.scale_fixed 0.13) + H1 flags; R1844 =
+  PASM1RSOCL + reach map + reach_min 0.15 + vertical-first 2 mm = the robot setting of pinpush_1844 (12-01). The robot
+  changed after 12-01 (lam_nonneg, ground_dissipative, lam_off_gap, n_obstacle, repos speed / height, eval workers 4,
+  close_gap and qs ranking from 1402) and the sim configs were not updated.
+
+## 2026-12-10: stop-and-go smoke (sg_smoke1) + determinism pair (sg_det2) + checks (owner: H1 session)
+- Smoke, 2 pin scenes (0, 1000), commit 39e62eb, first-attempt-to-8 per scene; goals = settled 5 mm / 0.1 rad / 90 s:
+  | config | scene | goals | median clock / goal | mm per clock-s | push / settle / solve | cap hits |
+  |---|---|---|---|---|---|---|
+  | part scale K1 | 0 / 1000 | 0/8, 0/7 | - | 0.10 / 0.13 | 16 / 48 / 36 % | 17-18 % |
+  | part scale K4 | 0 / 1000 | 0/8, 0/8 | - | 0.10 / 0.05 | 47 / 24 / 30 % | 23-25 % |
+  | s 0.13 K1 | 0 / 1000 | 0/8, 2/6 | 68 s | 0.09 / 0.22 | 15 / 52 / 33 % | 21-24 % |
+  | s 0.13 K4 | 0 / 1000 | 4/7, 3/3 | 47 s | 0.54 / 0.56 | 40-44 / 27-34 / 26-28 % | 28-39 % |
+  K = 1 is WORSE than K = 4 (refutes "K 1 as good per cycle, faster per clock-s"): per 0.075 s of pushing it pays a full
+  settle + a drawn latency (0.18 s), so 85 % of its clock is settling / solving, and the cycle-based progress rule (16
+  solves) gives up after ~1.5-2 s of pushing instead of ~5 s. Solve wall p50 180-370 ms (p99 up to 0.9 s, one 3.7 s
+  outlier); its spread follows the slowest candidate solve (corr 0.6-0.9); final QP 7-13 ms, sampling + ranking 7-12 ms.
+  Retract pose change median 0.0, max 1.3 mm. No flip-only near misses. A pin was knocked onto its side in part scale
+  K4 s1000 (found as tilt_start 1.571 of a later target; tilt is logged for the target only -> log all bodies).
+  Mustard tipping NOT run: object_set_layouts.json has no v2 YCB objects.
+- Determinism pair: NOT bit-identical, but the test did not test GPUs: (1) both Euler jobs got RTX 4090s (array task
+  ignored the requested quadro_rtx_6000, as 11-26); (2) the runs start from different states: lock happens after a
+  free-running bring-up of 5.9 / 9.1 / 30.9 s sim (local / q6000-job / 4090-job), the first logged samples already differ
+  by 3-4 um. Needed before a meaningful check: reset arm + bodies to their nominal start at lock (zero velocity), then a
+  fixed number of settle steps; pin the GPU type with non-array jobs.
+- Stall / reposition logic (cp.progress_loops 16 solves, progress_drop 0.5; cheaper-sample / gap rules per cycle; the
+  time features of policy_c / policy_r are off in H1): counted in CYCLES. Old pipeline 16 x 0.317 s ~ 5.1 s sim; stop-and-go
+  K 4 ~ 5 s of pushing (similar), K 1 ~ 1.5-2 s. Proposal: a time window (5.1 s of executed segments) instead of 16 solves.
+- Settle-cap hits: 259 of 266 (sg_diag3) follow a REPOSITIONING plan, all on the pusher at ~49 mm/s = the 0.05 m/s height
+  rate limit: during SETTLE the hold target is the plan's knot K and the rate-limited set-point is still climbing to it.
+  Proposal: at the stop, hold the last COMMANDED (rate-limited) set-point; saves up to ~0.4 s of clock per repositioning
+  cycle (s 0.13 K4: 241 caps in 622 cycles ~ 100 s over 10 attempts).
+- Pusher-velocity bug, other consumers in old runs: the candidate RANKING rollouts (controller _rollout_cost: initial
+  state and the kd term) started from v = 0, and predict_x0's velocity clamp was centred on 0 (binds > ~0.14 m/s, i.e.
+  repositioning). Plan knots were unaffected (replans); switch decisions may have been. Runner guards, force adaptation
+  and logs use positions only. Same in the robot runner (push_c3plus_real --fix-ee-velocity, opt-in, not deployed).
+  Old Isaac protocol stays frozen (pilot reproducible).
+
+## 2026-12-10: stop-and-go diagnostics (sg_diag1-3, scene 0, K 4): pusher velocity was ALWAYS 0; C3+ from rest (owner: H1 session)
+- BUG (since fd061a0, 2026-11-06): push_c3plus ee_state took the pusher velocity from pin.getFrameJacobian after
+  forwardKinematics only; data.J is filled by computeJointJacobians, so J = 0 and the pusher velocity in the planner state
+  (x[10:13]) and every log was exactly 0 in every push_c3plus Isaac run. Fixed for --stop-and-go only (a4c1404); the old
+  protocol is unchanged pending the user's decision. scripts/real/push_c3plus_real.py fk() has the same pattern (not
+  touched). Isaac's DOF velocities were fine (probe). Effect on plans: none measurable: replanning logged states with the
+  pusher velocity set to 30 / 50 / 1000 mm/s toward the pin changes the knots by <= 0.01 mm (scripts/h1/replan_diag.py) -
+  C3+'s plan does not depend on the current pusher velocity. It did break the settle check (settle always 0 s).
+- After the fix (sg_diag3): pusher speed while executing knots median 29 / 47 mm/s (s 0.13 / 0.4), max ~220 mm/s
+  (repositioning); settle median 0.30 / 0.50 s, cap (0.5 s) hit in 24/57 / 30/56 cycles (part scale: 15/66).
+- C3+ from rest, by s (first attempt of scene 0, goal 30 mm away):
+  - part scale: "touch and stop": in contact (gap ~0), planned pusher 0.1-6 mm over K, planned pin 0.1 mm; goal error
+    30 -> 28 mm in 47 C3 cycles. Same in sg_diag1/2.
+  - s 0.13 / 0.4: phantom plans while NOT touching: gap grows to 9-14 mm, planned pin 22-31 mm over K with 0.1-3 mm of
+    planned pusher motion (cycles 9-14); after a repositioning, real pushes (cycles 22-32): gap ~0, planned pusher 4-17 mm,
+    goal error 30 -> 20 -> 14 -> 12 -> 10 mm (s 0.13), 30 -> 20 -> 16 mm (s 0.4). Tracking error at knot K 1-3 mm in contact.
+  - Planned displacement is the same for K = 1..6 and the full horizon in many cycles (all motion in the first interval);
+    the horizon has only 6 intervals (N 7), K = 8 does not exist.
+- Height rate limit 0.05 m/s kept (user): repositioning lifts lag the plan by 20-30 mm after 3 knots.
+
+## 2026-12-10: paper numbers -> result folders and protocol (for the text update; user request) (owner: H1 session)
+- Protocol of ALL runs below = the OLD S1 protocol: asynchronous sim / planner coupling (plan applied >= 0.30 s sim
+  after its state, floor 0.317 s), goals per push = planner goal reached (5 mm / ang tol of the config) or stop rules
+  (graspable stop, neighbour guard), per-goal timeout 60-120 s, 22 scenes (seeds 0-21) x 3 passes. NOT the H1 protocol.
+- Preliminary Experiments, "Closed loop (S1)" ablation chain (goals per push), Euler, `~/ci_mpc_runs/isaac_euler/`:
+  | step | config | result | folder | reach map |
+  |---|---|---|---|---|
+  | released settings, s 0.043 | PDGc3pPASR | 8/496 = 2 % | pas_p1-3 | NO |
+  | + neighbours in the planner model | PDGc3pPASM1R | 37/481 (earlier count 33/465) = 7-8 % | pas_p1-3 | NO |
+  | + ranking | PDGc3pPASM1RS | 81/491 = 17 % | pas_p1-3 | NO |
+  | + contacts from measured gap | PDGc3pPASM1RSO | 84/446 = 19 % | pas_p1-3 | NO |
+  | + sampling distances | PDGc3pPASM1RSOC | 111/460 = 24 % | pas_p1-3 | NO |
+  | + buffer / sampling | PDGc3pPASM1RSOCL | 204/450 = 45 % | pas_p1-3 | NO |
+  | + no unreachable candidates / vertical descent | PDGc3pR1844 | 243/422 = 58 % | s1_p1-3 | yes |
+  The last step therefore also switches the reach map on (R1844 = RSOCL + reach map + cp.reach_min 0.15 +
+  vertical-first 2 mm): its +13 points are not the planner change alone.
+- Table I: I1 "S1, one fixed s: 5 -> 70 %" = 9/166 -> 80/114, local A/B ~/ci_mpc_runs/isaac_c3plus/scale_c3p_ab (map
+  yes, 16 ADMM rounds, our weights, 1 pass); I2 "S1: 83 %" phantom = RSO / RSOC in pas_p1-3 (map NO); I4 "S1: 2 %; new
+  rules 45 %" = PASR / RSOCL in pas_p1-3 (map NO). Text "90 goals in 109 pushes" = LS stack, scale_c3p_ab (map yes).
+  Fixed-s figure (s_sweep.dat) = R1844s* in s1_p1-3 (map yes).
+- PLAN (user 2026-12-10; after the multi-object proposal, not run yet): rerun the ablation chain under the NEW protocol
+  (stop-and-go, settled 5 mm / 0.1 rad, 90 s, reach map): released settings -> + neighbours in the planner model ->
+  + ranking -> + contacts from measured gap -> + sampling distances -> + no unreachable candidates / vertical descent;
+  pin, part scale and the chosen global s, ~60 tuning scenes. Do NOT rerun pas_p under the old protocol.
+
+## 2026-12-10: S1 stop-and-go built (s1_episode v2 / s1_planner / lockstep Isaac); reach-map audit (owner: H1 session)
+- Code (perception-3b): s1_episode.py v2 (eb17d75; vec sessions build against it): one Episode per env, request /
+  answer with a freeze guarantee (GoalRequest -> set_goal, PlanRequest -> set_plan, both return the StepOut for the
+  frozen state; u_0 first), full 3-D SimState (planar yaw = projected body x axis, tilt-safe), full PusherCommand
+  (hand yaw, integral, ff, height / yaw rate limits, pre-roll), observation noise inside (seeded, per plan), light
+  step(), flat rows. s1_planner.py: C3Planner (the push_c3plus C3+ glue as one object; fst = 0,
+  cp.use_predicted_x0=False, planner time = sim t + drawn latencies), PlanPushGoalSetter, coal labels post hoc
+  (scripts/h1/label_sg.py, IsaacLab venv: the ROS python's coal has no qhull). Isaac: --lockstep (lockstep_server.py),
+  physics only on request; controller acks every MpcCommand (cartesian_impedance_control 7ee266c; Euler overlay
+  build_ctrl.sh + CTRL_OVERLAY=1). Runner: push_c3plus --stop-and-go, configs PDS1<x> (= PDH1<x> + stop-and-go).
+  Robot plan latency samples: ci_mpc_planner/config/robot_plan_latency.json (143 pushes, 12,498 cycles, p50 0.181 s).
+- Wall-time paths removed in stop-and-go (user list): w_cycle's last_solve -> record_solve_time -> fst, which shifted
+  the knot times (t + fst) and predict_x0's anchor and clamp; predict_x0 itself (off); interp() of absolute knot
+  times; the async moment of the observation sample; rate limits per 200 Hz publish (now per sim tick); w_cycle's
+  at-goal shortcut (success judged by the episode on true poses). Logged only: C3+ plan "time", the new per-QP /
+  per-sample timing, the planner wall time. Not in the H1 path: declutter.plan_sequence's 60 s time.time() budget.
+- Fixed on the way: controller bring-up retries were not idempotent (CLI 10 s timeout, controller loaded anyway ->
+  "already loaded"; 6 of 760 pilot runs); eu-g3-062 hung every task at container start (excluded in run_batch); the
+  eval-worker pool lacked the new timing wrapper (serial fallback, e469180).
+- REACH-MAP AUDIT (corrects my earlier claim that the pilot ran without it): run_batch never synced *.npz, but every
+  R1844 / PDH1 config sets DECLUTTER_REACH_MAP, resolved at batch start: the repo copy is absent in the synced tree ->
+  ~/ci_mpc_runs/reach_map_pin.npz = isaac_runs/data/reach_map_pin.npz (20 Nov, md5 50ba472f.. = repo copy). Evidence:
+  plan_push's "joint margin" rejections (the map's check) are > 0 there and 0 elsewhere.
+  | Euler result folders | map | joint-margin rejections |
+  |---|---|---|
+  | r1844d/u_smoke, s1_p1-3, s8-s13_p*, s11_smoke, ts_p1-4, prof_1209, h1_tune, h1_tune_ref, h1_tune_rerun, sg_dev* | yes (fallback path) | > 0 (s1_p1 30,666 / 60 runs; h1_tune 12,594 / 60) |
+  | 11-25 .. 12-02: night_ab_p1-3, smoke1, land7_p1-3, landab_p1-3, n7a16_data_p1, n7ab_p1-5, night_data_p1-2, fix_data_p1-2, fixland_p1-3, fixlandp_p1-3, fixsw_p1-3, proplev_p1-3, multi_p1, multi_smoke, nos_p1-3, pamr/pasl/pasr_smoke, pas_p1-3 | NO (no variable; default path not synced) | 0 |
+  Local workstation runs: the default path exists since 11-20, so they had the map (scale_c3p_ab: 5,259).
+  Paper (main.tex) numbers by source: WITH the map: "9/166 vs 80/114" and "5 -> 70 %" (local A/B scale_c3p_ab),
+  "90/109" (same local A/B), Fig. s-sweep (s1_p1-3). WITHOUT the map (pas_p1-3, Euler): Table I I2 "S1: 83 %"
+  phantom plans (RSO / RSOC), Table I I4 and Sec. Preliminary results "S1: 2 %; new rules 45 %" (PASR 8/496, RSOCL
+  204/450), PROGRESS 12-03 "ref FIX (pas batch) 259/347". Those runs differ from the others only in the high level's
+  kinematic filter (which goals are allowed), not in the C3+ planner.
+- Reach map per object: cache keyed per file path, plan_push(reach_map=...) / PlanPushGoalSetter(reach_map=...)
+  (c98a487). Only the pin has a map; others: scripts/real/reach_map.py --z-push <object's push height> --out
+  config/reach_map_<obj>.npz (the map depends on the push height and tool only; same height -> same map).
+- Missing *.npz on Euler fixed for good (48bb0ad): run_batch syncs the git-tracked .npz and checks them; a configured map
+  that is missing is now an error (declutter) / a FAIL at runner start (push_c3plus).
+
 ## 2026-12-10: H1 / S1 PILOT sweep, final report (PILOT, ASYNCHRONOUS COUPLING; not the tuning sweep)
 - Status (user decision 2026-12-10): everything below is a PILOT. It ran with the old asynchronous sim / planner
   coupling (push_c3plus --protocol h1). The reported tuning and test stages will be rerun with stop-and-go by the
@@ -51,6 +187,7 @@ Read this before starting work (and before re-investigating something "new").
   planner's goals (2-D rule, 12 mm) are not graspable by the 3-D hand even when reached exactly.
 - Position only (5 mm at some step): 0.65-0.67 at s 0.13 / 0.4, i.e. 12-18 points above the full criterion; the yaw
   tolerance costs most at s 1.49 and two-scale (0.42-0.56 position-only vs 0.18-0.31 full).
+- Reach map in the pilot (checked 12-10): very likely YES, not proven from logs. Neither code tree (ci_mpc_h1s1, ci_mpc_h1s1b) holds an .npz (rsync excludes them), but every PDH1 config sets DECLUTTER_REACH_MAP via R1844_ENV, which falls back to ~/ci_mpc_runs/reach_map_pin.npz = isaac_runs/data/reach_map_pin.npz in the container; that file exists (since 11-20) and has the same md5 as the repo copy (50ba472f...). The run logs print nothing on loading and both trees still have the old loader (silent +inf if the file were missing), so there is no positive log evidence.
 
 ## 2026-12-09 (night, 5): Euler layout applied, render-off test (job 24236991), robot plan latency, H1 / PPO estimates
 - User decisions (after "night, 3"): (1) no vectorized build here; the vec-env session works on branch vec-env (jobs

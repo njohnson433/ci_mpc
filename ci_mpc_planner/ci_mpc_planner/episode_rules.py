@@ -132,10 +132,52 @@ def body_distance(kind_a, pose_a, kind_b, pose_b) -> float:
     return min(_poly_dist(A, B) for A in _polys(kind_a, pose_a) for B in _polys(kind_b, pose_b))
 
 
-def nearest_neighbour(i, kinds, poses, pose_i=None) -> float:
-    """footprint distance from body i (optionally placed at pose_i) to its nearest other body [m] (inf if alone)."""
+_RAD = {}
+
+
+def _body_radius(kind):
+    """bounding-circle radius of a body's footprint about its origin (rotation invariant)."""
+    if kind not in _RAD:
+        _RAD[kind] = max(math.hypot(abs(cx) + hx, abs(cy) + hy) for cx, cy, hx, hy in rects(kind))
+    return _RAD[kind]
+
+
+def _rects_world(kind, pose):
+    """[(polygon, centre xy, bounding radius)] per footprint rectangle; polygons are exactly _polys(kind, pose)."""
+    c, s_ = math.cos(pose[2]), math.sin(pose[2])
+    return [(P, (pose[0] + c * cx - s_ * cy, pose[1] + s_ * cx + c * cy), math.hypot(hx, hy))
+            for P, (cx, cy, hx, hy) in zip(_polys(kind, pose), rects(kind))]
+
+
+def nearest_neighbour(i, kinds, poses, pose_i=None, prune=True) -> float:
+    """footprint distance from body i (optionally placed at pose_i) to its nearest other body [m] (inf if alone).
+    prune (vec-env step() profile, user 2026-12-10, option d): exact branch and bound. Body pairs and then rectangle
+    pairs are visited in increasing bounding-circle lower bound (centre distance - radii <= polygon distance) and skipped
+    once that bound exceeds the best distance so far; every distance still comes from the same _poly_dist call on the
+    same polygons, so the minimum is bit-identical to prune=False (test_nn_prune)."""
     pi = poses[i] if pose_i is None else pose_i
-    return min((body_distance(kinds[i], pi, kinds[j], poses[j]) for j in range(len(kinds)) if j != i), default=math.inf)
+    if not prune:
+        return min((body_distance(kinds[i], pi, kinds[j], poses[j]) for j in range(len(kinds)) if j != i),
+                   default=math.inf)
+    r_i = _body_radius(kinds[i])
+    cand = sorted((math.hypot(poses[j][0] - pi[0], poses[j][1] - pi[1]) - r_i - _body_radius(kinds[j]), j)
+                  for j in range(len(kinds)) if j != i)
+    best = math.inf
+    Ri = None
+    for lb, j in cand:
+        if lb - 1e-9 > best:
+            break
+        if Ri is None:
+            Ri = _rects_world(kinds[i], pi)
+        pairs = sorted(((math.hypot(cb[0] - ca[0], cb[1] - ca[1]) - ra - rb, k, A, B)
+                        for k, ((A, ca, ra), (B, cb, rb)) in enumerate((a, b) for a in Ri
+                                                                      for b in _rects_world(kinds[j], poses[j]))),
+                       key=lambda e: (e[0], e[1]))
+        for l, _k, A, B in pairs:
+            if l - 1e-9 > best:
+                break
+            best = min(best, _poly_dist(A, B))
+    return best
 
 
 def pusher_gap(kind, pose, p_xy, radius) -> float:

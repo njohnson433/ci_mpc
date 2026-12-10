@@ -486,23 +486,33 @@ REACH_MARGIN = float(os.environ.get("DECLUTTER_REACH_MARGIN", "0.15"))   # e2e: 
 _REACH = {}
 
 
-def reach_margin(x, y):
-    """bilinear lookup of the reach map [rad of joint margin]; +inf without a map."""
-    if "m" not in _REACH:
-        f = os.environ.get("DECLUTTER_REACH_MAP", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "config",
-                                                               "reach_map_pin.npz"))
-        _REACH["m"] = None
+def reach_map_path(path=None):
+    """the reach map file: explicit path (per object, s1_planner.PlanPushGoalSetter), else $DECLUTTER_REACH_MAP, else the
+    pin map in config/; "" = no map."""
+    if path is not None:
+        return path
+    return os.environ.get("DECLUTTER_REACH_MAP", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "config",
+                                                             "reach_map_pin.npz"))
+
+
+def reach_margin(x, y, path=None):
+    """bilinear lookup of the reach map [rad of joint margin]; +inf without a map. Cached per file path (several objects
+    with their own maps in one process)."""
+    f = reach_map_path(path)
+    if f not in _REACH:
         if f and not os.path.exists(f):
-            # 2026-12-10: a missing map used to switch the reach check off silently (every Euler run since the
-            # code sync excluded *.npz); a configured map that is not there is now an error
-            raise FileNotFoundError(f"DECLUTTER_REACH_MAP {f} does not exist (set DECLUTTER_REACH_MAP= to run without)")
+            # 2026-12-10: a missing map used to switch the reach check off silently (Euler runs whose config set no
+            # map: the default path was not synced); a configured map that is not there is now an error
+            raise FileNotFoundError(f"reach map {f} does not exist (DECLUTTER_REACH_MAP= / path '' to run without)")
+        _REACH[f] = None
         if f:
             d = np.load(f)
-            _REACH.update(m=d["margin"], xs=d["xs"], ys=d["ys"])
-    M = _REACH["m"]
-    if M is None:
+            _REACH[f] = dict(m=d["margin"], xs=d["xs"], ys=d["ys"])
+    R = _REACH[f]
+    if R is None:
         return math.inf
-    xs, ys = _REACH["xs"], _REACH["ys"]
+    M = R["m"]
+    xs, ys = R["xs"], R["ys"]
     i = int(np.clip(np.searchsorted(xs, x) - 1, 0, len(xs) - 2))
     j = int(np.clip(np.searchsorted(ys, y) - 1, 0, len(ys) - 2))
     tx = float(np.clip((x - xs[i]) / (xs[i + 1] - xs[i]), 0, 1))
@@ -514,13 +524,13 @@ def reach_margin(x, y):
 REACH_START = float(os.environ.get("DECLUTTER_REACH_START", "0.15"))   # 0 = off
 
 
-def reach_ok(p, t):
+def reach_ok(p, t, path=None):
     """push target t (from pin pose p) kinematically fine: margin >= REACH_MARGIN or not worse than at p.
     2026-12-01 (pinpush_1829 push 7: a pin 0.33 m from the base pushed outward; the runner's start / look pose 25-30 mm
     behind it had joint-4 margin 0.08-0.10 rad and the watchdog aborted at 0.12 before C3 started): the tool must also
     reach the spot BEHIND the pin (its outline's back + the 25 mm access strip, along the push) with >= REACH_START."""
-    mt = reach_margin(t[0], t[1])
-    if not (mt >= REACH_MARGIN or mt >= reach_margin(p[0], p[1]) - 1e-9):
+    mt = reach_margin(t[0], t[1], path)
+    if not (mt >= REACH_MARGIN or mt >= reach_margin(p[0], p[1], path) - 1e-9):
         return False
     if REACH_START > 0:
         d = np.asarray(t[:2], float) - np.asarray(p[:2], float)
@@ -529,7 +539,7 @@ def reach_ok(p, t):
             d = d / n
             back = float(((np.concatenate(pin_polys(p)) - np.asarray(p[:2], float)) @ (-d)).max())
             st = np.asarray(p[:2], float) - d * (back + 0.025)
-            if reach_margin(float(st[0]), float(st[1])) < REACH_START:
+            if reach_margin(float(st[0]), float(st[1]), path) < REACH_START:
                 return False
     return True
 
@@ -607,8 +617,10 @@ def push_risk(poses, i, t):
 def plan_push(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35)), radii=(0.03, 0.05, 0.07, 0.10),
               n_dir=24, yaw_opts=(0.0, math.radians(30), -math.radians(30)), w_yaw=10.0, why=None, avoid=(),
               movable=None, tool_r=0.004, select="score", keep_free=False, w_out=0.5, w_dir=20.0, w_sep=0.0,
-              r_cap=0.03, w_in=W_IN, landing=None, n_land=16, landing_yaw="target", collect=None, path_check=True):
+              r_cap=0.03, w_in=W_IN, landing=None, n_land=16, landing_yaw="target", collect=None, path_check=True,
+              reach_map=None):
     """Best single push (greedy). Returns None when every pin is already graspable (done) or no valid push exists.
+    reach_map: reach-map file for this object (None = $DECLUTTER_REACH_MAP / the pin map; "" = no map).
     why: a dict -> filled with rejection counts per reason (diagnose dead ends).
     avoid: [(pin, target_xy)] pushes that already failed (timed out without progress): targets within 15 mm of one
     are skipped for that pin, so the loop tries the next best push instead of repeating it (blind run: 3 x the same).
@@ -685,7 +697,7 @@ def plan_push(poses, g: Gripper = Gripper(), reach=((0.30, 0.70), (-0.35, 0.35))
                     if not (reach[0][0] <= t[0] <= reach[0][1] and reach[1][0] <= t[1] <= reach[1][1]):
                         why["reach"] = why.get("reach", 0) + 1
                         continue
-                    if not reach_ok(p, t):
+                    if not reach_ok(p, t, reach_map):
                         why["joint margin"] = why.get("joint margin", 0) + 1
                         continue
                     new = poses[:i] + [t] + poses[i + 1:]

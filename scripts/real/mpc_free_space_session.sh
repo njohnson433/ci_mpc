@@ -131,6 +131,7 @@ VREC_PID=
 ZED_PIDFILE=
 cleanup() {
   trap - EXIT INT TERM
+  rm -f "$HOME/.ci_mpc_robot.lock"   # robot session over: local sim runs (scripts/isaac/run_local.py) may start again
   [ -n "$ZED_PIDFILE" ] && [ -f "$ZED_PIDFILE" ] && kill -INT "$(cat "$ZED_PIDFILE")" 2>/dev/null
   [ -n "$CAM_PID" ] && kill -INT -- "-$CAM_PID" 2>/dev/null
   [ -n "$CAM2_PID" ] && kill -INT -- "-$CAM2_PID" 2>/dev/null
@@ -187,6 +188,8 @@ if [ "${PIN:-1}" = 1 ]; then
 else
   ROBOT_PIN=""
 fi
+# robot session lock (2026-12-10): scripts/isaac/run_local.py never starts (and stops) local sim runs while it exists
+echo "$$ $(date -Is) $LOG" > "$HOME/.ci_mpc_robot.lock"
 setsid $ROBOT_PIN ros2 launch franka_bringup franka.launch.py robot_type:=fr3 robot_ip:="$ROBOT_IP" load_gripper:=$([ "${GRIPPER:-0}" = 1 ] && echo true || echo false) \
   joint_state_rate:=200 use_rviz:=false > "$LOG/launch.log" 2>&1 &
 LAUNCH_PID=$!

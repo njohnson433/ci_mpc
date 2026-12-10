@@ -286,6 +286,16 @@ def w_sg_plan(req):
     return _C["sgp"].plan(req)
 
 
+def _np_blas_info():
+    """numpy's BLAS build + the OpenBLAS core type it runs (run_config: determinism record)."""
+    try:
+        import numpy as _n
+        cfg = _n.show_config(mode="dicts") if "mode" in _n.show_config.__code__.co_varnames else {}
+        return dict(numpy=_n.__version__, blas=str(cfg.get("Build Dependencies", {}).get("blas", ""))[:200])
+    except Exception as e:  # noqa: BLE001
+        return dict(error=str(e))
+
+
 def w_noop(*_a):
     pass
 
@@ -1027,6 +1037,21 @@ def main():
     ap.add_argument("--sg-frames", type=int, default=1, help="--stop-and-go: app updates (1/60 sim s) per control tick")
     ap.add_argument("--sg-latency", default="", help="--stop-and-go: robot plan-latency samples (json 'samples'); default "
                     "ci_mpc_planner/config/robot_plan_latency.json; 'none' = no latency on the episode clock")
+    ap.add_argument("--sg-first-contact", choices=["runner", "c3plus"], default="runner", help="--stop-and-go: runner = "
+                    "the real-robot runner's approach (pin_approach: start behind the head face, up / over / down; "
+                    "default, user 2026-12-10); c3plus = C3+ repositions to its own first contact (the old sim rule)")
+    ap.add_argument("--sg-hand-yaw", choices=["cost", "face"], default="cost", help="--stop-and-go: cost = the robot's "
+                    "hand-yaw cost at the start pose, held during the push (default); face = face toward the contact")
+    ap.add_argument("--sg-tool", default="", help="--stop-and-go hand-yaw cost: robot tool yaml (tool mask of the camera "
+                    "view term); default ci_mpc_planner/config/robot_tool_1040.yaml")
+    ap.add_argument("--dump-planner-cfg", default="", help="write the effective planner cfg (the dict the solver process "
+                    "gets: object, mass, N, admm, samples, over{pp, c3, cp}, ...) as json to this path and exit (no ROS / "
+                    "Isaac; robot-vs-sim configuration checks)")
+    ap.add_argument("--sg-goals", default="", help="--stop-and-go: 'x,y,yaw;x,y,yaw;...' fixed goals for body 0 instead of "
+                    "plan_push (single-object push scenes, e.g. the mustard tipping check)")
+    ap.add_argument("--sg-diag", action="store_true", help="--stop-and-go: per-cycle diagnostic printout (gap, planned vs "
+                    "actual pusher at the executed knots, settle, clock split, goal error) + every PlanRequest pickled to "
+                    "<out>/diag_requests.pkl for offline replanning")
     ap.add_argument("--sg-settle", default="", help="--stop-and-go: v_obj,v_pusher,max [m/s, m/s, s] (default 0.001,0.002,0.5)")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
@@ -1034,6 +1059,11 @@ def main():
     rm_ = os.environ.get("DECLUTTER_REACH_MAP")
     if rm_ and not os.path.exists(rm_):
         print(f"push_c3plus: FAIL reach map {rm_} missing (code tree synced without its .npz inputs?)", flush=True)
+        return 2
+    if a.stop_and_go and os.environ.get("OPENBLAS_CORETYPE") != "Haswell":
+        # determinism across machines (user 2026-12-10): numpy's OpenBLAS kernel choice differs by CPU otherwise
+        print(f"push_c3plus: FAIL OPENBLAS_CORETYPE is {os.environ.get('OPENBLAS_CORETYPE')!r}, must be 'Haswell' "
+              "(set by run_batch.sh / run_local.py)", flush=True)
         return 2
     if a.stop_and_go:
         assert H1, "--stop-and-go needs --protocol h1"
@@ -1075,6 +1105,10 @@ def main():
                route_mode=a.route_mode, multi=a.multi, table_z=a.table_z, obs_r_min=a.obs_r_min,
                executor=a.executor, line_v=a.line_v, line_k=a.line_k, line_lat=a.line_lat, period=a.period)
     z_push = ControllerParams(**over["cp"]).z_push
+    if a.dump_planner_cfg:
+        json.dump(cfg, open(a.dump_planner_cfg, "w"), indent=1, default=str)
+        print(f"push_c3plus: planner cfg -> {a.dump_planner_cfg}", flush=True)
+        return 0
     pool = cf.ProcessPoolExecutor(max_workers=1, mp_context=mp.get_context("spawn"),
                                   initializer=w_noop if a.stop_and_go else w_init, initargs=(cfg,))
 
@@ -1105,7 +1139,7 @@ def main():
 
     def ee_state():
         if LS["s"] is not None:
-            jq = dict(zip(ARM, zip(LS["s"]["q"], LS["s"]["dq"])))
+            jq = dict(zip(ARM, zip(LS["s"]["q"], LS["s"]["dq"])))    # Isaac DOF velocities (they are fine)
         elif not all(n in js for n in ARM):
             return None
         else:
@@ -1115,6 +1149,11 @@ def main():
         for n, i in zip(ARM, qidx):
             q[i], dq[i] = jq[n]
         pin.forwardKinematics(model, data, q, dq)
+        if a.stop_and_go:
+            # 2026-12-10 (sg_diag2): getFrameJacobian reads data.J, which forwardKinematics does NOT fill: without this
+            # the pusher velocity was exactly 0 in every push_c3plus run since 2026-11-06 (the old protocol keeps that
+            # behaviour for reproducibility; user decision pending). push_c3plus_real.fk has the same pattern.
+            pin.computeJointJacobians(model, data, q)
         pin.updateFramePlacements(model, data)
         M = data.oMf[fid]
         J = pin.getFrameJacobian(model, data, fid, pin.LOCAL_WORLD_ALIGNED)
@@ -1329,12 +1368,15 @@ def main():
 
         from std_msgs.msg import Header
 
+        from ci_mpc_planner import episode_rules as ER_
         from ci_mpc_planner import s1_episode as SE
         from ci_mpc_planner import s1_planner as SP
         from ci_mpc_planner.c3plus.controller import ControllerParams as _CP
         assert not _CP(**over["cp"]).use_predicted_x0, "--stop-and-go needs --set cp.use_predicted_x0=False"
-        assert a.declutter_select in ("score", "centroid") and not a.declutter_landing and not a.declutter_shape, \
-            "--stop-and-go: goal setter = plan_push (score / centroid) without landing model / shape set"
+        assert a.declutter_select in ("score", "centroid") and not a.declutter_landing, \
+            "--stop-and-go: goal setter = plan_push (score / centroid) without landing model"
+        # --declutter-shape: declutter's footprint is set process-wide (DC.set_shape_object in main): one object type
+        # per scene. Known module-level state, to be moved into PlanPushGoalSetter for mixed scenes.
         # ---- lockstep connection + command ack
         port_f = os.path.join(a.sync_dir, "lockstep_port")
         t_w = time.time()
@@ -1387,7 +1429,7 @@ def main():
             return SE.SimState(float(s_["t"]), np.array([b_["pos"] for b_ in B], float),
                                np.array([b_["quat_wxyz"] for b_ in B], float), np.array([b_["lin_vel"] for b_ in B], float),
                                np.array([b_["ang_vel"] for b_ in B], float), xs_[IPE].copy(), xs_[10:13].copy(),
-                               hand_yaw=float(np.arctan2(R_[1, 0], R_[0, 0])))
+                               hand_yaw=float(np.arctan2(R_[1, 0], R_[0, 0])), q=np.asarray(s_["q"], float))
 
         lat = ()
         if a.sg_latency != "none":
@@ -1400,15 +1442,60 @@ def main():
                                  retract_z=max(a.start[2], 0.10), yaw_air=a.yaw_air, max_speed_z=a.max_speed_z,
                                  max_rot_speed=a.max_rot_speed, ff_force=a.ff_force == "on", ff_max=a.ff_max,
                                  obs_pos_std=a.obs_pos_std, obs_yaw_std=a.obs_yaw_std, clutter_snapshot=bool(a.multi_static),
-                                 ee_radius=a.ee_radius, latency_samples=lat, seed=a.seed, max_goals=a.declutter)
-        gs = SP.PlanPushGoalSetter(margin=a.grasp_margin, region=tuple(dreg), select=a.declutter_select, tool_r=a.ee_radius,
-                                   keep_free=a.keep_free, w_sep=a.w_sep, r_cap=a.sep_cap, table_z=a.table_z,
-                                   max_pushes=a.declutter)
+                                 ee_radius=a.ee_radius, latency_samples=lat, seed=a.seed, max_goals=a.declutter,
+                                 first_contact=a.sg_first_contact, hand_yaw_rule=a.sg_hand_yaw)
+        ra = None
+        if a.sg_first_contact == "runner":
+            import ci_mpc_planner as _cmp2
+            cpe = _CP(**over["cp"])
+            tool_ = a.sg_tool or os.path.join(os.path.dirname(_cmp2.__file__), "..", "config", "robot_tool_1040.yaml")
+            ra = SP.RobotApproach(a.ee_radius, cpe.sample_clearance, cpe.ws_lo, cpe.ws_hi, table_z=a.table_z,
+                                  yaw=dict(urdf=a.urdf, pusher_offset=a.pusher_offset, tool=tool_)
+                                  if a.sg_hand_yaw == "cost" else None)
+        if a.sg_goals:
+            gs = SP.FixedGoalSetter([[float(v_) for v_ in g_.split(",")] for g_ in a.sg_goals.split(";") if g_],
+                                    margin=a.grasp_margin)
+        else:
+            gs = SP.PlanPushGoalSetter(margin=a.grasp_margin, region=tuple(dreg), select=a.declutter_select,
+                                       tool_r=a.ee_radius, keep_free=a.keep_free, w_sep=a.w_sep, r_cap=a.sep_cap,
+                                       table_z=a.table_z, max_pushes=a.declutter)
         ep = SE.Episode(cfg_e, kinds, scene_id=f"s{a.seed}", meta=dict(run=RUN_NAME, config=CONFIG_NAME))
         cpu_model = next((ln.split(":", 1)[1].strip() for ln in open("/proc/cpuinfo") if ln.startswith("model name")), "")
         hw = dict(cpu_model=cpu_model, node=platform.node())
         logs = {k_: [] for k_ in ("attempts", "cycles", "series", "settle")}
         log_fh = open(os.path.join(a.out, "log.jsonl"), "w")
+        # rows on disk as they come (2026-12-10, user: long runs; the csv / parquet are written again complete at the end)
+        live = {k_: open(os.path.join(a.out, f"{k_}.jsonl"), "w") for k_ in logs}
+
+        def take_logs():
+            for k_, v_ in ep.drain_logs().items():
+                logs[k_] += v_
+                for r_ in v_:
+                    live[k_].write(json.dumps(r_, default=float) + "\n")
+                if v_:
+                    live[k_].flush()
+
+        diag = dict(plan=None, t0=None, knots=[], pre_v=None, clock0=None, n=0) if a.sg_diag else None
+        diag_reqs = []
+
+        def diag_print_cycle(ss_):
+            """the cycle that just ended (diagnostic): planned vs actual pusher at the executed knots (world frame: tip =
+            flange + tool offset, z + table_z), clock split, goal error."""
+            pl_, K_ = diag["plan"], a.sg_k
+            att_ = ep.att
+            tz = np.array([0.0, 0.0, a.table_z])
+            lines = [f"[diag] cycle {diag['n']} done: mode {pl_.mode}"]
+            for i_, (tk_, pk_) in enumerate(diag["knots"]):
+                pp_ = pl_.p[i_] + tz
+                lines.append(f"[diag]   knot {i_} t {tk_:.3f}: planned {np.round(pp_ * 1e3, 1).tolist()} actual "
+                             f"{np.round((pk_ + tz) * 1e3, 1).tolist()} mm, err {1e3 * np.linalg.norm(pk_ - pl_.p[i_]):.1f} mm")
+            c0 = diag["clock0"]
+            lines.append(f"[diag]   clock +{att_['clock'] - c0[0]:.3f} s = push {att_['t_push'] - c0[1]:.3f} + settle "
+                         f"{att_['t_settle'] - c0[2]:.3f} + latency {att_['t_solve'] - c0[3]:.3f}")
+            P_ = ss_.poses
+            ep_, ey_ = ER_.pose_error(P_[att_['k']], att_['goal'], att_['sym'])
+            lines.append(f"[diag]   goal error after: {1e3 * ep_:.1f} mm / {ey_:.3f} rad")
+            print("\n".join(lines), flush=True)
         ep.reset(sim_state())
         t_start = LS["s"]["t"]
         while not ep.done and LS["s"]["t"] - t_start < a.declutter_budget:
@@ -1421,29 +1508,73 @@ def main():
                                                  goal=None if g_ is None else [g_[0], g_[1].tolist()], why=gs.last_why),
                                             default=float) + "\n")
                     out = ep.set_goal(*(g_ if g_ is not None else (None,)))
+                elif out.approach_request is not None:
+                    st_, psi_, inf_ = ra.plan(out.approach_request)
+                    log_fh.write(json.dumps(dict(t=ss.t, approach=out.approach_request.attempt_id, start=st_.tolist(),
+                                                 hand_yaw=psi_, info=inf_), default=float) + "\n")
+                    out = ep.set_approach(st_, psi_)
                 else:
                     rq = out.plan_request
+                    if diag is not None and diag["plan"] is not None:
+                        diag_print_cycle(ss)
                     plan = pool.submit(w_sg_plan, rq).result()
                     plan.solve.update(hw, cpu_load1=os.getloadavg()[0])
                     log_fh.write(json.dumps(dict(t=ss.t, t_planner=rq.t_planner, attempt=rq.attempt_id, cycle=rq.cycle,
                                                  mode=plan.mode, wall_ms=plan.solve.get("wall_ms"),
                                                  knots=np.round(plan.p, 5).tolist()), default=float) + "\n")
                     out = ep.set_plan(plan)
+                    if diag is not None:
+                        att_ = ep.att
+                        k_ = rq.target
+                        P_ = rq.state.poses
+                        gap_ = ER_.pusher_gap(kinds[k_], P_[k_], rq.state.pusher[:2], a.ee_radius)
+                        K_ = a.sg_k
+                        dK = 1e3 * np.linalg.norm(plan.p[K_] - plan.p[0])
+                        dN = 1e3 * np.linalg.norm(plan.p[-1] - plan.p[0])
+                        dO = (1e3 * np.linalg.norm(plan.pred_obj[K_][:2] - plan.pred_obj[0][:2])
+                              if plan.pred_obj is not None else float("nan"))
+                        cy_ = ep.cyc
+                        print(f"[diag] cycle {rq.cycle} ({rq.attempt_id}) plan {plan.mode}: gap {1e3 * gap_:.1f} mm, pusher "
+                              f"{np.round(1e3 * rq.state.pusher, 1).tolist()} mm (planner frame), obj "
+                              f"{np.round(1e3 * P_[k_][:2], 1).tolist()} mm yaw {P_[k_][2]:.3f}; settle {cy_['settle_time']:.3f} s"
+                              f" cap {cy_['settle_cap_hit']}, v_obj {cy_['v_obj_max']:.2f} v_pusher {cy_['v_pusher']:.2f} mm/s; "
+                              f"planned pusher |dp| K={K_}: {dK:.1f} mm, horizon ({len(plan.p) - 1} int.): {dN:.1f} mm; "
+                              f"planned obj K: {dO:.1f} mm; pre-stop pusher v "
+                              f"{'n/a' if diag['pre_v'] is None else round(1e3 * float(np.linalg.norm(diag['pre_v'])), 1)} mm/s",
+                              flush=True)
+                        diag.update(plan=plan, t0=ss.t, knots=[], n=rq.cycle,
+                                    clock0=(att_["clock"], att_["t_push"], att_["t_settle"], att_["t_solve"]))
+                        diag_reqs.append(dict(req=rq, pre_v=diag["pre_v"], plan=plan))
+                        if len(diag_reqs) % 20 == 0:          # partial dump: offline replans while the run goes on
+                            import pickle
+                            pickle.dump(dict(planner_cfg=cfg, kinds=kinds, masses=masses, args=vars(a), K=a.sg_k,
+                                             cycles=diag_reqs), open(os.path.join(a.out, "diag_requests.pkl"), "wb"))
+            if diag is not None and diag["plan"] is not None and ep.phase in ("exec", "settle"):
+                tau_ = ss.t - diag["t0"]
+                i_ = len(diag["knots"])
+                if i_ <= a.sg_k and tau_ >= float(diag["plan"].t_rel[i_]) - 1e-9:
+                    diag["knots"].append((tau_, ss.pusher.copy()))
+                if i_ == a.sg_k - 1:
+                    diag["pre_v"] = ss.pusher_vel.copy()          # last executed interval: speed before the stop
             for e_ in out.events:
                 if e_["event"] == "attempt_end":
                     gs.report(e_["target"], e_["goal"], e_["status"] == "success")
                     print(f"push_c3plus: {e_['attempt_id']} {e_['status']} at clock {e_['clock']:.1f} s", flush=True)
-            for k_, v_ in ep.drain_logs().items():
-                logs[k_] += v_
+            take_logs()
             if ep.done:
                 break
             c_ = out.command
             tick_ff = c_.ff if np.any(c_.ff) else None
             send(c_.p, c_.v, R_yaw(c_.yaw), c_.integral, tick_ff)
             req("step", n=a.sg_frames)
-        for k_, v_ in ep.drain_logs().items():
-            logs[k_] += v_
+        take_logs()
+        for f_ in live.values():
+            f_.close()
         log_fh.close()
+        if diag_reqs:
+            import pickle
+            pickle.dump(dict(planner_cfg=cfg, kinds=kinds, masses=masses, args=vars(a), K=a.sg_k, cycles=diag_reqs),
+                        open(os.path.join(a.out, "diag_requests.pkl"), "wb"))
         req("quit")
         # ---- outputs: flat csv (+ parquet when pandas / pyarrow are there), run config, summary.json (batch marker).
         # Hand labels (coal with qhull; not in this python) afterwards: scripts/h1/label_sg.py on attempts.csv.
@@ -1467,7 +1598,11 @@ def main():
                        hand_check="post hoc: scripts/h1/label_sg.py (grasp_check, coal; config/grasp_areas.yaml)",
                        obs="planner sees the target with seeded per-plan noise (pos std %.4f m, yaw std %.4f rad); "
                            "success / errors / labels on true poses" % (a.obs_pos_std, a.obs_yaw_std),
-                       ack_resends=n_resend[0], kinds=kinds, masses=masses, config=CONFIG_NAME, args=vars(a))
+                       ack_resends=n_resend[0], kinds=kinds, masses=masses, config=CONFIG_NAME,
+                       pusher_velocity="J(q) dq with computeJointJacobians (stop-and-go fix 2026-12-10)",
+                       host=platform.node(), executor=os.environ.get("S1_EXECUTOR", ""),
+                       openblas_coretype=os.environ.get("OPENBLAS_CORETYPE"), numpy_blas=_np_blas_info(),
+                       code_commit=os.environ.get("S1_CODE_COMMIT", ""), args=vars(a))
         json.dump(run_cfg, open(os.path.join(a.out, "run_config.json"), "w"), indent=1, default=str)
         att = logs["attempts"]
         json.dump(dict(args=vars(a), stop_and_go=True, n_attempts=len(att), n_success=int(sum(r_["success"] for r_ in att)),

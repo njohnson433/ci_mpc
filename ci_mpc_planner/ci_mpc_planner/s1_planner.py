@@ -158,6 +158,7 @@ class C3Planner:
         assert c.fst == 0.0 and not c.cp.use_predicted_x0, "stop-and-go: latency compensation must be off"
         if req.new_goal:
             self.reset_goal(req.goal[:2], req.goal[2])
+        c.exec_clock = getattr(req, "t_exec", 0.0)     # cp.progress_window_s: seconds of executed pushing (old pickles: 0)
         x, clutter = planner_state(req, self.table_z, self.kinds, self.masses)
         if clutter and (self.aware or self.route_on):
             self.clutter_update(x, [(k["kind"], k["pos"][0], k["pos"][1], SE.planar_yaw(k["quat_wxyz"])) for k in clutter])
@@ -192,12 +193,13 @@ class PlanPushGoalSetter:
     that failed (report()) so plan_push skips targets within 15 mm of them. region = (x_min, x_max, y_min, y_max)."""
 
     def __init__(self, margin=0.012, region=(0.28, 0.78, -0.35, 0.35), select="score", tool_r=0.0031, keep_free=False,
-                 w_sep=0.0, r_cap=0.03, table_z=0.2, max_pushes=0):
+                 w_sep=0.0, r_cap=0.03, table_z=0.2, max_pushes=0, reach_map=None):
         from ci_mpc_planner import declutter as DC
         self.DC, self.g = DC, DC.Gripper(margin=margin)
         self.region, self.select, self.tool_r, self.keep_free = region, select, tool_r, keep_free
         self.w_sep, self.r_cap, self.table_z, self.max_pushes = w_sep, r_cap, table_z, max_pushes
         self.failed, self.n, self.last_why = [], 0, {}
+        self.reach_map = reach_map                 # per-object map file (None = env / pin default, "" = none)
 
     def next_goal(self, state: SE.SimState):
         P, Z = state.poses, np.asarray(state.pos)[:, 2]
@@ -208,7 +210,7 @@ class PlanPushGoalSetter:
         why = {}
         pl = self.DC.plan_push(list(P), self.g, select=self.select, reach=((r[0], r[1]), (r[2], r[3])), why=why,
                                movable=movable, tool_r=self.tool_r, keep_free=self.keep_free, avoid=list(self.failed),
-                               w_sep=self.w_sep, r_cap=self.r_cap)
+                               w_sep=self.w_sep, r_cap=self.r_cap, reach_map=self.reach_map)
         self.last_why = why
         if pl is None:
             return None
@@ -221,6 +223,90 @@ class PlanPushGoalSetter:
 
     def planner_graspable(self, k, poses) -> bool:
         return bool(self.DC.graspable(list(np.asarray(poses, float)), self.g)[k])
+
+
+class FixedGoalSetter(PlanPushGoalSetter):
+    """a fixed list of goals (x, y, yaw) for ONE object (single-object push scenes, e.g. the mustard tipping check);
+    planner_graspable as PlanPushGoalSetter."""
+
+    def __init__(self, goals, target=0, margin=0.012):
+        super().__init__(margin=margin)
+        self.goals, self.target = [np.asarray(g, float) for g in goals], int(target)
+
+    def next_goal(self, state):
+        if not self.goals:
+            return None
+        self.n += 1
+        return self.target, self.goals.pop(0)
+
+    def report(self, target, goal, success):
+        pass
+
+
+class _SimArm:
+    """hand_yaw.YawChooser's arm interface on the SIM's FR3 model (URDF with the fingers locked, TCP fr3_hand_tcp):
+    fk(q) -> (TCP position, rotation); ee.model / ee.data / ee.ee for the Jacobian."""
+
+    def __init__(self, urdf):
+        import types
+
+        import pinocchio as pin
+        full = pin.buildModelFromUrdf(urdf)
+        lock = [full.getJointId(n) for n in full.names if n.startswith("fr3_finger")]
+        model = pin.buildReducedModel(full, lock, pin.neutral(full)) if lock else full
+        self.pin, self.ee = pin, types.SimpleNamespace(model=model, data=model.createData(),
+                                                       ee=model.getFrameId("fr3_hand_tcp"))
+
+    def fk(self, q):
+        q_ = self.pin.neutral(self.ee.model)
+        q_[:7] = q
+        self.pin.framesForwardKinematics(self.ee.model, self.ee.data, q_)
+        M = self.ee.data.oMf[self.ee.ee]
+        return M.translation.copy(), M.rotation.copy()
+
+
+class RobotApproach:
+    """answers s1_episode.ApproachRequest like the real-robot runner (first contact "runner"): start point =
+    pin_approach.start_point (verified against 140 hardware pushes, <= 0.06 mm); hand yaw = the robot's cost
+    (scripts/real/hand_yaw.YawChooser: joint travel + joint-limit barrier + wrist-camera view with the robot's tool mask
+    + turn), evaluated on the SIM arm (urdf, pusher at pusher_offset along the TCP z) from the current joint state.
+    yaw=None: no yaw (hand_yaw_rule face). Needs pinocchio (ROS python) for the yaw."""
+
+    def __init__(self, ee_radius, sample_clearance, ws_lo, ws_hi, reach=(0.25, 0.80), start_head=0.025, start_z=0.03,
+                 table_z=0.2, yaw=None):
+        self.kw = dict(ee_radius=ee_radius, sample_clearance=sample_clearance, ws_lo=ws_lo, ws_hi=ws_hi, reach=reach,
+                       start_head=start_head)
+        self.start_z, self.table_z, self.yc = start_z, table_z, None
+        if yaw is not None:
+            import os
+            import sys
+
+            import yaml
+            sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "scripts", "real"))
+            import hand_yaw as HY
+            tl = yaml.safe_load(open(yaw["tool"]))
+            self.HY = HY
+            self.yc = HY.YawChooser(_SimArm(yaw["urdf"]), np.array([0.0, 0.0, float(yaw["pusher_offset"])]),
+                                    (np.array(tl["tip_flange"], float), np.array(tl["axis_flange"], float),
+                                     float(tl["radius"])), HY.load_handeye(), HY.INTR_DEFAULT, table_z)
+
+    def plan(self, req: SE.ApproachRequest):
+        from ci_mpc_planner import pin_approach as PA
+        s, k = req.state, req.target
+        P = s.poses
+        others = [P[j] for j in range(len(P)) if j != k]
+        start, info = PA.start_point(P[k][:2], P[k][2], req.goal[:2], others, **self.kw)
+        psi = None
+        if self.yc is not None:
+            assert s.q is not None, "hand-yaw cost needs SimState.q"
+            p_world = np.r_[start, self.table_z + self.start_z]
+            psi, rows = self.yc.choose(np.asarray(s.q, float), p_world, (P[k][0], P[k][1], P[k][2]), s.hand_yaw)
+            best = min(rows, key=lambda r: r["cost"])
+            info.update(yaw_cost=float(best["cost"]), yaw_margin=float(best["margin"]),
+                        yaw_feasible=int(sum(np.isfinite(r["cost"]) for r in rows)))
+            if psi is None:                                  # robot: abort; sim: keep the current yaw, logged
+                psi, info["yaw_fallback"] = float(s.hand_yaw), True
+        return start, psi, info
 
 
 class CoalGraspChecker:

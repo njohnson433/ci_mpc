@@ -577,11 +577,40 @@ for _s in H1_E:
 # plan from the resting state with latency compensation OFF, execute K knot intervals; physics steps only on request:
 # LOCKSTEP=1 in the sim; the controller must have the mpc_command ack: Euler CTRL_OVERLAY=1 after build_ctrl.sh).
 # Same K for all H1 configs (default 4); PDS1pK<k> = part scale at other K (smoke comparison K = 1, 2, 4).
-SG_FLAGS = ["--stop-and-go", "--set", "cp.use_predicted_x0=False"]
+# progress window 5.1 s of executed pushing (user 2026-12-10: the old 16 solves x 0.317 s, independent of K)
+SG_FLAGS = ["--stop-and-go", "--set", "cp.use_predicted_x0=False", "--set", "cp.progress_window_s=5.1",
+            "--sg-first-contact", "c3plus", "--sg-hand-yaw", "face"]          # PDS1 / OS_decS: the old sim rules
+# PDS2 family (user 2026-12-10): the sim adopts the ROBOT's planner configuration of the latest s 0.13 hardware runs
+# (pinpush_1402..1706, effective values from summary.json planner_sets + the runner's direct overrides: it forces
+# pp.n_obstacle = 0 with other pins present, = R1844's value) and the robot runner's behaviour (first contact
+# by the runner approach, hand-yaw cost); same stop-and-go fixes. Differences to R1844 (= the robot of 12-01):
+ROBOT_1706 = ["--set", "c3.lam_nonneg=True", "--set", "c3.lam_off_gap=0.010", "--set", "c3.ground_dissipative=True",
+              "--set", "cp.repos_speed=0.1", "--set", "cp.repos_height=0.03",
+              "--set", "cp.eval_workers=4", "--set", "cp.close_gap=True", "--set", "cp.rank_rollout=qs",
+              "--set", "cp.rank_cost=position", "--ee-radius", "0.003184"]
+SG2_FLAGS = ["--stop-and-go", "--set", "cp.use_predicted_x0=False", "--set", "cp.progress_window_s=5.1",
+             "--sg-first-contact", "runner", "--sg-hand-yaw", "cost"]
+# "ours" (user 2026-12-10): PDS2 = switch_on_infeasible (an inf current cost no longer blocks every cost switch,
+# controller.c3_cost_switch) + the HPIPM QP backend (hpipm-int 191c0a6) as soon as it supports PDS2's QP: 191c0a6 raises
+# NotImplementedError for lam_nonneg / lam_off_gap / ground_dissipative (all three on in ROBOT_1706), so PDS2 stays on osqp
+# until then (add "c3.qp_solver=hpipm" to PDS2_OURS and define the _HO variant). Released-system configs keep osqp + the
+# released rule. sg_smoke3 / sg_det4 / sg_det5 / sg_calls3 ran PDS2 BEFORE this (osqp + released rule) = PDS2*_OO now.
+PDS2_OURS = ["--set", "cp.switch_on_infeasible=True"]
 for _k in [k for k in list(CONFIGS) if k.startswith("PDH1")]:
     CONFIGS["PDS1" + _k[4:]], CONFIG_ENV["PDS1" + _k[4:]] = CONFIGS[_k] + SG_FLAGS, dict(CONFIG_ENV[_k], LOCKSTEP="1")
+for _src, _dst in (("PDH1p", "PDS2p"), ("PDH1s013", "PDS2s013")):
+    CONFIGS[_dst] = CONFIGS[_src] + ROBOT_1706 + SG2_FLAGS + PDS2_OURS
+    CONFIGS[_dst + "_OO"] = CONFIGS[_src] + ROBOT_1706 + SG2_FLAGS                         # osqp + released rule
+    # the measured tool radius in the sim rod too (PUSH_ROD radius,length,offset)
+    CONFIG_ENV[_dst] = dict(CONFIG_ENV[_src], LOCKSTEP="1", PUSH_ROD="0.003184" + CONFIG_ENV[_src]["PUSH_ROD"][6:])
 for _kk in ("1", "2", "4"):
-    CONFIGS["PDS1pK" + _kk], CONFIG_ENV["PDS1pK" + _kk] = CONFIGS["PDS1p"] + ["--sg-k", _kk], CONFIG_ENV["PDS1p"]
+    for _b in ("PDS1p", "PDS1s013", "PDS2p", "PDS2s013"):
+        CONFIGS[_b + "K" + _kk], CONFIG_ENV[_b + "K" + _kk] = CONFIGS[_b] + ["--sg-k", _kk], CONFIG_ENV[_b]
+    for _b in ("PDS2p", "PDS2s013"):
+        for _v in ("_OO",):
+            CONFIGS[_b + "K" + _kk + _v], CONFIG_ENV[_b + "K" + _kk + _v] = CONFIGS[_b + _v] + ["--sg-k", _kk], CONFIG_ENV[_b]
+for _k in ("PDS1p", "PDS1s013", "PDS1s04", "PDS2pK4", "PDS2s013K4"):   # debug printout (--sg-diag) + pickled requests
+    CONFIGS[_k + "Diag"], CONFIG_ENV[_k + "Diag"] = CONFIGS[_k] + ["--sg-diag"], CONFIG_ENV[_k]
 # PLANNER INTEGRATION (2026-12-08, PROGRESS step B): contact sampling restricted to the high level's push direction
 # (cp.sample_cone deg around pin centre -> goal), on the best fixed s (R1844s04). K = cone in degrees.
 for _c in ("30", "60", "90"):
@@ -686,6 +715,21 @@ CONFIGS["P+pin_clr06_prog32"], CONFIG_ENV["P+pin_clr06_prog32"] = \
 import object_set_configs  # noqa: E402
 
 object_set_configs.add_configs(CONFIGS, CONFIG_ENV, R1844_ENV)
+# S1 stop-and-go on the object set (2026-12-10, smoke: settle times of rolling objects, tipping): OS_decS_<obj> =
+# OS_decP_<obj> (part scale) under the H1 protocol + stop-and-go. TRAIN split only (held-out objects stay out of H1).
+for _k in [k for k in list(CONFIGS) if k.startswith("OS_decP_")]:
+    _o = _k[len("OS_decP_"):]
+    if object_set_configs.OS.OBJECTS.get(_o, {}).get("split") == "train":
+        CONFIGS["OS_decS_" + _o], CONFIG_ENV["OS_decS_" + _o] = (CONFIGS[_k] + H1_FLAGS + SG_FLAGS,
+                                                                dict(CONFIG_ENV[_k], LOCKSTEP="1"))
+        # fixed s 0.13 (pushes happen; part scale mostly touches and stops)
+        CONFIGS["OS_decSF013_" + _o], CONFIG_ENV["OS_decSF013_" + _o] = (
+            CONFIGS["OS_decF013_" + _o] + H1_FLAGS + SG_FLAGS, dict(CONFIG_ENV["OS_decF013_" + _o], LOCKSTEP="1"))
+# single-mustard push scene (user 2026-12-10, tipping check; no layouts file): the mustard alone at (0.5, 0), yaw 0, three
+# fixed goals (5 cm forward, 8 cm sideways, back); name without "PD" / "OS_" so seed_extra adds no scene
+CONFIGS["SG_mustard_F013"] = CONFIGS["OS_decSF013_ycb_mustard"] + ["--sg-goals", "0.55,0.0,0.0;0.55,0.08,0.0;0.50,0.08,0.0"]
+CONFIG_ENV["SG_mustard_F013"] = dict(CONFIG_ENV["OS_decSF013_ycb_mustard"], PUSH_XY="0.5,0", PUSH_YAW="0")
+CONFIG_ENV["SG_mustard_F013"].pop("PUSH_CLUTTER", None)
 # ============================== END OBJECT SET ==============================
 
 COMMON = ["--goals-from", "configs_combo", "--reset-per-goal", "--timeout", "60",
@@ -717,6 +761,10 @@ def main():
     ap.add_argument("--shard-by", choices=["seed", "run"], default="seed", help="run (opt-in, 2026-12-09: 1 run per "
                     "Slurm task, --time <= 3 h): shard I/N gets the (config, seed) runs I, I+N, ... of the seed-major "
                     "list, so configs of one seed may run on different nodes / GPU types")
+    ap.add_argument("--manifest", default="", help="sweep manifest json (2026-12-10): {'runs': [{'config', 'seed', "
+                    "'executor'}]}; only the runs assigned to --executor are run (before --shard)")
+    ap.add_argument("--executor", default=os.environ.get("S1_EXECUTOR", ""), help="executor name of this batch "
+                    "(local / euler): --manifest filter + S1_EXECUTOR in every run's environment (run_config.json)")
     a = ap.parse_args()
     out = os.path.abspath(os.path.expanduser(a.out))
     os.makedirs(out, exist_ok=True)
@@ -725,6 +773,11 @@ def main():
         open(mp_file, "w").write(f"{a.parallel}\n")
     json.dump({c: COMMON + CONFIGS[c] + [f"{k}={v}" for k, v in CONFIG_ENV.get(c, {}).items()] for c in a.configs}, open(os.path.join(out, "jobs.json"), "w"), indent=1)
     jobs = [(c, s) for s in a.seeds for c in a.configs]
+    if a.manifest:                       # fixed, recorded executor assignment (sweeps split over Euler + local)
+        man = json.load(open(os.path.expanduser(a.manifest)))
+        mine = {(r["config"], int(r["seed"])) for r in man["runs"] if r["executor"] == a.executor}
+        jobs = [j for j in jobs if (j[0], int(j[1])) in mine]
+        json.dump(man, open(os.path.join(out, "manifest.json"), "w"), indent=0)
     if a.shard:
         si, sn = (int(v) for v in a.shard.split("/"))
         # by SEED (2026-11-26): the old (config, seed)[si::sn] split bound each config to fixed shards, and Euler
@@ -779,7 +832,7 @@ def main():
             os.makedirs(rd, exist_ok=True)
             xargs, xenv = seed_extra(c, s)
             common = COMMON[2:] if xargs else COMMON      # per-seed --goal-seq replaces --goals-from configs_combo
-            env = dict(os.environ, **{**ENV, **CONFIG_ENV.get(c, {}), **xenv}, ROS_DOMAIN_ID=str(a.domain_base + slot),
+            env = dict(os.environ, **{**ENV, **CONFIG_ENV.get(c, {}), **xenv}, ROS_DOMAIN_ID=str(a.domain_base + slot), S1_EXECUTOR=a.executor,
                        LOG=os.path.join(rd, "isaac.log"))
             if env.get("PUSH_CONTACT_LOG") == "RUNDIR":    # ground-truth contact log into the run's own dir
                 env["PUSH_CONTACT_LOG"] = rd

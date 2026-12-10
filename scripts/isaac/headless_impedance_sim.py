@@ -3,6 +3,7 @@
 # arm at home, then keeps stepping until the ROS-side checker writes <sync_dir>/done.
 #   ~/isaac_ros.sh --python headless_impedance_sim.py --sync-dir /tmp/x [--timeout 600]
 import argparse
+import math
 import os
 import runpy
 import time
@@ -214,7 +215,8 @@ lockstep = None
 if args.lockstep:
     assert push_lib and getattr(gripper, "body", None) is not None, "--lockstep needs the push scene with body velocities"
     lockstep = runpy.run_path(os.path.join(here, "lockstep_server.py"), run_name="lib")["LockstepServer"](
-        args.sync_dir, app, timeline, gripper, home_lib, home_lib["ROOT"])
+        args.sync_dir, app, timeline, gripper, home_lib, home_lib["ROOT"],
+        start_xy=[float(v) for v in args.push_xy.split(",")], start_yaw=math.radians(args.push_yaw))
 open(os.path.join(args.sync_dir, "home_done"), "w").close()
 
 t0_wall, t0_sim = time.time(), timeline.get_current_time()

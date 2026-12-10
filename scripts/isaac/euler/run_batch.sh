@@ -25,6 +25,10 @@ SHARD_BY=${SHARD_BY:-seed}
 # NO_RENDER (default 1 since 2026-12-09, render-off test PROGRESS "night, 5"): headless Isaac without viewport rendering
 # (no effect on physics / control; 60 frames per sim-s kept); NO_RENDER=0 restores the rendering viewport
 NO_RENDER=${NO_RENDER:-1}; NR_ENV=""; [ "$NO_RENDER" = 1 ] && NR_ENV=" NO_RENDER=1"
+# executor + code state of every run (run_config.json; local runs: run_local.py sets the same two)
+COMMIT=$(git -C "$(cd "$(dirname "$0")/../../.." && pwd)" rev-parse --short=12 HEAD)
+git -C "$(cd "$(dirname "$0")/../../.." && pwd)" diff --quiet HEAD -- ci_mpc_planner scripts/isaac scripts/h1 mujoco_push ci_mpc_msgs || COMMIT="$COMMIT+dirty"
+NR_ENV="$NR_ENV S1_EXECUTOR=euler S1_CODE_COMMIT=$COMMIT"
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
 S=$(ssh "$HOST" 'echo $SCRATCH')
 SIF=${SIF:-$S/isaac_build/isaac_euler.sif}
@@ -60,19 +64,32 @@ STAGE_SIF=${STAGE_SIF:-0}; TMP_LINE=""; [ "$STAGE_SIF" = 1 ] && TMP_LINE="#SBATC
 # (needed for the S1 stop-and-go runner: /cartesian_impedance_controller/mpc_command_ack)
 CTRL_BIND=""; [ "${CTRL_OVERLAY:-0}" = 1 ] && CTRL_BIND="--bind $S/isaac_ctrl/install/cartesian_impedance_control:/opt/franka_ros2_ws/install/cartesian_impedance_control"
 EXCL_LINE=""; [ -n "${EXCLUDE:-}" ] && EXCL_LINE="#SBATCH --exclude=$EXCLUDE"
+# NO_ARRAY=1 (opt-in, 2026-12-10): a plain job (one task, shard 0/1) instead of an array: Euler ignores the requested GPU
+# type for array tasks (11-26, 12-10: a quadro_rtx_6000 request ran on a 4090), so pinned-GPU checks use this
+# GPU type: Euler DROPS the type from --gpus=<type>:1 (sacct ReqTRES gres/gpu=1; 12-10: quadro / 4090 requests ran on
+# 4090 / 3090) and --gres=gpu:<type>:1 is rejected; a GPU type can only be pinned by NODELIST=<node> (works for the gpu.4h
+# nodes, e.g. eu-g3-064 quadro_rtx_6000, eu-lo-g3-028 rtx_2080_ti; NOT for the gpuhe-only 3090 / 4090 nodes)
+GPU_LINE="#SBATCH --gpus=${GPU_TYPE:+$GPU_TYPE:}1"
+[ -n "${NODELIST:-}" ] && GPU_LINE="$GPU_LINE
+#SBATCH --nodelist=$NODELIST"
+ARRAY_LINE="#SBATCH --array=$ARRAY"; OUT_PAT="job_%A_%a.out"
+[ "${NO_ARRAY:-0}" = 1 ] && { ARRAY_LINE=""; OUT_PAT="job_%j.out"; NSHARDS=1; }
 ssh "$HOST" bash -s <<EOS
 cat > $S/isaac_runs/$NAME/job.sbatch <<'EOJ'
 #!/bin/bash
 #SBATCH --job-name=isaac_$NAME
-#SBATCH --array=$ARRAY
-#SBATCH --gpus=${GPU_TYPE:+$GPU_TYPE:}1
+$ARRAY_LINE
+$GPU_LINE
 #SBATCH --cpus-per-task=$CPUS
 #SBATCH --mem-per-cpu=$MEM_PER_CPU
 #SBATCH --time=$TIME
-#SBATCH --output=$S/isaac_runs/$NAME/job_%A_%a.out
+#SBATCH --output=$S/isaac_runs/$NAME/$OUT_PAT
 $EXCL_LINE
 $TMP_LINE
 set -euo pipefail
+# same BLAS kernels on every machine (user 2026-12-10): without it numpy's OpenBLAS picks AVX-512 kernels on Euler's AMD
+# nodes and even the OSQP path differs from the workstation; apptainer passes the host environment into the container
+export OPENBLAS_CORETYPE=Haswell
 # per-user thread limit on the compute nodes is 4096 (soft; hard ~2M) and counts ALL of this user's threads on the node:
 # 4 tasks x 3 Isaac instances on one node hit it (night_ab_p3 11-25: std::system_error at Kit startup, 3767 threads)
 ulimit -u 65536 || true
@@ -99,7 +116,7 @@ for i in 1 2 3; do K=\$(apptainer exec \$L_SIF cat /opt/kit_dir) && break; echo 
 # ROS domain per PHYSICAL GPU (unique on a node: one task per GPU), offset 100: the array-index scheme (10 + task * 10)
 # collided across arrays / with other users on shared nodes (night_ab 11-25: every task-0 run failed to load the
 # joint_state_broadcaster on domains 10-12)
-GPU_IDX=\${SLURM_JOB_GPUS:-\${SLURM_STEP_GPUS:-\$SLURM_ARRAY_TASK_ID}}
+GPU_IDX=\${SLURM_JOB_GPUS:-\${SLURM_STEP_GPUS:-\${SLURM_ARRAY_TASK_ID:-0}}}
 DOMAIN_BASE=\$(( 100 + (\${GPU_IDX%%,*} % 13) * 10 ))
 echo "GPU \$GPU_IDX -> ROS_DOMAIN_ID base \$DOMAIN_BASE"
 nvidia-smi --query-gpu=name,memory.total --format=csv
@@ -115,7 +132,7 @@ apptainer exec --nv --home \$H:/home/njohnson \$GL_BINDS --bind /scratch \
   --bind $CODE:/opt/franka_ros2_ws/src/ci_mpc $CTRL_BIND \
   --bind \$H/kit/cache:\$K/cache --bind \$H/kit/data:\$K/data --bind \$H/kit/logs:\$K/logs \
   --bind $S \
-  \$L_SIF bash -c "export ROS_LOCALHOST_ONLY=1$NR_ENV && cd /opt/franka_ros2_ws/src/ci_mpc && python3 scripts/isaac/c3plus_batch.py --out $S/isaac_runs/$NAME --parallel $PAR --shard \$SLURM_ARRAY_TASK_ID/$NSHARDS --shard-by $SHARD_BY --domain-base \$DOMAIN_BASE$ARGS"
+  \$L_SIF bash -c "export ROS_LOCALHOST_ONLY=1$NR_ENV && cd /opt/franka_ros2_ws/src/ci_mpc && python3 scripts/isaac/c3plus_batch.py --out $S/isaac_runs/$NAME --parallel $PAR --shard \${SLURM_ARRAY_TASK_ID:-0}/$NSHARDS --shard-by $SHARD_BY --domain-base \$DOMAIN_BASE$ARGS"
 EOJ
 sbatch $S/isaac_runs/$NAME/job.sbatch
 EOS

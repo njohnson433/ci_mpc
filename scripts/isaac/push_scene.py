@@ -297,16 +297,7 @@ class Poller:
             except (OSError, ValueError):
                 r = None                                       # being written
             if r is not None:
-                z = TABLE_CENTER[2] + TABLE_SIZE[2] / 2 + (OBJECT_HALF_H if OBJECT_HALF_H else OBJECT_SIZE[2] / 2)
-                yaw = float(r["yaw"])
-                self.body.set_world_poses(positions=[[r["xy"][0], r["xy"][1], z]],
-                                          orientations=[[np.cos(yaw / 2), 0.0, 0.0, np.sin(yaw / 2)]])
-                self.body.set_velocities(linear_velocities=[[0.0, 0.0, 0.0]], angular_velocities=[[0.0, 0.0, 0.0]])
-                ztop = TABLE_CENTER[2] + TABLE_SIZE[2] / 2
-                for body, (_, _, cxy, cyaw, chh, *_r) in zip(self.clutter, CLUTTER):   # clutter back to its layout
-                    body.set_world_poses(positions=[[cxy[0], cxy[1], ztop + chh]],
-                                         orientations=[[np.cos(cyaw / 2), 0.0, 0.0, np.sin(cyaw / 2)]])
-                    body.set_velocities(linear_velocities=[[0.0, 0.0, 0.0]], angular_velocities=[[0.0, 0.0, 0.0]])
+                self.reset_layout(r["xy"], float(r["yaw"]))
                 os.remove(reset)
                 open(os.path.join(self.sync_dir, "reset_ack"), "w").close()
                 print(f"[sim] box reset to {r}", flush=True)
@@ -333,6 +324,19 @@ class Poller:
             tmp = os.path.join(self.sync_dir, "object.json.tmp")
             json.dump(out, open(tmp, "w"))
             os.replace(tmp, os.path.join(self.sync_dir, "object.json"))
+
+    def reset_layout(self, xy, yaw):
+        """slider to (xy, yaw [rad]) and the clutter to its layout, all at rest (--reset-per-goal; the lockstep server's
+        reset at lock, S1 stop-and-go 2026-12-10)."""
+        z = TABLE_CENTER[2] + TABLE_SIZE[2] / 2 + (OBJECT_HALF_H if OBJECT_HALF_H else OBJECT_SIZE[2] / 2)
+        self.body.set_world_poses(positions=[[xy[0], xy[1], z]],
+                                  orientations=[[np.cos(yaw / 2), 0.0, 0.0, np.sin(yaw / 2)]])
+        self.body.set_velocities(linear_velocities=[[0.0, 0.0, 0.0]], angular_velocities=[[0.0, 0.0, 0.0]])
+        ztop = TABLE_CENTER[2] + TABLE_SIZE[2] / 2
+        for body, (_, _, cxy, cyaw, chh, *_r) in zip(self.clutter, CLUTTER):   # clutter back to its layout
+            body.set_world_poses(positions=[[cxy[0], cxy[1], ztop + chh]],
+                                 orientations=[[np.cos(cyaw / 2), 0.0, 0.0, np.sin(cyaw / 2)]])
+            body.set_velocities(linear_velocities=[[0.0, 0.0, 0.0]], angular_velocities=[[0.0, 0.0, 0.0]])
 
     def state(self):
         """slider (+ velocities, sim time, clutter with --clutter) as written to object.json; also the lockstep server's

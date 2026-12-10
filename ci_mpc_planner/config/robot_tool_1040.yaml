@@ -1,0 +1,87 @@
+# copy of ~/ci_mpc_runs/real/mpc_free/tool_1040/tipcal/tool_tip.yaml (the tool of the 12-02/03 s 0.13 robot runs, pinpush_1706),
+# for the sim's robot hand-yaw cost (s1_planner.RobotApproach); 2026-12-10
+created: 2026-12-03 10:41
+frame: flange (fr3_link8)
+handeye: /home/njohnson/franka_ros2_ws/src/ci_mpc/ci_mpc_perception/config/wrist_gemini_handeye.yaml
+tip_flange:
+- -0.000786
+- 0.000406
+- 0.261151
+axis_flange:
+- -0.006738
+- 0.004213
+- 0.999968
+radius: 0.003184
+pusher_centre_flange:
+- -0.000764
+- 0.000393
+- 0.257967
+axial: ZED side view (tool_tip_zed.py)
+camera_tip_spread: 0.059259
+frame_scatter_std:
+- 0.009115
+- 0.022923
+- 0.045721
+per_camera:
+  camera_1:
+    tip:
+    - 0.001303
+    - -0.030593
+    - 0.261237
+    radius: 0.03
+  camera_2:
+    tip:
+    - -0.013086
+    - 0.026891
+    - 0.261649
+    radius: 0.027644
+warnings:
+- cameras disagree > 3 mm (hand-eye or depth bias)
+- per-frame scatter > 1 mm
+method_lateral: wrist colour SAM 2 masks (tool_tip_sam.py)
+axis_point_flange:
+- 0.000294
+- -0.000269
+- 0.1009
+sam_two_ray_tip_flange:
+- -0.000793
+- 0.000411
+- 0.262227
+radius_mask: 0.003184
+sam_ray_gap: 0.000764
+sam_tip_vs_planes_mm:
+- 0.08
+- 0.82
+sam:
+  camera_1:
+    score: 0.8336
+    cover: 1.0
+    neg_hit: 0.0
+    resid_px: 0.5634
+    width_px: 10.0453
+    rows: 103.0
+  camera_2:
+    score: 0.8027
+    cover: 1.0
+    neg_hit: 0.0
+    resid_px: 0.6783
+    width_px: 9.9737
+    rows: 104.0
+gates_passed: true
+sam_tip_z: 0.262227
+depth_end_flange_z: 0.262091
+ruler_tip_z: null
+tipcheck_tip_z: 0.260119
+tipcheck_gap_mm: 26.0
+tipcheck_table_z: 0.00349
+tipcheck_estimates:
+  SAM two-ray: 0.262227
+  wrist depth end: 0.262091
+wrist_tip_flange:
+- -0.000793
+- 0.000411
+- 0.262227
+zed_axial:
+  delta_from_wrist: -0.001076
+  n: 6
+  spread: 0.001017
