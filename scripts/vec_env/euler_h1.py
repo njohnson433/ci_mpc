@@ -160,9 +160,17 @@ GL=""; for f in /usr/share/vulkan/icd.d/nvidia_icd.json /etc/vulkan/icd.d/nvidia
 {{ echo "launch $L job $SLURM_JOB_ID host $(hostname) start $(date +%T) load $(cut -d' ' -f1-3 /proc/loadavg)"; lscpu | grep "Model name"; nvidia-smi --query-gpu=name --format=csv,noheader; }} > {R}/logs/$L.node
 apptainer exec --nv --home $H:/home/njohnson $GL --bind /scratch --bind {code}:/opt/franka_ros2_ws/src/ci_mpc \\
   --bind $H/kit/cache:$K/cache --bind $H/kit/data:$K/data --bind $H/kit/logs:$K/logs --bind {S} $SIF \\
-  bash -c "export OMNI_KIT_ACCEPT_EULA=YES OPENBLAS_CORETYPE=Haswell OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 && cd /opt/franka_ros2_ws/src/ci_mpc && /opt/IsaacLab/.venv/bin/python scripts/vec_env/sg_vec.py --jobs {R}/launches/$L.json --layout h1 --n ${{NS[$I]}} --workers {a.cpus - 4} --out {R}/runs --tag $L {a.extra}" > {R}/logs/$L.log 2>&1
-rc=$?
+  bash -c "export OMNI_KIT_ACCEPT_EULA=YES OPENBLAS_CORETYPE=Haswell OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 && cd /opt/franka_ros2_ws/src/ci_mpc && /opt/IsaacLab/.venv/bin/python scripts/vec_env/sg_vec.py --jobs {R}/launches/$L.json --layout h1 --n ${{NS[$I]}} --workers {a.cpus - 4} --out {R}/runs --tag $L {a.extra}" > {R}/logs/$L.log 2>&1 &
+P=$!
+# any PhysX error (e.g. a GPU buffer overflow: "will miss interactions") invalidates the launch: stop it, fail the task
+while kill -0 $P 2>/dev/null; do
+  if grep -q "PhysX error" {R}/logs/$L.log 2>/dev/null; then echo "PhysX error in $L: killed" >> {R}/logs/$L.node; kill $P; sleep 20; kill -9 $P 2>/dev/null; wait $P; exit 3; fi
+  sleep 15
+done
+wait $P; rc=$?
+grep -q "PhysX error" {R}/logs/$L.log && {{ echo "PhysX error in $L" >> {R}/logs/$L.node; exit 3; }}
 echo "end $(date +%T) rc $rc load $(cut -d' ' -f1-3 /proc/loadavg)" >> {R}/logs/$L.node
+exit $rc
 """
     jf = os.path.join(bdir(a.batch), f"job_{'_'.join(map(str, idx))[:40]}.sbatch")
     open(jf, "w").write(job)

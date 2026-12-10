@@ -177,7 +177,33 @@ class S1VecScene:
         self.settings_diff = self.match_scene(stage, ref_settings) if ref_settings else None
         if stacked:
             self._filter_envs(stage, n)
+        self.gpu_capacities = self.set_capacities(stage, n)
         self.stage = stage
+
+    @staticmethod
+    def set_capacities(stage, n):
+        """GPU buffer capacities for n envs (buffers, not dynamics). Stacked envs overlap in the broadphase: all
+        inter-env pairs are found first and filtered later, so found/lost pairs grow ~ n^2. Coarse pass launch 1
+        (12-10, 195 stacked envs): 'increase foundLostPairsCapacity to 5971290, otherwise the simulation will miss
+        interactions' at the reset and at the layout write -> sized here with margin (~1.5x of 157 pairs per env pair)."""
+        from pxr import PhysxSchema, UsdPhysics
+
+        sc = next(p for p in stage.Traverse() if p.IsA(UsdPhysics.Scene))
+        api = PhysxSchema.PhysxSceneAPI(sc) if sc.HasAPI(PhysxSchema.PhysxSceneAPI) else PhysxSchema.PhysxSceneAPI.Apply(sc)
+        p2 = lambda x: 1 << max(0, int(x - 1).bit_length())          # noqa: E731  next power of two
+        want = dict(gpuFoundLostPairsCapacity=p2(max(262144, 256 * n * n)),
+                    gpuTotalAggregatePairsCapacity=p2(max(1024, 8 * n * n)),
+                    gpuFoundLostAggregatePairsCapacity=p2(max(1024, 8 * n * n)),
+                    gpuMaxRigidContactCount=p2(max(524288, 4096 * n)),
+                    gpuMaxRigidPatchCount=p2(max(81920, 1024 * n)))
+        out = {}
+        for k, v in want.items():
+            a = sc.GetAttribute(f"physxScene:{k}")
+            cur = a.Get() if a and a.IsValid() else None
+            if cur is None or cur < v:
+                getattr(api, f"Create{k[0].upper()}{k[1:]}Attr")().Set(int(v))
+            out[k] = int(sc.GetAttribute(f"physxScene:{k}").Get())
+        return out
 
     @staticmethod
     def _filter_envs(stage, n):

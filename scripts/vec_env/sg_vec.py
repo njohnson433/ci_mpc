@@ -321,7 +321,7 @@ def main():
     sim = sim_utils.SimulationContext(sim_utils.SimulationCfg(dt=1.0 / 240.0, device="cuda:0"))
     ref = os.path.expanduser("~/ci_mpc_runs/vec_env/ref/PDGc3pR1844s04/s0/physics_settings.json")
     sc = S1VecScene(sim, n, config=base_cfg, scene=base_scene, ref_settings=ref, stacked=True)
-    print("[sg] physics scene diff vs reference:", sc.settings_diff, flush=True)
+    print("[sg] physics scene diff vs reference:", sc.settings_diff, "| GPU capacities:", sc.gpu_capacities, flush=True)
     sim.reset()
     sc.post_reset()
     P_ = sc.P
