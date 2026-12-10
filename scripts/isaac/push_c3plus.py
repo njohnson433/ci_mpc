@@ -1027,6 +1027,16 @@ def main():
     ap.add_argument("--sg-frames", type=int, default=1, help="--stop-and-go: app updates (1/60 sim s) per control tick")
     ap.add_argument("--sg-latency", default="", help="--stop-and-go: robot plan-latency samples (json 'samples'); default "
                     "ci_mpc_planner/config/robot_plan_latency.json; 'none' = no latency on the episode clock")
+    ap.add_argument("--sg-first-contact", choices=["runner", "c3plus"], default="runner", help="--stop-and-go: runner = "
+                    "the real-robot runner's approach (pin_approach: start behind the head face, up / over / down; "
+                    "default, user 2026-12-10); c3plus = C3+ repositions to its own first contact (the old sim rule)")
+    ap.add_argument("--sg-hand-yaw", choices=["cost", "face"], default="cost", help="--stop-and-go: cost = the robot's "
+                    "hand-yaw cost at the start pose, held during the push (default); face = face toward the contact")
+    ap.add_argument("--sg-tool", default="", help="--stop-and-go hand-yaw cost: robot tool yaml (tool mask of the camera "
+                    "view term); default ci_mpc_planner/config/robot_tool_1040.yaml")
+    ap.add_argument("--dump-planner-cfg", default="", help="write the effective planner cfg (the dict the solver process "
+                    "gets: object, mass, N, admm, samples, over{pp, c3, cp}, ...) as json to this path and exit (no ROS / "
+                    "Isaac; robot-vs-sim configuration checks)")
     ap.add_argument("--sg-goals", default="", help="--stop-and-go: 'x,y,yaw;x,y,yaw;...' fixed goals for body 0 instead of "
                     "plan_push (single-object push scenes, e.g. the mustard tipping check)")
     ap.add_argument("--sg-diag", action="store_true", help="--stop-and-go: per-cycle diagnostic printout (gap, planned vs "
@@ -1080,6 +1090,10 @@ def main():
                route_mode=a.route_mode, multi=a.multi, table_z=a.table_z, obs_r_min=a.obs_r_min,
                executor=a.executor, line_v=a.line_v, line_k=a.line_k, line_lat=a.line_lat, period=a.period)
     z_push = ControllerParams(**over["cp"]).z_push
+    if a.dump_planner_cfg:
+        json.dump(cfg, open(a.dump_planner_cfg, "w"), indent=1, default=str)
+        print(f"push_c3plus: planner cfg -> {a.dump_planner_cfg}", flush=True)
+        return 0
     pool = cf.ProcessPoolExecutor(max_workers=1, mp_context=mp.get_context("spawn"),
                                   initializer=w_noop if a.stop_and_go else w_init, initargs=(cfg,))
 
@@ -1400,7 +1414,7 @@ def main():
             return SE.SimState(float(s_["t"]), np.array([b_["pos"] for b_ in B], float),
                                np.array([b_["quat_wxyz"] for b_ in B], float), np.array([b_["lin_vel"] for b_ in B], float),
                                np.array([b_["ang_vel"] for b_ in B], float), xs_[IPE].copy(), xs_[10:13].copy(),
-                               hand_yaw=float(np.arctan2(R_[1, 0], R_[0, 0])))
+                               hand_yaw=float(np.arctan2(R_[1, 0], R_[0, 0])), q=np.asarray(s_["q"], float))
 
         lat = ()
         if a.sg_latency != "none":
@@ -1413,7 +1427,16 @@ def main():
                                  retract_z=max(a.start[2], 0.10), yaw_air=a.yaw_air, max_speed_z=a.max_speed_z,
                                  max_rot_speed=a.max_rot_speed, ff_force=a.ff_force == "on", ff_max=a.ff_max,
                                  obs_pos_std=a.obs_pos_std, obs_yaw_std=a.obs_yaw_std, clutter_snapshot=bool(a.multi_static),
-                                 ee_radius=a.ee_radius, latency_samples=lat, seed=a.seed, max_goals=a.declutter)
+                                 ee_radius=a.ee_radius, latency_samples=lat, seed=a.seed, max_goals=a.declutter,
+                                 first_contact=a.sg_first_contact, hand_yaw_rule=a.sg_hand_yaw)
+        ra = None
+        if a.sg_first_contact == "runner":
+            import ci_mpc_planner as _cmp2
+            cpe = _CP(**over["cp"])
+            tool_ = a.sg_tool or os.path.join(os.path.dirname(_cmp2.__file__), "..", "config", "robot_tool_1040.yaml")
+            ra = SP.RobotApproach(a.ee_radius, cpe.sample_clearance, cpe.ws_lo, cpe.ws_hi, table_z=a.table_z,
+                                  yaw=dict(urdf=a.urdf, pusher_offset=a.pusher_offset, tool=tool_)
+                                  if a.sg_hand_yaw == "cost" else None)
         if a.sg_goals:
             gs = SP.FixedGoalSetter([[float(v_) for v_ in g_.split(",")] for g_ in a.sg_goals.split(";") if g_],
                                     margin=a.grasp_margin)
@@ -1470,6 +1493,11 @@ def main():
                                                  goal=None if g_ is None else [g_[0], g_[1].tolist()], why=gs.last_why),
                                             default=float) + "\n")
                     out = ep.set_goal(*(g_ if g_ is not None else (None,)))
+                elif out.approach_request is not None:
+                    st_, psi_, inf_ = ra.plan(out.approach_request)
+                    log_fh.write(json.dumps(dict(t=ss.t, approach=out.approach_request.attempt_id, start=st_.tolist(),
+                                                 hand_yaw=psi_, info=inf_), default=float) + "\n")
+                    out = ep.set_approach(st_, psi_)
                 else:
                     rq = out.plan_request
                     if diag is not None and diag["plan"] is not None:

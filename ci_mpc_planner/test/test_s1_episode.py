@@ -89,6 +89,11 @@ def run(goals, planner, poses=((0.45, 0.0, 0.0),), cfg=None, tau=0.05, max_steps
                 ep.step(sim.state())          # the freeze is a state guarantee: no step until the answer
             if out.goal_request is not None:
                 out = ep.set_goal(*goals.pop(0)) if goals else ep.set_goal(None)
+            elif out.approach_request is not None:       # runner first contact: 30 mm behind the pin, yaw 0.3
+                rq = out.approach_request
+                o, g = rq.state.poses[rq.target], rq.goal
+                u = (g[:2] - o[:2]) / max(np.linalg.norm(g[:2] - o[:2]), 1e-9)
+                out = ep.set_approach(o[:2] - 0.03 * u, 0.3)
             else:
                 plan = planner(out.plan_request)
                 out = ep.set_plan(plan)       # knot 0 / u_0 for the frozen state
@@ -127,7 +132,7 @@ def test_rows_are_flat():
 
 
 def test_command_fields_and_preroll():
-    cfg = SE.EpisodeConfig(seed=0, t_limit=3.0, table_z=TZ, max_speed_z=0.05)
+    cfg = SE.EpisodeConfig(seed=0, t_limit=3.0, table_z=TZ, max_speed_z=0.05, first_contact="c3plus", hand_yaw_rule="face")
     sim = ToySim([(0.45, 0.0, 0.0)])
     ep = SE.Episode(cfg, ["pin"], "toy")
     ep.reset(sim.state())
@@ -282,7 +287,8 @@ def test_stop_holds_last_commanded_setpoint():
         p = np.array([p0 + [0, 0, 0.02 * i] for i in range(N)])           # 0.27 m/s up: above the 0.05 m/s limit
         return SE.Plan(dt * np.arange(N), p, np.zeros((N, 3)), "repos", pred_pusher=p,
                        solve=dict(wall_ms=1.0))
-    cfg = SE.EpisodeConfig(seed=0, t_limit=3.0, table_z=TZ, max_speed_z=0.05, preroll_time=0.1, preroll_settle=0.1)
+    cfg = SE.EpisodeConfig(seed=0, t_limit=3.0, table_z=TZ, max_speed_z=0.05, preroll_time=0.1, preroll_settle=0.1,
+                           first_contact="c3plus", hand_yaw_rule="face")
     sim = ToySim([(0.45, 0.0, 0.0)])
     ep = SE.Episode(cfg, ["pin"], "toy")
     ep.reset(sim.state())
@@ -303,3 +309,32 @@ def test_stop_holds_last_commanded_setpoint():
     assert len(settle_cmds) >= 5
     for c in settle_cmds:                                                    # no further climb while stopping
         assert c[2] <= last_exec[2] + 1e-9
+
+
+def test_runner_approach_moves_and_clock():
+    """first_contact runner (default): ApproachRequest -> up / over / down moves with the move_to timing, the hand yaw
+    from the answer held during the push, the approach outside the attempt clock (as the robot's t_goal0)."""
+    cfg = SE.EpisodeConfig(seed=0, t_limit=3.0, table_z=TZ)
+    sim = ToySim([(0.45, 0.0, 0.0)])
+    sim.p = np.array([0.40, 0.0, 0.10])
+    ep = SE.Episode(cfg, ["pin"], "toy")
+    ep.reset(sim.state())
+    out = ep.step(sim.state())
+    out = ep.set_goal(0, (0.50, 0.0, 0.0))
+    assert out.freeze and out.approach_request is not None
+    out = ep.set_approach(np.array([0.42, 0.0]), 0.3)
+    traj, yaws = [], []
+    while not out.freeze:
+        traj.append(out.command.p.copy())
+        yaws.append(out.command.yaw)
+        assert out.command.mode == "approach_runner" and out.command.integral
+        sim.step(out.command)
+        out = ep.step(sim.state())
+    P = np.array(traj)
+    np.testing.assert_allclose(P[-1], [0.42, 0.0, cfg.z_push], atol=1e-9)     # ends at the start point, push height
+    assert P[:, 2].max() <= 0.10 + 1e-9 and yaws[-1] == pytest.approx(0.3)
+    assert ep.clock == pytest.approx(0.0, abs=1e-9)                          # the approach is not on the attempt clock
+    # move_to timing T = max(1.5, d / v * 1.875) + 0.8 s settle: up (0 m) 1.5; over (0.02, 0, -0.07) at 0.06 m/s
+    # 2.275; down 22 mm at 0.03 m/s 1.5
+    T_over = max(1.5, float(np.linalg.norm([0.02, 0.0, 0.07])) / 0.06 * 1.875)
+    assert len(P) * DT == pytest.approx(1.5 + T_over + 1.5 + 3 * 0.8, abs=3 * DT)

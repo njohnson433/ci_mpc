@@ -85,6 +85,16 @@ class EpisodeConfig:
     latency_samples: tuple = ()                # robot plan latencies [s]; empty = 0
     seed: int = 0
     max_goals: int = 0                         # 0 = until the goal setter returns None
+    # first contact and hand yaw (user 2026-12-10: default = the real-robot runner; the old sim rules selectable)
+    first_contact: str = "runner"              # "runner": ApproachRequest -> start point (pin_approach.start_point) +
+                                               # up / over / down moves before C3+ (push_c3plus_real --first-contact
+                                               # runner, --flat-push on); "c3plus": C3+ repositions to its own contact
+    hand_yaw_rule: str = "cost"                # "cost": the yaw answered with the ApproachRequest (hand_yaw.YawChooser),
+                                               # held during the push; "face": face toward the next contact (old sim rule)
+    approach_start_z: float = 0.03             # [m] runner approach: start height above the table (pins)
+    approach_speed: float = 0.06               # [m/s] move_to speed (push_c3plus_real --move-speed)
+    approach_descent_speed: float = 0.03       # [m/s] flat-push descent
+    approach_settle: float = 0.8               # [s] move_to settle after each move
 
 
 TOL_LEVELS = (("5mm_0.1rad", 0.005, 0.1), ("5mm", 0.005, math.inf), ("5mm_0.2rad", 0.005, 0.2),
@@ -155,6 +165,7 @@ class SimState:
     pusher: np.ndarray                         # (3,) pusher tip, planner frame (z above the table)
     pusher_vel: np.ndarray                     # (3,)
     hand_yaw: float = 0.0                      # measured hand yaw [rad] (start of the hand-yaw logic)
+    q: np.ndarray | None = None                # (7,) arm joint positions (hand-yaw cost: IK from the current q)
     contact: bool | None = None                # pusher-object contact flag from the sim (series only)
 
     @property
@@ -184,6 +195,16 @@ class PusherCommand:
 class GoalRequest:
     """Choose the next object + goal (high-level planner) from this state, then call Episode.set_goal()."""
     attempt_idx: int
+    state: SimState
+
+
+@dataclass
+class ApproachRequest:
+    """first_contact "runner": answer with Episode.set_approach(start_xy, hand_yaw) (s1_planner.RobotApproach:
+    pin_approach.start_point + the hand-yaw cost). Physics frozen until then."""
+    attempt_id: str
+    target: int
+    goal: np.ndarray
     state: SimState
 
 
@@ -228,6 +249,7 @@ class StepOut:
     freeze: bool = False                       # True: do not step physics until the request is answered
     plan_request: PlanRequest | None = None
     goal_request: GoalRequest | None = None
+    approach_request: ApproachRequest | None = None
     events: list = field(default_factory=list) # dicts: goal_set / attempt_end / episode_done
 
 
@@ -307,7 +329,9 @@ class Episode:
             ev.append(dict(event="episode_done", scene_id=self.scene_id, n_attempts=self.n_att))
             return StepOut(self._cmd(self.hold, np.zeros(3), "hold", state), events=ev)
         self._open_attempt(state, int(target), np.asarray(goal, float).reshape(3), ev)
-        if not self.preroll_done:
+        if self.cfg.first_contact == "runner":
+            self.phase = "need_approach"
+        elif not self.preroll_done:
             self.phase, self.t_pre0, self.p_pre0 = "preroll", float(state.t), np.asarray(state.pusher, float).copy()
             P = state.poses
             self.psi = face_yaw(self.kinds[int(target)], P[int(target)], self.cfg.start, self.psi0)
@@ -316,6 +340,29 @@ class Episode:
         out = self._advance(state, 0.0)
         out.events = ev + out.events
         return out
+
+    def set_approach(self, start_xy, hand_yaw=None) -> StepOut:
+        """answer to the ApproachRequest: runner start point (xy) and, with hand_yaw_rule "cost", the hand yaw."""
+        assert self._frozen is not None and self._frozen[0] == "approach", "set_approach without a pending ApproachRequest"
+        state = self._frozen[1]
+        self._frozen = None
+        c, a = self.cfg, self.att
+        if c.hand_yaw_rule == "cost":
+            assert hand_yaw is not None, "hand_yaw_rule cost: set_approach needs the hand yaw"
+            psi = float(hand_yaw)
+        else:
+            psi = face_yaw(a["kind_raw"], state.poses[a["k"]], start_xy, self.psi0)
+        from ci_mpc_planner import pin_approach as PA
+        moves = PA.approach_moves(self.last_p, np.asarray(start_xy, float), c.z_push, c.approach_start_z,
+                                  c.approach_speed, c.approach_descent_speed, c.approach_settle)
+        self.appr = dict(moves=moves, i=0, t0=float(state.t), p0=self.last_p.copy(), psi0=self.psi_cmd, psi=psi,
+                         start=np.asarray(start_xy, float).copy())
+        a["approach_start"] = np.asarray(start_xy, float).copy()
+        a["approach_yaw"] = psi
+        a["t_approach"] = 0.0
+        self.psi = psi
+        self.phase = "approach"
+        return self._advance(state, 0.0)
 
     def set_plan(self, plan: Plan) -> StepOut:
         """answer to the PlanRequest; returns the knot-0 set-point (u_0) for the frozen state."""
@@ -337,7 +384,7 @@ class Episode:
             self._pred_obj0 = np.asarray(plan.pred_obj[0], float)
         a["solve_wall"].append(cy["solve_wall_ms"])
         a["travel"].append(cy["artifact_travel"])
-        if plan.mode == "repos" and plan.repos_target is not None:     # hand faces the next contact
+        if self.cfg.hand_yaw_rule == "face" and plan.mode == "repos" and plan.repos_target is not None:
             P = state.poses
             psi_new = face_yaw(a["kind_raw"], P[a["k"]], plan.repos_target, self.psi0)
             if abs(float(ER.wrap(psi_new - self.psi))) > math.radians(2):
@@ -355,6 +402,34 @@ class Episode:
             self._frozen = ("goal", state)
             self.phase = "goal"
             return StepOut(None, freeze=True, goal_request=GoalRequest(self.n_att, state), events=ev)
+        if self.phase == "need_approach":
+            self._frozen = ("approach", state)
+            self.phase = "approach_req"
+            return StepOut(None, freeze=True, approach_request=ApproachRequest(self.att["id"], self.att["k"],
+                                                                               self.att["goal"].copy(), state), events=ev)
+        if self.phase == "approach":
+            ap = self.appr
+            self.att["t_approach"] += dt
+            while ap["i"] < len(ap["moves"]):
+                p1, T, settle = ap["moves"][ap["i"]]
+                tau = t - ap["t0"]
+                if tau < T + settle - 1e-9:
+                    from ci_mpc_planner import pin_approach as PA
+                    p, _ = PA.minjerk(ap["p0"], p1, T, tau)       # move_to: set-point line, no velocity ff (move_ff off)
+                    if ap["i"] == 0:                               # the first move slerps the hand to the approach yaw
+                        h = min(1.0, tau / T)
+                        h = 10 * h ** 3 - 15 * h ** 4 + 6 * h ** 5
+                        yaw = ap["psi0"] + float(ER.wrap(ap["psi"] - ap["psi0"])) * h
+                    else:
+                        yaw = ap["psi"]
+                    self.hold, self.last_p, self.psi_cmd, self.sp_z = p1.copy(), p.copy(), yaw, None
+                    return StepOut(PusherCommand(p, np.zeros(3), yaw, np.zeros(3), True, "approach_runner"), events=ev)
+                ap["i"] += 1
+                ap["t0"] += T + settle
+                ap["p0"] = p1.copy()
+            self.preroll_done = True                           # the runner approach replaces the pre-roll
+            self._start_settle(t)
+            dt = 0.0
         if self.phase == "preroll":
             c = self.cfg
             tau = t - self.t_pre0
@@ -542,6 +617,11 @@ class Episode:
                    tilt_start=a["tilt0"], tilt_max=a["tilt_max"], tilt_final=tilt(state.quat[k]),
                    tilt_all_max=a["tilt_all_max"], tilt_all_id=a["tilt_all_id"],
                    n_tipped_final=int(sum(tilt(q) > 0.3 for q in state.quat)),
+                   first_contact=c.first_contact, hand_yaw_rule=c.hand_yaw_rule,
+                   t_approach=a.get("t_approach", 0.0),
+                   approach_start_x=1e3 * a["approach_start"][0] if "approach_start" in a else None,
+                   approach_start_y=1e3 * a["approach_start"][1] if "approach_start" in a else None,
+                   approach_yaw=a.get("approach_yaw"),
                    retract_dpos=1e3 * float(np.linalg.norm(F[k][:2] - a["pose_end"][:2])),
                    retract_dyaw=ER.yaw_error(F[k][2], a["pose_end"][2]),
                    kinds=_js(self.kinds),                    # raw body kinds by object id
@@ -705,6 +785,7 @@ ATTEMPT_FIELDS = (
     "tilt_start", "tilt_max", "tilt_final",                               # body z axis from vertical [rad]
     "tilt_all_max", "tilt_all_id", "n_tipped_final",                      # ALL bodies; tipped = tilt > 0.3 rad
     "retract_dpos", "retract_dyaw",                                       # target pose change during the retract
+    "first_contact", "hand_yaw_rule", "t_approach", "approach_start_x", "approach_start_y", "approach_yaw",
     "goal_dist", "goal_rot", "nn_dist_start", "nn_dist_goal", "n_nb_30mm_goal", "push_dir_obj",
     "kinds", "goal_set_poses", "final_poses", "final_obs_pose",            # JSON: [[x, y, yaw], ...] by object id
     "artifact_travel_mean", "phantom_share", "solve_wall_ms_p50", "solve_wall_ms_p90", "solve_wall_ms_max",

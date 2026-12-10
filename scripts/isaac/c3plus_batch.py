@@ -578,11 +578,25 @@ for _s in H1_E:
 # LOCKSTEP=1 in the sim; the controller must have the mpc_command ack: Euler CTRL_OVERLAY=1 after build_ctrl.sh).
 # Same K for all H1 configs (default 4); PDS1pK<k> = part scale at other K (smoke comparison K = 1, 2, 4).
 # progress window 5.1 s of executed pushing (user 2026-12-10: the old 16 solves x 0.317 s, independent of K)
-SG_FLAGS = ["--stop-and-go", "--set", "cp.use_predicted_x0=False", "--set", "cp.progress_window_s=5.1"]
+SG_FLAGS = ["--stop-and-go", "--set", "cp.use_predicted_x0=False", "--set", "cp.progress_window_s=5.1",
+            "--sg-first-contact", "c3plus", "--sg-hand-yaw", "face"]          # PDS1 / OS_decS: the old sim rules
+# PDS2 family (user 2026-12-10): the sim adopts the ROBOT's planner configuration of the latest s 0.13 hardware runs
+# (pinpush_1402..1706, effective values from summary.json planner_sets) and the robot runner's behaviour (first contact
+# by the runner approach, hand-yaw cost); same stop-and-go fixes. Differences to R1844 (= the robot of 12-01):
+ROBOT_1706 = ["--set", "c3.lam_nonneg=True", "--set", "c3.lam_off_gap=0.010", "--set", "c3.ground_dissipative=True",
+              "--set", "pp.n_obstacle=2", "--set", "cp.repos_speed=0.1", "--set", "cp.repos_height=0.03",
+              "--set", "cp.eval_workers=4", "--set", "cp.close_gap=True", "--set", "cp.rank_rollout=qs",
+              "--set", "cp.rank_cost=position", "--ee-radius", "0.003184"]
+SG2_FLAGS = ["--stop-and-go", "--set", "cp.use_predicted_x0=False", "--set", "cp.progress_window_s=5.1",
+             "--sg-first-contact", "runner", "--sg-hand-yaw", "cost"]
 for _k in [k for k in list(CONFIGS) if k.startswith("PDH1")]:
     CONFIGS["PDS1" + _k[4:]], CONFIG_ENV["PDS1" + _k[4:]] = CONFIGS[_k] + SG_FLAGS, dict(CONFIG_ENV[_k], LOCKSTEP="1")
+for _src, _dst in (("PDH1p", "PDS2p"), ("PDH1s013", "PDS2s013")):
+    CONFIGS[_dst] = CONFIGS[_src] + ROBOT_1706 + SG2_FLAGS
+    # the measured tool radius in the sim rod too (PUSH_ROD radius,length,offset)
+    CONFIG_ENV[_dst] = dict(CONFIG_ENV[_src], LOCKSTEP="1", PUSH_ROD="0.003184" + CONFIG_ENV[_src]["PUSH_ROD"][6:])
 for _kk in ("1", "2", "4"):
-    for _b in ("PDS1p", "PDS1s013"):
+    for _b in ("PDS1p", "PDS1s013", "PDS2p", "PDS2s013"):
         CONFIGS[_b + "K" + _kk], CONFIG_ENV[_b + "K" + _kk] = CONFIGS[_b] + ["--sg-k", _kk], CONFIG_ENV[_b]
 for _k in ("PDS1p", "PDS1s013", "PDS1s04"):          # debug printout (--sg-diag)
     CONFIGS[_k + "Diag"], CONFIG_ENV[_k + "Diag"] = CONFIGS[_k] + ["--sg-diag"], CONFIG_ENV[_k]

@@ -243,6 +243,72 @@ class FixedGoalSetter(PlanPushGoalSetter):
         pass
 
 
+class _SimArm:
+    """hand_yaw.YawChooser's arm interface on the SIM's FR3 model (URDF with the fingers locked, TCP fr3_hand_tcp):
+    fk(q) -> (TCP position, rotation); ee.model / ee.data / ee.ee for the Jacobian."""
+
+    def __init__(self, urdf):
+        import types
+
+        import pinocchio as pin
+        full = pin.buildModelFromUrdf(urdf)
+        lock = [full.getJointId(n) for n in full.names if n.startswith("fr3_finger")]
+        model = pin.buildReducedModel(full, lock, pin.neutral(full)) if lock else full
+        self.pin, self.ee = pin, types.SimpleNamespace(model=model, data=model.createData(),
+                                                       ee=model.getFrameId("fr3_hand_tcp"))
+
+    def fk(self, q):
+        q_ = self.pin.neutral(self.ee.model)
+        q_[:7] = q
+        self.pin.framesForwardKinematics(self.ee.model, self.ee.data, q_)
+        M = self.ee.data.oMf[self.ee.ee]
+        return M.translation.copy(), M.rotation.copy()
+
+
+class RobotApproach:
+    """answers s1_episode.ApproachRequest like the real-robot runner (first contact "runner"): start point =
+    pin_approach.start_point (verified against 140 hardware pushes, <= 0.06 mm); hand yaw = the robot's cost
+    (scripts/real/hand_yaw.YawChooser: joint travel + joint-limit barrier + wrist-camera view with the robot's tool mask
+    + turn), evaluated on the SIM arm (urdf, pusher at pusher_offset along the TCP z) from the current joint state.
+    yaw=None: no yaw (hand_yaw_rule face). Needs pinocchio (ROS python) for the yaw."""
+
+    def __init__(self, ee_radius, sample_clearance, ws_lo, ws_hi, reach=(0.25, 0.80), start_head=0.025, start_z=0.03,
+                 table_z=0.2, yaw=None):
+        self.kw = dict(ee_radius=ee_radius, sample_clearance=sample_clearance, ws_lo=ws_lo, ws_hi=ws_hi, reach=reach,
+                       start_head=start_head)
+        self.start_z, self.table_z, self.yc = start_z, table_z, None
+        if yaw is not None:
+            import os
+            import sys
+
+            import yaml
+            sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "scripts", "real"))
+            import hand_yaw as HY
+            tl = yaml.safe_load(open(yaw["tool"]))
+            self.HY = HY
+            self.yc = HY.YawChooser(_SimArm(yaw["urdf"]), np.array([0.0, 0.0, float(yaw["pusher_offset"])]),
+                                    (np.array(tl["tip_flange"], float), np.array(tl["axis_flange"], float),
+                                     float(tl["radius"])), HY.load_handeye(), HY.INTR_DEFAULT, table_z)
+
+    def plan(self, req: SE.ApproachRequest):
+        from ci_mpc_planner import pin_approach as PA
+        s, k = req.state, req.target
+        P = s.poses
+        others = [P[j] for j in range(len(P)) if j != k]
+        start, info = PA.start_point(P[k][:2], P[k][2], req.goal[:2], others, **self.kw)
+        psi = None
+        if self.yc is not None:
+            assert s.q is not None, "hand-yaw cost needs SimState.q"
+            p_world = np.r_[start, self.table_z + self.start_z]
+            psi, rows = self.yc.choose(np.asarray(s.q, float), p_world, (P[k][0], P[k][1], P[k][2]), s.hand_yaw)
+            best = min(rows, key=lambda r: r["cost"])
+            info.update(yaw_cost=float(best["cost"]), yaw_margin=float(best["margin"]),
+                        yaw_feasible=int(sum(np.isfinite(r["cost"]) for r in rows)))
+            if psi is None:                                  # robot: abort; sim: keep the current yaw, logged
+                psi, info["yaw_fallback"] = float(s.hand_yaw), True
+        return start, psi, info
+
+
 class CoalGraspChecker:
     """grasp_check.check (coal; needs a build with qhull) with object ids: closest = object id."""
 
