@@ -242,11 +242,14 @@ def _multi_state(x, clutter):
     return xs
 
 
-def w_cycle(x, t, last_solve, x_gt=None, clutter=None):
+def w_cycle(x, t, last_solve, x_gt=None, clutter=None, exec_clock=None):
     """at-goal check, else one C3+ step. last_solve = previous solve's sim-time latency (for the knot timing).
     x = the state the planner sees (observed object with --obs-*); x_gt = ground truth for the goal errors / success
-    (None: x). clutter = [(kind, x, y, yaw)] item poses (clutter-aware planning; None = off)."""
+    (None: x). clutter = [(kind, x, y, yaw)] item poses (clutter-aware planning; None = off).
+    exec_clock (robot stop-and-go, 2026-12-10): seconds of executed pushing for cp.progress_window_s (None: unchanged)."""
     c = _C["ctrl"]
+    if exec_clock is not None:
+        c.exec_clock = float(exec_clock)
     if last_solve is not None:
         c.record_solve_time(last_solve)
     xg = x if x_gt is None else x_gt
