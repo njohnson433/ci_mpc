@@ -15028,3 +15028,27 @@ runner's direct overrides: pp.n_obstacle forced 0 with other pins present, cp.sa
   .success, or goal reached vs graspable); (c) the s 0.043 split between our / released weights moved one run (11-30
   vs 12-01). The 17,778 vs 18,567 plan count for the 74 % row points to the same kind of difference (a log subset).
   Not resolved here: the src-88 recount script was not found in the repo (only its numbers in PROGRESS lines 933-944).
+
+### 2026-12-10 (night) physics checks, standoff sweep, fidelity references, coarse-pass prep (src-sg)
+- Physics checks (cube_wood 40 mm, sg_phys1 / sg_phys2, f925298..6db9257): PhysX mass / inertia 5 g -> 1.333e-6,
+  1 kg -> 2.667e-4 kg m^2 (= m a^2 / 6: PUSH_MASS is enough). Rest 10 s alone and in the 5-cube layout at 5 g and
+  1 kg: drift / z range 0.000 mm, 0 mm/s after 1 s (bodies asleep in PhysX). Scripted push 0.05 m/s for 0.10 m: 5 g
+  85.6 mm at 50.3 mm/s, lag -0.4 mm; 1 kg 83.9 mm at 51.2 mm/s, lag 2.2 mm mean / 3.7 max -> 2500 N/m x lag = 5.5 N vs
+  mu m g 4.5 N; lateral <= 3.5 mm, z <= 0.9 mm, tilt <= 0.015 rad. The FR3 impedance controller pushes 1 kg fine.
+- Standoff sweep (sg_standoff1, PDS2 s 0.13 hpipm K 4, scenes 0 / 1000 x 3 replicates, retry ladder 1 / 0.8 / 0.6 x
+  standoff; 94d76a1). Per standoff 8 / 12 / 16 / 25 mm: goals 20/23, 16/22, 15/22, 18/22; median clock per goal 36 /
+  58 / 40 / 42 s; gap at the first plan 4.6 / 9.4 / 13.9 / 22.5 mm; cycles to first contact mean 5.9 / 5.2 / 11.3 /
+  11.5 (median 2 / 2 / 2.5 / 3); phantom share in no-contact C3 cycles 56 / 51 / 54 / 53 %; fallback (push side) 3 /
+  3 / 5 / 6 of ~22 (rejected faces: touch-down 6 / 6 / 8 / 9, misaligned 3 / 3 / 7 / 9); no pusher contact during
+  the descent at any standoff (min gap to the target 2.6 / 6.5 / 5.8 / 9.9 mm, to neighbours >= 7.1 mm; no body moved
+  during the approach). Success differences are within the noise of 22 attempts; the start metrics favour 8 mm.
+- Fidelity references for the vec sim: ~/ci_mpc_runs/fidelity_ref/sg_fidelity1 (README), 10 tuning scenes, 22/31
+  goals; all on RTX 2080 Ti (9 x EPYC 7742, 1 x Xeon 6240).
+- Generalized approach rule (f13512d): pin_approach.push_faces = exposed footprint-edge runs of the sampled parts;
+  pin bit-identical (HEAD_FACES == push_faces(pin, (0,)); 2000-scene fixture). Per-object reach maps
+  (config/reach_map_{nut_m8,cube_wood,pa_T,ycb_wrench}.npz; tool_0937 like the pin map; the regenerated pin map equals
+  the committed one to 2.6e-12).
+- Coarse pass (ci_mpc_planner/h1_coarse.py, e4d7ba2): 7888 runs (pin 14 variants x 62 scenes; nut, cube, T, wrench
+  and cube at 5 / 22.6 / 200 / 500 / 1000 g: 13 variants x 20 layouts x 3 replicates), est. 1,940 GPU-h ~ 65 h at 30
+  concurrent runs (per-run times measured on the pin only). Standoff not yet set (h1_coarse.STANDOFF).
+- Vec session not reachable from this machine's session list; path handed to the user.
