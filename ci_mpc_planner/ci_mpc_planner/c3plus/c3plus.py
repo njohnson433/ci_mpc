@@ -15,8 +15,8 @@ ADMM (c3.cc Solve / ADMMStep), z = (x, lam, u, eta) per knot, only lam / eta car
         z     = QP(  + sum_i (z_i - (delta_i - w_i))' G_i (z_i - (delta_i - w_i))  )
         delta = Proj_U(w + z)                                  (closed form, c3_plus.cc SolveSingleProjection)
         w     = (w + z - delta) / rho_scale ;  G *= rho_scale
-    final QP: augmented target = delta (not delta - w); for each pusher-object index j: if delta_lam_j == 0 the
-              lam_j weight is x final_scaling, else the eta_j weight is (pins whichever the projection zeroed).
+    final QP: augmented target = delta (not delta - w); for each pusher-object index j: if delta_lam_j == 0 (or
+              <= final_zero_tol x max |delta_lam| when that option is > 0) the lam_j weight is x final_scaling, else the eta_j weight is (pins whichever the projection zeroed).
     end_on_qp_step = false: the returned x / u / lam plan is the final QP's.
 Projection: eta kept iff eta sqrt(U_eta) > lam sqrt(U_lam) (strict), then both clamped at 0.
 OSQP settings: dairlib examples/sampling_c3/shared_parameters/sampling_c3_qp_settings.yaml.
@@ -78,6 +78,13 @@ class C3Options:
     u_eta: float = 0.5               # w_U 0.5 x u_eta 1
     final_scaling: float = 1000.0
     final_idx: tuple = (0, 1, 2, 3)  # lam indices of the pusher-object pair
+    # final_zero_tol (user 2026-12-10, our config family only; 0 = released rule, bit-identical): the final QP weights
+    # test "delta_lam_j == 0" (c3_plus.cc). With lam >= 0 in the QP (lam_nonneg) the pusher lam sits on its bound and the
+    # solver's rounding (OSQP eps 1e-5: +-1e-6, interior point 1e-14, tight OSQP 1e-23) decided which side of 0 it lands
+    # on, i.e. whether the x final_scaling weight goes on lam or eta (plans up to 33 mm apart between solvers).
+    # > 0: delta_lam_j counts as 0 iff delta_lam_j <= final_zero_tol x max |delta_lam| (all knots and contact indices of
+    # this solve, scaled units): relative to the plan's own force scale, so solver independent. See final_lam_zero.
+    final_zero_tol: float = 0.0
     u_xy_max: float = 10.0
     u_z_max: float = 3.0
     ee_v_max: float = 0.14
@@ -142,6 +149,16 @@ class C3Options:
                                                     sigma=1e-5, eps_abs=1e-5, eps_rel=1e-5, eps_prim_inf=1e-5,
                                                     eps_dual_inf=1e-5, alpha=1.6, delta=1e-6,
                                                     adaptive_rho_tolerance=5, adaptive_rho_fraction=0.4))
+
+
+def final_lam_zero(dl_lam, o):
+    """(N, len(final_idx)) bool: which pusher-pair delta_lam entries the final QP treats as 0 (-> x final_scaling on lam,
+    else on eta). dl_lam: (N, nl) projected delta_lam (scaled). final_zero_tol <= 0: the released exact test == 0."""
+    d = dl_lam[:, list(o.final_idx)]
+    tol = getattr(o, "final_zero_tol", 0.0)
+    if tol <= 0:
+        return d == 0
+    return d <= tol * float(np.abs(dl_lam).max())
 
 
 def project(a, b, u_lam, u_eta):
@@ -441,9 +458,10 @@ class C3Plus:
         # final QP (c3_plus.cc AddAugmentedCost, is_final_solve)
         Gf = G.copy().reshape(N, 2, nl)
         dl = delta.reshape(N, 2, nl)
+        fz = final_lam_zero(dl[:, 0], o)
         for k in range(N):
-            for j in o.final_idx:
-                if dl[k, 0, j] == 0:
+            for jj, j in enumerate(o.final_idx):
+                if fz[k, jj]:
                     Gf[k, 0, j] *= o.final_scaling
                 else:
                     Gf[k, 1, j] *= o.final_scaling
