@@ -39,6 +39,7 @@ ap.add_argument("--settle", type=float, default=1.0, help="sim s at home after a
 ap.add_argument("--workers", type=int, default=0, help="planner processes (0 = n)")
 ap.add_argument("--out", default=os.path.expanduser("~/ci_mpc_runs/vec_env/sg"))
 ap.add_argument("--tag", default="")
+ap.add_argument("--profile", action="store_true", help="cProfile the Episode calls; step() time per episode phase")
 AppLauncher.add_app_launcher_args(ap)
 args = ap.parse_args()
 if os.path.exists(os.path.expanduser("~/.ci_mpc_robot.lock")):     # robot workstation: no Isaac while the robot runs
@@ -105,6 +106,7 @@ class Job:
         dt_tick = a.sg_frames / 60.0
         sv = [float(v) for v in a.sg_settle.split(",")] if a.sg_settle else [0.001, 0.002, 0.5]
         max_goals = a.declutter if args.max_goals < 0 else args.max_goals
+        max_goals = int(spec.get("max_goals", max_goals))           # per-job override (history jobs, --queue)
         self.cfg_e = SE.EpisodeConfig(
             t_limit=a.timeout, K=a.sg_k, control_dt=dt_tick, settle_v_obj=sv[0], settle_v_pusher=sv[1], settle_max=sv[2],
             table_z=a.table_z, z_push=z_push, start=tuple(a.start), retract_z=max(a.start[2], 0.10), yaw_air=a.yaw_air,
@@ -125,7 +127,7 @@ class Job:
         self.logs = {k: [] for k in ("attempts", "cycles", "series", "settle", "goals")}
         self.dir = os.path.join(out_root, spec["config"],
                                 f"s{spec['scene']}_seed{spec['seed']}_slot{spec['slot']}_o{spec['order']}")
-        self.budget = args.budget or a.declutter_budget
+        self.budget = float(spec.get("budget", 0)) or args.budget or a.declutter_budget
         self.traj = []
         self.t_start = None
         self.n_plans = 0
@@ -157,7 +159,8 @@ def main():
     seeds = [int(s) for s in args.seeds.split(",")] if args.seeds else [args.scene]
     if args.queue:
         Q = json.loads(args.queue)
-        plan = [dict(scene=args.scene, seed=int(j["seed"]), config=args.config, slot=s, order=o, job=10_000 + 100 * s + o)
+        plan = [dict(scene=args.scene, seed=int(j["seed"]), config=args.config, slot=s, order=o, job=10_000 + 100 * s + o,
+                     **{k: j[k] for k in ("max_goals", "budget", "role") if k in j})
                 for s, q in enumerate(Q) for o, j in enumerate(q)]
         assert len(Q) == n
     else:
@@ -207,6 +210,11 @@ def main():
     done_all = [False] * n
     tm = dict(physics=0.0, control=0.0, state=0.0, episode=0.0, plan=0.0, goal=0.0, reset=0.0, io=0.0)
     n_plan_calls, n_plans, n_ticks = 0, 0, 0
+    prof = None
+    if args.profile:
+        import cProfile
+        prof = cProfile.Profile()
+    ph_acc, ph_n = {}, {}                               # Episode.step() wall per phase at call time
     pause_log = []                                      # per tick with plans: (t, pause, n, max solve, median, busiest worker)
 
     def start_jobs(env_ids):
@@ -279,7 +287,15 @@ def main():
                 continue
             if j.ep.done or t_sim - j.t_start >= j.budget:
                 continue
+            ph_ = j.ep.phase
+            tp_ = time.perf_counter()
+            if prof is not None:
+                prof.enable()
             outs[e] = j.ep.step(S[e])
+            if prof is not None:
+                prof.disable()
+            ph_acc[ph_] = ph_acc.get(ph_, 0.0) + time.perf_counter() - tp_
+            ph_n[ph_] = ph_n.get(ph_, 0) + 1
             j.traj.append((t_sim, T[e], pp[e]))
         tm["episode"] += time.time() - t0
         # ---- answer requests (lockstep: physics waits); requests may chain
@@ -408,10 +424,13 @@ def main():
                  median_solve_s=float(np.median(PL[:, 4])) if len(PL) else None)
     json.dump(dict(n=n, sim_s=t_sim, wall_s=wall, sim_per_wall_per_env=t_sim / wall, aggregate=n * t_sim / wall,
                    n_ticks=n_ticks, n_plans=n_plans, n_plan_calls=n_plan_calls, plans_per_call=n_plans / max(1, n_plan_calls),
-                   timing_s=tm_, pause=pause, workers=args.workers or n, manifest=digest, config=args.config, scene=args.scene, node=platform.node()),
+                   timing_s=tm_, pause=pause,
+                   step_by_phase={k: dict(calls=ph_n[k], total_s=v, us_per_call=1e6 * v / ph_n[k]) for k, v in ph_acc.items()}, workers=args.workers or n, manifest=digest, config=args.config, scene=args.scene, node=platform.node()),
               open(os.path.join(out, "timing.json"), "w"), indent=1)
     print(f"[sg] done: {t_sim:.1f} sim s x {n} envs in {wall:.0f} s wall ({n * t_sim / wall:.2f}x aggregate); "
           + ", ".join(f"{k} {v:.0f} s" for k, v in tm_.items()), flush=True)
+    if prof is not None:
+        prof.dump_stats(os.path.join(out, "episode.prof"))
     pool.close()
     app.close()
 

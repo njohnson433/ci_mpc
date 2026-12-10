@@ -171,3 +171,42 @@ Throughput estimate for lockstep at 16 envs: ~0.16x real time per env (2.6x aggr
   and (b) are not larger than (c): keep per-env resets. Otherwise reported evaluations use fresh starts (one job per env per
   launch), resets only for PPO.
 - Interface points re-sent to the user in short form (list in the review section above).
+
+### 2026-12-10 — build phase 2: closed loop on s1_episode v2 (eb17d75 merged)
+**Interface check vs my 10 points:** 1-5, 7, 9, 10 as asked. Differ: (6) K/D and the tip -> flange conversion (R_yaw,
+pusher_offset, mat_to_quat) stay in each caller (vec copies push_c3plus.publish exactly); (8) declutter's module-level
+shape state is not removed, only excluded by an assert (pins fine, other objects in one process not); also the batch
+passes one --seed = scene index = planner / episode seed (vec separates them).
+Also: `Episode.step()` is not light (below).
+
+**Runner** `sg_vec.py`: pipeline config captured from push_c3plus.main() itself (`vec_cfg.py`: parse + planner cfg,
+intercepted at its planner-pool creation); control tick 1/60 s = 4 physics steps; per tick SimState (pins: one batched
+read; pusher: FK of the controller's Pinocchio model, tip = TCP + z * 0.1704, velocity from the Jacobian), Episode.step;
+goal and plan requests answered in the pool before physics advances (global pause; chained requests answered in the
+same tick); command = push_c3plus.publish (TCP, R_yaw quaternion, twist (v, 0), wrench (ff, 0), fixed K / D, integral)
+from the tick's first physics step. Pool (`c3_pool.py`): W worker processes, env e on worker e % W, one
+s1_planner.C3Planner + PlanPushGoalSetter object per env (16 vs 8 workers: 16/16 jobs bit-identical; goal setter in
+the pool vs in the main process: 16/16 bit-identical). Workers no longer re-import the Isaac script (spawn re-ran the
+AppLauncher in every worker: 1.9 GB RSS each).
+- test_c3_det.py bug (gpu-c3 session): sw.ee is already planner frame; table_z was subtracted again. Fixed; rerun: 16
+  workers = serial, bit-identical over 474 replans (129 c3 / 345 repos now, was 90 / 384 with the infeasible tip).
+  Integration code converts world <-> planner frame once each way; planner states only via s1_planner.planner_state().
+
+**16 envs, scene s1, part scale (PDS1p), same job in all slots, full episode:** 0/8 goals in every slot (pilot part
+scale 0.02), 1219 plans each, trajectories bit-identical in all 16 slots over the whole 518 s (spread (a) = 0 here).
+2.64x aggregate (all 16 request plans in the same ticks while identical).
+
+**Scaling (OSQP, 60 s sim per job, first goal, seeds 1-16 repeated, desynchronised):**
+
+| config | envs | workers | aggregate | per env | pause ticks | plans / paused tick | pause med / p95 | straggler | physics | ctrl | step() | plan | goal |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| part scale | 16 | 16 | 1.86x | 0.116 | | | | | 11 % | 3 % | 10 % | 67 % | 6 % |
+| part scale | 64 | 28 | 4.47x | 0.070 | | | | | 7 % | 6 % | 21 % | 48 % | 11 % |
+| part scale | 256 | 28 | 6.41x | 0.025 | | | | | 3.5 % | 4 % | 30 % | 39 % | 16 % |
+| s 0.13 | 16 | 16 | 2.96x | 0.185 | 30 % | 1.4 | 185 / 207 ms | 0.96 | 18 % | 4 % | 13 % | 59 % | 1 % |
+| s 0.13 | 64 | 28 | 6.54x | 0.102 | 31 % | 5.4 | 208 / 374 ms | 0.86 | 11 % | 8 % | 29 % | 41 % | 1 % |
+| s 0.13 | 256 | 28 | 9.25x | 0.036 | 33 % | 20.7 | 463 / 976 ms | 0.69 | 6 % | 6 % | 42 % | 35 % | 2 % |
+
+(part-scale rows: goal setter still in the main process; s 0.13 rows: in the pool. straggler = slowest solve / pause.)
+Episode.step() per call (64 / 256 envs): exec 0.90 ms, settle 0.80 ms, preroll 0.02 ms; offline profile: 85 % in
+episode_rules._poly_dist (the 10 Hz series row's nearest_neighbour / pusher_gap polygon distances, ~12 ms per row).
