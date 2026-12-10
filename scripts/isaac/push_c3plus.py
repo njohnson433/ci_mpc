@@ -1515,7 +1515,7 @@ def main():
             print(f"PHYSICS push: {json.dumps(out['push'])}", flush=True)
         print(f"PHYSICS massprops: {json.dumps(out['massprops'])}", flush=True)
         json.dump(out, open(os.path.join(a.out, "physics_check.json"), "w"), indent=1, default=float)
-        json.dump(dict(args=vars(a), physics_check=a.physics_check, n_attempts=0, n_success=0),
+        json.dump(dict(args=vars(a), physics_check=a.physics_check, n_attempts=0, n_success=0, results=[]),
                   open(os.path.join(a.out, "summary.json"), "w"), indent=1, default=float)
         print(f"SUMMARY isaac physics check {a.physics_check}", flush=True)
         req("quit")
