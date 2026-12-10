@@ -46,6 +46,22 @@ def _material(stage, path, mu, combine=None):
     return material
 
 
+def _offsets(prim, contact, rest):
+    """explicit PhysX contact / rest offsets on a collider (2026-12-10: the values PhysX chose automatically before,
+    config/physx_collider_offsets.json; the vec sim authors the same)."""
+    api = PhysxSchema.PhysxCollisionAPI.Apply(prim)
+    api.CreateContactOffsetAttr().Set(float(contact))
+    api.CreateRestOffsetAttr().Set(float(rest))
+
+
+def _obj_offsets(obj_kind):
+    """(contact, rest) lists of an S1 object kind ('pin' / 'os_<name>') or None (not in the file: PhysX auto)."""
+    if not obj_kind or not (obj_kind == "pin" or obj_kind.startswith("os_")):
+        return None
+    from ci_mpc_planner.c3plus import object_set as OSET
+    return OSET.collider_offsets(obj_kind[3:] if obj_kind.startswith("os_") else obj_kind)
+
+
 def _bind(prim, material):
     UsdShade.MaterialBindingAPI.Apply(prim).Bind(material, UsdShade.Tokens.weakerThanDescendants, "physics")
 
@@ -98,6 +114,7 @@ def _compound_slider(stage, obj_kind, xy, top, yaw_deg, surface, path=None, colo
     if obj_kind.startswith("os_"):
         from ci_mpc_planner.c3plus import object_set as OSET
         meshes = OSET.collision_meshes(obj_kind[3:])
+    offs = _obj_offsets(obj_kind)
     if meshes is not None:
         vols, cents = [], []
         for i, (V, F) in enumerate(meshes):
@@ -108,6 +125,8 @@ def _compound_slider(stage, obj_kind, xy, top, yaw_deg, surface, path=None, colo
             m.CreateDisplayColorAttr([Gf.Vec3f(*color)])
             UsdPhysics.CollisionAPI.Apply(m.GetPrim())
             UsdPhysics.MeshCollisionAPI.Apply(m.GetPrim()).CreateApproximationAttr("convexHull")
+            if offs is not None:
+                _offsets(m.GetPrim(), offs[0][i], offs[1][i])
             _bind(m.GetPrim(), surface)
             a, b, c = V[F[:, 0]], V[F[:, 1]], V[F[:, 2]]
             v6 = np.einsum("ij,ij->i", a, np.cross(b, c)) / 6
@@ -135,6 +154,8 @@ def _compound_slider(stage, obj_kind, xy, top, yaw_deg, surface, path=None, colo
             prim = cyl.GetPrim()
             UsdPhysics.CollisionAPI.Apply(prim)
             vols.append(np.pi * part.size[0] ** 2 * 2 * part.size[1])
+        if offs is not None:
+            _offsets(prim, offs[0][i], offs[1][i])
         _bind(prim, surface)
     vols = np.array(vols)
     com = (sum(v * np.array(pt.pos) for v, pt in zip(vols, spec.parts)) / vols.sum()).tolist()
@@ -193,6 +214,11 @@ def add_objects(stage, size=(0.08, 0.08, 0.05), yaw_deg=90.0, xy=(0.55, -0.15), 
     UsdPhysics.MassAPI.Apply(slider).CreateMassAttr(SLIDER_MASS)
     if os.environ.get("PUSH_CONTACT_LOG"):   # ground-truth contacts of the pushed object (deep dive 2026-11-25)
         PhysxSchema.PhysxContactReportAPI.Apply(slider).CreateThresholdAttr().Set(0.0)
+    s1_offs = _obj_offsets(obj_kind)
+    if s1_offs is not None:                       # S1 object scenes: table + rod offsets explicit too (same values)
+        from ci_mpc_planner.c3plus import object_set as OSET
+        _oc = OSET.collider_offsets()
+        _offsets(table, _oc["table"]["contact_offset"], _oc["table"]["rest_offset"])
     _bind(table, surface)
     if not obj_kind:
         _bind(slider, surface)
@@ -231,6 +257,10 @@ def add_objects(stage, size=(0.08, 0.08, 0.05), yaw_deg=90.0, xy=(0.55, -0.15), 
     UsdGeom.Xformable(rod.GetPrim()).AddTranslateOp().Set(Gf.Vec3d(0, 0, (ROD_Z0 + ROD_Z1) / 2))
     rod.CreateDisplayColorAttr([Gf.Vec3f(0.9, 0.9, 0.2)])
     UsdPhysics.CollisionAPI.Apply(rod.GetPrim())
+    if _obj_offsets(obj_kind) is not None:
+        from ci_mpc_planner.c3plus import object_set as OSET
+        _oc = OSET.collider_offsets()
+        _offsets(rod.GetPrim(), _oc["pusher_rod"]["contact_offset"], _oc["pusher_rod"]["rest_offset"])
     UsdPhysics.MassAPI.Apply(rod.GetPrim()).CreateMassAttr(0.01)
     _bind(rod.GetPrim(), pusher)
     OBJECT_SIZE = list(size)

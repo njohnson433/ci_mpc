@@ -31,5 +31,23 @@
  "sim": "mesh",
  "mass_src": "Push Anything release (sim mass)",
  "size_src": "Push Anything mesh",
- "n_grasps": 1
+ "n_grasps": 1,
+ "collision_pieces": {
+  "source": "PhysX-cooked convex hulls (omni.physx 110.4.4, approximation convexHull, hullVertexLimit 64) of source_pieces/, read back by scripts/isaac/collider_probe.py",
+  "probe": "/home/njohnson/ci_mpc_runs/collider_probe/colprobe4/cooked_hulls.npz",
+  "vertices": [
+   15,
+   15,
+   18,
+   11,
+   11,
+   14,
+   12,
+   14,
+   9,
+   8
+  ],
+  "volume_cm3": 275.82,
+  "source_volume_cm3": 277.304
+ }
 }

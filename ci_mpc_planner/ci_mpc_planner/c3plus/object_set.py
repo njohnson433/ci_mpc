@@ -162,6 +162,22 @@ def collision_meshes(name: str):
     return [read_obj(os.path.join(d, f)) for f in files]
 
 
+_OFFSETS = None
+
+
+def collider_offsets(name: str | None = None):
+    """explicit PhysX contact / rest offsets (config/physx_collider_offsets.json, read back from the single-env scene
+    2026-12-10; both sims author them): name -> (contact [per piece / part], rest [...]); name None -> the whole dict
+    (keys objects / table / pusher_rod). Objects missing from the file -> None (PhysX auto)."""
+    global _OFFSETS
+    if _OFFSETS is None:
+        _OFFSETS = json.load(open(os.path.join(os.path.dirname(os.path.dirname(ASSETS)), "config", "physx_collider_offsets.json")))
+    if name is None:
+        return _OFFSETS
+    o = _OFFSETS["objects"].get(name)
+    return None if o is None else (list(o["contact_offset"]), list(o["rest_offset"]))
+
+
 def spawn_z(name: str) -> float:
     """height of the object origin above the table surface when the object rests on it: the SIMULATED collider's
     bottom on the table (mesh objects: -min z of the convex pieces; primitive objects: the planner half height, which is
