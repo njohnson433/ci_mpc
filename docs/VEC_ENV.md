@@ -267,3 +267,35 @@ Expected: step() exec ~0.90 -> ~0.30 ms; 64 envs HPIPM: Episode 174 -> ~55 s, wa
 aggregate); 256 envs: Episode ~700 -> ~230 s. Further (needs a tolerance decision): vectorised `_poly_dist` (numpy over all
 point-segment pairs) ~10-20x more on that call but not guaranteed bit-identical (norm vs sqrt order).
 Goal setter: in the worker pool since 5510249 (bit-identical); 64 envs: 8.3 s (OSQP) / 10.0 s (HPIPM) of 573 / 494 s wall.
+
+### 2026-12-10 — scaling OSQP vs HPIPM (hpipm-int 191c0a6 merged), s 0.13, 60 s sim / job, first goal, seeds 1-16
+| envs | solver | aggregate | plan | Episode.step | goal | physics | pause med / p95 | plans / paused tick | straggler |
+|---|---|---|---|---|---|---|---|---|---|
+| 16 | OSQP | 3.06x | 190 s (59 %) | 42 s (13 %) | 3 s | 71 s (22 %) | 182 / 200 ms | 1.4 | 0.96 |
+| 16 | HPIPM | 4.60x | 83 s (39 %) | 42 s (20 %) | 2 s | 71 s (34 %) | 81 / 98 ms | 1.4 | 0.92 |
+| 64 | OSQP | 6.81x | 229 s (40 %) | 174 s (30 %) | 8 s | 112 s (19 %) | 201 / 375 ms | 5.4 | 0.84 |
+| 64 | HPIPM | 7.89x | 111 s (23 %) | 174 s (35 %) | 10 s | 141 s (29 %) | 103 / 220 ms | 5.5 | 0.74 |
+| 256 | OSQP | 9.89x | 520 s (33 %) | 685 s (43 %) | 35 s | 172 s (11 %) | 405 / 948 ms | 20.7 | 0.67 |
+| 256 | HPIPM | (9.18x INVALID) | 314 s | 773 s | 36 s | 378 s | 311 / 761 ms | 21.5 | 0.59 |
+256 HPIPM: workstation load 14 -> 52 (other sessions: ffmpeg + 2 python jobs) during its last 25 min; physics and control
+(solver-independent) took 2.2x / 3.2x the OSQP run's. Rerun as a clean pair on Euler (job vec_scale256, euler_vec.sh).
+
+### 2026-12-10 — ESTIMATE: common replan grid (not built; `estimate_grid.py`)
+Replay of each env's logged cycles with the request snapped to the next grid tick (time from request to next settle as
+logged), requests on one tick share a pause = max over workers of summed solves (+ measured overhead per pause 1.6-4.8 ms).
+Model check: grid 0 reproduces the measured planning time (187 vs 190, 225 vs 229, 514 vs 520 s).
+
+| run | grid 0 | 25 ms | 50 ms | 100 ms |
+|---|---|---|---|---|
+| 16 OSQP: plans / paused tick, aggregate | 1.4, 3.06x | 1.6, 3.23x | 2.1, 3.74x | 3.2, 4.49x |
+| 16 HPIPM | 1.4, 4.60x | 1.6, 4.81x | 2.1, 5.28x | 3.2, 5.82x |
+| 64 OSQP | 5.5, 6.81x | 6.2, 7.01x | 8.2, 7.55x | 12.7, 8.12x |
+| 64 HPIPM | 5.5, 7.89x | 6.2, 8.00x | 8.4, 8.31x | 12.8, 8.63x |
+| 256 OSQP | 20.7, 9.89x | 24.4, 9.88x | 33.2, 10.10x | 51.7, 10.39x |
+Extra episode-clock time per cycle (mean / max): 25 ms 2.2 / 16.7 ms, 50 ms 4.6 / 33.3 ms, 100 ms 11.6 / 83.3 ms (cycle
+mean 548 ms: +0.4 / +0.9 / +2.1 %). Creep at rest during the wait (settled speed at the request x wait, linear, an upper
+bound while decelerating): object p50 0, p99 6 / 13 / 35 um, max 16 / 33 / 80 um; pusher p99 30 / 60 / 130 um, max 33 /
+67 / 167 um (pusher bounded by its 1 mm/s settle threshold x wait). 25 ms is not a multiple of the 1/60 s control tick:
+50 ms (3 ticks) is the natural choice. Why the gain is small: at 16 envs requests are rare (1.4 / tick) and a 50 ms grid
+only merges ~1/3 of the pauses; at 256 envs a pause is already 21 solves on 24 workers, so merging more makes each pause
+longer (per-worker sums), and planning is no longer the largest cost (Episode.step is).
