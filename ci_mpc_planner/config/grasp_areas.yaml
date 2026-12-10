@@ -7,7 +7,8 @@
 #   closing_yaws_deg   allowed directions of the finger travel axis (hand y) in the object frame; the hand may
 #                      stand at each of them (dir and dir + 180 are both listed: the palm is not exactly symmetric)
 #   goal_yaw_symmetry_deg   goal check: smallest |yaw error| over rotations by this angle (0 = no symmetry).
-#                      pin: 180 by user decision (a pin delivered flipped is NOT a failure); the planner's own
+#                      pin: 0 (user decision 2026-12-10, S1 spec; replaces the 180 of 2026-12-09): a pin delivered
+#                      flipped by 180 deg IS a failure (yaw_err_mod_pi counts flip-only failures); the planner's own
 #                      cp.yaw_symmetry (object_set "sym") is unchanged.
 #   width_mm           object width under the pads (larger of mesh / collision model), for the record
 # Geometry of the OTHER objects in the hand check: their simulated collision model (user decision).
@@ -21,7 +22,7 @@ objects:
     grasp_xy_mm: [6.0, 0.0]
     z_tip_mm: 2.0
     closing_yaws_deg: [90.0, 270.0]
-    goal_yaw_symmetry_deg: 180.0
+    goal_yaw_symmetry_deg: 0.0
     width_mm: 10.0
     note: "head box only (20 x 10 x 10 mm), across its 10 mm width"
   nut_m8:
