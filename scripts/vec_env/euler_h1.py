@@ -113,13 +113,27 @@ def cmd_plan(a):
 def _push(a, S, launches_idx):
     P = json.load(open(os.path.join(bdir(a.batch), "plan.json")))
     R = f"{S}/isaac_runs/vec_env/h1/{a.batch}"
-    code = f"{S}/isaac_code/vec_env_h1_{a.batch}"           # per batch: a later sync never changes running jobs
+    code = f"{S}/isaac_code/vec_env_h1_{a.batch}"           # per batch, pinned commit (below)
     sh(f"ssh {HOST} 'mkdir -p {R}/launches {R}/runs {R}/logs {code} {S}/isaac_runs/data/vec_env/ref/PDGc3pR1844s04/s0' 2>/dev/null")
-    npz = sh(f"cd {ROOT} && git ls-files '*.npz' | grep -v '^docs/' || true").split()
+    # the batch's code is PINNED to one commit (plan.json "code_commit", set at the first submit): every later
+    # submit / resubmit / split ships that commit's tree, never the worktree (12-11: a resubmit after the perception-3b
+    # merge had shipped the merged code into h1c1's code dir mid-pass; restored within 2 min, no task had started)
+    if not P.get("code_commit"):
+        P["code_commit"] = sh(f"cd {ROOT} && git rev-parse HEAD").strip()
+        assert not sh(f"cd {ROOT} && git status --porcelain -- ci_mpc_planner scripts").strip(), \
+            "uncommitted changes in ci_mpc_planner/ or scripts/: commit before the first submit (the code is pinned)"
+        json.dump(P, open(os.path.join(bdir(a.batch), "plan.json"), "w"), indent=1)
+    cc = P["code_commit"]
+    tree = os.path.join(bdir(a.batch), f"code_{cc[:10]}")
+    if not os.path.isdir(tree):
+        os.makedirs(tree)
+        sh(f"cd {ROOT} && git archive {cc} | tar -x -C {tree}")
+    npz = sh(f"cd {ROOT} && git ls-tree -r --name-only {cc} | grep '[.]npz$' | grep -v '^docs/' || true").split()
     inc = " ".join(f"--include=/{f}" for f in npz)
     sh(f"rsync -az --delete --exclude .git --exclude __pycache__ {inc} --exclude 'mujoco_push/runs' "
        f"--exclude 'mujoco_push/assets' --exclude docs --exclude hardware --exclude '*.mp4' --exclude '*.npz' "
-       f"{ROOT}/ {HOST}:{code}/")
+       f"{tree}/ {HOST}:{code}/")
+    print(f"code: {cc[:10]} (pinned for batch {a.batch})")
     sh(f"rsync -az ~/ci_mpc_runs/vec_env/ref/PDGc3pR1844s04/s0/physics_settings.json "
        f"{HOST}:{S}/isaac_runs/data/vec_env/ref/PDGc3pR1844s04/s0/")
     for i in launches_idx:
