@@ -160,11 +160,23 @@ GL=""; for f in /usr/share/vulkan/icd.d/nvidia_icd.json /etc/vulkan/icd.d/nvidia
 {{ echo "launch $L job $SLURM_JOB_ID host $(hostname) start $(date +%T) load $(cut -d' ' -f1-3 /proc/loadavg)"; lscpu | grep "Model name"; nvidia-smi --query-gpu=name --format=csv,noheader; }} > {R}/logs/$L.node
 PROCS={a.procs}; W=$(( ({a.cpus} - 4) / PROCS )); [ $W -ge 1 ] || W=1
 PIDS=""
+# Kit sometimes segfaults at startup (rc 139 in the crash reporter / telemetry plugin: L005, L049): retry such a
+# process up to twice; --skip-done makes a retry safe
+run_p() {{
+  local p=$1 LG={R}/logs/$L$( [ $PROCS -gt 1 ] && echo p$1 ).log r t t0
+  for t in 1 2 3; do
+    t0=$(date +%s)
+    apptainer exec --nv --home $H:/home/njohnson $GL --bind /scratch --bind {code}:/opt/franka_ros2_ws/src/ci_mpc \\
+      --bind $H/kit/cache:$K/cache --bind $H/kit/data:$K/data --bind $H/kit/logs:$K/logs --bind {S} $SIF \\
+    bash -c "export OMNI_KIT_ACCEPT_EULA=YES OPENBLAS_CORETYPE=Haswell OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 && cd /opt/franka_ros2_ws/src/ci_mpc && /opt/IsaacLab/.venv/bin/python scripts/vec_env/sg_vec.py --jobs {R}/launches/$L.json --layout h1 --skip-done --part $p/$PROCS --n ${{NS[$I]}} --workers $W --out {R}/runs --tag $L.p$p {a.extra}" > $LG 2>&1
+    r=$?
+    [ $r = 139 ] && [ $(( $(date +%s) - t0 )) -lt 300 ] || return $r
+    mv $LG $LG.crash$t; echo "p$p Kit startup crash (rc 139), retry $t" >> {R}/logs/$L.node; sleep 30
+  done
+  return $r
+}}
 for p in $(seq 0 $((PROCS - 1))); do
-  LG={R}/logs/$L$( [ $PROCS -gt 1 ] && echo p$p ).log
-  apptainer exec --nv --home $H:/home/njohnson $GL --bind /scratch --bind {code}:/opt/franka_ros2_ws/src/ci_mpc \\
-    --bind $H/kit/cache:$K/cache --bind $H/kit/data:$K/data --bind $H/kit/logs:$K/logs --bind {S} $SIF \\
-    bash -c "export OMNI_KIT_ACCEPT_EULA=YES OPENBLAS_CORETYPE=Haswell OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 && cd /opt/franka_ros2_ws/src/ci_mpc && /opt/IsaacLab/.venv/bin/python scripts/vec_env/sg_vec.py --jobs {R}/launches/$L.json --layout h1 --skip-done --part $p/$PROCS --n ${{NS[$I]}} --workers $W --out {R}/runs --tag $L.p$p {a.extra}" > $LG 2>&1 &
+  run_p $p &
   PIDS="$PIDS $!"
   sleep 20                                   # staggered Kit starts
 done

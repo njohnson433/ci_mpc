@@ -557,3 +557,9 @@ owner's offline-reduced hulls will make them explicit.
 - The 214 unfinished wave-1 runs were resubmitted with `resubmit --launches 0-4,6 --resub-jobs 24 --procs 3`
   as L121–L130 (array 24405883); about 8 envs per process, so they get the highest per-env rate.
 - `resubmit` now takes `--launches` (restrict to those launches' missing runs) and `--resub-jobs` (launch size).
+- L049 (array task 24395699_49): process p0 segfaulted at Kit startup (rc 139, crash reporter / telemetry plugin, the
+  same transient crash as L005); p1/p2 finished their 60 runs at 0.09–0.10 sim s per wall s per env (30 envs per
+  process). The task FAILED with rc 139. Its 31 missing runs were resubmitted as L131 (24408756).
+  Fix in the sbatch template: `run_p` retries a process up to twice when it exits 139 within 300 s (logs kept as
+  `<log>.crash<t>`, noted in `<L>.node`). Already-queued tasks of 24395699 keep the old script, so a crash there
+  is handled with `resubmit --launches <i>`.
