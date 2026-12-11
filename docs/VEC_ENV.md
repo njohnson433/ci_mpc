@@ -740,3 +740,7 @@ were held, the pre-merge tree (ea4935c) restored within about 2 min (no task had
   ~0.005 N, arm equal to 1e-4 rad, but the nut yaw splits by 5.3 deg within 0.15 s of the first corner contact; the
   second touch at ~31 s happens in single-env only. Nut stays on hold (user rule). Small samples: 6 layouts, 16
   tests; cube 5 g and wrench fails are reported to the user (h1c2 contains them; h1c2 not changed).
+- 12:15 (user): all 22 h1c2 WRENCH launches (780 runs: L153-L164, L201-L206, L239, L240, L243, L244 of array
+  24434829) held (scontrol hold, still queued, not cancelled) until the owner's diagnosis: the single-env wrench
+  times out in 13 of 15 attempts at s = 0.13, possibly a setup problem. Release: `scontrol release 24434829_<idx>`
+  (list in this entry). Cube and T launches continue (127 tasks). Nut: FAIL by the pre-registered rule -> on hold.
