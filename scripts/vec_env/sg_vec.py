@@ -202,7 +202,7 @@ class Job:
                        args=vars(self.a), runner_args=vars(self.a), host=platform.node(), executor="vec",
                        openblas_coretype=os.environ.get("OPENBLAS_CORETYPE"), n_attempts=len(att),
                        n_success=int(sum(bool(r["success"]) for r in att)), n_plans=self.n_plans, massprops=MASSPROPS.get("bodies"),
-                       **extra),
+                       exec_env=exec_env(), **extra),
                   open(os.path.join(self.dir, "run_config.json"), "w"), indent=1, default=str)
         json.dump(dict(args=vars(self.a), stop_and_go=True, sim="vec", n_attempts=len(att),
                        n_success=int(sum(bool(r["success"]) for r in att)),
@@ -211,6 +211,20 @@ class Job:
                   open(os.path.join(self.dir, "summary.json"), "w"), indent=1, default=float)
 
 
+def exec_env():
+    """where the run executed (user 2026-12-11: launches spread over Slurm partitions / GPU types): partition, job, GPU."""
+    if "gpu" not in EXEC:
+        try:
+            import torch
+            EXEC["gpu"] = torch.cuda.get_device_name(0)
+        except Exception as e:  # noqa: BLE001
+            EXEC["gpu"] = f"unknown ({type(e).__name__})"
+    return dict(partition=os.environ.get("SLURM_JOB_PARTITION"), slurm_job=os.environ.get("SLURM_JOB_ID"),
+                array_job=os.environ.get("SLURM_ARRAY_JOB_ID"), array_task=os.environ.get("SLURM_ARRAY_TASK_ID"),
+                gpu=EXEC["gpu"])
+
+
+EXEC = {}
 LAYOUT_KEYS = ("PUSH_CLUTTER", "PUSH_XY", "PUSH_YAW")
 MASSPROPS = {}                                          # runtime PhysX mass / inertia per body (env 0), filled at start
 

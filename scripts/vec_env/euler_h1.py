@@ -151,7 +151,7 @@ def submit(a, idx):
     excl = "eu-g3-062"
     a100 = sh(f"ssh {HOST} \"sinfo -h -N -o '%N %G'\" 2>/dev/null").splitlines()
     a100 = sorted({ln.split()[0] for ln in a100 if "a100" in ln})
-    if a100:
+    if a100 and not a.partition.startswith("gpupr"):  # A100 only where asked for (gpupr): elsewhere excluded as before
         excl += "," + ",".join(a100)
     ns = {i: P["launches"][i]["n"] for i in idx}
     arr = ",".join(str(i) for i in idx)
@@ -164,6 +164,7 @@ def submit(a, idx):
 #SBATCH --time={a.time}
 #SBATCH --output={R}/logs/L%a_%A.out
 #SBATCH --exclude={excl}
+{f"#SBATCH --partition={a.partition}" if a.partition else ""}
 set -uo pipefail
 ulimit -u 65536 || true
 I=$SLURM_ARRAY_TASK_ID; L=$(printf L%03d $I)
@@ -172,7 +173,7 @@ H={S}/isaac_home; SIF={S}/isaac_build/isaac_euler.sif
 K=""; for t in 1 2 3; do K=$(apptainer exec $SIF cat /opt/kit_dir) && break; sleep 30; done
 [ -n "$K" ] || {{ echo "container start failed on $(hostname)"; exit 1; }}
 GL=""; for f in /usr/share/vulkan/icd.d/nvidia_icd.json /etc/vulkan/icd.d/nvidia_icd.json /usr/share/glvnd/egl_vendor.d/10_nvidia.json; do [ -f $f ] && GL="$GL --bind $f:$f"; done
-{{ echo "launch $L job $SLURM_JOB_ID host $(hostname) start $(date +%T) load $(cut -d' ' -f1-3 /proc/loadavg)"; lscpu | grep "Model name"; nvidia-smi --query-gpu=name --format=csv,noheader; }} > {R}/logs/$L.node
+{{ echo "launch $L job $SLURM_JOB_ID partition ${{SLURM_JOB_PARTITION:-?}} host $(hostname) start $(date +%T) load $(cut -d' ' -f1-3 /proc/loadavg)"; lscpu | grep "Model name"; nvidia-smi --query-gpu=name --format=csv,noheader; }} > {R}/logs/$L.node
 PROCS={a.procs}; W=$(( ({a.cpus} - 4) / PROCS )); [ $W -ge 1 ] || W=1
 PIDS=""
 # Kit sometimes segfaults at startup (rc 139 in the crash reporter / telemetry plugin: L005, L049): retry such a
@@ -516,6 +517,7 @@ def main():
     ap.add_argument("--mem-per-cpu", default="3G")
     ap.add_argument("--time", default="03:00:00")
     ap.add_argument("--launches", default="")
+    ap.add_argument("--partition", default="", help="Slurm partition (e.g. gpuhe.4h, gpupr.4h, gpu.24h); default: Euler's routing")
     ap.add_argument("--diag-sample", default="", help="plan: planner-call logging for one run per config (lowest "
                     "scene); collect copies them to ~/ci_mpc_runs/pds2_calls/<name>/<config>/")
     ap.add_argument("--resub-jobs", type=int, default=0, help="resubmit: jobs per new launch (default: the plan's); "
