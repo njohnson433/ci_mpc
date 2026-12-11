@@ -714,3 +714,12 @@ were held, the pre-merge tree (ea4935c) restored within about 2 min (no task had
   (kept, 77 jobs, may need a leftover launch), L261 (4 jobs) unchanged; h1c2 all 87 launches -> 149 launches
   (32-59 jobs), array 24434829, nice 1000 (after pin and oc1). Old pending tasks cancelled. Scripts and model:
   `~/ci_mpc_runs/vec_env/h1/sizing/`. Interval fit error is large (p50 42 %): node speed varies 2x.
+- **Nut decision rule (user 2026-12-11, written before the closed-loop nut data):** judge vec (oc1) vs single-env
+  (nutchk1 24432531), OS_decH1s013r0_nut_m8, layouts 0-5, by the outcome metrics of the fidelity check with its
+  thresholds: F2 goal success abs diff <= 0.10 and 0 inside the paired-by-layout bootstrap 95 % interval; F3 time per
+  goal medians within 20 %, KS p > 0.05; F4 pos_err_final / yaw_err_final medians within 2 mm / 0.05 rad, KS p > 0.05;
+  F5 hand / goal-pose graspable abs diff <= 0.10. Tipping per phase (no earlier threshold; set here before data):
+  tip events per attempt abs diff <= 0.10, and no phase with >= 3 events on one side and 0 on the other.
+  All pass -> launch the 780 nut runs (h1c2n, code with 66c4c32) after h1c2, record the open-loop trajectory gap
+  (4.44 mm, ~13x floor) as a known systematic difference. Any fail -> nut on hold, report the first step where the
+  contacts differ. Caveat stated in advance: 6 layouts x ~5 goals is coarse (F2 interval about +-0.2).
