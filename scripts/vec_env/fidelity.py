@@ -29,8 +29,14 @@ def runs(d):
     out = {}
     for f in sorted(glob.glob(os.path.join(d, "*", "s*", "attempts.csv"))):
         rd = os.path.dirname(f)
+        if not open(f).read().strip():               # 0 attempts (layout with no goals): no attempt-level data
+            ZERO.add((os.path.basename(os.path.dirname(rd)), int(os.path.basename(rd)[1:])))
+            continue
         out[(os.path.basename(os.path.dirname(rd)), int(os.path.basename(rd)[1:]))] = rd
     return out
+
+
+ZERO = set()                                         # (config, scene) runs skipped for 0 attempts (reported)
 
 
 def labelled(d, work):
@@ -103,7 +109,8 @@ def main():
     keys = sorted(set(R) & set(V))
     assert keys, "no common (config, scene) runs"
     res = dict(n_scenes=len(keys), missing_vec=sorted(set(R) - set(V)), missing_ref=sorted(set(V) - set(R)),
-               R="none (absolute thresholds; F1 diagnostic)" if not a.ref2 else a.ref2, per_config={})
+               R="none (absolute thresholds; F1 diagnostic)" if not a.ref2 else a.ref2, per_config={},
+               zero_attempt_runs=sorted(ZERO))
     for cfg in sorted({k[0] for k in keys}):
         ks = [k for k in keys if k[0] == cfg]
         per_scene, f1s, first_same = [], [], 0

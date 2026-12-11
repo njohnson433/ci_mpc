@@ -791,3 +791,20 @@ were held, the pre-merge tree (ea4935c) restored within about 2 min (no task had
   cannot finish in a 4 h launch with ~14 envs per process. Action: L266 / L267 (15 min in) cancelled; missing runs of
   L213, L266, L267 (107) -> L268-L277 (12 jobs = 4 per process, array 24447374); L215, L217, L264 leftovers are
   resubmitted the same way as each ends (pin_leftovers.sh). Resubmits rerun a run from its start (no checkpoint).
+- **Enlarged wrench check (one-box, layouts 0-19 r0; 20-29 do not exist): FAIL on F2 -> h1c2w cancelled** (all 16
+  launches were still pending, none started; user rule 14:00). 18 paired layouts with attempts (13 and 17 have no
+  goals on both sides; fidelity.py now skips 0-attempt runs and lists them), 31 single-env / 35 vec attempts.
+
+  | metric | single-env | vec | limit | result |
+  |---|---|---|---|---|
+  | F2 goal success | 18/31 = 0.58 | 27/35 = 0.77 | abs diff <= 0.10, 0 in boot 95 % | +0.19, boot [-0.04, 0.41] FAIL |
+  | F3 time per goal | 31.3 s | 31.4 s | 20 %, KS p > 0.05 | +0.4 %, p 0.71 PASS |
+  | F4 pos / yaw final | 4.81 mm / 0.057 | 4.65 mm / 0.036 | 2 mm / 0.05, KS | p 0.32 / 0.22 PASS |
+  | F5 hand / goal-pose graspable | 0.61 / 0.61 | 0.63 / 0.54 | 0.10 | +0.02 / -0.07 PASS |
+  | tips | 0 | 0 | | PASS |
+
+  Diagnostics: first plan same 18/18; F1 1.9 s; cycles per attempt 116 single-env vs 66 vec (single-env needs more
+  cycles per attempt and reaches fewer goals: vec is the better pusher here, not the worse). **Single-env rerun spread
+  (owner wrchk3 vs wrchk2, same code, layouts 0-5):** 6/9 vs 5/9 (-0.11), time per goal -23 %, cycles 83 vs 112: the
+  single-env pipeline fails the same rule against itself at n = 9 (F2, F3, F5), so part of the vec/single-env gap
+  is the single-env run-to-run spread; no R exists at n >= 30 to apply the floor rule (threshold 1.5 x R).
