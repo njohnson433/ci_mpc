@@ -744,3 +744,12 @@ were held, the pre-merge tree (ea4935c) restored within about 2 min (no task had
   24434829) held (scontrol hold, still queued, not cancelled) until the owner's diagnosis: the single-env wrench
   times out in 13 of 15 attempts at s = 0.13, possibly a setup problem. Release: `scontrol release 24434829_<idx>`
   (list in this entry). Cube and T launches continue (127 tasks). Nut: FAIL by the pre-registered rule -> on hold.
+- 12:30 (user): **wrench = setup problem** (planner / sim / real COM -46.6 / -15 / 0 mm, 40 % of contacts unexpected
+  by the planner; single-env 13/15 timeouts). The 780 held h1c2 wrench runs are VOID (plan.json void rule, VOID.md),
+  stay held, and are replaced (then cancelled) by batch h1c2w (`~/ci_mpc_runs/vec_env/h1c2w_manifest.json`, 780
+  runs, 39 configs) on the owner's one-box wrench (planner = collider, explicit mass properties). On that commit: merge,
+  vec per-object closed-loop check (OS_decH1s013r0_ycb_wrench, layouts 0-5) vs the owner's single-env run of the same
+  commit, by the nut's pre-registered outcome rule (F2-F5 + tipping per phase). PASS -> submit h1c2w pinned to it,
+  after h1c2's cube and T (higher nice). FAIL -> hold, report the first step where the contacts differ.
+  perception-3b since 66c4c32 (446cd03, 147762f, fad317f): push height rule max(H/2, r + 2 mm), H1 objects unchanged
+  (nut 5.1, cube 20, T 20, wrench 7.33 mm) - no effect on h1c2's cube / T.
