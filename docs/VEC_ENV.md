@@ -616,3 +616,11 @@ owner's offline-reduced hulls will make them explicit.
   at 30 mm, below a 40 mm cube's top. The rod lands on a cube's top face (rod bottom 39.9 mm vs top 40.0 mm), is
   pressed down by the impedance controller toward 30 mm, slides to the edge and tips the cube. The approach logic is
   shared with single-env (s1_episode + pin_approach), so this is not a vec physics artifact.
+- Tipping breakdown (09:30, `~/ci_mpc_runs/vec_env/h1/h1c1/tip/README.md`). Cube: 747 events in 1749 runs; events per
+  body-run 0.060 (5 g), 0.135 (22.6 g), 0.145 (50 g), 0.119 (200 g), 0.103 (500 g), 0.002 (1 kg). Phase: reposition
+  87 %, descent 10 %, C3 push 2 %, settle 1 %. Rod on the cube's top face 77 % (rod bottom - COM +19.9 mm = top face),
+  rod side 6 %, neighbour only 17 % (of which 95/125 had the pusher on that neighbour: push chain). Pin: 35 events in
+  187 runs (18 % of runs); reposition 54 %, descent 34 %, C3 push 9 %; mostly the rod on a neighbour pin's top
+  (69 % not the target) plus 9 fast side hits on the target at 175–190 mm/s; 14 of 35 end upright again.
+  Spikes: 14 at 1.2–1.85 m/s, all neighbours falling off the table; the rest (vz ≈ 0.06 m/s) are the start of the
+  tip itself. No sign of depenetration.
