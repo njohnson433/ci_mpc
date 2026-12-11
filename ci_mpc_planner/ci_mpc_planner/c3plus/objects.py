@@ -25,6 +25,8 @@ class ObjectSpec:
     mu_ee: float = 0.5             # object-pusher friction (sim truth)
     rgba: tuple = (0.85, 0.45, 0.15, 1.0)
     arrow: bool = False            # draw a heading arrow (body +x) on the top face; visual only
+    com: tuple | None = None       # explicit centre of mass (object frame) [m]; None = volume-weighted from the parts
+    inertia: tuple | None = None   # explicit 3x3 inertia about the COM (object frame) [kg m^2] at `mass`; None = parts
 
     @property
     def half_height(self) -> float:

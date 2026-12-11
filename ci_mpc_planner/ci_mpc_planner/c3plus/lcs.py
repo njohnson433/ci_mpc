@@ -370,6 +370,10 @@ class ObjectGeometry:
         vols = np.array(vols)
         self.com = sum(v * np.array(p.pos) for v, p in zip(vols, obj.parts)) / vols.sum()
         self.inertia = self._inertia(vols)
+        if getattr(obj, "com", None) is not None:        # explicit mass properties (object_set, e.g. the wrench from
+            self.com = np.array(obj.com, float)          # its mesh at uniform density, user 2026-12-11)
+        if getattr(obj, "inertia", None) is not None:
+            self.inertia = np.array(obj.inertia, float)
         self.ground_pts = self._support_points(n_ground) if support == "best" else self._support_set(support)
 
     def _inertia(self, vols):

@@ -57,7 +57,7 @@ def main():
     import yaml
     S = 1e3
     mesh = trimesh.load(O.stl_path(NAME))
-    pieces = [trimesh.Trimesh(V, F) for V, F in O.collision_meshes(NAME)]
+    pieces = [trimesh.Trimesh(V, F) for V, F in (O.collision_meshes(NAME) or [])]   # none since 12-11 (boxes)
     zs = O.spawn_z(NAME)
     up = np.eye(4)
     up[2, 3] = zs
@@ -72,11 +72,15 @@ def main():
     vol = np.array([np.prod(p.size) for p in parts])
     com_plan = (vol @ np.array([p.pos[:2] for p in parts])) / vol.sum()
     com_sim = None
-    if os.path.exists(a.probe):
+    mp = O.mass_properties(NAME)
+    if mp is not None:                                   # explicit (12-11): what both sims author
+        com_sim = np.array(mp["com"][:2])
+        com_plan = np.array(O.spec(NAME).com[:2])
+    elif os.path.exists(a.probe):
         com_sim = np.array(json.load(open(a.probe))["objects"][NAME]["coms"][0][:2])
     coms = [("mesh volume centroid (uniform density)", com_mesh, "k", "o"),
-            ("sim COM (PhysX, collision pieces)", com_sim, "C3", "s"),
-            ("planner COM (4 boxes)", com_plan, "C2", "D")]
+            ("sim COM" + (" (explicit)" if mp is not None else " (PhysX, collision pieces)"), com_sim, "C3", "s"),
+            ("planner COM" + (" (explicit)" if mp is not None else " (boxes)"), com_plan, "C2", "D")]
 
     fig = plt.figure(figsize=(15, 11))
     gs = fig.add_gridspec(2, 1, height_ratios=[1.35, 1.0])
@@ -114,7 +118,7 @@ def main():
     ax.legend(loc="upper left", bbox_to_anchor=(1.01, 1.0), fontsize=9)
     ax.set_xlabel("x [mm] (object frame; head +x, handle -x)")
     ax.set_ylabel("y [mm]")
-    ax.set_title("Wrench (252 g) top view: grey = sim collision pieces, dots = mesh, green dashed = planner boxes\n"
+    ax.set_title("Wrench (252 g) top view: dots = mesh, green dashed = planner boxes = sim collider (since 12-11)\n"
                  "open hand (80 mm, closing across the handle) at each grasp point: palm lightest, finger links, pads darkest",
                  fontsize=10)
     # side view
