@@ -567,3 +567,6 @@ owner's offline-reduced hulls will make them explicit.
   runs were resubmitted as L196 (24409790). The still-pending tasks of 24395699 (L057–L120, 4313 jobs, none started)
   were cancelled with `scancel --state=PENDING` and re-planned with `split --jobs-per-launch 96` as L132–L195
   (24409785), so every queued launch now uses the retrying script. L047 COMPLETED in 1 h 08 min.
+- L050 (24395699_50): the same startup crash in p1, but the task ran until 05:54 because p2 had long episodes
+  (571 s sim, 0.051 sim s per wall s per env; a long run keeps its process's lockstep slow). Its 30 missing runs went to L197
+  (24416237). All tasks of 24395699 are now finished, so every remaining launch uses the retrying script.
