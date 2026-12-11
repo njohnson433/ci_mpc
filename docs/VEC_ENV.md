@@ -665,3 +665,12 @@ were held, the pre-merge tree (ea4935c) restored within about 2 min (no task had
 - Nut (launches 51-53, 57-61, 70, 71, 82, 83; 780 runs) held until the sensitivity test: launch without asking if
   a 0.05 mm / 0.01 deg start-pose nudge moves the single-env nut by tens of mm (rule used: any nudge >= 10 mm max
   object xy deviation); otherwise keep it held and report.
+- 10:30 pin status: 238/868 done, 304 in running launches (L213-L216), 326 queued (L217, L218, L243, L244, L261).
+  Pin incidents: L137 TIMEOUT (62/66; 4 long runs -> L261), L138 p1 crash -> retry OK, **L213 p0 startup hang -> watchdog
+  killed it at 900 s, retry OK** (first hang caught in production), L214 p1 crash -> retry OK; no pin run lost.
+  Interim pin table: `~/ci_mpc_runs/vec_env/h1/h1c1/interim_pin_20261211_1030.md`.
+- Sensitivity (pipeline, start pose +0.05 mm x / y, +0.01 deg): nut 1.25 / 1.63 / 1.66 mm (floor 1.51): not sensitive
+  -> nut 33.5 mm gap is a real vec/pipeline difference, nut held. Cube 14.2 / 2.58 / 2.11 mm (floor 1.53).
+- Nut: owner replaces its collider by a single convex hexagonal prism (bore filled). On that commit: merge, rerun the
+  nut per-object check; PASS -> launch the 780 nut runs pinned to that code, priority after h1c2, without asking;
+  FAIL -> option 1 (first step where the contacts differ in the first push), report.
