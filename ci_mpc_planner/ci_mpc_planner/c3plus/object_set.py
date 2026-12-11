@@ -30,8 +30,9 @@ Sources (mass / size). "assumed" = no measurement or citation; change it here wh
 Friction (sim truth = planner value): table 0.46 for every object (the sim's single table material, as in all pin runs;
   NOT object-specific); pusher (steel screwdriver rod) 0.2 on steel (pin, nut: textbook steel-steel, as the pin runs), 0.3
   on everything else (= Push Anything's released mu; assumed for our rod).
-Push height z_push (task geometry, one rule, not tuned): pin keeps its 8 mm (PIN config); others clip(H / 2, rod radius
-  3.1 mm + 2 mm, 25 mm).
+Push height z_push (task geometry, one rule, user 2026-12-11): max(H / 2, rod radius 3.1 mm + 2 mm) for every object
+  (middle of the side face, about the centre of mass; the floor keeps the rod tip >= 2 mm off the table, nut 5.1 mm).
+  Exception: the pin keeps its explicit 8 mm (PIN config, unchanged while the pin pass runs; the rule would give 5.1 mm).
 Yaw symmetry: of the nominal shape (pin / T / tape none, H / book / eraser pi, cube / box pi/2, nut pi/3); used by the
   planner goal (cp.yaw_symmetry) and by the 0.1 rad score.
 Grasp (declutter): top-down parallel grasp across the part nearest the centre of mass (stable lift; slide <= 1 cm),
@@ -114,8 +115,18 @@ OBJECTS = {
                        mu_ee=OTHER_MU_EE, sym=math.pi, sim="mesh", ycb="040_large_marker", frame="pca", mass_src="YCB object table (VERIFY)", size_src="YCB google_16k scan"),
     "ycb_banana": dict(parts=[_box(0.0723, -0.0155, 0.0162, 0.0139, 0.01837), _box(0.0009, 0.0005, 0.0729, 0.0131, 0.01837), _box(-0.0714, -0.0150, 0.0240, 0.0132, 0.01837), _box(0.0060, 0.0106, 0.0335, 0.0163, 0.01837), _box(0.0034, 0.0064, 0.0568, 0.0144, 0.01837)], mass=0.066, shape="banana", split="held-out", mu_ee=OTHER_MU_EE,
                        sym=0.0, sim="mesh", ycb="011_banana", frame="pca", mass_src="YCB object table (VERIFY)", size_src="YCB google_16k scan"),
-    "ycb_wrench": dict(parts=[_box(0.0171, 0.0070, 0.0129, 0.0240, 0.00733), _box(-0.1082, -0.0002, 0.0336, 0.0102, 0.00733), _box(-0.0691, -0.0009, 0.0757, 0.0090, 0.00733), _box(0.0332, -0.0147, 0.0201, 0.0104, 0.00733)], mass=0.252, shape="adjustable wrench", split="train", mu_ee=STEEL_MU_EE,
-                       sym=0.0, sim="mesh", ycb="042_adjustable_wrench", frame="pca", mass_src="YCB object table (VERIFY)", size_src="YCB google_16k scan"),
+    # wrench (user 2026-12-11): ONE model for planner and physics, as for the T. 22 axis-aligned boxes fitted to the
+    # mesh's filled footprint (scripts/objset/fit_strip_boxes.py: strips + prune, IoU 0.9505 >= 0.95), full mesh height
+    # 14.66 mm; the same boxes are the sim collider (CoACD pieces moved to ycb_wrench/coacd_pieces/). Mass properties
+    # EXPLICIT from the mesh at uniform density (trimesh, 19.82 cm3 -> 252 g): COM at the frame origin (the mesh volume
+    # centroid), inertia about it; both sims author them and the planner uses them (not the boxes' volumes).
+    # Grasp: -30 mm on the handle (grasp_areas.yaml label, user decision 12-11), also for the declutter rule.
+    "ycb_wrench": dict(parts=[_box(-0.14448, -0.00096, 0.00150, 0.00650, 0.00733), _box(-0.10273, -0.00021, 0.04025, 0.01075, 0.00733), _box(-0.03648, 0.00029, 0.02600, 0.00875, 0.00733), _box(-0.00798, 0.00154, 0.00300, 0.01050, 0.00733), _box(-0.00248, 0.00204, 0.00250, 0.01300, 0.00733), _box(0.00177, 0.00229, 0.00225, 0.01525, 0.00733), _box(0.00552, 0.00279, 0.00250, 0.01725, 0.00733), _box(0.00802, 0.00779, 0.00250, 0.02475, 0.00733), _box(0.01327, 0.00479, 0.00275, 0.02525, 0.00733), _box(0.02027, 0.00329, 0.00475, 0.02675, 0.00733), _box(0.02327, -0.00796, 0.00275, 0.01750, 0.00733), _box(0.02577, -0.01046, 0.00225, 0.01650, 0.00733), _box(0.02827, -0.01296, 0.00175, 0.01450, 0.00733), _box(0.02602, 0.02304, 0.00550, 0.00750, 0.00733), _box(0.03177, -0.01646, 0.00325, 0.01150, 0.00733), _box(0.03252, 0.02354, 0.00300, 0.00600, 0.00733), _box(0.03727, -0.01771, 0.00375, 0.00975, 0.00733), _box(0.03877, 0.02379, 0.00525, 0.00375, 0.00733), _box(0.04302, -0.01446, 0.00300, 0.01000, 0.00733), _box(0.04752, -0.01171, 0.00250, 0.00875, 0.00733), _box(0.05052, -0.00896, 0.00350, 0.00700, 0.00733), _box(0.05352, -0.00546, 0.00250, 0.00500, 0.00733)],
+                       mass=0.252, shape="adjustable wrench", split="train", mu_ee=STEEL_MU_EE,
+                       sym=0.0, sim="primitives", ycb="042_adjustable_wrench", frame="pca", mass_src="YCB object table (VERIFY)", size_src="YCB google_16k scan",
+                       com=(-2.422e-10, 5.182e-11, -9.522e-05),
+                       inertia=((5.4538e-05, 1.0191e-05, -1.0363e-05), (1.0191e-05, 5.4425e-04, 1.8304e-06), (-1.0363e-05, 1.8304e-06, 5.9577e-04)),
+                       mass_props_src="mesh at uniform density (trimesh), user 2026-12-11", grasp_xy=(-0.030, 0.0)),
     "ycb_hammer": dict(parts=[_box(0.0520, 0.0074, 0.0575, 0.0071, 0.01643), _box(0.0192, -0.0029, 0.1652, 0.0138, 0.01643), _box(0.1020, 0.0029, 0.0804, 0.0149, 0.01643), _box(-0.0957, -0.0058, 0.0376, 0.0125, 0.01643), _box(-0.1319, 0.0073, 0.0129, 0.0504, 0.01643)], mass=0.665, shape="hammer", split="held-out", mu_ee=OTHER_MU_EE,
                        sym=0.0, sim="mesh", ycb="048_hammer", frame="pca", mass_src="YCB object table (VERIFY)", size_src="YCB google_16k scan"),
     "ycb_mustard": dict(parts=[_box(0.0010, 0.0004, 0.0241, 0.0280, 0.09565), _box(-0.0002, 0.0000, 0.0463, 0.0179, 0.09565), _box(-0.0009, 0.0004, 0.0355, 0.0238, 0.09565)], mass=0.603, shape="mustard bottle (standing)", split="train", mu_ee=OTHER_MU_EE,
@@ -136,7 +147,27 @@ def spec(name: str, mass: float | None = None) -> ObjectSpec:
     m = o["mass"] if mass is None else mass
     if "kind" in o:
         return make_object(o["kind"], m)
-    return ObjectSpec("os_" + name, list(o["parts"]), mass=m, mu_ground=TABLE_MU, mu_ee=o["mu_ee"])
+    I = None if o.get("inertia") is None else tuple(tuple(v * m / o["mass"] for v in r) for r in o["inertia"])
+    return ObjectSpec("os_" + name, list(o["parts"]), mass=m, mu_ground=TABLE_MU, mu_ee=o["mu_ee"], com=o.get("com"), inertia=I)
+
+
+def mass_properties(name: str, mass: float | None = None):
+    """explicit mass properties for the SIM (None: PhysX derives them from the colliders at uniform density):
+    dict(com (3,), principal_moments (3,), principal_axes_wxyz (4,), inertia 3x3) at `mass` (default the true mass).
+    Inertia scales linearly with the mass (same shape, uniform density)."""
+    import numpy as np
+    o = OBJECTS.get(name, {})
+    if o.get("inertia") is None:
+        return None
+    m = o["mass"] if mass is None else mass
+    I = np.array(o["inertia"], float) * m / o["mass"]
+    w, V = np.linalg.eigh(I)
+    if np.linalg.det(V) < 0:
+        V[:, 2] *= -1
+    from scipy.spatial.transform import Rotation
+    x, y, z, qw = Rotation.from_matrix(V).as_quat()
+    return dict(com=tuple(float(v) for v in o.get("com", (0.0, 0.0, 0.0))), principal_moments=tuple(float(v) for v in w),
+                principal_axes_wxyz=(float(qw), float(x), float(y), float(z)), inertia=I.tolist())
 
 
 def height(name: str) -> float:
@@ -145,7 +176,7 @@ def height(name: str) -> float:
 
 def z_push(name: str) -> float:
     o = OBJECTS[name]
-    return o["z_push"] if "z_push" in o else min(max(height(name) / 2, ROD_RADIUS + 0.002), 0.025)
+    return o["z_push"] if "z_push" in o else max(height(name) / 2, ROD_RADIUS + 0.002)
 
 
 def asset_dir(name: str) -> str:
@@ -223,6 +254,18 @@ def grasp_parts(name: str, max_open=0.080, gap=0.006, com_slide=0.010):
         return [(0.006, 0.0, math.pi / 2, 0.005, 0.004)]
     if OBJECTS[name].get("grasp") == "none":
         return []
+    if "grasp_xy" in OBJECTS[name]:            # explicit grasp point (wrench, user 12-11): across the part containing it
+        gx, gy = OBJECTS[name]["grasp_xy"]
+        for p in spec(name).parts:
+            if p.kind == "box" and abs(gx - p.pos[0]) <= p.size[0] and abs(gy - p.pos[1]) <= p.size[1]:
+                hx, hy = p.size[0], p.size[1]
+                if hy <= hx:   # closing across y; the centre may slide along x while both pads stay on the part
+                    hw, ax, room = hy, math.pi / 2, hx - abs(gx - p.pos[0])
+                else:
+                    hw, ax, room = hx, 0.0, hy - abs(gy - p.pos[1])
+                g = (gx, gy, ax, hw, min(com_slide, max(0.0, room - 0.0088)))
+                return [g] if 2 * (g[3] + gap) <= max_open else []
+        raise ValueError(f"{name}: grasp_xy {gx, gy} is on no box part")
     from .lcs import ObjectGeometry
     com = ObjectGeometry(spec(name), 3).com
     best = None

@@ -29,6 +29,8 @@ NO_RENDER=${NO_RENDER:-1}; NR_ENV=""; [ "$NO_RENDER" = 1 ] && NR_ENV=" NO_RENDER
 COMMIT=$(git -C "$(cd "$(dirname "$0")/../../.." && pwd)" rev-parse --short=12 HEAD)
 git -C "$(cd "$(dirname "$0")/../../.." && pwd)" diff --quiet HEAD -- ci_mpc_planner scripts/isaac scripts/h1 mujoco_push ci_mpc_msgs || COMMIT="$COMMIT+dirty"
 NR_ENV="$NR_ENV S1_EXECUTOR=euler S1_CODE_COMMIT=$COMMIT"
+# CONTACT_LOG=1 (opt-in, 2026-12-11): PhysX ground-truth contacts of every object body -> <run dir>/contacts.jsonl
+[ "${CONTACT_LOG:-0}" = 1 ] && NR_ENV="$NR_ENV PUSH_CONTACT_LOG=RUNDIR"
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
 S=$(ssh "$HOST" 'echo $SCRATCH')
 SIF=${SIF:-$S/isaac_build/isaac_euler.sif}

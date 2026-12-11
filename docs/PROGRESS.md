@@ -15097,3 +15097,50 @@ runner's direct overrides: pp.n_obstacle forced 0 with other pins present, cp.sa
   readback), and pin first attempts from the identical state already flip 4/4 between the two runs (nut agree 4/4).
   rc 139 = Isaac exit crash after summary.json was written (4/8 per side), not a lost run. Wrench / pa_T (which did
   change) were not replayed.
+
+## 2026-12-11 (H1 session): S1 objects - travel height, uniform push distances, T boxes, nut prism, per-phase tipping
+- T collider question: PA's release pieces are V-HACD hulls each scaled by 0.7 about its centroid
+  (obj_to_drake_sdf.py), so they hold only 30-54 % of the mesh volume (T 276 vs 509 cm3). The original Push-T is two
+  160 x 40 x 40 mm boxes (push_t.sdf). Overlay: ~/ci_mpc_runs/h1_s1/geometry/pa_T_overlay.png.
+- T goals far (median 138 mm): declutter.set_shape shifted the pin rings by R - R_pin. Fixed in faf8a03 (30-100 mm for
+  every shape; first-goal distance median 30-50 mm in the check below).
+- Cube tipping in vec = travel at 30 mm over 40 mm cubes. faf8a03: travel height = max(configured, tallest top +
+  rod r + 10 mm) for the runner approach, C3+ repositioning and the robot runner (prepared). Pin scenes bit-identical
+  (test_travel_height). Scripted cube probe (5 g-1 kg, push 0.05 m/s and 0.1 m/s impact): no tipping (tilt <= 0.007 deg).
+- 66d5624: attempts log tip events (first tilt > 0.3 rad per body, with phase). 66c4c32: nut collider = ONE convex
+  hexagonal prism (13 mm AF, 6.8 mm, bore filled); colprobe6 readback: 1 hull, 12 vertices / 8 faces, offset 0.3406 mm.
+- Single-env per-object check (Euler, s = 0.13, stop-and-go, layouts 0-5 r0; objchk1 = 66d5624, nutchk1 = 66c4c32):
+  | object | attempts | success | attempts with a tip event | phases |
+  | cube 5 g | 24 | 19 | 0 | - |
+  | cube 50 g | 21 | 18 | 0 | - (layout 1 rc 139, rerun objchk1b) |
+  | T | 6 | 4 | 0 | - (layouts 1, 3, 4: no push needed) |
+  | nut sector (old) | 48 | 32 | 2 | target settle 1 (flipped), neighbour repos 1 |
+  | nut prism (new) | 37 | 27 | 2 | neighbour repos 2 (layout 4 rerun nutchk1b: ros2 daemon timeout) |
+  | wrench | 15 | 2 | 0 | - (13 timeouts, no tipping) |
+  Old code reference (cubetip1, f27c9eb era, layouts 0-2): cube 50 g 2/14 attempts tipped, 5 g one cube tipped and
+  stayed down for 6 attempts; success 1/14, 1/15. Phase not logged by the old code.
+
+### 2026-12-11 (H1 session): push-height rule, wrench timeout diagnosis (report only), wrench grasp image
+- Push height (user decision): max(H/2, rod radius + 2 mm) for every object, 25 mm cap removed (147762f). H1 objects
+  unchanged (nut 5.1, cube 20, T 20, wrench 7.33 mm); pin keeps its explicit 8 mm. Raised (not in H1): box_card 30,
+  tape 39.3, eraser 44, F 26.8, plus 29.3, mustard 95.7 mm.
+- Wrench single-env (objchk1, s = 0.13, 13/15 timeouts at 90 s), nothing changed yet:
+  - Final errors: position > 5 mm in 13/13 (6-32 mm, one 112 mm), yaw > 0.1 rad in 6/13; pos < 5 AND yaw < 0.1 never
+    held at the same time in any of the 13. Error paths cycle: position drops to 5-15 mm while yaw grows to 0.3-0.6
+    rad, the correction then overshoots in position.
+  - Time per attempt: approach 13 s, C3 in contact 12 s, C3 gap closing 19 s (cube 6 s), repositioning 16 s (cube
+    10 s), settle + solve pauses 42 s (cube 23 s; per-cycle settle is the same, the wrench simply runs out of cycles).
+    Phantom-plan share median 0.34 (cube 0.42, nut 0.45): not worse than the other objects.
+  - COM mismatch: mesh volume centroid (true, uniform steel) x = 0; sim (PhysX, uniform density over CoACD pieces
+    that hold 39.2 cm3 = 2x the mesh's 19.8 cm3, handle inflated) x = -15.0 mm; planner (volume-weighted 4 boxes,
+    head under-modelled) x = -46.6 mm. Planner vs sim COM differ by 31.6 mm along the long axis: pushes aimed
+    through the planner's COM turn the sim wrench.
+  - Contact geometry (rod within 0.5 mm of the collision-piece outline, rod below the top): 77 % of the contact samples
+    on the handle, 23 % on the head; in 40 % of them the planner's boxes are > 1 mm away (unmodelled contact, p90 3.7
+    mm); planner-contact samples where the sim pieces are > 1 mm away: 6 % (head 20 %).
+  - s4_a0: the overshoot pushed the wrench to x 0.791, beyond the workspace limit ws_hi 0.78, so no repositioning
+    point behind it was reachable; 60 s stuck.
+  - Verdict: setup problem (planner COM / footprint vs sim), not a mass-scale effect: the wrench is moved 30-100 mm
+    without trouble, the errors are yaw coupling. Figure ~/ci_mpc_runs/collider_probe/wrench_contacts.png.
+- Wrench grasp image for the user's choice (-30 vs -69.1 mm, open hand at both, three COMs):
+  ~/ci_mpc_runs/h1_s1/grasp_review_wrench/wrench_grasp_choice.png (scripts/h1/wrench_grasp_choice.py).

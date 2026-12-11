@@ -46,6 +46,15 @@
    16
   ],
   "volume_cm3": 39.161,
-  "source_volume_cm3": 41.561
+  "source_volume_cm3": 41.561,
+  "location": "coacd_pieces/ (NOT simulated since 2026-12-11)"
+ },
+ "sim_collider": {
+  "kind": "primitives",
+  "date": "2026-12-11",
+  "source": "object_set ycb_wrench parts: 22 axis-aligned boxes fitted to the filled mesh footprint (scripts/objset/fit_strip_boxes.py), height 14.66 mm",
+  "footprint_iou_mesh": 0.9505,
+  "mass_properties": "explicit from the mesh at uniform density: 252 g, COM (0, 0, -0.095) mm, inertia object_set",
+  "why": "planner boxes (IoU 0.79 vs collision) and CoACD pieces (39.2 cm3 = 2x the mesh) put the COM at -46.6 / -15.0 mm vs the mesh 0 mm; 13/15 single-env timeouts (user decision 2026-12-11)"
  }
 }

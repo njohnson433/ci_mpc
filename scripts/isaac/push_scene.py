@@ -82,6 +82,23 @@ FINGER_TIP = {"half_x": 0.0088, "half_y": 0.0152, "tip_z": 0.1129}   # closed fi
 PUSHER = "rod"
 
 
+def _mass_props(body, obj_kind, mass):
+    """explicit centre of mass / inertia of an S1 object whose object_set entry defines them (user 2026-12-11, wrench:
+    from the mesh at uniform density) instead of PhysX deriving them from the colliders. No-op otherwise."""
+    if not obj_kind or not obj_kind.startswith("os_"):
+        return
+    from ci_mpc_planner.c3plus import object_set as OSET
+    mp = OSET.mass_properties(obj_kind[3:], mass)
+    if mp is None:
+        return
+    api = UsdPhysics.MassAPI.Apply(body)
+    api.CreateCenterOfMassAttr(Gf.Vec3f(*mp["com"]))
+    api.CreateDiagonalInertiaAttr(Gf.Vec3f(*mp["principal_moments"]))
+    api.CreatePrincipalAxesAttr(Gf.Quatf(*mp["principal_axes_wxyz"]))
+    print(f"[sim] push: {obj_kind} explicit mass properties: {mass} kg, COM {np.round(1e3 * np.array(mp['com']), 3).tolist()} mm, "
+          f"principal moments {np.round(mp['principal_moments'], 8).tolist()}", flush=True)
+
+
 def _compound_slider(stage, obj_kind, xy, top, yaw_deg, surface, path=None, color=(0.1, 0.35, 0.85)):
     """Rigid body made of the parts of mujoco_push/objects.make_object(obj_kind) (the planner's object): Xform at the
     object origin (mid height, as ObjectSpec), one collider per part, uniform density (PhysX COM / inertia from the
@@ -159,6 +176,8 @@ def _compound_slider(stage, obj_kind, xy, top, yaw_deg, surface, path=None, colo
         _bind(prim, surface)
     vols = np.array(vols)
     com = (sum(v * np.array(pt.pos) for v, pt in zip(vols, spec.parts)) / vols.sum()).tolist()
+    if getattr(spec, "com", None) is not None:      # explicit mass properties (object_set; authored by _mass_props)
+        com = [float(v) for v in spec.com]
     if is_slider:
         OBJECT_COM = com
     spec.com = com
@@ -212,6 +231,7 @@ def add_objects(stage, size=(0.08, 0.08, 0.05), yaw_deg=90.0, xy=(0.55, -0.15), 
         slider = _box(stage, SLIDER_PATH, (xy[0], xy[1], top + size[2] / 2), size, (0.1, 0.35, 0.85), yaw_deg)
     UsdPhysics.RigidBodyAPI.Apply(slider)
     UsdPhysics.MassAPI.Apply(slider).CreateMassAttr(SLIDER_MASS)
+    _mass_props(slider, obj_kind, SLIDER_MASS)
     if os.environ.get("PUSH_CONTACT_LOG"):   # ground-truth contacts of the pushed object (deep dive 2026-11-25)
         PhysxSchema.PhysxContactReportAPI.Apply(slider).CreateThresholdAttr().Set(0.0)
     s1_offs = _obj_offsets(obj_kind)
@@ -230,6 +250,7 @@ def add_objects(stage, size=(0.08, 0.08, 0.05), yaw_deg=90.0, xy=(0.55, -0.15), 
         body, cspec = _compound_slider(stage, f[0], (cx, cy), top, cyaw, surface, path=cpath, color=CLUTTER_COLOR)
         UsdPhysics.RigidBodyAPI.Apply(body)
         UsdPhysics.MassAPI.Apply(body).CreateMassAttr(cm)
+        _mass_props(body, f[0], cm)
         if os.environ.get("PUSH_CONTACT_LOG"):
             PhysxSchema.PhysxContactReportAPI.Apply(body).CreateThresholdAttr().Set(0.0)
         CLUTTER.append((f[0], cpath, (cx, cy), np.radians(cyaw), cspec.z_rest, cspec.com, cm))
@@ -309,8 +330,10 @@ class Poller:
         for h in headers:
             a0, a1 = str(self._to_path(h.actor0)), str(self._to_path(h.actor1))
             for me, other, sign in ((a0, a1, 1.0), (a1, a0, -1.0)):
-                if not me.startswith(SLIDER_PATH):
+                # the pushed object (slider) and, since 2026-12-11 (S1: the target changes per attempt), every clutter body
+                if not (me.startswith(SLIDER_PATH) or me.startswith("/Push/Clutter")):
                     continue
+                body = "slider" if me.startswith(SLIDER_PATH) else me.split("/")[2]
                 if other.startswith("/Push/Table"):
                     for i in range(h.contact_data_offset, h.contact_data_offset + h.num_contact_data):
                         table += sign * np.array(data[i].impulse)
@@ -322,7 +345,7 @@ class Poller:
                     # impulse / normal as acting ON the pushed object (PhysX reports them for actor0)
                     pts.append([round(float(v), 6) for v in (*c.position, *(sign * np.array(c.normal)),
                                                              *(sign * np.array(c.impulse)), c.separation)])
-                rec.append(dict(other=who, pts=pts))
+                rec.append(dict(body=body, other=who, pts=pts))
         if rec:
             self.clog.write(json.dumps(dict(t=t, c=rec, table_imp=np.round(table, 6).tolist())) + "\n")
 
