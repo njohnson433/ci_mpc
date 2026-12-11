@@ -121,9 +121,12 @@ class LockstepServer:
                 return
             op = r.get("op")
             if op == "step":
+                tick = getattr(self.poller, "tick", None)   # push scene: poses.jsonl under PUSH_CONTACT_LOG
                 for _ in range(int(r.get("n", 1))):
                     self.app.update()
                     self.n_steps += 1
+                    if tick is not None:
+                        tick()
                 self._send(self.state())
             elif op == "massprops":              # physics check (12-10): the mass / inertia PhysX uses per body
                 out = []
