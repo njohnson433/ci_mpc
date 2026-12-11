@@ -316,7 +316,33 @@ class Episode:
         t = float(state.t)
         dt = 0.0 if self.t_prev is None else max(0.0, t - self.t_prev)
         self.t_prev = t
+        self._tip_watch(state)
         return self._advance(state, dt)
+
+    def _phase_label(self) -> str:
+        """phase of the episode for tip events: approach_up / approach_over / approach_descent (runner moves), c3 / repos
+        (executed plan mode), settle, retract, preroll, ..."""
+        if self.phase == "approach" and getattr(self, "appr", None) is not None:
+            return ("approach_up", "approach_over", "approach_descent")[min(self.appr["i"], 2)]
+        if self.phase == "exec" and self.plan is not None:
+            return str(self.plan.mode)
+        return str(self.phase)
+
+    def _tip_watch(self, state: SimState):
+        """tip events (user 2026-12-11, per-phase tipping): the first time in an attempt a body's tilt exceeds 0.3 rad
+        (the "tipped" threshold), with the phase it happened in; bodies already tipped when the attempt opened are
+        skipped. Every physics step, all phases of the attempt (approach and retract included)."""
+        a = self.att
+        if a is None:
+            return
+        tw = a.setdefault("tip_watch", dict(done=set(j for j, q in enumerate(state.quat) if tilt(q) > 0.3), ev=[]))
+        for j, q in enumerate(state.quat):
+            if j not in tw["done"]:
+                tj = tilt(q)
+                if tj > 0.3:
+                    tw["done"].add(j)
+                    tw["ev"].append(dict(body=j, target=bool(j == a["k"]), phase=self._phase_label(),
+                                         t=round(float(state.t), 4), clock=round(float(a["clock"]), 4)))
 
     def set_goal(self, target: int | None, goal=None) -> StepOut:
         """answer to the GoalRequest: target id + goal (x, y, yaw), or None = scene finished."""
@@ -642,6 +668,8 @@ class Episode:
                    tilt_start=a["tilt0"], tilt_max=a["tilt_max"], tilt_final=tilt(state.quat[k]),
                    tilt_all_max=a["tilt_all_max"], tilt_all_id=a["tilt_all_id"],
                    n_tipped_final=int(sum(tilt(q) > 0.3 for q in state.quat)),
+                   n_tip_events=len(a.get("tip_watch", {}).get("ev", [])),
+                   tip_events=_js(a.get("tip_watch", {}).get("ev", [])),
                    first_contact=c.first_contact, hand_yaw_rule=c.hand_yaw_rule,
                    t_approach=a.get("t_approach", 0.0),
                    approach_start_x=1e3 * a["approach_start"][0] if "approach_start" in a else None,
@@ -817,6 +845,7 @@ ATTEMPT_FIELDS = (
     "max_other_disp", "max_other_disp_id", "min_nn_dist",
     "tilt_start", "tilt_max", "tilt_final",                               # body z axis from vertical [rad]
     "tilt_all_max", "tilt_all_id", "n_tipped_final",                      # ALL bodies; tipped = tilt > 0.3 rad
+    "n_tip_events", "tip_events",                                         # JSON: first crossing per body + phase
     "retract_dpos", "retract_dyaw",                                       # target pose change during the retract
     "first_contact", "hand_yaw_rule", "t_approach", "approach_start_x", "approach_start_y", "approach_yaw",
     "approach_rule", "approach_face_dist", "approach_head_faces", "descent_gap_target", "descent_gap_nbr",
