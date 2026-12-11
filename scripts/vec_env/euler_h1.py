@@ -415,12 +415,14 @@ def collect_diag(batch, P):
                 shutil.copy2(os.path.join(src, f), d)
         have += 1
     os.makedirs(dst, exist_ok=True)
-    open(os.path.join(dst, "README.md"), "w").write(DIAG_README.format(
-        name=name, batch=batch, n_cfg=len({j["config"] for j in jobs}), n_have=have))
+    rb = os.path.join(dst, f"README_{batch}.md")                # one section per batch (h1c1, h1c2, ... share the dir)
+    open(rb, "w").write(DIAG_README.format(name=name, batch=batch, n_cfg=len({j["config"] for j in jobs}), n_have=have))
     if P.get("void"):
-        open(os.path.join(dst, "README.md"), "a").write(
+        open(rb, "a").write(
             "\n## VOID configs\n\nCalls of void configs are kept under VOID/<config>/ (with VOID.txt) and must not be "
             "used:\n\n" + "\n".join(f"- `{v['match']}`: {v['reason']} ({v['date']})" for v in P["void"]) + "\n")
+    open(os.path.join(dst, "README.md"), "w").write("\n\n".join(open(os.path.join(dst, f)).read()
+                                                               for f in sorted(os.listdir(dst)) if f.startswith("README_")))
     print(f"planner calls: {have}/{len({j['config'] for j in jobs})} configs in {dst}")
 
 
