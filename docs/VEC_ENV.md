@@ -834,3 +834,13 @@ were held, the pre-merge tree (ea4935c) restored within about 2 min (no task had
   [-0.023, 0.461]) FAIL; F3 +3 %, F4, F5 PASS. Same verdict with wrchk2 for 0-5 (18/31, +0.19). h1c2w stays
   cancelled (all 16 launches cancelled while pending at 14:30; nothing queued). Owner note: wrench C3 solve ~547 ms
   median (22 boxes) -> wrench runs much slower than cube / T in any relaunch timing.
+- **Known systematic vec/single-env difference: ycb_wrench (one-box model, b4a619a), user 2026-12-11:** at s = 0.13
+  vec over-succeeds by ~0.2 (goal success 27/35 = 0.77 vs 17/31 = 0.55 with wrchk3 for layouts 0-5, +0.22, boot 95 %
+  [-0.02, 0.46]; +0.19 with wrchk2); time per goal, final pose error and graspability pass; tipping 0 / 0.
+  Single-env's own run-to-run spread is not yet measured at n >= 30 (owner runs it, (b)); when it is in, apply the
+  floor rule (threshold 1.5 x R) and update this entry. Accepted for H1 (comparisons between configs inside vec).
+  Wrench runs are slow: C3 solve ~547 ms median (22 boxes).
+- **h1c2w resubmitted (15:10):** same 780 runs, code pinned 98774bb, old 16 launches split into 74 launches of
+  9-12 jobs (4 per process: slow wrench solves), random 7:7:4 split (seed 202612112) -> gpu.4h 29 (24456357),
+  gpuhe.4h RTX 4090 29 (24456383), gpu.24h 16 (24456406); nice 2000 (after h1c2's cube / T on the 4 h partitions;
+  gpu.24h holds no h1c2, so its wrench launches start once the pin leftovers there are done).
