@@ -599,3 +599,20 @@ owner's offline-reduced hulls will make them explicit.
   check at the end: pa_T 12/1773 goals (goal_dist median 138 mm vs 30–35 mm for pin and cube; pos_err_min median
   82 mm); objects tipped at attempt end in 15–35 % of cube attempts below 1 kg (1 % at 1 kg), 32 % for pa_T (tilt up to
   π), 8 % for pin.
+
+### User decisions 2026-12-11 (after the interim table) and queue state
+- Pin first: the 8 pending pin launches (L213–L218, L243, L244) stay queued. The 51 pending cube and T tasks
+  (24426255 L202–L212, L219–L242, L245–L251; 24426269 L252–L259; 24426293 L260) are on hold (`scontrol hold`, release
+  with `scontrol release <jobid_task>`); nothing is cancelled and finished results are kept. Running launches are untouched.
+- T (pa_T): results of h1c1 are void (goal distance median 138 mm, 0 % success, 32 % tipping, collider question
+  open). No further T launches until the owner has fixed it.
+- Tipping breakdown (cube, all masses, and pin) from the finished runs: `scripts/vec_env/tip_events.py` (Euler job
+  vec_tip_h1c1, output `$SCRATCH/isaac_runs/vec_env/h1/h1c1/tip/events_{cube,pin}.csv`).
+- Rod geometry for that analysis: the logged pusher point is the centre of the capsule's tip hemisphere
+  (pusher_offset 0.1704 = ROD_Z1 0.2769 - TCP 0.1034 - r 0.003184), so the rod bottom = pusher z - 3.18 mm.
+- First mechanism seen (cube 22.6 g, e0043 r0, 4 of 4 events): during the runner approach
+  (`pin_approach.approach_moves`: up to max(z, start_z), then **straight to the start point at start_z = 30 mm**,
+  then down to z_push), the move from the retract height (100 mm) to the start is a diagonal descent to a tip centre
+  at 30 mm, below a 40 mm cube's top. The rod lands on a cube's top face (rod bottom 39.9 mm vs top 40.0 mm), is
+  pressed down by the impedance controller toward 30 mm, slides to the edge and tips the cube. The approach logic is
+  shared with single-env (s1_episode + pin_approach), so this is not a vec physics artifact.
