@@ -635,3 +635,23 @@ owner's offline-reduced hulls will make them explicit.
 - Waiting for the owner's commit (per-object travel height, uniform push distances for non-pin objects, T box colliders).
   Then: merge, rerun the per-object checks against single-env (cube, T, nut, wrench), prepare ONE follow-up launch
   (cube all masses, T, nut, wrench) and do **not** submit it before the user's OK.
+
+### 2026-12-11 — owner's fix merged (perception-3b 66d5624 at 5f31dc9); per-object checks rerun (objcheck2)
+Merged: travel height rule (pin_approach.travel_z: max(configured, tallest top + rod r + 10 mm) in the runner approach
+and C3+ repos_height; pins unchanged), plan_push rings 30–100 mm for every shape, pa_T = Push-T box primitives,
+explicit collider hulls/offsets (ab18cc7, 81e109c; vec builds through push_scene.add_objects, which authors them),
+s1_episode per-phase tip events (n_tip_events, tip_events). Vec needs no own change for these (shared code).
+Same procedure as 12-10 (`~/ci_mpc_runs/vec_env/objcheck2/`; pin reference command stream, one body, 60 s; C0 PASS for all):
+
+| object | first contact | moved | vec T1 p95 (floor) | object xy vs pipeline, max (floor max) | verdict |
+|---|---|---|---|---|---|
+| cube_wood | 12.9 s | 44 mm | 0.14 mm (1.23) | 0.06 mm (1.53) | PASS |
+| pa_T (Push-T boxes) | 6.5 s | 8.5 mm | 0.67 mm (2.59) | 2.15 mm at 30 s, 0.94 end (0.37) | borderline: object error 5.8x floor but < 2.2 mm |
+| ycb_wrench | 13.6 s | 15 mm | 2.51 mm (1.84) | 1.14 mm (2.83) | PASS (T1 = floor x 1.36: steady 2.6 mm arm deflection in rod contact 20-50 s) |
+| **nut_m8** | 23.3 s | 33 mm | 0.08 mm (1.66) | **33.5 mm (1.51)** | **FAIL** (as 12-10; explicit colliders did not change it) |
+
+Next: start-pose sensitivity (pipeline only, PUSH_XY +0.05 mm x / y, PUSH_YAW +0.01 deg; nut + cube control, then
+T + wrench): whether the deterministic replay floor understates the noise of these pushes.
+Incident: a resubmit after the merge (L261, h1c1) synced the merged code into h1c1's code dir; pending pin tasks
+were held, the pre-merge tree (ea4935c) restored within about 2 min (no task had started in between), holds released.
+`_push` now pins every batch to one commit (plan.json code_commit).
