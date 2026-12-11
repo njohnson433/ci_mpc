@@ -15240,3 +15240,16 @@ object and cube mass, four arms: part scale (pH), best global fixed s, best per-
   100/60 more where physics dominates -> 78-130 task-hours, wrench slower (547 ms solve). At ~10 concurrent tasks
   under the current caps (gpu.4h 4, gpuhe.4h 4-5, gpu.24h 2): ~8-14 h wall. Single-env Isaac (~10 GPU-min per run)
   would be ~925 GPU-hours: not viable for the test stage.
+
+## 2026-12-11 — Wrench single-env run-to-run spread (wrchk5, replicates r1 / r2, layouts 0-19)
+
+OS_decH1s013r{1,2}_ycb_wrench, code 6c23738 (= wrchk3/4 model and settings + pose-log fix), gpu.24h.
+~/ci_mpc_runs/collider_probe/wrchk5/. Layouts 13 and 17 have no goal (all graspable at start): 18 runs with attempts
+per replicate. 4 Isaac segfaults (rc=139) after their attempts were logged (counted).
+- Goal success (Wilson 95 %): r0 (wrchk3+4) 17/31 = 0.55 [0.38, 0.71]; r1 18/38 = 0.47 [0.32, 0.63];
+  r2 23/40 = 0.57 [0.42, 0.71]; r1+r2 41/78 = 0.53 [0.42, 0.63]. r0 vs r1+r2 Fisher p = 1.0; 3-way chi2 p = 0.65.
+- First goals: r0 9/18 = 0.50, r1 9/18 = 0.50, r2 13/18 = 0.72.
+- Per-layout success agreement between replicates is weak (Spearman 0.26-0.53): layouts 1, 15 fail in all three,
+  0, 2, 5, 7, 9 succeed in all three; the rest flip with the seed.
+- No tipping (0 tip events in 109 attempts). Timeouts with yaw > 0.1 rad: r0 1/14, r1 3/20, r2 9/17 (r2's failures
+  are more often yaw).
