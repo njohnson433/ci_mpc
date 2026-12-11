@@ -753,3 +753,10 @@ were held, the pre-merge tree (ea4935c) restored within about 2 min (no task had
   after h1c2's cube and T (higher nice). FAIL -> hold, report the first step where the contacts differ.
   perception-3b since 66c4c32 (446cd03, 147762f, fad317f): push height rule max(H/2, r + 2 mm), H1 objects unchanged
   (nut 5.1, cube 20, T 20, wrench 7.33 mm) - no effect on h1c2's cube / T.
+- 12:50 wrench: owner commit b4a619a (22 boxes = planner model AND sim collider, IoU 0.9505; explicit mass properties
+  from the mesh at uniform density, 252 g, COM at origin, full inertia; planner via ObjectSpec.com / inertia, sim via
+  push_scene._mass_props -> MassAPI) merged at 98774bb. Vec builds its scene through push_scene.add_objects, so it
+  authors the same MassAPI (checked in the run logs). Vec check batch ocw (job 24440803, wrench layouts 0-5, pinned
+  98774bb) vs the owner's single-env wrchk2 (24440760); rule = the nut's pre-registered F2-F5 + tipping.
+  Shared code changes for other objects: lcs.ObjectGeometry / push_scene use explicit com / inertia only if the
+  object_set entry defines them (wrench only); h1c2 (cube, T) is pinned to 35b5a3d anyway.
