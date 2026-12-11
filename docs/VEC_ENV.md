@@ -684,3 +684,8 @@ were held, the pre-merge tree (ea4935c) restored within about 2 min (no task had
   vec/pipeline difference, not floor understatement. The absolute argument (far below the 5 mm tolerance) still
   holds; T stays in h1c2 per the user's decision, flagged. Wrench 2.14 / 2.36 / 1.71 mm (floor 2.83) vs vec 1.14 mm:
   consistent with noise.
+- **Known small systematic vec/single-env difference: pa_T** (user 2026-12-11): object xy deviation ≤ 2.2 mm (max 2.15 mm
+  at 30 s, 0.94 mm at the end, open-loop per-object check), about 10x its natural spread (start-pose nudges
+  0.13-0.21 mm). Accepted for H1: H1 compares configs within the vec sim, which a small systematic vec/single-env
+  offset does not bias, and 2.2 mm is far below the 5 mm success tolerance. Note: the T collider is a two-box
+  compound (Push-T boxes), like the nut's old 12-sector compound, which deviated by 33 mm. No investigation during H1.
