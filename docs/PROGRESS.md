@@ -15181,3 +15181,16 @@ Results: ~/ci_mpc_runs/collider_probe/{wrchk2,wrchk3,wrchk4}/OS_decH1s013r0_ycb_
   boxes), final QP unchanged 5 ms. Real-robot min plan latency is 0.30 s.
 - Logging gap: poses.jsonl stops after ~5 s (Poller.poll is not called in lockstep); contact analysis uses the
   10 Hz ground-truth series poses instead.
+
+## 2026-12-11 — Correction to the wrench check entry above; 22-box solve time
+
+- Correction (user): there is no 0.10 timeout limit for the wrench; 0.10 is the limit on the vec vs single-env
+  DIFFERENCE in the fidelity rule. The wrench's own condition was success >= ~50 % with no new failure type:
+  17/31 = 55 % (layouts 0-19, wrchk3+4), position-stall failures, no tipping, 1 % unexpected contacts meets it. A
+  lower success at s = 0.13 may well be the H1 effect at 252 g. No hold: the vec session's fidelity comparison on
+  layouts 0-19 decides whether the wrench's 780 H1 runs stand.
+- Solve time: the 22-box wrench model makes the C3 solve ~547 ms median (102 ms with the old 4 boxes; candidate
+  evaluation 501 vs 85 ms, final QP 5 ms both). Fine for H1 in sim (stop-and-go waits for the planner), but too slow
+  for the robot's replan interval (min plan latency 0.30 s): a simpler wrench model (fewer boxes, or a cheaper
+  distance query) is needed before any wrench hardware experiment.
+- poses.jsonl gap fixed in 6c23738 (Poller.tick called by the lockstep server on every step).
