@@ -546,3 +546,14 @@ owner's offline-reduced hulls will make them explicit.
 - The remaining launches (5, 8–46: 5177 jobs) were split into 74 launches of ≤ 96 jobs (3 processes of ~32 envs each),
   30 CPUs per task (≤ 7 tasks under the 230-CPU cap with the owner's jobs), array 24395699.
   Wave 1 (0–4, 6) runs to its 4 h limit; its unfinished runs are resubmitted in small launches.
+
+### Coarse pass: wave 1 outcome and resubmit (2026-12-11 02:55)
+- Wave 1 (L000–L004, L006; single process, 136–195 envs): all TIMEOUT at 4 h, as predicted. 757/1015 runs done
+  (L001 193/195, L003 173/175, L006 123/137, L000 127/195, L004 95/137, L002 90/176).
+- L007 3-process test (24 CPUs, 136 runs): COMPLETED in 2 h 35 min, 136/136. So launches of ≤ 96 runs with 3 processes
+  should fit in 4 h unless their episodes run long.
+- Durations of the 971 finished runs: t_end median 156 s, p75 170 s, p90 247 s, max 594 s, budget_hit 0.
+  This sample is biased short: the unfinished runs are the long ones.
+- The 214 unfinished wave-1 runs were resubmitted with `resubmit --launches 0-4,6 --resub-jobs 24 --procs 3`
+  as L121–L130 (array 24405883); about 8 envs per process, so they get the highest per-env rate.
+- `resubmit` now takes `--launches` (restrict to those launches' missing runs) and `--resub-jobs` (launch size).

@@ -313,8 +313,11 @@ def _parse_idx(spec):
 def cmd_resubmit(a):
     P = json.load(open(os.path.join(bdir(a.batch), "plan.json")))
     done = _done_runs(a)
-    missing = list({(j["config"], j["seed"]): j for L in P["launches"] if not L.get("superseded") for j in L["jobs"]
+    only = set(_parse_idx(a.launches)) if a.launches else None
+    missing = list({(j["config"], j["seed"]): j for i, L in enumerate(P["launches"])
+                    if not L.get("superseded") and (only is None or i in only) for j in L["jobs"]
                     if (j["config"], f"s{j['seed']}") not in done}.values())
+    jpl = a.resub_jobs or P["jobs_per_launch"]
     if not missing:
         print("nothing missing")
         return
@@ -323,8 +326,8 @@ def cmd_resubmit(a):
         groups.setdefault(group_key(j["config"], j["scene"]), []).append(j)
     new = []
     for k, js in groups.items():
-        for i in range(0, len(js), P["jobs_per_launch"]):
-            part = js[i:i + P["jobs_per_launch"]]
+        for i in range(0, len(js), jpl):
+            part = js[i:i + jpl]
             P["launches"].append(dict(group=json.loads(k)["n_bodies"], n=min(P["n"], len(part)), jobs=part,
                                       resubmit_of=True))
             new.append(len(P["launches"]) - 1)
@@ -348,6 +351,8 @@ def main():
     ap.add_argument("--launches", default="")
     ap.add_argument("--diag-sample", default="", help="plan: planner-call logging for one run per config (lowest "
                     "scene); collect copies them to ~/ci_mpc_runs/pds2_calls/<name>/<config>/")
+    ap.add_argument("--resub-jobs", type=int, default=0, help="resubmit: jobs per new launch (default: the plan's); "
+                    "--launches restricts resubmit to those launches' missing runs")
     ap.add_argument("--procs", type=int, default=1, help="sg_vec processes per task (GPU shared; jobs split i::P, "
                     "workers (cpus-4)/P): a plan call blocks only its own process")
     ap.add_argument("--extra", default="", help="extra sg_vec arguments for every launch (configs as the owner defines them: none by default)")
