@@ -328,6 +328,9 @@ def cmd_collect(a):
     sh(f"rsync -az {HOST}:{S}/isaac_runs/vec_env/h1/{a.batch}/runs/ {bdir(a.batch)}/runs/")
     sh(f"rsync -az {HOST}:{S}/isaac_runs/vec_env/h1/{a.batch}/logs/ {bdir(a.batch)}/logs/")
     validate_runs(os.path.join(bdir(a.batch), "runs"))
+    Pv = json.load(open(os.path.join(bdir(a.batch), "plan.json")))
+    if Pv.get("void"):
+        write_void_md(Pv, os.path.join(bdir(a.batch), "runs"))
     py = os.path.expanduser("~/IsaacLab/.venv/bin/python")         # coal for the hand check
     env = "OPENBLAS_CORETYPE=Haswell OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1"
     print(sh(f"{env} {py} {ROOT}/scripts/h1/label_sg.py {bdir(a.batch)}/runs"))
@@ -357,6 +360,42 @@ with their launch.
 """
 
 
+def void_reason(P, config):
+    """plan.json "void": [{match (regex on the config name), reason, date}] -> the reason, or None."""
+    import re
+    for v in P.get("void", []):
+        if re.search(v["match"], config):
+            return v["reason"] + f" ({v['date']})"
+    return None
+
+
+VOID_MD = """# VOID results in this directory
+
+Runs whose config matches a rule below are VOID: kept for reference, never to be used as results.
+
+{rules}
+"""
+
+
+def write_void_md(P, root):
+    os.makedirs(root, exist_ok=True)
+    open(os.path.join(root, "VOID.md"), "w").write(VOID_MD.format(rules="\n".join(
+        f"- `{v['match']}`: {v['reason']} ({v['date']})" for v in P.get("void", []))))
+
+
+def cmd_void(a):
+    """mark configs void (regex --match, --reason): plan.json "void", VOID.md in the local and Euler runs dirs."""
+    import datetime
+    P = json.load(open(os.path.join(bdir(a.batch), "plan.json")))
+    P.setdefault("void", []).append(dict(match=a.match, reason=a.reason, date=str(datetime.date.today())))
+    json.dump(P, open(os.path.join(bdir(a.batch), "plan.json"), "w"), indent=1)
+    write_void_md(P, os.path.join(bdir(a.batch), "runs"))
+    S = scratch()
+    sh(f"rsync -az {bdir(a.batch)}/runs/VOID.md {HOST}:{S}/isaac_runs/vec_env/h1/{a.batch}/runs/")
+    allc = {j["config"] for L in P["launches"] for j in L["jobs"]}
+    print(f"void: {sum(void_reason(P, c) is not None for c in allc)}/{len(allc)} configs match the rules")
+
+
 def collect_diag(batch, P):
     name = P["diag_sample"]
     dst = os.path.expanduser(f"~/ci_mpc_runs/pds2_calls/{name}")
@@ -366,8 +405,11 @@ def collect_diag(batch, P):
         src = os.path.join(bdir(batch), "runs", j["config"], f"s{j['seed']}")
         if not os.path.exists(os.path.join(src, "diag_requests.pkl")):
             continue
-        d = os.path.join(dst, j["config"])
+        vr = void_reason(P, j["config"])
+        d = os.path.join(dst, "VOID", j["config"]) if vr else os.path.join(dst, j["config"])
         os.makedirs(d, exist_ok=True)
+        if vr:
+            open(os.path.join(d, "VOID.txt"), "w").write(f"VOID: {vr}\n")
         for f in ("diag_requests.pkl", "run_config.json", "summary.json", "attempts.csv"):
             if os.path.exists(os.path.join(src, f)):
                 shutil.copy2(os.path.join(src, f), d)
@@ -375,6 +417,10 @@ def collect_diag(batch, P):
     os.makedirs(dst, exist_ok=True)
     open(os.path.join(dst, "README.md"), "w").write(DIAG_README.format(
         name=name, batch=batch, n_cfg=len({j["config"] for j in jobs}), n_have=have))
+    if P.get("void"):
+        open(os.path.join(dst, "README.md"), "a").write(
+            "\n## VOID configs\n\nCalls of void configs are kept under VOID/<config>/ (with VOID.txt) and must not be "
+            "used:\n\n" + "\n".join(f"- `{v['match']}`: {v['reason']} ({v['date']})" for v in P["void"]) + "\n")
     print(f"planner calls: {have}/{len({j['config'] for j in jobs})} configs in {dst}")
 
 
@@ -421,7 +467,7 @@ def cmd_resubmit(a):
     only = set(_parse_idx(a.launches)) if a.launches else None
     missing = list({(j["config"], j["seed"]): j for i, L in enumerate(P["launches"])
                     if not L.get("superseded") and (only is None or i in only) for j in L["jobs"]
-                    if (j["config"], f"s{j['seed']}") not in done}.values())
+                    if (j["config"], f"s{j['seed']}") not in done and not void_reason(P, j["config"])}.values())
     jpl = a.resub_jobs or P["jobs_per_launch"]
     if not missing:
         print("nothing missing")
@@ -443,7 +489,7 @@ def cmd_resubmit(a):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["plan", "submit", "status", "collect", "resubmit", "split", "incidents"])
+    ap.add_argument("cmd", choices=["plan", "submit", "status", "collect", "resubmit", "split", "incidents", "void"])
     ap.add_argument("batch")
     ap.add_argument("--manifest")
     ap.add_argument("--executor", default="")
@@ -458,12 +504,14 @@ def main():
                     "scene); collect copies them to ~/ci_mpc_runs/pds2_calls/<name>/<config>/")
     ap.add_argument("--resub-jobs", type=int, default=0, help="resubmit: jobs per new launch (default: the plan's); "
                     "--launches restricts resubmit to those launches' missing runs")
+    ap.add_argument("--match", help="void: regex on config names")
+    ap.add_argument("--reason", help="void: why")
     ap.add_argument("--procs", type=int, default=1, help="sg_vec processes per task (GPU shared; jobs split i::P, "
                     "workers (cpus-4)/P): a plan call blocks only its own process")
     ap.add_argument("--extra", default="", help="extra sg_vec arguments for every launch (configs as the owner defines them: none by default)")
     a = ap.parse_args()
     dict(plan=cmd_plan, submit=cmd_submit, status=cmd_status, collect=cmd_collect, resubmit=cmd_resubmit, split=cmd_split,
-         incidents=cmd_incidents)[a.cmd](a)
+         incidents=cmd_incidents, void=cmd_void)[a.cmd](a)
 
 
 if __name__ == "__main__":

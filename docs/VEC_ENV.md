@@ -624,3 +624,14 @@ owner's offline-reduced hulls will make them explicit.
   (69 % not the target) plus 9 fast side hits on the target at 175–190 mm/s; 14 of 35 end upright again.
   Spikes: 14 at 1.2–1.85 m/s, all neighbours falling off the table; the rest (vz ≈ 0.06 m/s) are the start of the
   tip itself. No sign of depenetration.
+
+### Void marking, follow-up plan (user 2026-12-11)
+- h1c1 cube (all masses) and T results are VOID: `euler_h1 void h1c1 --match ... --reason ...` records the rule in
+  plan.json "void" and writes runs/VOID.md (local and Euler). `collect` keeps VOID.md; `collect_diag` puts void
+  configs' planner calls under `pds2_calls/h1c_sample/VOID/<config>/` with VOID.txt plus a README section; `resubmit`
+  skips void configs. Files are kept. The interim table and tip/README are marked too. Valid: the 14 pin configs.
+- The held cube/T tasks of h1c1 (51) stay held and will not be released: the follow-up replaces them.
+- Pin launches run as they are.
+- Waiting for the owner's commit (per-object travel height, uniform push distances for non-pin objects, T box colliders).
+  Then: merge, rerun the per-object checks against single-env (cube, T, nut, wrench), prepare ONE follow-up launch
+  (cube all masses, T, nut, wrench) and do **not** submit it before the user's OK.
