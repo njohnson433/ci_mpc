@@ -760,3 +760,10 @@ were held, the pre-merge tree (ea4935c) restored within about 2 min (no task had
   98774bb) vs the owner's single-env wrchk2 (24440760); rule = the nut's pre-registered F2-F5 + tipping.
   Shared code changes for other objects: lcs.ObjectGeometry / push_scene use explicit com / inertia only if the
   object_set entry defines them (wrench only); h1c2 (cube, T) is pinned to 35b5a3d anyway.
+- **Wrench one-box closed-loop check (ocw vs wrchk2, layouts 0-5, 13:40): FAIL by the letter of the pre-registered
+  rule, on resolution:** F2 6/9 vs 7/9 (+0.111, boot [-0.457, 0.636]); F3 33.1 vs 39.8 s (+20.1 %, KS p 0.78);
+  F4 PASS (4.56 / 4.48 mm, 0.068 / 0.071 rad, KS p 0.99); F5 hand +0.111, goal-pose -0.111; tips 0 / 0; F1 1.6 s,
+  first plan same 6/6; F6 cycles 83 / 73, c3 / repos 70 / 30 % both. With 9 attempts one attempt is 0.111 > the
+  0.10 limit: F2 / F5 can only pass with identical counts, and F3 misses 20 % by 0.1 %. Explicit mass properties
+  authored identically on both sides (logs: 0.252 kg, COM (0, 0, -0.095) mm). Per the rule: wrench held, h1c2w not
+  submitted; open-loop first-contact trace (objcheck4) running.
