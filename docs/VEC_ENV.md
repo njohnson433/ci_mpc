@@ -655,3 +655,13 @@ T + wrench): whether the deterministic replay floor understates the noise of the
 Incident: a resubmit after the merge (L261, h1c1) synced the merged code into h1c1's code dir; pending pin tasks
 were held, the pre-merge tree (ea4935c) restored within about 2 min (no task had started in between), holds released.
 `_push` now pins every batch to one commit (plan.json code_commit).
+
+### h1c2 launched (user 2026-12-11): cube (all masses), wrench, T — 6240 runs, merged code
+- `euler_h1 submit h1c2 --launches <87 non-nut launches> --procs 3 --cpus 30 --mem-per-cpu 2900M --time 04:00:00
+  --concurrent 7` -> array 24432214; code pinned to 35b5a3d (merged perception-3b 66d5624). Planner-call sample:
+  lowest-seed run per config -> pds2_calls/h1c_sample (README_h1c2.md).
+- T counts as a pass (user): absolute deviation 2.15 mm max / 0.94 mm end, far below the 5 mm success tolerance.
+- Pin first: `scontrol update jobid=24432214 nice=1000` (priority 7765 vs 8765 for the h1c1 pin tasks).
+- Nut (launches 51-53, 57-61, 70, 71, 82, 83; 780 runs) held until the sensitivity test: launch without asking if
+  a 0.05 mm / 0.01 deg start-pose nudge moves the single-env nut by tens of mm (rule used: any nudge >= 10 mm max
+  object xy deviation); otherwise keep it held and report.
