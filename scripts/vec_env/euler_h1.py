@@ -151,14 +151,14 @@ def submit(a, idx):
     excl = "eu-g3-062"
     a100 = sh(f"ssh {HOST} \"sinfo -h -N -o '%N %G'\" 2>/dev/null").splitlines()
     a100 = sorted({ln.split()[0] for ln in a100 if "a100" in ln})
-    if a100 and not a.partition.startswith("gpupr"):  # A100 only where asked for (gpupr): elsewhere excluded as before
+    if a100 and "a100" not in a.gpu_type:              # A100 only where asked for (gpupr): elsewhere excluded as before
         excl += "," + ",".join(a100)
     ns = {i: P["launches"][i]["n"] for i in idx}
     arr = ",".join(str(i) for i in idx)
     job = f"""#!/bin/bash
 #SBATCH --job-name=vec_h1_{a.batch}
 #SBATCH --array={arr}%{a.concurrent}
-#SBATCH --gpus=1
+#SBATCH --gpus={a.gpu_type + ":1" if a.gpu_type else "1"}
 #SBATCH --cpus-per-task={a.cpus}
 #SBATCH --mem-per-cpu={a.mem_per_cpu}
 #SBATCH --time={a.time}
@@ -517,7 +517,9 @@ def main():
     ap.add_argument("--mem-per-cpu", default="3G")
     ap.add_argument("--time", default="03:00:00")
     ap.add_argument("--launches", default="")
-    ap.add_argument("--partition", default="", help="Slurm partition (e.g. gpuhe.4h, gpupr.4h, gpu.24h); default: Euler's routing")
+    ap.add_argument("--partition", default="", help="Slurm partition; NOTE Euler's submit filter re-routes by --time and GPU model "
+                    "(gpu.* = 2080 Ti / TITAN RTX / Quadro RTX 6000, gpuhe.* = + RTX 3090 / 4090, gpupr.* = A100; .4h / .24h by --time)")
+    ap.add_argument("--gpu-type", default="", help="Slurm GPU model, e.g. nvidia_geforce_rtx_4090, nvidia_a100_80gb_pcie (selects the partition family)")
     ap.add_argument("--diag-sample", default="", help="plan: planner-call logging for one run per config (lowest "
                     "scene); collect copies them to ~/ci_mpc_runs/pds2_calls/<name>/<config>/")
     ap.add_argument("--resub-jobs", type=int, default=0, help="resubmit: jobs per new launch (default: the plan's); "
