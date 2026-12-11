@@ -548,7 +548,7 @@ owner's offline-reduced hulls will make them explicit.
   Wave 1 (0–4, 6) runs to its 4 h limit; its unfinished runs are resubmitted in small launches.
 
 ### Coarse pass: wave 1 outcome and resubmit (2026-12-11 02:55)
-- Wave 1 (L000–L004, L006; single process, 136–195 envs): all TIMEOUT at 4 h, as predicted. 757/1015 runs done
+- Wave 1 (L000–L004, L006; single process, 136–195 envs): all TIMEOUT at 4 h, as predicted. 801/1015 runs done
   (L001 193/195, L003 173/175, L006 123/137, L000 127/195, L004 95/137, L002 90/176).
 - L007 3-process test (24 CPUs, 136 runs): COMPLETED in 2 h 35 min, 136/136. So launches of ≤ 96 runs with 3 processes
   should fit in 4 h unless their episodes run long.
