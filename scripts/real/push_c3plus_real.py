@@ -492,6 +492,16 @@ def main():
     for grp, cls in (("cp", ControllerParams), ("c3", C3Options), ("pp", PlannerParams)):
         bad = set(over[grp]) - set(cls.__dataclass_fields__)
         assert not bad, f"--set: unknown {grp} fields {bad}"
+
+    def travel(base):
+        # travel height rule (= sim, pin_approach.travel_z, user 2026-12-11; prepared, not deployed): travel moves stay
+        # >= object top H + rod radius + 10 mm; returns base itself when it is already high enough (pins: 30 mm > 23 mm)
+        need = H + a.ee_radius + 0.010
+        return need if need > base else base
+    _rh = over["cp"].get("repos_height", ControllerParams().repos_height)
+    if travel(_rh) is not _rh:
+        over["cp"]["repos_height"] = travel(_rh)
+        print(f"push_c3plus_real: travel height rule: repos_height {_rh * 1e3:.1f} -> {travel(_rh) * 1e3:.1f} mm", flush=True)
     cp_ = ControllerParams(**over["cp"])
     z_push = cp_.z_push
 
@@ -1381,7 +1391,7 @@ def main():
                 if start_clear(box_xy - back * u_t):
                     u_ = u_t
                     break
-        start = np.r_[box_xy - back * u_, table_z + (a.start_z if a.start_z >= 0 else z_push + 0.01)]
+        start = np.r_[box_xy - back * u_, table_z + travel(a.start_z if a.start_z >= 0 else z_push + 0.01)]
         if a.object == "pin" and a.start_head > 0 and goals:
             # start behind a HEAD face (pinpush_1106 push 2: the start 4 cm behind the pin along the push lay on the shank
             # side, C3+ may only touch the head (sample_parts head) -> the tip waited 13 s 5 mm past the shank end, no

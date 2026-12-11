@@ -80,6 +80,10 @@ class C3Planner:
         self.ctrl = SamplingC3(self.geom, pp, C3Options(**{"N": cfg["N"], "admm_iter": cfg["admm"], **cfg["over"]["c3"]}),
                                ControllerParams(**{"n_samples_c3": cfg["samples"], "seed": cfg["seed"],
                                                    "g_scale": cfg["g_scale"], **cfg["over"]["cp"]}))
+        # travel height rule (user 2026-12-11): C3+'s lift-over-lower repositioning stays >= tallest top + rod r +
+        # 10 mm; pin scenes keep cp.repos_height (travel_z returns it unchanged)
+        from ci_mpc_planner import pin_approach as PA
+        self.ctrl.cp.repos_height = PA.travel_z(self.kinds, self.ctrl.cp.repos_height)
         self.art = None
         if art_args is not None:
             from ci_mpc_planner.c3plus import artifact_travel as AT

@@ -354,7 +354,10 @@ class Episode:
         else:
             psi = face_yaw(a["kind_raw"], state.poses[a["k"]], start_xy, self.psi0)
         from ci_mpc_planner import pin_approach as PA
-        moves = PA.approach_moves(self.last_p, np.asarray(start_xy, float), c.z_push, c.approach_start_z,
+        # travel height (user 2026-12-11): up / over at max(approach_start_z, tallest top + rod r + 10 mm), then
+        # straight down at the start point; pin scenes: approach_start_z unchanged (same float)
+        z_tr = PA.travel_z(self.kinds, c.approach_start_z)
+        moves = PA.approach_moves(self.last_p, np.asarray(start_xy, float), c.z_push, z_tr,
                                   c.approach_speed, c.approach_descent_speed, c.approach_settle)
         self.appr = dict(moves=moves, i=0, t0=float(state.t), p0=self.last_p.copy(), psi0=self.psi_cmd, psi=psi,
                          start=np.asarray(start_xy, float).copy())

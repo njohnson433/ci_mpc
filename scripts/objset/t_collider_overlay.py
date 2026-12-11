@@ -44,7 +44,8 @@ def main():
     d = OS.asset_dir(n)
     meta = json.load(open(os.path.join(d, "meta.json")))
     vis = trimesh.load(OS.stl_path(n), force="mesh")
-    pieces = [OS.read_obj(f)[0] for f in sorted(glob.glob(os.path.join(d, "collision_*.obj")))]
+    pdir = d if glob.glob(os.path.join(d, "collision_*.obj")) else os.path.join(d, "released_pieces")
+    pieces = [OS.read_obj(f)[0] for f in sorted(glob.glob(os.path.join(pdir, "collision_*.obj")))]
     zmin = min(float(V[:, 2].min()) for V in pieces)
     support = [float(V[:, 2].min()) <= zmin + a.support_tol for V in pieces]
 
