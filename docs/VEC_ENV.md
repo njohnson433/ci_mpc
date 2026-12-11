@@ -674,3 +674,8 @@ were held, the pre-merge tree (ea4935c) restored within about 2 min (no task had
 - Nut: owner replaces its collider by a single convex hexagonal prism (bore filled). On that commit: merge, rerun the
   nut per-object check; PASS -> launch the 780 nut runs pinned to that code, priority after h1c2, without asking;
   FAIL -> option 1 (first step where the contacts differ in the first push), report.
+- 10:40 nut: owner commit 66c4c32 (nut_m8 = ONE convex hexagonal prism, 13 mm AF x 6.8 mm, bore filled, 12 vertices;
+  sector pieces moved to nut_m8/sector_pieces/) merged at 0d45e0a (only nut files change). Per-object check ->
+  `~/ci_mpc_runs/vec_env/objcheck3/`, after the T/wrench sensitivity runs (same local pipeline, same ROS domain).
+  Nut launch prepared as its own batch h1c2n (780 runs, 12 launches, pinned to the commit of its first submit = the
+  merged prism code); h1c2's 12 nut launches marked superseded (h1c2 is pinned to the old compound collider).
