@@ -570,3 +570,8 @@ owner's offline-reduced hulls will make them explicit.
 - L050 (24395699_50): the same startup crash in p1, but the task ran until 05:54 because p2 had long episodes
   (571 s sim, 0.051 sim s per wall s per env; a long run keeps its process's lockstep slow). Its 30 missing runs went to L197
   (24416237). All tasks of 24395699 are now finished, so every remaining launch uses the retrying script.
+- L125 (24405883_125, a wave-1 leftover launch): p0 **and** p1 crashed at Kit startup. Array 24405883 was submitted
+  before the retry fix, so it never retried. Its pending L128–L130 were cancelled and re-planned as L198–L200 (24421200), and L125's 16
+  missing runs went to L201 (24421221). From here every queued task has the retry. Startup crashes so far: 6 of about 45
+  process starts, on different nodes (eu-lo-g3-042/016/029/028, eu-g3-070), in the telemetry/crash-reporter
+  plugin about 3 s after start, so not node-specific.
