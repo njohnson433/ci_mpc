@@ -1,0 +1,101 @@
+{
+ "note": "PhysX contact / rest offsets of the single-env push scene, READ BACK from a live scene (scripts/isaac/collider_probe.py, Euler job colprobe4, omni.physx 110.4.4, 240 Hz, 2026-12-10). They were PhysX's automatic values (nothing authored: max(2 |g| dt^2 = 0.3406 mm, 0.02 x the shape's smallest extent)); since 2026-12-10 both sims author them explicitly per collider (push_scene.py; the vec sim reads this file). objects: per collision piece in collision_NN.obj order (primitive objects: per planner part).",
+ "source": "~/ci_mpc_runs/collider_probe/colprobe4/collider_probe.json",
+ "objects": {
+  "pin": {
+   "contact_offset": [
+    0.00034062506165355444,
+    0.00034062506165355444
+   ],
+   "rest_offset": [
+    0.0,
+    0.0
+   ]
+  },
+  "cube_wood": {
+   "contact_offset": [
+    0.0007999999797903001
+   ],
+   "rest_offset": [
+    0.0
+   ]
+  },
+  "pa_T": {
+   "contact_offset": [
+    0.0007999999797903001,
+    0.0007999999797903001
+   ],
+   "rest_offset": [
+    0.0,
+    0.0
+   ],
+   "note": "2026-12-11: two 160 x 40 x 40 mm box primitives (Push-T); PhysX's auto rule 0.02 x smallest extent 40 mm = 0.8 mm, the value read back for the 40 mm cube (colprobe4). Was: 10 released convex pieces."
+  },
+  "nut_m8": {
+   "contact_offset": [
+    0.00034062506165355444,
+    0.00034062506165355444,
+    0.00034062506165355444,
+    0.00034062506165355444,
+    0.00034062506165355444,
+    0.00034062506165355444,
+    0.00034062506165355444,
+    0.00034062506165355444,
+    0.00034062506165355444,
+    0.00034062506165355444,
+    0.00034062506165355444,
+    0.00034062506165355444
+   ],
+   "rest_offset": [
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ]
+  },
+  "ycb_wrench": {
+   "contact_offset": [
+    0.00034062506165355444,
+    0.00034062506165355444,
+    0.00034062506165355444,
+    0.00034062506165355444,
+    0.00034062506165355444,
+    0.00034062506165355444,
+    0.00034062506165355444,
+    0.00034062506165355444,
+    0.00034062506165355444,
+    0.00034062506165355444
+   ],
+   "rest_offset": [
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ]
+  }
+ },
+ "table": {
+  "contact_offset": 0.004000000189989805,
+  "rest_offset": 0.0,
+  "note": "0.6 x 0.8 x 0.2 m table box (C3+ configs); read on a kinematic copy (static colliders have no tensors view); 0.02 x its 0.2 m thickness"
+ },
+ "pusher_rod": {
+  "contact_offset": 0.00034062506165355444,
+  "rest_offset": 0.0,
+  "note": "capsule r 3.184 mm (hand link: shape 0 = the hand collider box 1.264 mm, untouched; shape 1 = the rod)"
+ }
+}

@@ -31,5 +31,31 @@
  "sim": "mesh",
  "mass_src": "Push Anything release (sim mass)",
  "size_src": "Push Anything mesh",
- "n_grasps": 1
+ "n_grasps": 1,
+ "collision_pieces": {
+  "source": "PhysX-cooked convex hulls (omni.physx 110.4.4, approximation convexHull, hullVertexLimit 64) of source_pieces/, read back by scripts/isaac/collider_probe.py",
+  "probe": "/home/njohnson/ci_mpc_runs/collider_probe/colprobe4/cooked_hulls.npz",
+  "vertices": [
+   15,
+   15,
+   18,
+   11,
+   11,
+   14,
+   12,
+   14,
+   9,
+   8
+  ],
+  "volume_cm3": 275.82,
+  "source_volume_cm3": 277.304,
+  "location": "released_pieces/ (NOT simulated since 2026-12-11)"
+ },
+ "sim_collider": {
+  "kind": "primitives",
+  "date": "2026-12-11",
+  "source": "two 160 x 40 x 40 mm boxes = Push Anything push_t.sdf (dairlib examples/sampling_c3/urdf), = object_set parts",
+  "volume_cm3": 512.0,
+  "why": "released push_t_white convex pieces = V-HACD hulls each scaled x0.7 about its centroid (obj_to_drake_sdf.py): 51.8 % of the mesh, 3/10 pieces on the table, last 15 mm of the stem without collider"
+ }
 }

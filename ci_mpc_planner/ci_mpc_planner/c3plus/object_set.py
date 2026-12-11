@@ -76,8 +76,13 @@ OBJECTS = {
                      mu_ee=OTHER_MU_EE, sym=math.pi / 2, sim="primitives", mass_src="ASSUMED 1.0 kg (filled box)",
                      size_src="existing combo_box geometry (objects 'box')"),
     # Push Anything objects: boxes fitted to the released meshes (mm, object frame of meta.json), true (released) mass
-    "pa_T": dict(parts=[_box(0.0500, 0.0, 0.0800, 0.0200, _HZ["pa_T"]), _box(-0.0500, 0.0, 0.0200, 0.0805, _HZ["pa_T"])],
-                 mass=0.05, shape="T (Push-T)", split="train", mu_ee=OTHER_MU_EE, sym=0.0, sim="mesh",
+    # pa_T (user 2026-12-11): the ORIGINAL Push Anything Push-T (dairlib push_t.sdf: two 160 x 40 x 40 mm boxes, stem at
+    # the origin, bar at -100 mm) for the planner AND the sim (primitives). The released push_t_white convex pieces were
+    # V-HACD hulls each shrunk x0.7 about its centroid (obj_to_drake_sdf.py): 52 % of the T, 3/10 pieces on the table,
+    # no collider on the last 15 mm of the stem; kept in assets/object_set/pa_T/released_pieces/ (not simulated).
+    # Frame: origin = the volume centroid (midway between the box centres), as before.
+    "pa_T": dict(parts=[_box(0.0500, 0.0, 0.0800, 0.0200, _HZ["pa_T"]), _box(-0.0500, 0.0, 0.0200, 0.0800, _HZ["pa_T"])],
+                 mass=0.05, shape="T (Push-T)", split="train", mu_ee=OTHER_MU_EE, sym=0.0, sim="primitives",
                  src="push_t_white", mass_src="Push Anything release (sim mass)", size_src="Push Anything mesh"),
     "pa_book": dict(parts=[_box(0.0001, 0.0001, 0.0940, 0.0690, _HZ["pa_book"])], mass=0.05, shape="book (flat slab)",
                     split="held-out", mu_ee=OTHER_MU_EE, sym=math.pi, sim="mesh", src="book",
@@ -160,6 +165,22 @@ def collision_meshes(name: str):
     if not files:
         raise FileNotFoundError(f"{d}: no collision_*.obj (run scripts/objset/build_object_set.py)")
     return [read_obj(os.path.join(d, f)) for f in files]
+
+
+_OFFSETS = None
+
+
+def collider_offsets(name: str | None = None):
+    """explicit PhysX contact / rest offsets (config/physx_collider_offsets.json, read back from the single-env scene
+    2026-12-10; both sims author them): name -> (contact [per piece / part], rest [...]); name None -> the whole dict
+    (keys objects / table / pusher_rod). Objects missing from the file -> None (PhysX auto)."""
+    global _OFFSETS
+    if _OFFSETS is None:
+        _OFFSETS = json.load(open(os.path.join(os.path.dirname(os.path.dirname(ASSETS)), "config", "physx_collider_offsets.json")))
+    if name is None:
+        return _OFFSETS
+    o = _OFFSETS["objects"].get(name)
+    return None if o is None else (list(o["contact_offset"]), list(o["rest_offset"]))
 
 
 def spawn_z(name: str) -> float:

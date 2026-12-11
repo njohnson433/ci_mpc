@@ -806,6 +806,17 @@ for _obj, _g in H1C.units():
                 _m = object_set_configs.add_mass_variant(CONFIGS, CONFIG_ENV, _n, _g)
                 QP_INTENT[_m] = QP_INTENT[_n]
 H1C_RUNS = H1C.batch_runs()
+# ABLATION CHAIN under the H1 / S1 protocol (user 2026-12-10, item 3; prepared, not launched): from
+# ci_mpc_planner/h1_ablation.py (shared with the vec sim). ABL_<step>_<scale>: released settings + cumulative steps,
+# protocol identical in every step (reach map on, stop-and-go K 4, runner approach, hpipm).
+from ci_mpc_planner import h1_ablation as H1A  # noqa: E402
+for _k in range(len(H1A.STEPS)):
+    for _t, _sv in H1A.scales():
+        _n = H1A.config_name(_k, _t)
+        CONFIGS[_n] = _C3N7 + H1A.argv(_k, _sv)
+        CONFIG_ENV[_n] = dict(R1844_ENV, LOCKSTEP="1", PUSH_ROD="0.003184" + R1844_ENV["PUSH_ROD"][6:])
+        QP_INTENT[_n] = "hpipm"
+H1A_RUNS = H1A.batch_runs()
 
 
 def _qp_intent(name):

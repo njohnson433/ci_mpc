@@ -39,15 +39,16 @@ _PIN_RADII = (0.03, 0.05, 0.07, 0.10)
 
 def set_shape(rects=None, grasps=(), near=None, radii=None):
     """rects None: back to the pin. near: centre distance beyond which objects cannot interact (default 2 R + 4 cm,
-    R = footprint circumradius); radii: plan_push target rings (default the pin's rings + (R - R_pin))."""
+    R = footprint circumradius); radii: plan_push target rings (default the pin's rings 30-100 mm for every shape: user
+    2026-12-11, uniform rule; the old default shifted them by R - R_pin, which made the T's shortest push 138 mm and the
+    wrench's 152 mm)."""
     global SHAPE, NEAR
     if rects is None:
         SHAPE, NEAR = None, _PIN_NEAR
         return
     R = max(math.hypot(abs(cx) + hx, abs(cy) + hy) for cx, cy, hx, hy in rects)
-    r_pin = math.hypot(abs(SHANK_C) + SHANK_H[0], SHANK_H[1])
     SHAPE = dict(rects=[tuple(map(float, r)) for r in rects], grasps=[tuple(map(float, gq)) for gq in grasps], R=R,
-                 radii=tuple(radii) if radii is not None else tuple(r + max(0.0, R - r_pin) for r in _PIN_RADII))
+                 radii=tuple(radii) if radii is not None else tuple(_PIN_RADII))
     NEAR = near if near is not None else 2 * R + 0.04
 
 

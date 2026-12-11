@@ -95,12 +95,23 @@ for _ in range(args.frames):
 
 import omni.physics.tensors as tensors  # noqa: E402
 
-sv = tensors.create_simulation_view("numpy")
+_sid = omni.usd.get_context().get_stage_id()
+try:
+    sv = tensors.create_simulation_view("numpy", stage_id=_sid)
+except Exception:                                    # noqa: BLE001  (older bindings: attach the stage first)
+    from omni.physx import get_physx_simulation_interface
+    get_physx_simulation_interface().attach_stage(_sid)
+    for _ in range(5):
+        app.update()
+    sv = tensors.create_simulation_view("numpy", stage_id=_sid)
 sv.set_subspace_roots("/")
 
 
 def view_info(path):
-    v = sv.create_rigid_body_view(path)
+    try:
+        v = sv.create_rigid_body_view(path)
+    except Exception as e:                           # noqa: BLE001
+        return dict(path=path, error=f"view: {e}")
     d = dict(path=path, count=int(v.count), max_shapes=int(v.max_shapes))
     for key, fn in (("contact_offsets", "get_contact_offsets"), ("rest_offsets", "get_rest_offsets"),
                     ("masses", "get_masses"), ("inertias", "get_inertias"), ("coms", "get_coms"),

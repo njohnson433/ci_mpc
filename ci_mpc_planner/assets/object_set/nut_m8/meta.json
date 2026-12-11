@@ -19,5 +19,25 @@
  "sim": "mesh",
  "mass_src": "computed: ISO 4032 nominal dims x steel 7.85 g/cm^3",
  "size_src": "ISO 4032 M8 nominal",
- "n_grasps": 1
+ "n_grasps": 1,
+ "collision_pieces": {
+  "source": "PhysX-cooked convex hulls (omni.physx 110.4.4, approximation convexHull, hullVertexLimit 64) of source_pieces/, read back by scripts/isaac/collider_probe.py",
+  "probe": "/home/njohnson/ci_mpc_runs/collider_probe/colprobe4/cooked_hulls.npz",
+  "vertices": [
+   8,
+   8,
+   8,
+   8,
+   8,
+   8,
+   8,
+   8,
+   8,
+   8,
+   8,
+   8
+  ],
+  "volume_cm3": 0.77,
+  "source_volume_cm3": 0.77
+ }
 }

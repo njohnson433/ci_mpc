@@ -29,5 +29,23 @@
  "sim": "mesh",
  "mass_src": "YCB object table (VERIFY)",
  "size_src": "YCB google_16k scan",
- "n_grasps": 1
+ "n_grasps": 1,
+ "collision_pieces": {
+  "source": "PhysX-cooked convex hulls (omni.physx 110.4.4, approximation convexHull, hullVertexLimit 64) of source_pieces/, read back by scripts/isaac/collider_probe.py",
+  "probe": "/home/njohnson/ci_mpc_runs/collider_probe/colprobe4/cooked_hulls.npz",
+  "vertices": [
+   20,
+   28,
+   32,
+   20,
+   17,
+   29,
+   18,
+   28,
+   18,
+   16
+  ],
+  "volume_cm3": 39.161,
+  "source_volume_cm3": 41.561
+ }
 }

@@ -372,6 +372,15 @@ def parse_args():
                     "stop-and-go mode, NOT deployed) pusher velocity from J(q) dq with pin.computeJointJacobians: fk() read "
                     "data.J after forwardKinematics only, which leaves J = 0, so the planner's pusher velocity was always 0 "
                     "(same bug as the Isaac runner, PROGRESS 2026-12-10). Default off = unchanged behaviour")
+    ap.add_argument("--stop-and-go", action="store_true", help="(opt-in, 2026-12-10; prepared, NOT deployed) the S1 / H1 "
+                    "stop-and-go execution of the sim (s1_episode rules): SETTLE (hold the last set-point, zero velocity, "
+                    "integral off, until the tip < settle v_pusher and the tracked pin < settle v_obj, at most settle_max) "
+                    "-> PLAN from that settled state (latency compensation off: needs --set cp.use_predicted_x0=False; "
+                    "cp.progress_window_s counts executed pushing) -> EXECUTE --sg-k knot intervals from the moment the "
+                    "plan arrives -> SETTLE ... H1 rules: goal = 5 mm AND cp.ang_tol on a settled state, --timeout 90, "
+                    "no graspable stop / neighbour guard / away stop (asserted)")
+    ap.add_argument("--sg-k", type=int, default=4, help="--stop-and-go: knot intervals executed per plan")
+    ap.add_argument("--sg-settle", default="0.001,0.002,0.5", help="--stop-and-go: v_obj [m/s], v_pusher [m/s], max [s]")
     return ap.parse_args()
 
 
@@ -397,6 +406,16 @@ def _descendants(pid):
 
 def main():
     a = parse_args()
+    if a.stop_and_go:
+        # H1 rules of the sim (user 2026-12-10): attempt = one goal, 5 mm + ang_tol on a settled state within --timeout;
+        # no task-level stop rules; latency compensation off; the C3 executor only
+        assert a.executor == "c3", "--stop-and-go: C3 executor only"
+        assert any(v.replace(" ", "") == "cp.use_predicted_x0=False" for v in a.set), \
+            "--stop-and-go needs --set cp.use_predicted_x0=False (no latency compensation)"
+        assert a.no_stop_graspable and a.neighbour_guard <= 0 and a.away_stop <= 0, \
+            "--stop-and-go (H1 rules): --no-stop-graspable --neighbour-guard 0 (and no --away-stop)"
+        a.plan_blend = 0.0                      # every plan starts from rest at its own knot 0: no blending
+        a.conv_gate = "off"
     if a.sp_guards == "auto":
         a.sp_guards = "off" if a.object == "pin" else "on"
     if a.flat_push == "auto":
@@ -473,6 +492,16 @@ def main():
     for grp, cls in (("cp", ControllerParams), ("c3", C3Options), ("pp", PlannerParams)):
         bad = set(over[grp]) - set(cls.__dataclass_fields__)
         assert not bad, f"--set: unknown {grp} fields {bad}"
+
+    def travel(base):
+        # travel height rule (= sim, pin_approach.travel_z, user 2026-12-11; prepared, not deployed): travel moves stay
+        # >= object top H + rod radius + 10 mm; returns base itself when it is already high enough (pins: 30 mm > 23 mm)
+        need = H + a.ee_radius + 0.010
+        return need if need > base else base
+    _rh = over["cp"].get("repos_height", ControllerParams().repos_height)
+    if travel(_rh) is not _rh:
+        over["cp"]["repos_height"] = travel(_rh)
+        print(f"push_c3plus_real: travel height rule: repos_height {_rh * 1e3:.1f} -> {travel(_rh) * 1e3:.1f} mm", flush=True)
     cp_ = ControllerParams(**over["cp"])
     z_push = cp_.z_push
 
@@ -1362,7 +1391,7 @@ def main():
                 if start_clear(box_xy - back * u_t):
                     u_ = u_t
                     break
-        start = np.r_[box_xy - back * u_, table_z + (a.start_z if a.start_z >= 0 else z_push + 0.01)]
+        start = np.r_[box_xy - back * u_, table_z + travel(a.start_z if a.start_z >= 0 else z_push + 0.01)]
         if a.object == "pin" and a.start_head > 0 and goals:
             # start behind a HEAD face (pinpush_1106 push 2: the start 4 cm behind the pin along the push lay on the shank
             # side, C3+ may only touch the head (sample_parts head) -> the tip waited 13 s 5 mm past the shank end, no
@@ -1388,9 +1417,11 @@ def main():
                 # fixed 15 mm (pinpush_1142: the 0.98-aligned face's start was 7.4 mm from a pin -> every push fell back
                 # to the shank-side start); closer starts tried before giving up
                 clr_td = a.ee_radius + float(over["cp"].get("sample_clearance", 0.008))
-                for dist_ in (a.start_head, 0.020, 0.015):
-                    if dist_ > a.start_head + 1e-9:
-                        continue
+                # retry ladder scaled with the standoff (user 2026-12-10, = the sim's pin_approach.HEAD_LADDER 1 / 0.8 /
+                # 0.6 x start_head): 25 mm -> 25 / 20 / 15 mm exactly as before; 12 mm -> 12 / 9.6 / 7.2 mm (the old
+                # fixed list skipped 20 / 15 > start_head, i.e. 12 mm had no retries)
+                from ci_mpc_planner.pin_approach import HEAD_LADDER as _HL
+                for dist_ in tuple(round(f_ * a.start_head, 9) for f_ in _HL):
                     sp_ = c_w + dist_ * n_w
                     td_ok = not other_polys or min(_poly_gap(sp_, P_) for P_ in other_polys) > clr_td
                     path_ok = all(min(_poly_gap(c_w + (a.ee_radius + k_ * (dist_ - a.ee_radius) / 8) * n_w, P_)
@@ -1578,6 +1609,13 @@ def main():
         cmd = dict(mode="hold", t=np.array([time.monotonic()]), p=x[IPE][None].copy(), f=np.zeros((1, 3)))
         psi_pending, held, retreat_T, blend = None, False, 0.0, None
         next_solve = next_pub = next_tj = time.monotonic()
+        # --stop-and-go phase machine (settle -> solve -> exec); exec_clock = executed pushing [s] for the progress window
+        sgv = [float(v_) for v_ in a.sg_settle.split(",")]
+        sg = dict(phase="settle", t0=time.monotonic(), hold=x[IPE].copy(), t_end=None, exec_clock=0.0, n=0,
+                  settle_s=0.0, exec_s=0.0, solve_s=0.0, cap_hits=0) if a.stop_and_go else None
+        if sg is not None:
+            cmd = dict(mode="hold", t=np.array([time.monotonic()]), p=sg["hold"][None].copy(), f=np.zeros((1, 3)))
+            sg_log = open(os.path.join(a.out, "sg_cycles.jsonl"), "w")
         nb_seen = set()
         while gi < len(goals):
             rclpy.spin_once(node, timeout_sec=0.0005)
@@ -1717,6 +1755,13 @@ def main():
                                   f"{r['pos_err'] * 1e3:.1f} mm / {np.degrees(r['ang_err']):.1f} deg",
                                   "good" if okg else "bad")
                     gi += 1
+                    if sg is not None:
+                        out.setdefault("stop_and_go", []).append(dict(goal=gi - 1, cycles=sg["n"], settle_s=sg["settle_s"],
+                                                                      exec_s=sg["exec_s"], solve_s=sg["solve_s"],
+                                                                      settle_cap_hits=sg["cap_hits"]))
+                        sg.update(phase="settle", t0=t, hold=x[IPE].copy(), n=0, settle_s=0.0, exec_s=0.0, solve_s=0.0,
+                                  cap_hits=0, exec_clock=0.0)
+                        cmd = dict(mode="hold", t=np.array([t]), p=sg["hold"][None].copy(), f=np.zeros((1, 3)))
                     if gi >= len(goals) or (zinfo.get("segments") and pstat is not None):
                         break                        # a stop (neighbour, away, graspable) ends a same-pin sequence
                     pool.submit(w_reset_goal, *goals[gi]).result()
@@ -1724,6 +1769,8 @@ def main():
                     if ffa is not None:
                         ffa.reset()
                     s["err_min"] = float("inf")
+                elif held and sg is not None:
+                    sg.update(phase="settle", t0=t)
                 elif not held:
                     if viz is not None:
                         viz.plan(r, last_solve)
@@ -1736,6 +1783,14 @@ def main():
                             print(f"push_c3plus_real: conv gate: holding (ADMM violation {float(r['viol'][-1]):.1f} > "
                                   f"{a.viol_warn:g})", flush=True)
                         cmd, blend = dict(mode="hold", t=np.array([t]), p=x[IPE][None].copy(), f=np.zeros((1, 3))), None
+                    elif sg is not None:
+                        # execute K knot intervals from NOW (the plan was made from the settled state; the world held
+                        # still while it was solved): knot 0 at t
+                        tk_ = np.asarray(r["t"], float)
+                        K_ = min(a.sg_k, len(tk_) - 1)
+                        cmd = dict(r, t=tk_ - tk_[0] + t)
+                        sg["solve_s"] += t - sg["t0"]
+                        sg.update(phase="exec", t_exec0=t, t_end=t + float(tk_[K_] - tk_[0]), n=sg["n"] + 1)
                     else:
                         cmd = r
                     if r["mode"] == "repos" and r["repos_target"] is not None and a.hand_yaw == "face":
@@ -1765,7 +1820,27 @@ def main():
                                   f"may move the object without contact - raise --admm", flush=True)
             # a held (stale-track) run must still reach its goal timeout: the timeout is evaluated on a solve result, and
             # with no solves while held a run hung until the batch job limit (ovn_b1 ON/s0, src-eb 2026-11-16)
-            if fut is None and t >= next_solve and (not held or t - t_goal0 > t_lim_):
+            if sg is not None and not held:
+                if sg["phase"] == "exec" and t >= sg["t_end"]:
+                    # stop: hold the last commanded set-point (sim: s1_episode), settle, then plan again
+                    sg["exec_s"] += sg["t_end"] - sg["t_exec0"]
+                    sg["exec_clock"] += sg["t_end"] - sg["t_exec0"]
+                    sg["hold"] = np.asarray(interp(cmd, sg["t_end"])[0], float).copy()
+                    cmd = dict(mode="hold", t=np.array([t]), p=sg["hold"][None].copy(), f=np.zeros((1, 3)))
+                    sg.update(phase="settle", t0=t)
+                if sg["phase"] == "settle" and fut is None:
+                    v_tip = float(np.linalg.norm(x[10:13]))
+                    v_obj = float(np.linalg.norm(x[16:18]))         # tracked pin, planar
+                    calm = v_tip < sgv[1] and v_obj < sgv[0]
+                    if calm or t - sg["t0"] >= sgv[2]:
+                        sg["settle_s"] += t - sg["t0"]
+                        sg["cap_hits"] += int(not calm)
+                        sg_log.write(json.dumps(dict(t=t - t_start, goal=gi, cycle=sg["n"], settle_s=t - sg["t0"],
+                                                     cap=not calm, v_tip_mm_s=1e3 * v_tip, v_obj_mm_s=1e3 * v_obj,
+                                                     exec_clock=sg["exec_clock"])) + "\n")
+                        fut, fut_t = pool.submit(w_cycle, x, t, None, None, clutter, sg["exec_clock"]), t
+                        sg.update(phase="solve", t0=t)
+            elif fut is None and t >= next_solve and (not held or t - t_goal0 > t_lim_):
                 fut, fut_t = pool.submit(w_cycle, x, t, last_solve, None, clutter), t
                 next_solve = t + a.period
             if t >= next_pub:
@@ -1805,7 +1880,10 @@ def main():
                 elif a.ff_force == "on" and cmd["mode"] == "c3" and not held and x[IPE][2] < z_push + 0.003:
                     nf = float(np.linalg.norm(f_plan[:2]))
                     ff[:2] = f_plan[:2] * (min(1.0, a.ff_max / nf) if nf > 1e-9 else 0.0)
-                publish(np.asarray(p) + [0, 0, table_z], v, R_yaw(psi), cmd["mode"] == "hold" or a.push_integral == "on", mc, ff=ff)
+                integ_ = cmd["mode"] == "hold" or a.push_integral == "on"
+                if sg is not None and sg["phase"] in ("settle", "solve") and not held:
+                    integ_, ff = False, np.zeros(3)       # sim settle: brake on the set-point, integral / ff off
+                publish(np.asarray(p) + [0, 0, table_z], v, R_yaw(psi), integ_, mc, ff=ff)
                 next_pub = max(next_pub + 1.0 / a.cmd_rate, t)
                 if t >= next_tj:
                     g, gyaw = goals[gi]
@@ -1825,6 +1903,8 @@ def main():
                     if viz is not None:
                         viz.state(x[IPO], x[IQ], x[IPE], s["sp"], g, gyaw, gi, len(goals), tj["pos_err"][-1],
                                   tj["ang_err"][-1], min(age, 99.0), st["f_ext"], held, t - t_start, cmd["mode"])
+        if sg is not None:
+            sg_log.close()
         lift_and_hold("end")
         if a.clear_pose:                     # out of the ZED view for the next detection (pinpush loop)
             s["aborting"] = False

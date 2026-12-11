@@ -26,6 +26,23 @@ HEAD_LADDER = (1.0, 0.8, 0.6)
 MOVE_SPEED, DESCENT_SPEED, MOVE_SETTLE = 0.06, 0.03, 0.8
 REACH = (0.25, 0.80)
 HEAD_FACES = [((0.016, 0.0), (1.0, 0.0)), ((0.006, 0.005), (0.0, 1.0)), ((0.006, -0.005), (0.0, -1.0))]
+# travel height rule (user 2026-12-11, vec tipping analysis: the rod travelled at 30 mm tip centre over 40 mm cubes,
+# landed on their top faces and dragged them over): every travel move stays at least TRAVEL_CLEARANCE above the
+# tallest object top of the scene (rod bottom = tip centre - rod radius), never below the configured height
+TRAVEL_CLEARANCE = 0.010
+ROD_RADIUS = 0.003184
+
+
+def travel_z(kinds, base_z, rod_r=ROD_RADIUS, clearance=TRAVEL_CLEARANCE):
+    """tip-centre height [m above the table] for travel moves over a scene with these body kinds ("pin", "os_<name>"):
+    max(base_z, tallest top + rod_r + clearance). Returns base_z ITSELF (same float) when the rule does not raise it,
+    so pin scenes (top 10 mm -> 23.2 mm < 30 mm) stay bit-identical."""
+    from ci_mpc_planner.c3plus import object_set as OS
+    from ci_mpc_planner.episode_rules import object_name
+    if not kinds:
+        return base_z
+    need = max(OS.height(object_name(k)) for k in set(kinds)) + rod_r + clearance
+    return need if need > base_z else base_z
 
 
 def poly_gap(pt, P):

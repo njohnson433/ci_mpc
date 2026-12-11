@@ -1,5 +1,33 @@
 # How the single-env Isaac pipeline builds object-set colliders (nut_m8, ycb_wrench)
 
+# UPDATE 2026-12-10 late: the setup is now EXPLICIT (both sims build the same shapes; vec: use these, not the text below)
+Read back from a live single-env scene (Euler job colprobe4, `scripts/isaac/collider_probe.py`; raw data
+`~/ci_mpc_runs/collider_probe/colprobe4/`), then made explicit in shared files (commits ab18cc7, b018dcf):
+- **Hulls**: `ci_mpc_planner/assets/object_set/<obj>/collision_NN.obj` ARE the hulls PhysX cooked (convexHull,
+  vertex limit 64): PhysX simplified far below the limit, so the old files were not what single-env simulated.
+  wrench 63-192 -> 16-32 vertices per piece (-4..-13 % volume, -6 % total), pa_T 8-20 -> 8-18 (<= -2.4 %), nut
+  unchanged (8). Originals: `<obj>/source_pieces/`.
+  Re-cooking is NOT a fixed point (readback colprobe5, 2026-12-11): PhysX trims the adopted files once more, wrench
+  7 of 10 pieces lose 1-4 vertices (pieces 0/2/4/6: -3.5/-0.4/-2.0/-1.3 % volume, total 39.16 -> 38.73 cm^3, -1.1 %),
+  pa_T piece 1 loses one (-0.2 %); no file vertex lies more than 0.64 mm outside the re-cooked hull; nut identical.
+  So: a PhysX sim (vec or single-env) must hand these files to PhysX as convexHull with the defaults (hullVertexLimit
+  64, minThickness 0.001, omni.physx 110.4.4) and both then simulate the SAME cooked shape (cooking is deterministic;
+  colprobe5's `cooked_hulls.npz` has it). Used as literal hulls without cooking (non-PhysX), they differ by <= 0.64 mm.
+- **Contact / rest offsets**: `ci_mpc_planner/config/physx_collider_offsets.json` (helper
+  `object_set.collider_offsets(name)`): per collision piece (file order) / per primitive part, plus the table (4.0 mm)
+  and the pusher rod (0.3406 mm); rest offset 0 everywhere. They equal PhysX's automatic values
+  max(2 |g| dt^2 = 0.3406 mm at 240 Hz, 0.02 x the shape's smallest extent) (checked piece by piece); single-env now
+  authors them (`push_scene._offsets`), so nothing is left to "auto".
+- **Spawn**: origin at table top + `object_set.spawn_z(name)` = the collider's bottom on the table (was the planner half
+  height: wrench 0.96 mm inside the table, pa_T 2.25 mm above it). Values: pin 5.0, nut 3.4, cube 20.0, pa_T 17.755,
+  wrench 8.167 mm. Planner model unchanged.
+- Mass / inertia / COM: PhysX from the colliders at uniform density with MassAPI.mass only (readback: nut I_zz 1.72e-7,
+  wrench 7.54e-4, pa_T 2.08e-4 kg m^2 at 50 g, cube 1.33e-5).
+- Unchanged: materials (0.46 average; pusher 0.2 "min"), 240 Hz, GPU TGS, patch friction, solver iterations 16 / 1.
+- Known, NOT changed (needs a decision): pa_T collision pieces (Push Anything's released convex set) are 183.5 x 153.8
+  x 36 mm / 276 cm^3 against the 200 x 160 x 40 mm / 509 cm^3 visual mesh and the planner's boxes (footprint IoU 0.71).
+
+
 Written 2026-12-10 for the vec session to match. Code: `scripts/isaac/push_scene.py::_compound_slider` (scene build),
 `scripts/objset/build_object_set.py` (offline asset build), `ci_mpc_planner/ci_mpc_planner/c3plus/object_set.py`
 (specs, `collision_meshes`). Isaac Sim with omni.physx 110.4.4; scene `~/ci_mpc_assets/fr3_scene.usd`
@@ -73,7 +101,6 @@ Written 2026-12-10 for the vec session to match. Code: `scripts/isaac/push_scene
 - Pusher: a capsule `<hand>/pusher_rod` with radius 3.184 mm, spanning z 0.12–0.2769 m in the hand frame
   (`PUSH_ROD`), mass 0.01 kg, with the default collision settings.
 
-## Not yet verified
-- The contact and rest offsets PhysX actually chose (auto) and the cooked hull vertex counts have not been read back
-  from a live sim. If the vec sim authors explicit offsets, compare them against values read back from a single-env
-  run (a short Euler job can dump them on request).
+## Not yet verified (superseded)
+- Read back since: colprobe4 (auto values) and colprobe5 (after authoring: offsets, rest offsets, masses identical to
+  colprobe4 for all five objects and the table; inertia within 0.12 %), see the UPDATE at the top.
