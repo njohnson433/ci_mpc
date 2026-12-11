@@ -679,3 +679,8 @@ were held, the pre-merge tree (ea4935c) restored within about 2 min (no task had
   `~/ci_mpc_runs/vec_env/objcheck3/`, after the T/wrench sensitivity runs (same local pipeline, same ROS domain).
   Nut launch prepared as its own batch h1c2n (780 runs, 12 launches, pinned to the commit of its first submit = the
   merged prism code); h1c2's 12 nut launches marked superseded (h1c2 is pinned to the old compound collider).
+- Sensitivity, T and wrench (pipeline, start pose +0.05 mm x / y, +0.01 deg): **T 0.14 / 0.21 / 0.13 mm** (floor 0.37):
+  T's push is NOT sensitive, so vec's 2.15 mm max (0.94 mm end) is about 10x the nudge spread: a small but real
+  vec/pipeline difference, not floor understatement. The absolute argument (far below the 5 mm tolerance) still
+  holds; T stays in h1c2 per the user's decision, flagged. Wrench 2.14 / 2.36 / 1.71 mm (floor 2.83) vs vec 1.14 mm:
+  consistent with noise.
