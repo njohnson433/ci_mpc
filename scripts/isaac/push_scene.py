@@ -319,8 +319,9 @@ class Poller:
             os.makedirs(d, exist_ok=True)
             self._to_path = PhysicsSchemaTools.intToSdfPath
             self.timeline = omni.timeline.get_timeline_interface()
-            self.clog = open(os.path.join(d, "contacts.jsonl"), "w")
-            self.plog = open(os.path.join(d, "poses.jsonl"), "w")
+            # line-buffered: the sim ends with os._exit (headless_impedance_sim), which drops unflushed buffers
+            self.clog = open(os.path.join(d, "contacts.jsonl"), "w", buffering=1)
+            self.plog = open(os.path.join(d, "poses.jsonl"), "w", buffering=1)
             self.contact_sub = get_physx_simulation_interface().subscribe_contact_report_events(self._on_contacts)
             print(f"[sim] push: contact log -> {d}", flush=True)
 
