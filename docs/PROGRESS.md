@@ -15144,3 +15144,18 @@ runner's direct overrides: pp.n_obstacle forced 0 with other pins present, cp.sa
     without trouble, the errors are yaw coupling. Figure ~/ci_mpc_runs/collider_probe/wrench_contacts.png.
 - Wrench grasp image for the user's choice (-30 vs -69.1 mm, open hand at both, three COMs):
   ~/ci_mpc_runs/h1_s1/grasp_review_wrench/wrench_grasp_choice.png (scripts/h1/wrench_grasp_choice.py).
+
+### 2026-12-11 (H1 session): wrench = one model for planner and physics (user decisions)
+- Workspace-edge overshoot (recorded, NO change during H1, user decision): objchk1 wrench s4_a0 was overshot to x 0.791,
+  beyond the pusher workspace limit ws_hi 0.78 (cp.ws_lo/ws_hi (0.22..0.78, +-0.38)); no repositioning point behind the
+  object was reachable and the attempt sat 60 s until the timeout. plan_push only checks the target centre in
+  0.30-0.70 x +-0.30; overshoot of a long object (R 145 mm) can carry it out of the reachable band.
+- b4a619a: ycb_wrench planner model = sim collider = 22 axis-aligned boxes fitted to the mesh's filled footprint
+  (scripts/objset/fit_strip_boxes.py: 0.5 mm raster strips -> prune with refinement; IoU 0.9505, was 0.79 for the old
+  4 boxes vs the CoACD pieces), full mesh height 14.66 mm, explicit offsets per box (0.3406 mm, rest 0). Mass
+  properties explicit from the mesh at uniform density: 252 g, COM (0, 0, -0.095) mm, full inertia (Izz 5.96e-4;
+  PhysX had derived 7.55e-4 from the CoACD pieces) - planner via ObjectSpec.com / inertia (ObjectGeometry), sim via
+  object_set.mass_properties -> MassAPI centerOfMass / diagonalInertia / principalAxes (vec sim: author the same).
+  Grasp -30 mm on the handle for the label config (unchanged) and the declutter rule (object_set grasp_xy).
+  Planner cost: geometry build 5.5 s once per process (support-triangle search over 176 candidates), distance query
+  91 vs 20 us.
