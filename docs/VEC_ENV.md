@@ -850,3 +850,11 @@ were held, the pre-merge tree (ea4935c) restored within about 2 min (no task had
   blocked the owner's isaac_wrchk5 tasks there; h1c2w on gpu.24h (24456406) is HELD until wrchk5 has started.
   Measured launch walls so far: h1c2 gpu.4h mean 35 min (7), gpuhe.4h 4090 mean 31 min (13); wrench check ocw2
   ~25 min per ~5-run launch -> h1c2w ~55 min per ~10.5-run launch (estimate).
+- **gpupr.4h (A100) test passed (18:15):** 3/3 runs OK, NVIDIA A100 80GB PCIe (eu-a65-06), first [sg] line after
+  0:44-0:48, 0.41-0.42 sim s / wall s per env (same as 2080 Ti on gpu.24h, below 4090's 0.53-0.61); but the jobs
+  waited ~4 h on Priority before starting. Row for the table above:
+  | gpupr.4h | A100 80GB PCIe | 0:44-0:48 | 0.41-0.42 | 0 | 3/3 |
+- **h1c2w on A100 (18:20):** 16 of the 58 pending 4 h wrench launches drawn at random from both 4 h partitions
+  (seed 202612113): from gpu.4h 16,21,42,44,48,62,77,86; from gpuhe.4h 45,51,60,63,69,74,83,89. Cancelled there and
+  resubmitted with --gpu-type nvidia_a100_80gb_pcie as array 24482556 (same pin 98774bb, nice 2000, --concurrent 4).
+  Wrench split now: gpu.4h 21, gpuhe.4h 21, gpupr.4h 16, gpu.24h 16.
