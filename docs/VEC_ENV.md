@@ -767,3 +767,14 @@ were held, the pre-merge tree (ea4935c) restored within about 2 min (no task had
   0.10 limit: F2 / F5 can only pass with identical counts, and F3 misses 20 % by 0.1 %. Explicit mass properties
   authored identically on both sides (logs: 0.252 kg, COM (0, 0, -0.095) mm). Per the rule: wrench held, h1c2w not
   submitted; open-loop first-contact trace (objcheck4) running.
+- 14:00 (user): wrench (a)+(b). **h1c2w submitted** (array 24446146, 16 launches, 780 runs, pinned 98774bb, nice 2000 =
+  after h1c2's cube / T); the 22 held void h1c2 wrench tasks cancelled. **Enlarged check**: vec ocw2 (job 24446098)
+  = r0 layouts 6-19 + r1 (replicate) layouts 0-9, pinned 98774bb; owner single-env wrchk4 (24446049) = r0 seeds 6-29
+  on 76e50ae (b4a619a + line-buffered logs only). Only 20 H1 layouts exist (object_set_configs LAYOUTS declutter
+  0-19; seeds 20-29 raise IndexError in seed_extra on both sides), so the paired set is r0 layouts 0-19 (~30
+  attempts per side at ~1.5 per layout); vec r1 0-9 is spare (no single-env counterpart unless the owner runs it).
+  Owner's wrchk3 (r0 0-5 again on 76e50ae) vs wrchk2 gives a single-env rerun spread R on 0-5 (reported, not gating).
+  Rule: the pre-registered one on layouts 0-19 combined; any outcome metric fails -> cancel h1c2w's unstarted launches.
+- **Check sizing rule (user 2026-12-11), for every future per-object / fidelity check:** size it so the pre-registered
+  rule can be resolved: >= 30 attempts per side (one attempt then <= 0.033 of a rate, well under the 0.10 limits).
+  The 9-attempt wrench check (one attempt = 0.111 > 0.10) could only pass with identical counts.
