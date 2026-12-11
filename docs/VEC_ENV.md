@@ -829,3 +829,8 @@ were held, the pre-merge tree (ea4935c) restored within about 2 min (no task had
   **Spread (14:45):** pending pin leftovers L276-L282 -> gpu.24h (array 24452733, same GPU types as gpu.4h, no
   timeout risk); h1c2's 127 pending launches split 50/50 at random (seed 20261211) -> gpu.4h 63 (24452788) and
   gpuhe.4h RTX 4090 64 (24452820); old pending tasks cancelled (--state=PENDING), same launches / code pins.
+- Wrench check re-run on the owner's local copies (~/ci_mpc_runs/collider_probe/wrchk3 for layouts 0-5, wrchk4 for
+  6-19; identical to my Euler copies for 6-19): single-env 17/31 = 0.548 vs vec 27/35 = 0.771, F2 +0.223 (boot
+  [-0.023, 0.461]) FAIL; F3 +3 %, F4, F5 PASS. Same verdict with wrchk2 for 0-5 (18/31, +0.19). h1c2w stays
+  cancelled (all 16 launches cancelled while pending at 14:30; nothing queued). Owner note: wrench C3 solve ~547 ms
+  median (22 boxes) -> wrench runs much slower than cube / T in any relaunch timing.
