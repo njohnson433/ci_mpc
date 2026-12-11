@@ -15159,3 +15159,25 @@ runner's direct overrides: pp.n_obstacle forced 0 with other pins present, cp.sa
   Grasp -30 mm on the handle for the label config (unchanged) and the declutter rule (object_set grasp_xy).
   Planner cost: geometry build 5.5 s once per process (support-triangle search over 176 candidates), distance query
   91 vs 20 us.
+
+## 2026-12-11 — Wrench one-model check (wrchk2/3/4): timeouts persist at 0.45, wrench fails the 0.10 limit
+
+Code b4a619a (22 boxes = planner model = sim collider, IoU 0.9505 vs mesh; explicit mass properties, COM 0;
+grasp -30 mm) + 76e50ae (contact/pose logs line-buffered). OS_decH1s013r0_ycb_wrench, s = 0.13, single-env, Euler.
+Results: ~/ci_mpc_runs/collider_probe/{wrchk2,wrchk3,wrchk4}/OS_decH1s013r0_ycb_wrench/s<layout>/.
+- Readback (colprobe7): 22 Cube colliders, contact offset 0.3406 mm, rest 0, 0.252 kg, COM (0, 0, -0.095 mm),
+  inertia tensor as authored.
+- Timeouts: wrchk2 L0-5 3/9, wrchk3 L0-5 4/9, wrchk4 L6-19 10/22 (L20-29 do not exist: object_set_layouts.json
+  has 20 declutter layouts, the same 0-19 the vec H1 pass uses x 3 replicates). Pooled L0-19 (wrchk3+4) 14/31 =
+  0.45, Wilson 95 % CI 0.29-0.62; old 4-box model 13/15 = 0.87. Isaac segfaults (rc=139) in L1 (wrchk2) and L8
+  (wrchk4) after their attempts were logged. Tip events 0 in 40 attempts.
+- Failure mode: position, not yaw (yaw > 0.1 rad in 2 of 17 timeouts); median final position error 13.6 mm (old
+  14.6). Successes are faster: median 30.8 s (old 78.1 s). Mean time per attempt (wrchk4): approach 12, C3 contact
+  9, C3 gap 14, repos 10, settle + solve pauses 28 s (old 13/12/19/16/42). Phantom share median 0.31 (old 0.34).
+- Geometry is now consistent: PhysX rod-target contact points > 1 mm from the planner boxes 1.0 % (33k points,
+  pose matched within 5 ms; p99 1.0 mm; head 54 %); old geometric proxy 40 %. So the remaining timeouts are not a
+  planner-vs-sim model mismatch.
+- Cost: median C3 solve 547 ms (4 boxes: 102 ms); candidate evaluation 501 vs 85 ms (distance queries over 22
+  boxes), final QP unchanged 5 ms. Real-robot min plan latency is 0.30 s.
+- Logging gap: poses.jsonl stops after ~5 s (Poller.poll is not called in lockstep); contact analysis uses the
+  10 Hz ground-truth series poses instead.
