@@ -15097,3 +15097,25 @@ runner's direct overrides: pp.n_obstacle forced 0 with other pins present, cp.sa
   readback), and pin first attempts from the identical state already flip 4/4 between the two runs (nut agree 4/4).
   rc 139 = Isaac exit crash after summary.json was written (4/8 per side), not a lost run. Wrench / pa_T (which did
   change) were not replayed.
+
+## 2026-12-11 (H1 session): S1 objects - travel height, uniform push distances, T boxes, nut prism, per-phase tipping
+- T collider question: PA's release pieces are V-HACD hulls each scaled by 0.7 about its centroid
+  (obj_to_drake_sdf.py), so they hold only 30-54 % of the mesh volume (T 276 vs 509 cm3). The original Push-T is two
+  160 x 40 x 40 mm boxes (push_t.sdf). Overlay: ~/ci_mpc_runs/h1_s1/geometry/pa_T_overlay.png.
+- T goals far (median 138 mm): declutter.set_shape shifted the pin rings by R - R_pin. Fixed in faf8a03 (30-100 mm for
+  every shape; first-goal distance median 30-50 mm in the check below).
+- Cube tipping in vec = travel at 30 mm over 40 mm cubes. faf8a03: travel height = max(configured, tallest top +
+  rod r + 10 mm) for the runner approach, C3+ repositioning and the robot runner (prepared). Pin scenes bit-identical
+  (test_travel_height). Scripted cube probe (5 g-1 kg, push 0.05 m/s and 0.1 m/s impact): no tipping (tilt <= 0.007 deg).
+- 66d5624: attempts log tip events (first tilt > 0.3 rad per body, with phase). 66c4c32: nut collider = ONE convex
+  hexagonal prism (13 mm AF, 6.8 mm, bore filled); colprobe6 readback: 1 hull, 12 vertices / 8 faces, offset 0.3406 mm.
+- Single-env per-object check (Euler, s = 0.13, stop-and-go, layouts 0-5 r0; objchk1 = 66d5624, nutchk1 = 66c4c32):
+  | object | attempts | success | attempts with a tip event | phases |
+  | cube 5 g | 24 | 19 | 0 | - |
+  | cube 50 g | 21 | 18 | 0 | - (layout 1 rc 139, rerun objchk1b) |
+  | T | 6 | 4 | 0 | - (layouts 1, 3, 4: no push needed) |
+  | nut sector (old) | 48 | 32 | 2 | target settle 1 (flipped), neighbour repos 1 |
+  | nut prism (new) | 37 | 27 | 2 | neighbour repos 2 (layout 4 rerun nutchk1b: ros2 daemon timeout) |
+  | wrench | 15 | 2 | 0 | - (13 timeouts, no tipping) |
+  Old code reference (cubetip1, f27c9eb era, layouts 0-2): cube 50 g 2/14 attempts tipped, 5 g one cube tipped and
+  stayed down for 6 attempts; success 1/14, 1/15. Phase not logged by the old code.
