@@ -39,5 +39,15 @@
   ],
   "volume_cm3": 0.77,
   "source_volume_cm3": 0.77
+ },
+ "sim_collider": {
+  "kind": "one convex hexagonal prism",
+  "date": "2026-12-11",
+  "across_flats_mm": 13.0,
+  "height_mm": 6.8,
+  "bore": "filled",
+  "vertices": 12,
+  "volume_cm3": 0.9952,
+  "why": "user 2026-12-11: vec/single-env nut gap 33 mm is a physics difference (single-env barely moves under 0.05 mm / 0.01 deg nudges); suspected cause the 12-piece sector compound around the bore (now in sector_pieces/, not simulated)"
  }
 }
