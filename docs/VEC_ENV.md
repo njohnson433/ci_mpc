@@ -784,3 +784,10 @@ were held, the pre-merge tree (ea4935c) restored within about 2 min (no task had
   (dxy <= 0.02 mm: the pin's command stream wedges the rod against the wrench, not a push the planner would make);
   at 17.6 s the vec contact releases ~1 s earlier than the pipeline's -> 0.5-1.1 mm / 1-2 deg, later touches -> 10 mm.
   Diagnostic only (the floor itself is 5.6 mm here); the decision is the closed-loop rule on layouts 0-19.
+- 13:50 pin status: 645/868. **The 3 h sizing was wrong for the pin:** L264 (42 jobs) had 5 done after 2.2 h (sim
+  ~400 s, 0.05 sim s / wall s); L213 timed out 49/91, L215 62/84 at 3.8 h, L217 20/77 at 3.2 h. Mechanism: the pin
+  run-length distribution was 55 % censored (341/623 unfinished runs), and the long ones were resampled only from
+  shorter finished runs; observed pin per-env cost ~1.2 s per sim s (model 0.63). Long pin episodes (> ~600 s sim)
+  cannot finish in a 4 h launch with ~14 envs per process. Action: L266 / L267 (15 min in) cancelled; missing runs of
+  L213, L266, L267 (107) -> L268-L277 (12 jobs = 4 per process, array 24447374); L215, L217, L264 leftovers are
+  resubmitted the same way as each ends (pin_leftovers.sh). Resubmits rerun a run from its start (no checkpoint).
