@@ -168,10 +168,16 @@ run_p() {{
     t0=$(date +%s)
     apptainer exec --nv --home $H:/home/njohnson $GL --bind /scratch --bind {code}:/opt/franka_ros2_ws/src/ci_mpc \\
       --bind $H/kit/cache:$K/cache --bind $H/kit/data:$K/data --bind $H/kit/logs:$K/logs --bind {S} $SIF \\
-    bash -c "export OMNI_KIT_ACCEPT_EULA=YES OPENBLAS_CORETYPE=Haswell OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 && cd /opt/franka_ros2_ws/src/ci_mpc && /opt/IsaacLab/.venv/bin/python scripts/vec_env/sg_vec.py --jobs {R}/launches/$L.json --layout h1 --skip-done --part $p/$PROCS --n ${{NS[$I]}} --workers $W --out {R}/runs --tag $L.p$p {a.extra}" > $LG 2>&1
-    r=$?
-    [ $r = 139 ] && [ $(( $(date +%s) - t0 )) -lt 300 ] || return $r
-    mv $LG $LG.crash$t; echo "p$p Kit startup crash (rc 139), retry $t" >> {R}/logs/$L.node; sleep 30
+    bash -c "export OMNI_KIT_ACCEPT_EULA=YES OPENBLAS_CORETYPE=Haswell OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 && cd /opt/franka_ros2_ws/src/ci_mpc && /opt/IsaacLab/.venv/bin/python scripts/vec_env/sg_vec.py --jobs {R}/launches/$L.json --layout h1 --skip-done --part $p/$PROCS --n ${{NS[$I]}} --workers $W --out {R}/runs --tag $L.p$p {a.extra}" > $LG 2>&1 &
+    c=$!; hung=0
+    # startup watchdog: Kit can also hang at startup with no exit (L131 p1, 4 h): no "[sg]" line within 900 s -> kill, retry
+    while kill -0 $c 2>/dev/null && ! grep -q "^\[sg\]" $LG 2>/dev/null; do
+      [ $(( $(date +%s) - t0 )) -ge 900 ] && {{ hung=1; kill $c; sleep 20; kill -9 $c 2>/dev/null; break; }}
+      sleep 10
+    done
+    wait $c; r=$?
+    if [ $hung = 1 ]; then r=139; elif [ $r != 139 ] || [ $(( $(date +%s) - t0 )) -ge 300 ]; then return $r; fi
+    mv $LG $LG.crash$t; echo "p$p Kit startup crash/hang (rc $r, hung $hung), retry $t" >> {R}/logs/$L.node; sleep 30
   done
   return $r
 }}

@@ -575,3 +575,10 @@ owner's offline-reduced hulls will make them explicit.
   missing runs went to L201 (24421221). From here every queued task has the retry. Startup crashes so far: 6 of about 45
   process starts, on different nodes (eu-lo-g3-042/016/029/028, eu-g3-070), in the telemetry/crash-reporter
   plugin about 3 s after start, so not node-specific.
+- L131 (24408756_131): TIMEOUT at 4 h. p0/p2 had finished their runs at 0.13–0.18 sim s per wall s per env (≈10 envs)
+  within 30 min, but p1 **hung** at Kit startup (log ends 04:42 after the grpc/protobuf lines, no exit), so the crash retry
+  never fired. The retry was already confirmed once (L138 p1, rc 139, retry 1 succeeded).
+  Fix: `run_p` now has a startup watchdog. If a process prints no `[sg]` line within 900 s, it is killed and retried like
+  a crash (normally `[sg] --skip-done ...` is printed about 1 min after start). Tested locally with a fake hanging command.
+  All pending tasks were cancelled again (`scancel --state=PENDING`) and re-planned onto the watchdog script:
+  L146–L195 → L202–L251 (24426255), L196–L201 → L252–L259 (24426269), and L131's 10 missing runs → L260 (24426293).
