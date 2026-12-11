@@ -808,3 +808,24 @@ were held, the pre-merge tree (ea4935c) restored within about 2 min (no task had
   (owner wrchk3 vs wrchk2, same code, layouts 0-5):** 6/9 vs 5/9 (-0.11), time per goal -23 %, cycles 83 vs 112: the
   single-env pipeline fails the same rule against itself at n = 9 (F2, F3, F5), so part of the vec/single-env gap
   is the single-env run-to-run spread; no R exists at n >= 30 to apply the floor rule (threshold 1.5 x R).
+- **Partitions (user 2026-12-11, 14:40).** Euler's submit filter IGNORES --partition: jobs are routed by GPU model and
+  --time (docs.hpc.ethz.ch: "Don't specify partitions"; request a model with --gpus=<type>:1). euler_h1 got
+  `--gpu-type`; A100 nodes stay excluded unless an A100 type is requested. Per-group caps (sacctmgr, es_meboldt):
+  gpu/4, gpuhe/4, gpupr/4: 230 CPU / 48 GPU each; gpu/24, gpuhe/24, gpupr/24: 121 / 25; */bulk 576 / 120.
+  **bulk tier:** not in the Euler docs; scontrol: PriorityTier 250 (4h / 24h: 1000), PreemptMode REQUEUE, same
+  nodes as the family. Reading: a low-priority overflow tier whose jobs can be preempted and requeued; NOT used.
+  Feasibility tests (3 pin runs each, PDS2H1_s013 seeds 1011 / 13 / 1024, 1 env per launch, 16 CPUs):
+
+  | partition | GPU | first [sg] line after | sim s per wall s (1 env) | crashes | runs |
+  |---|---|---|---|---|---|
+  | gpuhe.4h (--gpus=nvidia_geforce_rtx_4090:1) | RTX 4090 | 0:44-3:54 (incl. 20 s stagger, container) | 0.53-0.61 | 0 | 3/3 complete |
+  | gpu.24h (--time > 4 h) | RTX 2080 Ti | 1:08-2:07 | 0.40-0.44 | 0 | 3/3 complete |
+  | gpupr.4h (--gpus=nvidia_a100_80gb_pcie:1) | A100 | pending (Priority; A100 nodes busy) | - | - | - |
+
+  The same 3 runs differ by GPU type (s13: 2/5 goals on 4090, 5/7 on 2080 Ti): GPU type changes trajectories
+  (known: not bit-identical across GPU types), hence the random config-to-partition assignment.
+  Every run on code >= 95d5eb8 records run_config.json `exec_env` (partition, Slurm job, array task, GPU); the
+  pinned batches (h1c1 ea4935c, h1c2 35b5a3d) get it from logs/Lxxx.node (partition + GPU per launch; tag in args).
+  **Spread (14:45):** pending pin leftovers L276-L282 -> gpu.24h (array 24452733, same GPU types as gpu.4h, no
+  timeout risk); h1c2's 127 pending launches split 50/50 at random (seed 20261211) -> gpu.4h 63 (24452788) and
+  gpuhe.4h RTX 4090 64 (24452820); old pending tasks cancelled (--state=PENDING), same launches / code pins.
