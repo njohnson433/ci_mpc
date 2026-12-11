@@ -96,3 +96,12 @@ def test_uniform_push_distances_and_T_primitives():
         DC.set_shape(None)
     assert OS.collision_meshes("pa_T") is None and OS.spawn_z("pa_T") == pytest.approx(0.020)
     assert len(OS.collider_offsets("pa_T")[0]) == len(OS.OBJECTS["pa_T"]["parts"]) == 2
+
+
+def test_push_height_rule():
+    """push height = max(H/2, rod radius + 2 mm) for every object (user 12-11); pin explicit 8 mm; H1 values unchanged."""
+    for n in OS.OBJECTS:
+        exp = OS.OBJECTS[n].get("z_push", max(OS.height(n) / 2, OS.ROD_RADIUS + 0.002))
+        assert OS.z_push(n) == exp
+    for n, mm in (("pin", 8.0), ("nut_m8", 5.1), ("cube_wood", 20.0), ("pa_T", 20.0), ("ycb_wrench", 7.33)):
+        assert OS.z_push(n) * 1e3 == pytest.approx(mm, abs=0.01)

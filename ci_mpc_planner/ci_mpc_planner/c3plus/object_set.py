@@ -30,8 +30,9 @@ Sources (mass / size). "assumed" = no measurement or citation; change it here wh
 Friction (sim truth = planner value): table 0.46 for every object (the sim's single table material, as in all pin runs;
   NOT object-specific); pusher (steel screwdriver rod) 0.2 on steel (pin, nut: textbook steel-steel, as the pin runs), 0.3
   on everything else (= Push Anything's released mu; assumed for our rod).
-Push height z_push (task geometry, one rule, not tuned): pin keeps its 8 mm (PIN config); others clip(H / 2, rod radius
-  3.1 mm + 2 mm, 25 mm).
+Push height z_push (task geometry, one rule, user 2026-12-11): max(H / 2, rod radius 3.1 mm + 2 mm) for every object
+  (middle of the side face, about the centre of mass; the floor keeps the rod tip >= 2 mm off the table, nut 5.1 mm).
+  Exception: the pin keeps its explicit 8 mm (PIN config, unchanged while the pin pass runs; the rule would give 5.1 mm).
 Yaw symmetry: of the nominal shape (pin / T / tape none, H / book / eraser pi, cube / box pi/2, nut pi/3); used by the
   planner goal (cp.yaw_symmetry) and by the 0.1 rad score.
 Grasp (declutter): top-down parallel grasp across the part nearest the centre of mass (stable lift; slide <= 1 cm),
@@ -145,7 +146,7 @@ def height(name: str) -> float:
 
 def z_push(name: str) -> float:
     o = OBJECTS[name]
-    return o["z_push"] if "z_push" in o else min(max(height(name) / 2, ROD_RADIUS + 0.002), 0.025)
+    return o["z_push"] if "z_push" in o else max(height(name) / 2, ROD_RADIUS + 0.002)
 
 
 def asset_dir(name: str) -> str:
