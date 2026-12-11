@@ -689,3 +689,14 @@ were held, the pre-merge tree (ea4935c) restored within about 2 min (no task had
   0.13-0.21 mm). Accepted for H1: H1 compares configs within the vec sim, which a small systematic vec/single-env
   offset does not bias, and 2.2 mm is far below the 5 mm success tolerance. Note: the T collider is a two-box
   compound (Push-T boxes), like the nut's old 12-sector compound, which deviated by 33 mm. No investigation during H1.
+- Nut prism, open-loop per-object check (objcheck3, merged 66c4c32): **vec object xy max 4.44 mm** (old compound
+  33.5 mm), floor 0.33 mm, T1 p95 0.089 mm (floor 1.39). C0 PASS. Step trace (vec `--rec-every 1`): arm equal to
+  1e-4 rad throughout; first contact pipeline step 5554 (zero impulse) / vec 5555, forces equal to ~0.005 N, yet
+  the nut yaw differs by 5.3 deg within 0.15 s of the first contact (0.48 mm xy), 6.1 deg / 0.64 mm at rest. At
+  ~31 s the pipeline nut is touched again and the vec nut is not (its corner sits elsewhere) -> 4.44 mm. So the
+  difference is the yaw response of the first corner contact, then a touch / no-touch at the second.
+- User 2026-12-11: the deciding nut check is the closed-loop one: vec batch oc1 (OS_decH1s013r0_{cube_wood__m5,
+  cube_wood, pa_T, nut_m8, ycb_wrench} x layouts 0-5, 30 runs, code ce716f0 = merge of 66c4c32) vs the owner's
+  single-env objchk1 (24429888) / nutchk1 (24432531), incl. tip events per phase; `scripts/vec_env/objchk_compare.py`.
+  Nut passes -> submit h1c2n (780 runs, pinned) after h1c2; h1c2 itself unchanged. My pending vec tasks held until
+  the owner's objchk1/nutchk1/colprobe6 tasks have started (owner's small jobs first), released automatically.
