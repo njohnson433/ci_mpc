@@ -582,3 +582,20 @@ owner's offline-reduced hulls will make them explicit.
   a crash (normally `[sg] --skip-done ...` is printed about 1 min after start). Tested locally with a fake hanging command.
   All pending tasks were cancelled again (`scancel --state=PENDING`) and re-planned onto the watchdog script:
   L146–L195 → L202–L251 (24426255), L196–L201 → L252–L259 (24426269), and L131's 10 missing runs → L260 (24426293).
+
+### Retry hygiene, incident tally, interim look (2026-12-11 09:15)
+- No trace from killed processes: sg_vec writes a run only at its end (`Job.write`, summary.json last), into one
+  dir per run id `<config>/s<seed>`. A process killed mid-run writes nothing; one killed inside write() leaves a dir
+  without summary.json, which `--skip-done` reruns, overwriting every file. Scan of all runs on scratch: 2586 complete
+  and valid (summary + run_config parse, attempts rows = n_attempts, traj.npz sound), 0 invalid, 0 partial. Executions
+  = unique runs (2591 "done at sim" log lines = 2591 run dirs, counted at the same moment), so no run executed twice.
+  `collect` now calls `validate_runs` before labelling: invalid dirs go to `runs_invalid/`. Tested with a truncated
+  and a missing summary.json.
+- `euler_h1 incidents BATCH`: process starts / crashes / hangs / retries from the logs, per config group (object, mass,
+  s variant) and marginals. At 09:15: 110 process starts, 10 crashes + 1 hang; the 4 retried ones (try 1) all
+  recovered. The crash comes about 3 s into Kit startup, before any config is loaded, so it cannot depend on the config;
+  group differences reflect which groups shared a process.
+- Interim success table: `~/ci_mpc_runs/vec_env/h1/h1c1/interim_20261211_0914.md` (`interim_table.py`). Flags to
+  check at the end: pa_T 12/1773 goals (goal_dist median 138 mm vs 30–35 mm for pin and cube; pos_err_min median
+  82 mm); objects tipped at attempt end in 15–35 % of cube attempts below 1 kg (1 % at 1 kg), 32 % for pa_T (tilt up to
+  π), 8 % for pin.

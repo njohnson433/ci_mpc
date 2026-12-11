@@ -15,6 +15,7 @@ share the physics set-up (object, masses, friction, controller, camera: the env 
 ~/ci_mpc_runs/vec_env/h1/BATCH/. Per-env resets with the park reset (decision 12-10); slots by slots.assign.
 """
 import argparse
+import glob
 import json
 import shutil
 import os
@@ -236,11 +237,97 @@ def cmd_status(a):
     print(sh(f"ssh {HOST} 'squeue -u $USER -h -n vec_h1_{a.batch} -o \"%i %T %M %N\"' 2>/dev/null", check=False))
 
 
+def cmd_incidents(a):
+    """Kit startup crashes / hangs and retries per config group (object, mass, s variant), from the logs (collect
+    rsyncs them). One process start = one (launch, part, try). Crash: rc 139 (log has [Fatal] lines, no [sg] line);
+    hang: no [sg] line and no [Fatal] (killed by the watchdog, or by the time limit before it existed). Retried: the
+    start was followed by another try of the same part (.crash<t> logs). A process's runs are launch_jobs[p::PROCS]."""
+    import collections
+    import re
+    B = bdir(a.batch)
+    lg = os.path.join(B, "logs")
+    starts = collections.defaultdict(list)                      # (launch, part) -> [(kind, file)]
+    for f in sorted(os.listdir(lg)):
+        m = re.match(r"L(\d{3})(?:p(\d+))?\.log(?:\.crash(\d+))?$", f)
+        if not m:
+            continue
+        txt = open(os.path.join(lg, f), errors="ignore").read()
+        sg = re.search(r"^\[sg\]", txt, re.M) is not None
+        kind = "ok" if sg else ("crash" if "[Fatal]" in txt else "hang")
+        starts[(int(m.group(1)), int(m.group(2) or 0))].append((int(m.group(3) or 99), kind))
+    nproc = collections.Counter(L for L, _ in starts)
+    allk = [(L, p, t, k) for (L, p), tr in sorted(starts.items()) for t, k in sorted(tr)]
+    print(f"process starts {len(allk)}: " + ", ".join(f"{k} {sum(x[3] == k for x in allk)}" for k in ("ok", "crash", "hang")))
+    print("incidents: " + ", ".join(f"L{L:03d}p{p}{'' if t == 99 else f' try{t}'} {k}" for L, p, t, k in allk if k != "ok"))
+    def grp(cfg):
+        m = re.match(r"PDS2H1_(\w+)$", cfg)
+        if m:
+            return ("pin", "22.6 g", m.group(1))
+        m = re.match(r"OS_decH1(\w+?)r\d_(\w+?)(?:__m([\d.]+))?$", cfg)
+        return (m.group(2), (m.group(3) or "default") + (" g" if m.group(3) else ""), m.group(1))
+    T = collections.defaultdict(lambda: collections.Counter())
+    for (L, p), tries in starts.items():
+        f = os.path.join(B, "launches", f"L{L:03d}.json")
+        if not os.path.exists(f):
+            continue
+        jobs = json.load(open(f))[p::nproc[L]]
+        tries.sort()
+        for i, (_, kind) in enumerate(tries):
+            retried = i + 1 < len(tries)
+            for g in {grp(j["config"]) for j in jobs}:
+                T[g]["starts"] += 1
+                T[g][kind] += 1
+                T[g]["retried"] += kind != "ok" and retried
+                T[g]["runs_lost_to_resubmit"] += 0 if kind == "ok" or retried else sum(grp(j["config"]) == g for j in jobs)
+    rows = sorted(T.items())
+    print(f"{'object':12s} {'mass':9s} {'variant':7s} {'starts':>6s} {'crash':>5s} {'hang':>4s} {'retried':>7s} {'runs->resubmit':>14s}")
+    for (o, m, v), c in rows:
+        print(f"{o:12s} {m:9s} {v:7s} {c['starts']:6d} {c['crash']:5d} {c['hang']:4d} {c['retried']:7d} {c['runs_lost_to_resubmit']:14d}")
+    tot = sum((c for _, c in rows), collections.Counter())
+    print(f"process starts (with group overlap) {tot['starts']}, crash {tot['crash']}, hang {tot['hang']}, retried {tot['retried']}")
+    by = collections.defaultdict(lambda: collections.Counter())
+    for (o, m, v), c in rows:
+        for k, key in (("object", o), ("mass", f"{o} {m}"), ("variant", v)):
+            by[k][key + "|starts"] += c["starts"]
+            by[k][key + "|bad"] += c["crash"] + c["hang"]
+    for k, C in by.items():
+        keys = sorted({x.split("|")[0] for x in C})
+        print(f"by {k}: " + ", ".join(f"{x} {C[x + '|bad']}/{C[x + '|starts']}" for x in keys))
+
+
+def validate_runs(root):
+    """Only complete runs reach labelling: a run dir (<config>/s<seed>, one per run id, so a rerun overwrites it) is
+    complete if summary.json (written last by sg_vec) and run_config.json parse, attempts.csv has n_attempts rows and
+    traj.npz is a sound zip. Anything else (a process killed inside write(), never seen so far) is moved to
+    runs_invalid/ and listed; resubmit reruns it (no summary.json -> not done)."""
+    import csv
+    import zipfile
+    bad = []
+    for d in sorted(glob.glob(os.path.join(root, "*", "s*"))):
+        try:
+            sm = json.load(open(os.path.join(d, "summary.json")))
+            rc = json.load(open(os.path.join(d, "run_config.json")))
+            n = sum(1 for _ in csv.DictReader(open(os.path.join(d, "attempts.csv"))))
+            assert n == sm["n_attempts"] == rc["n_attempts"] == len(sm["results"]), "attempt count"
+            assert zipfile.ZipFile(os.path.join(d, "traj.npz")).testzip() is None, "traj.npz"
+        except Exception as e:                                  # noqa: BLE001  (any defect -> quarantine)
+            bad.append((d, repr(e)[:100]))
+    for d, why in bad:
+        dst = d.replace(os.sep + "runs" + os.sep, os.sep + "runs_invalid" + os.sep, 1)
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        shutil.rmtree(dst, ignore_errors=True)
+        shutil.move(d, dst)
+        print(f"invalid run moved to runs_invalid: {d} ({why})")
+    print(f"validate: {len(glob.glob(os.path.join(root, '*', 's*')))} complete runs, {len(bad)} invalid")
+    return bad
+
+
 def cmd_collect(a):
     S = scratch()
     os.makedirs(os.path.join(bdir(a.batch), "runs"), exist_ok=True)
     sh(f"rsync -az {HOST}:{S}/isaac_runs/vec_env/h1/{a.batch}/runs/ {bdir(a.batch)}/runs/")
     sh(f"rsync -az {HOST}:{S}/isaac_runs/vec_env/h1/{a.batch}/logs/ {bdir(a.batch)}/logs/")
+    validate_runs(os.path.join(bdir(a.batch), "runs"))
     py = os.path.expanduser("~/IsaacLab/.venv/bin/python")         # coal for the hand check
     env = "OPENBLAS_CORETYPE=Haswell OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1"
     print(sh(f"{env} {py} {ROOT}/scripts/h1/label_sg.py {bdir(a.batch)}/runs"))
@@ -356,7 +443,7 @@ def cmd_resubmit(a):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["plan", "submit", "status", "collect", "resubmit", "split"])
+    ap.add_argument("cmd", choices=["plan", "submit", "status", "collect", "resubmit", "split", "incidents"])
     ap.add_argument("batch")
     ap.add_argument("--manifest")
     ap.add_argument("--executor", default="")
@@ -375,7 +462,8 @@ def main():
                     "workers (cpus-4)/P): a plan call blocks only its own process")
     ap.add_argument("--extra", default="", help="extra sg_vec arguments for every launch (configs as the owner defines them: none by default)")
     a = ap.parse_args()
-    dict(plan=cmd_plan, submit=cmd_submit, status=cmd_status, collect=cmd_collect, resubmit=cmd_resubmit, split=cmd_split)[a.cmd](a)
+    dict(plan=cmd_plan, submit=cmd_submit, status=cmd_status, collect=cmd_collect, resubmit=cmd_resubmit, split=cmd_split,
+         incidents=cmd_incidents)[a.cmd](a)
 
 
 if __name__ == "__main__":
