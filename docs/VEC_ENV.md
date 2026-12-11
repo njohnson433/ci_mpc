@@ -723,3 +723,20 @@ were held, the pre-merge tree (ea4935c) restored within about 2 min (no task had
   All pass -> launch the 780 nut runs (h1c2n, code with 66c4c32) after h1c2, record the open-loop trajectory gap
   (4.44 mm, ~13x floor) as a known systematic difference. Any fail -> nut on hold, report the first step where the
   contacts differ. Caveat stated in advance: 6 layouts x ~5 goals is coarse (F2 interval about +-0.2).
+- **Closed-loop per-object check (oc1 vs objchk1 / nutchk1), layouts 0-5, 12:00:** results `~/ci_mpc_runs/vec_env/oc1_cmp/`
+  (fid_*.json, compare.md). Nut s4 single-env failed in the owner's run (sim 0.0 s), so nut = 5 paired layouts.
+
+  | object | F2 success single / vec (diff, boot 95 %) | F3 time/goal | F4 pos / yaw | F5 hand / goal-pose | tips s/v | verdict |
+  |---|---|---|---|---|---|---|
+  | nut prism | 27/37 / 22/38 (-0.151, [-0.251, 0.0]) FAIL | 27.8 / 51.2 s (+84 %, KS p 0.20) FAIL | 3.96 / 4.29 mm, 0.088 / 0.082 PASS | 1.0 / 1.0, 1.0 / 0.974 PASS | 2 / 1 (repos) | **FAIL -> hold** |
+  | cube 50 g | 18/21 / 21/24 (+0.018) PASS | 37.1 / 32.5 s PASS | PASS | +0.095 / +0.048 PASS | 0 / 0 | PASS |
+  | cube 5 g | 19/24 / 22/23 (+0.165, [0.038, 0.304]) FAIL | PASS | PASS | PASS | 0 / 0 | FAIL (F2) |
+  | wrench | 2/15 / 5/10 (+0.367, [0.071, 0.79]) FAIL | n 2 / 5 | 12.3 / 8.6 mm FAIL | +0.233 / +0.10 FAIL | 0 / 1 (c3) | FAIL |
+  | T | 4/6 / 5/9 (fidelity.py: empty attempts.csv in 5 runs, crashed) | 52.7 / 33.7 s | 4.55 / 4.66 mm | - | 0 / 1 (settle) | too few attempts |
+
+  Nut mechanism: vec needs ~2x the planning cycles per attempt (median 148.5 vs 76) and ~2x the time per reached goal;
+  first plan identical 5/5, trajectories differ after ~1.0 s (F1, as in the pin fidelity check). First step where the
+  contacts differ (open-loop trace, first push): contact onset 1 step apart (5554 / 5555), contact forces equal to
+  ~0.005 N, arm equal to 1e-4 rad, but the nut yaw splits by 5.3 deg within 0.15 s of the first corner contact; the
+  second touch at ~31 s happens in single-env only. Nut stays on hold (user rule). Small samples: 6 layouts, 16
+  tests; cube 5 g and wrench fails are reported to the user (h1c2 contains them; h1c2 not changed).
