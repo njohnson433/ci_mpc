@@ -844,3 +844,9 @@ were held, the pre-merge tree (ea4935c) restored within about 2 min (no task had
   9-12 jobs (4 per process: slow wrench solves), random 7:7:4 split (seed 202612112) -> gpu.4h 29 (24456357),
   gpuhe.4h RTX 4090 29 (24456383), gpu.24h 16 (24456406); nice 2000 (after h1c2's cube / T on the 4 h partitions;
   gpu.24h holds no h1c2, so its wrench launches start once the pin leftovers there are done).
+- **Caps are lower now (16:25 sacctmgr, es_meboldt):** gpu/4 and gpuhe/4 and gpupr/4 144 CPU / 36 GPU / 415 GB,
+  gpu/24 86 CPU / 22 GPU / 249 GB (were 230 / 121 at 14:40: the group caps move). With 30-CPU tasks that is
+  4 concurrent on gpu.4h, 4-5 on gpuhe.4h, 2 on gpu.24h. The 3 pin leftovers on gpu.24h (90 CPU) filled the cap and
+  blocked the owner's isaac_wrchk5 tasks there; h1c2w on gpu.24h (24456406) is HELD until wrchk5 has started.
+  Measured launch walls so far: h1c2 gpu.4h mean 35 min (7), gpuhe.4h 4090 mean 31 min (13); wrench check ocw2
+  ~25 min per ~5-run launch -> h1c2w ~55 min per ~10.5-run launch (estimate).
