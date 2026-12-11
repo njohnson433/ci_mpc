@@ -563,3 +563,7 @@ owner's offline-reduced hulls will make them explicit.
   Fix in the sbatch template: `run_p` retries a process up to twice when it exits 139 within 300 s (logs kept as
   `<log>.crash<t>`, noted in `<L>.node`). Already-queued tasks of 24395699 keep the old script, so a crash there
   is handled with `resubmit --launches <i>`.
+- L052 (24395699_52): the same Kit startup segfault in p1, which leaves 3 crashes in about 25 process starts. Its 30 missing
+  runs were resubmitted as L196 (24409790). The still-pending tasks of 24395699 (L057–L120, 4313 jobs, none started)
+  were cancelled with `scancel --state=PENDING` and re-planned with `split --jobs-per-launch 96` as L132–L195
+  (24409785), so every queued launch now uses the retrying script. L047 COMPLETED in 1 h 08 min.
