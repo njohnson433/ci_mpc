@@ -700,3 +700,17 @@ were held, the pre-merge tree (ea4935c) restored within about 2 min (no task had
   single-env objchk1 (24429888) / nutchk1 (24432531), incl. tip events per phase; `scripts/vec_env/objchk_compare.py`.
   Nut passes -> submit h1c2n (780 runs, pinned) after h1c2; h1c2 itself unchanged. My pending vec tasks held until
   the owner's objchk1/nutchk1/colprobe6 tasks have started (owner's small jobs first), released automatically.
+- 11:50 (user): void cube launches L140, L143 cancelled (L144 had ended on its own).
+- **Launch resizing to ~3 h** (user): timing model from all h1c1 progress lines (8173 intervals, timed-out and running
+  processes included): lockstep wall per sim second = 4.65 + 0.627 x active pin runs + 0.502 x active cube runs +
+  0.215 x active T runs (per process); run lengths per object from the finished runs (censored ones resampled from
+  the longer finished ones); per-node speed factor actual/model p10 0.75, p50 1.08, p90 1.82 (82 processes).
+  Monte Carlo of 3 processes per launch, launch wall = slowest process, target p90 <= 3 h:
+  pin <= 54 jobs (p50 2.2 h, p90 2.95 h; for reference 66 jobs: p90 3.3 h (L137 timed out), 84 jobs: p90 3.8 h),
+  cube <= 108, T <= 120 (old approach path). h1c2 uses <= 60 (h1c2 has no timing yet: new travel height and
+  30-100 mm rings, wrench unmeasured), re-check after its first launches.
+  Same runs, same order (each old launch split into consecutive equal chunks), same code pins (h1c1 ea4935c,
+  h1c2 35b5a3d): h1c1 L218, L243, L244 -> L262-L267 (39/38/42x4), array 24434788; L217 had already started
+  (kept, 77 jobs, may need a leftover launch), L261 (4 jobs) unchanged; h1c2 all 87 launches -> 149 launches
+  (32-59 jobs), array 24434829, nice 1000 (after pin and oc1). Old pending tasks cancelled. Scripts and model:
+  `~/ci_mpc_runs/vec_env/h1/sizing/`. Interval fit error is large (p50 42 %): node speed varies 2x.
