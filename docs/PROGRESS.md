@@ -15194,3 +15194,49 @@ Results: ~/ci_mpc_runs/collider_probe/{wrchk2,wrchk3,wrchk4}/OS_decH1s013r0_ycb_
   for the robot's replan interval (min plan latency 0.30 s): a simpler wrench model (fewer boxes, or a cheaper
   distance query) is needed before any wrench hardware experiment.
 - poses.jsonl gap fixed in 6c23738 (Poller.tick called by the lockstep server on every step).
+
+## 2026-12-11 17:50 CET — H1 PRE-REGISTERED selection rule and test stage (user decision; written before the coarse pass is complete)
+
+Decision (user): no refinement. H1 = coarse pass -> test stage. This rule is fixed now, before the coarse pass
+(h1_coarse.py: S_COARSE 0.005 / 0.015 / 0.043 / 0.13 / 0.4 / 1.49 / 4.47, CETA_COARSE 0.043 / 0.13 / 0.4 / 1.49;
+units pin, nut_m8, cube_wood 50 g, pa_T, ycb_wrench + cube_wood 5 / 22.6 / 200 / 500 / 1000 g) has finished.
+
+Selection rule (from the coarse pass):
+- Best global fixed s: the fixed s (S_COARSE) with the highest mean goal success across objects, each object weighted
+  equally; the cube counts as ONE object (its 6 masses averaged first). Objects: pin, nut, cube, T, wrench.
+  [change this line if the user decides otherwise]
+- Best two-scale: the same rule over the c_eta values (CETA_COARSE, variants e<c>).
+- Best per-object s: for each object (and each cube mass), its own best fixed s (S_COARSE only).
+- Ties within 2 percentage points: among the values within 2 pp of the best, pick the one closest to the grid's
+  geometric centre (log distance). Centres: S_COARSE geometric mean 0.141 -> preference order 0.13, 0.4, 0.043,
+  0.015, 1.49, 0.005, 4.47; CETA_COARSE geometric mean 0.240 -> 0.4, 0.13, 0.043, 1.49.
+- Operational definitions (mine, flagged for the user): "goal success" of a unit and value = goals reached / goals
+  attempted, pooled over all valid coarse runs of that unit (all layouts x replicates; pin: 62 tuning scenes),
+  success = within 5 mm and 0.1 rad within the attempt limit (attempts.csv success), as in the vec interim tables.
+  Runs under a VOID rule (runs/VOID.md of each campaign) are excluded; their valid reruns count. Variants pO, pH and
+  the pin's s013Q are not candidates for "fixed s".
+
+Test stage (on the new setup: 100 Hz, plain lockstep), on NEW scenes disjoint from the tuning scenes, for every
+object and cube mass, four arms: part scale (pH), best global fixed s, best per-object s, best two-scale.
+- Scenes: pin = scripts/h1/scenes/test_pool.json (360 generated scenes from 40, disjoint from tuning; first N);
+  other objects = declutter layouts from seed 20 on (object_set_scenes.declutter, same generator; the tuning
+  layouts are 0-19), first N per object; cube masses share the cube layouts. One replicate per scene; all arms on
+  the same scenes (paired).
+- Primary test: McNemar (exact, two-sided) on first-goal success, paired by scene, alpha 0.05, power 0.8,
+  smallest difference 15 pp. N from the power calculation below (to be confirmed by the user before launch).
+- Power calculation (McNemar, first goals, two-sided alpha 0.05, power 0.8, difference 15 pp). The required N
+  depends on the discordant-pair share psi = P(arms disagree on a scene). Estimated from the coarse pass so far
+  (valid vec first goals, 393 variant pairs with >= 15 shared runs): all pairs median 0.39; pairs whose success
+  differs by 10-20 pp median 0.32, p75 0.37; pin (62 scenes, 91 pairs) median 0.42.
+  Scenes per unit (exact test, simulated power; Connor's formula in brackets):
+  psi 0.32 -> 120 (110); 0.37 -> 137 (127); 0.42 -> 155 (145); 0.52 -> 190 (180).
+  Bonferroni over 3 comparisons per unit (alpha 0.0167; Connor): 147 / 170 / 193 / 240.
+  Proposed: N = 137 per object / cube mass (psi 0.37), pin N = 155 (psi 0.42, its own estimate).
+  Runs (4 arms, every arm on every scene): 9 units x 4 x 137 + pin 4 x 155 = 5552 (fewer where arms coincide,
+  e.g. per-object best = global best). Layout generation checked: declutter seeds 20-179 generate for nut, cube,
+  T, wrench (0 failures); pin test pool has 360 scenes.
+  Compute (estimate, vec sim measured in h1c1 / h1c2): pin ~1.1, objects ~0.8 GPU-task-minutes per run (1 GPU,
+  24-30 CPUs, 3 lockstep processes) -> ~78 task-hours at the current physics rate; 100 Hz physics costs at most
+  100/60 more where physics dominates -> 78-130 task-hours, wrench slower (547 ms solve). At ~10 concurrent tasks
+  under the current caps (gpu.4h 4, gpuhe.4h 4-5, gpu.24h 2): ~8-14 h wall. Single-env Isaac (~10 GPU-min per run)
+  would be ~925 GPU-hours: not viable for the test stage.
