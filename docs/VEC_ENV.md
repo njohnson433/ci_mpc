@@ -778,3 +778,9 @@ were held, the pre-merge tree (ea4935c) restored within about 2 min (no task had
 - **Check sizing rule (user 2026-12-11), for every future per-object / fidelity check:** size it so the pre-registered
   rule can be resolved: >= 30 attempts per side (one attempt then <= 0.033 of a rate, well under the 0.10 limits).
   The 9-attempt wrench check (one attempt = 0.111 > 0.10) could only pass with identical counts.
+- Wrench one-box open-loop check (objcheck4, pin reference command stream, 98774bb): vec object xy 10.46 mm at the
+  end vs floor (single-env repeat) 5.61 mm (1.9x); T1 p95 3.13 vs floor 2.29 mm; C0 PASS. Step trace: first contact
+  pipeline step 3142 / vec 3146; then ~19 N sustained rod force on both sides for 4 s with the wrench nearly still
+  (dxy <= 0.02 mm: the pin's command stream wedges the rod against the wrench, not a push the planner would make);
+  at 17.6 s the vec contact releases ~1 s earlier than the pipeline's -> 0.5-1.1 mm / 1-2 deg, later touches -> 10 mm.
+  Diagnostic only (the floor itself is 5.6 mm here); the decision is the closed-loop rule on layouts 0-19.
