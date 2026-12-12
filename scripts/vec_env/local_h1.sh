@@ -6,7 +6,7 @@
 # Records executor = local: SLURM_JOB_PARTITION=local in the run's exec_env + executor.json in every run dir + .node log.
 # Results go straight into ~/ci_mpc_runs/vec_env/h1/<batch>/runs (collect rsyncs Euler -> local without --delete) and
 # are pushed to Euler's runs dir so status / resubmit see them as done.
-# Stops when no h1c2n / h1c2w task is pending on Euler (coarse pass complete) or when $STOP_FILE exists.
+# Stops when no h1c2n / h1c2w / h1c2t task is pending on Euler (coarse pass complete) or when $STOP_FILE exists.
 # Usage: local_h1.sh "<batch>:<array> ..." (preference order), e.g. "h1c2n:24559725 h1c2n:24559752 h1c2w:24456383"
 set -uo pipefail
 ARRAYS="$1"
@@ -19,7 +19,7 @@ log() { echo "$(date '+%F %T') $*"; }
 
 pick() {   # -> "batch array idx": the last-queued pending index of the array with the most pending tasks, nut (h1c2n)
   local ba b a n best="" bn=0 i  # arrays before wrench (h1c2w) arrays
-  for pass in h1c2n h1c2w; do
+  for pass in h1c2n h1c2w h1c2t; do
     for ba in $ARRAYS; do
       b=${ba%%:*}; a=${ba##*:}; [ $b = $pass ] || continue
       n=$(eu "squeue -j $a -h -r -t PD -o %K" | grep -c .)
