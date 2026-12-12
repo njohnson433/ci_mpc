@@ -574,12 +574,12 @@ for _s in H1_S:
 for _s in H1_E:
     CONFIGS["PDH1e" + _s.replace(".", "")], CONFIG_ENV["PDH1e" + _s.replace(".", "")] = (
         CONFIGS["PDGc3pR1844s0"] + ["--set", "c3.scale_eta=" + _s] + H1_FLAGS, R1844_ENV)
-# S1 stop-and-go family (2026-12-10, user spec): every PDH1<x> as PDS1<x> under --stop-and-go (brake, settle < 1 mm/s,
-# plan from the resting state with latency compensation OFF, execute K knot intervals; physics steps only on request:
-# LOCKSTEP=1 in the sim; the controller must have the mpc_command ack: Euler CTRL_OVERLAY=1 after build_ctrl.sh).
+# S1 family (2026-12-10, user spec): every PDH1<x> as PDS1<x> under --s1-lockstep (12-10 stop-and-go; plain lockstep since
+# 12-12: plan every K knot intervals from the current state, latency compensation OFF, no stop; physics steps only on
+# request: LOCKSTEP=1 + PHYSICS_HZ in the sim; the controller must have the mpc_command ack: Euler CTRL_OVERLAY=1).
 # Same K for all H1 configs (default 4); PDS1pK<k> = part scale at other K (smoke comparison K = 1, 2, 4).
 # progress window 5.1 s of executed pushing (user 2026-12-10: the old 16 solves x 0.317 s, independent of K)
-SG_FLAGS = ["--stop-and-go", "--set", "cp.use_predicted_x0=False", "--set", "cp.progress_window_s=5.1",
+SG_FLAGS = ["--s1-lockstep", "--set", "cp.use_predicted_x0=False", "--set", "cp.progress_window_s=5.1",
             "--sg-first-contact", "c3plus", "--sg-hand-yaw", "face"]          # PDS1 / OS_decS: the old sim rules
 # PDS2 family (user 2026-12-10): the sim adopts the ROBOT's planner configuration of the latest s 0.13 hardware runs
 # (pinpush_1402..1706, effective values from summary.json planner_sets + the runner's direct overrides: it forces
@@ -589,7 +589,7 @@ ROBOT_1706 = ["--set", "c3.lam_nonneg=True", "--set", "c3.lam_off_gap=0.010", "-
               "--set", "cp.repos_speed=0.1", "--set", "cp.repos_height=0.03",
               "--set", "cp.eval_workers=4", "--set", "cp.close_gap=True", "--set", "cp.rank_rollout=qs",
               "--set", "cp.rank_cost=position", "--ee-radius", "0.003184"]
-SG2_FLAGS = ["--stop-and-go", "--set", "cp.use_predicted_x0=False", "--set", "cp.progress_window_s=5.1",
+SG2_FLAGS = ["--s1-lockstep", "--set", "cp.use_predicted_x0=False", "--set", "cp.progress_window_s=5.1",
              "--sg-first-contact", "runner", "--sg-hand-yaw", "cost"]
 # "ours" (user 2026-12-10): PDS2 = switch_on_infeasible (an inf current cost no longer blocks every cost switch,
 # controller.c3_cost_switch) + the HPIPM QP backend (hpipm-int 191c0a6) as soon as it supports PDS2's QP: 191c0a6 raises
@@ -830,8 +830,15 @@ def _qp_intent(name):
     return "osqp"
 
 
-for _k in [k for k, v in CONFIGS.items() if "--stop-and-go" in v]:
+# plain lockstep (user 2026-12-12, replaces the 12-10 stop-and-go): every S1 config runs the sim at the shared physics
+# rate (s1_episode.EpisodeConfig.physics_dt = 0.01 s: 100 Hz physics = app updates = controller update_rate, one physics
+# step per control step); the vec sim uses the same constant. Runs before this commit used stop-and-go at 240 Hz physics.
+from ci_mpc_planner import s1_episode as _SE  # noqa: E402
+
+S1_PHYSICS_HZ = str(int(round(1.0 / _SE.EpisodeConfig().physics_dt)))
+for _k in [k for k, v in CONFIGS.items() if "--s1-lockstep" in v]:
     CONFIGS[_k] = CONFIGS[_k] + ["--expect-qp-solver", _qp_intent(_k)]
+    CONFIG_ENV[_k] = dict(CONFIG_ENV.get(_k, {}), PHYSICS_HZ=S1_PHYSICS_HZ)
 
 
 def main():
@@ -855,7 +862,7 @@ def main():
     ap.add_argument("--executor", default=os.environ.get("S1_EXECUTOR", ""), help="executor name of this batch "
                     "(local / euler): --manifest filter + S1_EXECUTOR in every run's environment (run_config.json)")
     a = ap.parse_args()
-    if any("--stop-and-go" in CONFIGS[c] for c in a.configs):     # S1 / H1 runs: run_env.REQUIRED (user 2026-12-10)
+    if any("--s1-lockstep" in CONFIGS[c] for c in a.configs):     # S1 / H1 runs: run_env.REQUIRED (user 2026-12-10)
         import sys
         sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "ci_mpc_planner"))
         from ci_mpc_planner import run_env

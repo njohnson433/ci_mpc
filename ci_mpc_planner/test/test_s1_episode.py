@@ -1,8 +1,8 @@
 """s1_episode.Episode (v2) on a toy planar sim + s1_planner (real C3+ first-knot test, coal labels).
 
-Toy sim at 240 Hz: the pusher tracks the set-point as a critically damped spring (+ velocity feed-forward); a pin is
+Toy sim at 100 Hz (plain lockstep: one physics step per control step): the pusher tracks the set-point as a critically damped spring (+ velocity feed-forward); a pin is
 pushed when the pusher disc overlaps it (it takes the pusher's velocity), otherwise it slides with exponential decay
-(time constant tau), so settling takes time. The toy planner pushes straight from behind.
+(time constant tau). The toy planner pushes straight from behind.
 """
 import math
 
@@ -11,7 +11,7 @@ import pytest
 
 from ci_mpc_planner import s1_episode as SE
 
-DT = 1.0 / 240
+DT = 0.01
 TZ = 0.2
 
 
@@ -73,13 +73,13 @@ class LinePlanner:
                                   eval_workers=4, cpu_model="toy", node="toy", cpu_load1=0.5))
 
 
-def run(goals, planner, poses=((0.45, 0.0, 0.0),), cfg=None, tau=0.05, max_steps=240 * 400):
-    cfg = cfg or SE.EpisodeConfig(latency_samples=(0.15, 0.2, 0.25), seed=3, table_z=TZ)
+def run(goals, planner, poses=((0.45, 0.0, 0.0),), cfg=None, tau=0.05, max_steps=100 * 400, steps=None):
+    cfg = cfg or SE.EpisodeConfig(seed=3, table_z=TZ, diag=True)
     sim = ToySim(poses, tau)
     ep = SE.Episode(cfg, ["pin"] * len(poses), "toy", meta=dict(run="t", config="c"))
     ep.reset(sim.state())
     goals = list(goals)
-    logs = {k: [] for k in ("attempts", "cycles", "series", "settle")}
+    logs = {k: [] for k in ("attempts", "cycles", "series")}
     firsts = []
     for _ in range(max_steps):
         out = ep.step(sim.state())
@@ -97,9 +97,11 @@ def run(goals, planner, poses=((0.45, 0.0, 0.0),), cfg=None, tau=0.05, max_steps
             else:
                 plan = planner(out.plan_request)
                 out = ep.set_plan(plan)       # knot 0 / u_0 for the frozen state
-                firsts.append((plan, out.command))
+                firsts.append((plan, out.command, sim.t))
         if ep.done:
             break
+        if steps is not None:
+            steps.append((sim.t, out.command, ep.phase))
         sim.step(out.command)
     for k, v in ep.drain_logs().items():
         logs[k] += v
@@ -111,16 +113,41 @@ def test_success_then_done_and_first_knot():
     assert ep.done and len(L["attempts"]) == 1
     r = L["attempts"][0]
     assert r["success"] and r["end_reason"] == "success" and r["pos_err_min"] <= 5.0
-    assert r["clock_end"] == pytest.approx(r["t_push"] + r["t_settle"] + r["t_solve"], abs=1e-9)
-    assert r["t_solve"] == pytest.approx(sum(c["latency_drawn"] for c in L["cycles"]))
-    for plan, cmd in firsts:
+    assert r["clock_end"] == pytest.approx(r["t_push"], abs=1e-9)                 # no settle, no latency on the clock
+    assert r["physics_dt"] == r["control_dt"] == DT
+    for plan, cmd, _ in firsts:
         np.testing.assert_allclose(cmd.p, plan.p[0])
         np.testing.assert_allclose(cmd.f_plan, plan.f[0])
     assert set(SE.ATTEMPT_FIELDS) <= set(r), set(SE.ATTEMPT_FIELDS) - set(r)
     full = [c for c in L["cycles"] if c["K_done"]]
     assert full and set(SE.CYCLE_FIELDS) <= set(full[0]), set(SE.CYCLE_FIELDS) - set(full[0])
-    assert set(SE.SERIES_FIELDS) <= set(L["series"][0]) and set(SE.SETTLE_FIELDS) <= set(L["settle"][0])
-    assert {"exec", "settle", "retract"} <= {s["phase"] for s in L["series"]}
+    assert set(SE.SERIES_FIELDS) <= set(L["series"][0])
+    assert {"exec", "retract"} == {s["phase"] for s in L["series"]}
+
+
+def test_plain_lockstep_replans_every_K_intervals_without_stop():
+    """a new plan is due exactly t_rel[K] = 0.3 s (30 steps) after the last one; the pusher is still moving when it is
+    planned and no hold command is ever sent between plans."""
+    steps = []
+    _, L, firsts = run([(0, (0.55, 0.0, 0.0))], LinePlanner(speed=0.05), cfg=SE.EpisodeConfig(seed=0, t_limit=4.0,
+                       table_z=TZ, diag=True), steps=steps)
+    ts = [t for _, _, t in firsts]
+    gaps = np.diff(ts)
+    assert len(gaps) > 5 and np.allclose(gaps, 0.3, atol=DT / 2)
+    modes = {c.mode for _, c, ph in steps if ph in ("exec", "plan")}
+    assert "hold" not in modes
+    moving = [c["v_pusher"] for c in L["cycles"][2:] if c["K_done"]]
+    assert np.median(moving) > 20.0                                     # mm/s: planned while pushing
+
+
+def test_diag_off_logs_attempts_only():
+    _, L, _ = run([(0, (0.50, 0.0, 0.0))], LinePlanner(), cfg=SE.EpisodeConfig(seed=3, table_z=TZ))
+    assert len(L["attempts"]) == 1 and L["cycles"] and not L["series"]
+    assert "true_x" not in L["cycles"][0] and "solve.n_samples" in L["cycles"][0]
+    r = L["attempts"][0]
+    assert set(SE.ATTEMPT_FIELDS) <= set(r) and r["success"]
+    a = run([(0, (0.50, 0.0, 0.0))], LinePlanner())[1]["attempts"][0]          # diag on: same episode
+    assert a["clock_end"] == r["clock_end"] and a["pos_err_final"] == r["pos_err_final"]
 
 
 def test_rows_are_flat():
@@ -141,7 +168,7 @@ def test_command_fields_and_preroll():
     c = out.command
     assert c.mode == "preroll" and c.integral and np.allclose(c.ff, 0) and isinstance(c.yaw, float)
     zs = []
-    for _ in range(240 * 6):
+    for _ in range(100 * 6):
         if out.freeze:
             out = ep.set_plan(LinePlanner()(out.plan_request))
         sim.step(out.command)
@@ -151,22 +178,19 @@ def test_command_fields_and_preroll():
     assert dz.max() <= 0.05 * cfg.control_dt + 1e-9            # set-point height rate limit, per tick
 
 
-def test_timeout_counts_latency():
-    cfg = SE.EpisodeConfig(latency_samples=(0.25,), seed=0, t_limit=5.0, table_z=TZ)
+def test_timeout_on_pushing_time():
+    cfg = SE.EpisodeConfig(seed=0, t_limit=5.0, table_z=TZ)
     _, L, _ = run([(0, (0.60, 0.0, 0.0))], LinePlanner(speed=0.0), cfg=cfg)
     r = L["attempts"][0]
     assert not r["success"] and r["end_reason"] == "timeout"
-    assert 5.0 <= r["clock_end"] <= 5.0 + 0.25 + DT
-    assert r["t_solve"] == pytest.approx(0.25 * r["n_cycles"])
+    assert 5.0 <= r["clock_end"] <= 5.0 + DT + 1e-9
+    assert r["n_cycles"] == pytest.approx(5.0 / 0.3, abs=1.0)
 
 
 def test_deterministic_and_seeded():
     a = run([(0, (0.50, 0.0, 0.0))], LinePlanner())[1]
     b = run([(0, (0.50, 0.0, 0.0))], LinePlanner())[1]
     assert a["attempts"] == b["attempts"] and a["cycles"] == b["cycles"]
-    c = run([(0, (0.50, 0.0, 0.0))], LinePlanner(),
-            cfg=SE.EpisodeConfig(latency_samples=(0.15, 0.2, 0.25), seed=4, table_z=TZ))[1]
-    assert [x["latency_drawn"] for x in a["cycles"]] != [x["latency_drawn"] for x in c["cycles"]]
 
 
 def test_solver_wall_time_has_no_effect():
@@ -179,14 +203,6 @@ def test_solver_wall_time_has_no_effect():
     assert a["clock_end"] == b["clock_end"] and a["pos_err_final"] == b["pos_err_final"]
 
 
-def test_settle_cap_hit_logged():
-    _, L, _ = run([(0, (0.55, 0.0, 0.0))], LinePlanner(speed=0.08), tau=1.0,
-                  cfg=SE.EpisodeConfig(seed=0, t_limit=8.0, table_z=TZ))
-    caps = [c for c in L["cycles"] if c["settle_cap_hit"]]
-    assert caps and all(c["settle_time"] == pytest.approx(0.5, abs=2 * DT) for c in caps)
-    assert L["attempts"][0]["n_settle_cap_hit"] == len(caps)
-
-
 def test_flipped_pin_is_not_success():
     _, L, _ = run([(0, (0.45, 0.0, math.pi))], LinePlanner(speed=0.0), cfg=SE.EpisodeConfig(seed=0, t_limit=2.0, table_z=TZ))
     r = L["attempts"][0]
@@ -194,7 +210,7 @@ def test_flipped_pin_is_not_success():
 
 
 def test_obs_noise_inside_seeded_true_pose_for_success():
-    cfg = SE.EpisodeConfig(seed=5, t_limit=3.0, table_z=TZ, obs_pos_std=0.003, obs_yaw_std=0.05)
+    cfg = SE.EpisodeConfig(seed=5, t_limit=3.0, table_z=TZ, obs_pos_std=0.003, obs_yaw_std=0.05, diag=True)
     _, L, _ = run([(0, (0.60, 0.0, 0.0))], LinePlanner(speed=0.0), cfg=cfg)
     d = np.array([(c["obs_x"] - c["true_x"], c["obs_y"] - c["true_y"]) for c in L["cycles"]])
     assert len(d) > 5 and 1.0 < d.std() < 6.0 and np.abs(d).max() > 0.5
@@ -220,7 +236,7 @@ def test_phantom_flag_from_executed_segment():
         p.pred_obj = np.array([[*(o[:2] + u * 0.0025 * i), 0.0] for i in range(len(p.t_rel))])
         p.phantom = None
         return p
-    _, L, _ = run([(0, (0.60, 0.0, 0.0))], phantom, cfg=SE.EpisodeConfig(seed=0, t_limit=2.0, table_z=TZ))
+    _, L, _ = run([(0, (0.60, 0.0, 0.0))], phantom, cfg=SE.EpisodeConfig(seed=0, t_limit=2.0, table_z=TZ, diag=True))
     full = [c for c in L["cycles"] if c["K_done"]]
     assert full and all(c["phantom"] is True and c["plan_g"] == pytest.approx(10.0, abs=0.01) for c in full)
 
@@ -253,7 +269,7 @@ def test_c3planner_first_knot_is_measured_state():
         sim.p = np.array([0.43, 0.004, 0.008])
         s = sim.state()
         req = SE.PlanRequest("a0", 0, 0, np.array([0.50, 0.02, 0.3]), s, s.pos[0], s.quat[0], [], t_planner=12.0, t_exec=0.0,
-                             new_goal=True, latency_drawn=0.0)
+                             new_goal=True)
         return pl.plan(req), s
     p1, s = one()
     p2, _ = one()
@@ -274,41 +290,9 @@ def test_c3planner_eval_pool_path():
     sim.p = np.array([0.43, 0.004, 0.008])
     s = sim.state()
     p = pl.plan(SE.PlanRequest("a0", 0, 0, np.array([0.50, 0.02, 0.3]), s, s.pos[0], s.quat[0], [], t_planner=12.0,
-                               t_exec=0.0, new_goal=True, latency_drawn=0.0))
+                               t_exec=0.0, new_goal=True))
     assert pl.ctrl.pool is not None, "eval pool fell back to serial"
     assert p.solve["n_samples"] >= 2 and all(np.isfinite(p.solve["sample_wall_ms"]))
-
-
-def test_stop_holds_last_commanded_setpoint():
-    """settle fix (2026-12-10): with the height rate limit, a fast planned lift is not finished when the K intervals
-    end; the stop must hold the last COMMANDED set-point, not keep climbing to the plan's knot K."""
-    def lift(req, N=7, dt=0.075):
-        p0 = req.state.pusher.copy()
-        p = np.array([p0 + [0, 0, 0.02 * i] for i in range(N)])           # 0.27 m/s up: above the 0.05 m/s limit
-        return SE.Plan(dt * np.arange(N), p, np.zeros((N, 3)), "repos", pred_pusher=p,
-                       solve=dict(wall_ms=1.0))
-    cfg = SE.EpisodeConfig(seed=0, t_limit=3.0, table_z=TZ, max_speed_z=0.05, preroll_time=0.1, preroll_settle=0.1,
-                           first_contact="c3plus", hand_yaw_rule="face")
-    sim = ToySim([(0.45, 0.0, 0.0)])
-    ep = SE.Episode(cfg, ["pin"], "toy")
-    ep.reset(sim.state())
-    out = ep.step(sim.state())
-    out = ep.set_goal(0, (0.60, 0.0, 0.0))
-    last_exec, settle_cmds = None, []
-    for _ in range(240 * 3):
-        while out.freeze:
-            out = ep.set_plan(lift(out.plan_request))
-        if out.command.mode == "repos":
-            last_exec, settle_cmds = out.command.p.copy(), []
-        elif out.command.mode == "hold" and last_exec is not None:
-            settle_cmds.append(out.command.p.copy())
-        if len(settle_cmds) >= 5:
-            break
-        sim.step(out.command)
-        out = ep.step(sim.state())
-    assert len(settle_cmds) >= 5
-    for c in settle_cmds:                                                    # no further climb while stopping
-        assert c[2] <= last_exec[2] + 1e-9
 
 
 def test_runner_approach_moves_and_clock():

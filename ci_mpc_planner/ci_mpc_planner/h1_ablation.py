@@ -15,7 +15,7 @@ at PDS2. Old chain (PROGRESS 2026-12-10 "paper numbers"): A04 was two steps (C: 
 user's list names one "sampling distances" step, so both are here (split = one more step).
 
 PROTOCOL (every step, so only the step's lever differs): H1 protocol (attempt = one planner goal, true pose within 5 mm
-AND 0.1 rad, 90 s; no graspable stop / neighbour guard), stop-and-go K 4 (settled state, runner-driven first contact at
+AND 0.1 rad, 90 s; no graspable stop / neighbour guard), S1 lockstep K 4 (plain lockstep since 12-12, runner-driven first contact at
 the h1_coarse standoff, hand-yaw cost), reach map ON for goal selection in every step (old chain: switched on only at
 the R1844 step, confounding it), measured tool radius 3.184 mm, qp_solver hpipm, cp.switch_on_infeasible (no effect
 with hpipm: it never returns an infeasible current plan), final_zero_tol 0, eval_workers 4 (compute only).
@@ -40,7 +40,7 @@ RELEASED = ["--admm", "3", "--g-scale", "1.0", "--set", "c3.rho_scale=3.0", "--s
             "--set", "cp.pos_tol=0.005", "--set", "cp.yaw_symmetry=6.283185307179586",
             "--set", "cp.ws_lo=(0.22,-0.38)", "--set", "cp.ws_hi=(0.78,0.38)",
             # old-protocol runner flags kept so the chain matches the batch configs; inert under --protocol h1 /
-            # stop-and-go (no graspable stop / neighbour guard, 90 s attempt limit, latency drawn by the episode)
+            # S1 episode (no graspable stop / neighbour guard, 90 s attempt limit, no latency)
             "--neighbour-guard", "0.0015", "--stop-graspable", "--timeout", "120", "--min-plan-latency", "0.10",
             "--set", "c3.scale_fixed=0.043"]
 
@@ -63,9 +63,9 @@ STEPS = [
     ("A11", "+ robot repositioning (= PDS2)", ["--set", "cp.repos_height=0.03", "--set", "cp.repos_speed=0.1"]),
 ]
 
-# protocol argv, identical for every step (see the docstring); the H1 flags and stop-and-go flags as in c3plus_batch
+# protocol argv, identical for every step (see the docstring); the H1 flags and S1 lockstep flags as in c3plus_batch
 PROTOCOL = ["--protocol", "h1", "--set", "cp.ang_tol=0.1", "--artifact-travel",
-            "--stop-and-go", "--set", "cp.use_predicted_x0=False", "--set", "cp.progress_window_s=5.1",
+            "--s1-lockstep", "--set", "cp.use_predicted_x0=False", "--set", "cp.progress_window_s=5.1",
             "--sg-first-contact", "runner", "--sg-hand-yaw", "cost", "--sg-k", "4",
             "--ee-radius", "0.003184", "--set", "cp.eval_workers=4",
             "--set", "cp.switch_on_infeasible=True", "--set", "c3.qp_solver=hpipm"]

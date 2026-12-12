@@ -61,6 +61,10 @@ parser.add_argument("--cpu-threads", type=int, default=0, help="Kit carb.tasking
 parser.add_argument("--lockstep", action="store_true", help="S1 stop-and-go (opt-in, 2026-12-10; push scene only): after "
                     "bring-up the sim free-runs until the runner sends 'lock', then advances only on its requests "
                     "(scripts/isaac/lockstep_server.py; port in <sync_dir>/lockstep_port)")
+parser.add_argument("--physics-hz", type=float, default=0.0, help="opt-in (2026-12-12, H1 test stage: 100): physics "
+                    "steps per second AND app updates per second (one physics step per app update / lockstep step) AND "
+                    "the controller_manager update_rate (a copy of the controller YAML in <sync_dir>); 0 = unchanged "
+                    "(physics 240 Hz, app 60 Hz, the YAML's update_rate)")
 args = parser.parse_args()
 args.camera = args.camera or bool(args.camera_config) or bool(args.camera_snapshot)
 render_cam = args.camera and not args.camera_no_render
@@ -132,6 +136,26 @@ if push_lib:
                             table_xy=[float(x) for x in args.push_table.split(",")] if args.push_table else None,
                             obj_kind=args.push_object or None, clutter=args.push_clutter or None)
 
+ctrl_config = args.config or graph_lib["CONFIG"]
+if args.physics_hz > 0:
+    # opt-in physics rate (12-12): scene time steps per second, app / timeline dt = one physics step, controller rate
+    for _p in stage.Traverse():
+        if _p.GetTypeName() == "PhysicsScene":
+            _at = _p.GetAttribute("physxScene:timeStepsPerSecond")
+            if not _at:
+                from pxr import PhysxSchema
+                _at = PhysxSchema.PhysxSceneAPI.Apply(_p).CreateTimeStepsPerSecondAttr()
+            _at.Set(int(round(args.physics_hz)))
+    from isaacsim.core.rendering_manager import RenderingManager
+    RenderingManager.set_dt(1.0 / args.physics_hz)
+    import yaml as _yaml
+    _cy = _yaml.safe_load(open(ctrl_config))
+    _cy["controller_manager"]["ros__parameters"]["update_rate"] = int(round(args.physics_hz))
+    ctrl_config = os.path.join(args.sync_dir, "controllers_%dhz.yaml" % int(round(args.physics_hz)))
+    _yaml.safe_dump(_cy, open(ctrl_config, "w"), sort_keys=False)
+    print(f"[sim] physics {args.physics_hz:g} Hz, app dt {1e3 / args.physics_hz:.3f} ms, controller update_rate "
+          f"{int(round(args.physics_hz))} ({ctrl_config})", flush=True)
+
 # Play first and let SimulationManager initialize physics. If the ros2_control graph already
 # exists at Play, its first tick runs before physics is set up and createArticulationView fails.
 timeline = omni.timeline.get_timeline_interface()
@@ -141,8 +165,9 @@ for _ in range(10):
 home_lib["set_home_pose"]()
 for _ in range(5):
     app.update()
-graph_lib["add_ros2_control_graph"](with_manager=False)  # /clock only
-if not graph_lib["setup_controller_manager"](app.update, config=args.config or graph_lib["CONFIG"]):
+graph_lib["add_ros2_control_graph"](with_manager=False,   # /clock only
+                                    **({"physics_hz": int(round(args.physics_hz))} if args.physics_hz > 0 else {}))
+if not graph_lib["setup_controller_manager"](app.update, config=ctrl_config):
     print("[sim] Controller Manager setup failed, giving up", flush=True)
     os._exit(1)
 if cam_lib:
@@ -216,7 +241,8 @@ if args.lockstep:
     assert push_lib and getattr(gripper, "body", None) is not None, "--lockstep needs the push scene with body velocities"
     lockstep = runpy.run_path(os.path.join(here, "lockstep_server.py"), run_name="lib")["LockstepServer"](
         args.sync_dir, app, timeline, gripper, home_lib, home_lib["ROOT"],
-        start_xy=[float(v) for v in args.push_xy.split(",")], start_yaw=math.radians(args.push_yaw))
+        start_xy=[float(v) for v in args.push_xy.split(",")], start_yaw=math.radians(args.push_yaw),
+        physics_hz=args.physics_hz)
 open(os.path.join(args.sync_dir, "home_done"), "w").close()
 
 t0_wall, t0_sim = time.time(), timeline.get_current_time()

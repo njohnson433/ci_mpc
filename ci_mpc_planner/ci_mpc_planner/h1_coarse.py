@@ -3,7 +3,7 @@ its configs from it) and the vectorized sim (imports this module). Data + small 
 
 H1: the right contact-force scale s depends on the object (mass). Per object (and per cube mass) every planner
 variant below runs on the same scenes; everything else is PDS2 ("ours": the robot's planner configuration of
-pinpush_1706, runner-driven first contact with the generalized approach rule, hand-yaw cost, stop-and-go K 4,
+pinpush_1706, runner-driven first contact with the generalized approach rule, hand-yaw cost, S1 lockstep K 4 (stop-and-go during the coarse pass; plain lockstep at 100 Hz from 12-12),
 qp_solver hpipm, cp.switch_on_infeasible, final_zero_tol 0), except the two intentional osqp references.
 
 Objects: the training split without rolling / tipping objects (marker, mustard out): nut 6 g, pin 22.6 g, cube 50 g,
