@@ -7,6 +7,7 @@
 # Results go straight into ~/ci_mpc_runs/vec_env/h1/<batch>/runs (collect rsyncs Euler -> local without --delete) and
 # are pushed to Euler's runs dir so status / resubmit see them as done.
 # Stops when no h1c2n / h1c2w / h1c2t task is pending on Euler (coarse pass complete) or when $STOP_FILE exists.
+# FORCE="<batch> <array> <idx>" runs that launch first, even if it is running on Euler (e.g. stuck on a slow node).
 # Usage: local_h1.sh "<batch>:<array> ..." (preference order), e.g. "h1c2n:24559725 h1c2n:24559752 h1c2w:24456383"
 set -uo pipefail
 ARRAYS="$1"
@@ -35,7 +36,9 @@ pick() {   # -> "batch array idx": the last-queued pending index of the array wi
 while true; do
   [ -e "$STOP_FILE" ] && { log "stop file $STOP_FILE -> exit"; exit 0; }
   [ -e ~/.ci_mpc_robot.lock ] && { log "robot lock present -> wait"; sleep 300; continue; }
-  b=; a=; i=; read -r b a i < <(pick)
+  b=; a=; i=
+  if [ -n "${FORCE:-}" ]; then read -r b a i <<< "$FORCE"; FORCE=; log "FORCE $b ${a}_${i} (running or pending on Euler: cancelled, rerun here with --skip-done)"
+  else read -r b a i < <(pick); fi
   [ -z "${i:-}" ] && { log "no pending h1 launches in [$ARRAYS] -> coarse pass complete here, exit"; exit 0; }
   eu "scancel ${a}_${i}"; sleep 5
   st=$(eu "sacct -j ${a}_${i} -X -n -P -o State,Start" | head -1)
