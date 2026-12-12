@@ -15310,3 +15310,8 @@ scripts/h1/power_h1.py (adcd7ca). Provisional (nut missing, wrench 25-45/60 runs
 for 15 pp, 2613 runs; 4895 with the observed psi. Final numbers after the coarse pass.
 - Addendum (smoke): the last old-setup run (cube 1 kg s1) finished 8/8 goals; old totals 74/83 (0.89), first goals
   14/15 (not 72/81 as in the table above). Nothing else changes.
+
+### 2026-12-12 — open question (vec session, user): osqp vs hpipm at the pin
+Coarse pass (vec, h1c1, pin, 62 tuning scenes x 1 replicate): at s = 0.13 the osqp reference (s013Q) reached goal
+success 0.687 (167/243) vs 0.614 (156/254) for hpipm (s013). Not yet tested for significance; no analysis now (user
+12-12). Data: ~/ci_mpc_runs/vec_env/h1/coarse_eval/tables.md (pin).
