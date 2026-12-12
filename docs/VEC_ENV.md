@@ -985,3 +985,7 @@ were held, the pre-merge tree (ea4935c) restored within about 2 min (no task had
   differ from h1c2's code): 24594173 (gpuhe.4h, RTX 4090, launches 0,2,...,12) and 24594178 (gpu.4h, RTX 2080 Ti,
   1,3,...,11), 30 CPU, --procs 3, %4 each. backup_h1.sh default batches + backup loop + failure watcher include
   h1c2t. Seed 329: 39 runs to add when the owner's result arrives.
+- **12-12 — h1c2t seed 329 added.** Owner: 329 passes the spawn check (within 0.00003 mm), so all 15 replacements
+  320-334 pass and no spare is used. Its 39 runs were appended as launch 13 (job 24594505, gpuhe.4h, d9bdab3); h1c2t =
+  585 runs. T in the final selection = kept 0, 8, 9, 10, 16 (displaced 3.1-18.3 mm at spawn, identically across
+  configs) + 320-334 (on their layout poses).
