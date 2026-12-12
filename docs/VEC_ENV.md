@@ -976,3 +976,12 @@ were held, the pre-merge tree (ea4935c) restored within about 2 min (no task had
 - **12-12 14:3x — h1c2n incident: task 24559725_18 (L018, eu-g3-066) FAILED (signal 11 after 41 min).** p0 and p1
   finished (46 progress lines each); p2 segfaulted at Kit startup (carb.tasking, exit 139) before simulating. 1
   missing run -> resubmitted as launch 94, job 24588399 (4090, gpuhe.4h, pinned 0b86d17).
+- **12-12 15:2x — h1c2t submitted (T replacements).** Owner spawn check (single-env, 100 Hz, 10 s rest): 14/15 pass
+  (every body within 0.0001 mm of its layout pose); seed 329's Euler job died at container start (cluster fault),
+  rerun by the owner (24594131), spare 335 replaces it if it fails; spares 335-339 pass. Note: the old T layouts 0-19
+  all FAIL this check (3.1-18.3 mm at spawn, the kept 0 / 8 / 9 / 10 / 16 included): the kept layouts start displaced
+  but identically across configs (the keep rule), the replacements start on their layout poses. Submitted 320-328 +
+  330-334 = 546 runs, 13 launches, code d9bdab3 (verified on Euler: only object_set_configs.py and the v2 layout json
+  differ from h1c2's code): 24594173 (gpuhe.4h, RTX 4090, launches 0,2,...,12) and 24594178 (gpu.4h, RTX 2080 Ti,
+  1,3,...,11), 30 CPU, --procs 3, %4 each. backup_h1.sh default batches + backup loop + failure watcher include
+  h1c2t. Seed 329: 39 runs to add when the owner's result arrives.
