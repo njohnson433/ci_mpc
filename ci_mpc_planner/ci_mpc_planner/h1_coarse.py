@@ -11,7 +11,8 @@ T 50 g, wrench 252 g. Mass sweep (sim only): cube_wood with every body at 5 / 22
 point IS the cube object; inertia follows from the colliders in PhysX, planner mass = true mass).
 Scenes: pin = the 62-scene tuning set (scripts/h1/scenes/tuning.json batch seeds; 1 replicate); every other object and
 mass = declutter layouts 0-19 of scripts/isaac/object_set_layouts.json, 3 replicates each (replicate r: planner +
-episode seeds = scene seed + 7919 r, same scene).
+episode seeds = scene seed + 7919 r, same scene); pa_T = layouts 320-339 (scripts/h1/scenes/tuning_layouts_pa_T_v2.json,
+user 12-12: the T layouts 0-19 overlap under the 12-11 box colliders, the T coarse pass on them is void and reruns).
 """
 from __future__ import annotations
 
@@ -27,6 +28,7 @@ MASS_SWEEP_G = (5, 22.6, 50, 200, 500, 1000)          # 50 g = cube_wood's own m
 S_COARSE = (0.005, 0.015, 0.043, 0.13, 0.4, 1.49, 4.47)   # fixed s (lam and eta); every other step of H1_S
 CETA_COARSE = (0.043, 0.13, 0.4, 1.49)                # two-scale: lam at the part scale, eta at c_eta
 N_LAYOUTS, N_REPS_OBJECT, N_REPS_PIN = 20, 3, 1
+OBJECT_SCENES = {"pa_T": tuple(range(320, 340))}       # tuning layout seeds other than 0-19 (user 12-12, T rerun)
 STANDOFF = 0.012                                      # runner-approach standoff [m]: 12 mm (user 2026-12-10, standoff sweep; 8 mm deferred until the pusher-tip calibration is fixed)
 
 # planner variants: name -> (c3 overrides, cp overrides); applied on top of PDS2
@@ -50,6 +52,13 @@ def _tag(x):
     return f"{x:g}".replace(".", "")
 
 
+def scenes(obj):
+    """tuning scene / layout seeds of an object (pin: tuning.json; pa_T: 320-339; others 0-19)."""
+    if obj == "pin":
+        return pin_scenes()
+    return list(OBJECT_SCENES.get(obj, range(N_LAYOUTS)))
+
+
 def pin_scenes():
     return list(json.load(open(os.path.join(ROOT, "scripts", "h1", "scenes", "tuning.json")))["batch_seeds"])
 
@@ -70,7 +79,7 @@ def runs():
     """every run of the coarse pass: dict(object, mass_g, variant, scene, rep)."""
     out = []
     for obj, g in units():
-        scenes = pin_scenes() if obj == "pin" else list(range(N_LAYOUTS))
+        scenes = globals()["scenes"](obj)
         reps = N_REPS_PIN if obj == "pin" else N_REPS_OBJECT
         for name, _, _ in variants(obj):
             for sc in scenes:

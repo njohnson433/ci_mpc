@@ -69,7 +69,7 @@ def main():
         for f in glob.glob(os.path.join(camp, "runs", "*", "s*", "attempts.csv")):
             cfg, sd = f.split(os.sep)[-3], f.split(os.sep)[-2]
             u = SEL.unit_of(cfg)
-            if u is None or any(r.search(cfg) for r in rules):
+            if u is None or any(r.search(cfg) for r in rules) or int(sd[1:]) not in SEL.tuning_seeds(u[0]):
                 continue
             seen[(cfg, sd)] = f                   # later campaigns replace earlier runs
     for (cfg, sd), f in seen.items():
