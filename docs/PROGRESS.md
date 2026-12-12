@@ -15310,3 +15310,21 @@ scripts/h1/power_h1.py (adcd7ca). Provisional (nut missing, wrench 25-45/60 runs
 for 15 pp, 2613 runs; 4895 with the observed psi. Final numbers after the coarse pass.
 - Addendum (smoke): the last old-setup run (cube 1 kg s1) finished 8/8 goals; old totals 74/83 (0.89), first goals
   14/15 (not 72/81 as in the table above). Nothing else changes.
+
+## 2026-12-12 — DECISION (user): T coarse pass partly void, 15 clean replacement layouts (H1 session)
+- The T tuning layouts 0-19 overlap under the 12-11 box colliders (entry above). The user first decided "use for
+  selection only, flagged". The vec h1c2 check then showed starts that differ by config, thrown bodies and layouts
+  without goals, so: keep a T layout iff all 39 runs (13 configs x 3 replicates) start from the same scene (every body's
+  first-frame xy within 0.3 mm), no body is displaced > 50 mm from the authored pose, and every run has goals (vec
+  session's rule application, ~/ci_mpc_runs/vec_env/tspawn/keep_layouts.json, vec-env 11148cb).
+  Kept: 0, 8, 9, 10, 16. Void: 1-7, 11-15, 17-19 (19: 0.44 mm start spread; 11: 71 mm spread, 27 runs without goals;
+  2 / 7: a body thrown 505 / 81 mm; 14: no goal in any run).
+- Replacements: seeds 320-334, one per voided layout (scripts/h1/make_t_tuning_layouts.py -> scripts/h1/scenes/
+  tuning_layouts_pa_T_v2.json, 20 layouts 320-339, 335-339 spare; same generator and settings, current colliders,
+  0 overlap by exact polygon intersection, min gap 1.03 mm; disjoint from tuning 0-19 and test 20-319). Commits
+  9047da1 (layouts, lookup object_set_configs.declutter_layout, seed-aware select_h1 / power_h1), 7e4271b
+  (h1_coarse.scenes("pa_T") = 0, 8, 9, 10, 16 + 320-334). The vec session runs the replacements on its pinned
+  coarse-pass setup (35b5a3d + the lookup + the layout file).
+- Spawn check (single-env, no pushing, SPAWN_<obj> = --physics-check rest, CONTACT_LOG poses; scripts/h1/spawn_check.py):
+  every T layout 320-339 and old 0-19, the pin's 62 tuning scenes, nut / cube / wrench 0-19; pass = every body within
+  0.5 mm of its layout xy at spawn, lockstep start and after 10 s. Submitted (spawn1 / spawn1o / spawn1t); result below.
