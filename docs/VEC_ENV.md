@@ -1009,3 +1009,14 @@ were held, the pre-merge tree (ea4935c) restored within about 2 min (no task had
   all 10 jobs are nut pO (released-like osqp, no switch) runs, planner-bound (plan 3008 of 3508 s wall locally;
   0.10-0.13 sim s / wall s per env on the workstation vs 0.05-0.07 on eu-g3-075). Expected done ~22:30-23:00. pO is
   not a selection / test candidate, but the final pipeline still waits for it (coarse pass complete = condition 1).
+- **12-12 22:3x — nut / wrench vec 100 Hz smoke: FAIL (condition 2) -> test stage NOT launched, reported to the user.**
+  smknw100v (40 runs, all complete, no crash) vs old h1c2n / h1c2w s013 r0 (eval/compare_nw.py, compare_nw.txt):
+  - nut PASS: attempts with a tip 5/141 (0.035) vs 11/141 (0.078), one-sided p 0.97; success 105/141 (0.745) vs
+    83/141 (0.589); first goals 17/20 vs 11/20; nothing off the table; min height change -0.34 mm.
+  - wrench FAIL (object left the table): layout 7, attempt 0 (target body 3, goal 30 mm from its start): during c3
+    pushing (clock ~49-52 s) the rod drove the wrench AWAY from the goal in +y, from y 0.27 to 0.39 m and over the
+    table edge; it fell 200 mm (to the floor) and the attempt timed out. Tip share 1/37 vs 0/35 (p 0.51); success
+    35/37 (0.946) vs 25/35 (0.714); first goals 17/18 vs 12/18. Old setup: 0/780 h1c2w and 0/739 h1c2n runs with a
+    body falling > 50 mm (offtable.py); 1/20 here (one-sided Fisher p ~0.025).
+  - The 16-run smoke's off-table check (|y| > 0.6 m) was too loose; replaced by the height drop (> 50 mm). Re-checked
+    all smoke batches with it: no other fall.
