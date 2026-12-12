@@ -1,18 +1,20 @@
-"""vec_env: closed-loop S1 stop-and-go in N vectorized envs (shared s1_episode / s1_planner, C3+ in a process pool).
+"""vec_env: closed-loop S1 plain lockstep in N vectorized envs (shared s1_episode / s1_planner, C3+ in a process pool).
 
-Mirrors push_c3plus.py stop_and_go() (the pipeline's loop) per env:
-  control tick = a.sg_frames / 60 s (default 1/60 = 4 physics steps); per tick: true state -> Episode.step(); any
+Mirrors push_c3plus.py s1_lockstep() (the pipeline's loop, 2026-12-12: plain lockstep at 100 Hz) per env:
+  control tick = one physics step = EpisodeConfig.physics_dt (PHYSICS_HZ of the config, 100 Hz); the controller runs at
+  the same rate (BatchedCIC dt = physics dt, as ros2_control update_rate = physics Hz); per tick: true state ->
+  Episode.step(); any
   GoalRequest / PlanRequest is answered BEFORE physics advances (global lockstep: all requests of a tick are solved in
   parallel, one planner process per env; requests can chain: set_goal may lead straight to a PlanRequest); the tick's
   PusherCommand goes to the torch impedance controller as the pipeline's publish() builds the MpcCommand (TCP = tip +
   table z - R_yaw z * pusher_offset, quaternion of R_yaw(yaw), twist = (v, 0), wrench = (ff, 0), fixed K / D of
-  PUSH_FIXED_GAINS, integral flag) and is applied from the first physics step of the tick.
+  PUSH_FIXED_GAINS, integral flag) and is applied in the tick's physics step.
 Jobs: slots.py queues (scene, seed, config); each job starts with a per-env reset (arm home, pins at the scene layout,
 controller re-activated, 1 s settle with the arm holding home), then Episode.reset(state). Scene geometry is authored once
 (one scene per launch); every job of a launch must use that scene.
 
 Outputs <out>/: manifest.json (slots), per job <config>/s<scene>_seed<seed>_slot<k>_o<order>/{attempts,cycles,series,
-settle}.csv + traj.npz (pins + pusher per tick, float32) + run_config.json; timing.json for the whole launch.
+goals,approach}.csv + traj.npz (pins + pusher per tick, float32) + run_config.json; timing.json for the whole launch.
 
     OMNI_KIT_ACCEPT_EULA=YES ~/IsaacLab/.venv/bin/python scripts/vec_env/sg_vec.py --config PDS1p --scene 1 --n 16
 """
@@ -117,7 +119,7 @@ def read_gains(path):
 class Job:
     """one (scene, seed, config) episode in one slot: the pipeline's EpisodeConfig / goal setter / planner cfg."""
 
-    def __init__(self, spec, R, kinds, masses, lat, out_root, digest):
+    def __init__(self, spec, R, kinds, masses, dt, out_root, digest):
         self.kinds, self.masses = list(kinds), list(masses)
         a, cfg = R["a"], R["cfg"]
         self.spec, self.a = spec, a
@@ -126,16 +128,15 @@ class Job:
         self.dg = dict(plan=None, t0=None, nk=0, pre_v=None)
         over_cp = cfg["over"]["cp"]
         z_push = ControllerParams(**over_cp).z_push
-        dt_tick = a.sg_frames / 60.0
-        sv = [float(v) for v in a.sg_settle.split(",")] if a.sg_settle else [0.001, 0.002, 0.5]
+        dt_tick = dt                                                # one physics step (plain lockstep)
         max_goals = a.declutter if args.max_goals < 0 else args.max_goals
         max_goals = int(spec.get("max_goals", max_goals))           # per-job override (history jobs, --queue)
         self.cfg_e = SE.EpisodeConfig(
-            t_limit=a.timeout, K=a.sg_k, control_dt=dt_tick, settle_v_obj=sv[0], settle_v_pusher=sv[1], settle_max=sv[2],
+            t_limit=a.timeout, K=a.sg_k, physics_dt=dt_tick, control_dt=dt_tick, diag=bool(spec.get("diag")),
             table_z=a.table_z, z_push=z_push, start=tuple(a.start), retract_z=max(a.start[2], 0.10), yaw_air=a.yaw_air,
             max_speed_z=a.max_speed_z, max_rot_speed=a.max_rot_speed, ff_force=a.ff_force == "on", ff_max=a.ff_max,
             obs_pos_std=a.obs_pos_std, obs_yaw_std=a.obs_yaw_std, clutter_snapshot=bool(a.multi_static),
-            ee_radius=a.ee_radius, latency_samples=lat, seed=a.seed + 7919 * getattr(a, "sg_rep", 0), max_goals=max_goals,
+            ee_radius=a.ee_radius, seed=a.seed + 7919 * getattr(a, "sg_rep", 0), max_goals=max_goals,
             first_contact=a.sg_first_contact, hand_yaw_rule=a.sg_hand_yaw)
         # first contact "runner": ApproachRequests answered by s1_planner.RobotApproach in the env's pool worker, built
         # with push_c3plus stop_and_go's arguments
@@ -168,7 +169,7 @@ class Job:
                 pass
             self.pcfg["over"] = {**self.pcfg["over"], grp: {**self.pcfg["over"][grp], key: v_}}
         self.init_args = (self.pcfg, kinds, masses, vars(a))
-        self.logs = {k: [] for k in ("attempts", "cycles", "series", "settle", "goals", "approach")}
+        self.logs = {k: [] for k in ("attempts", "cycles", "series", "goals", "approach")}
         self.dir = (os.path.join(out_root, spec["config"], f"s{spec['seed']}") if args.layout == "h1" else
                     os.path.join(out_root, spec["config"], f"s{spec['scene']}_seed{spec['seed']}_slot{spec['slot']}_o{spec['order']}"))
         self.budget = float(spec.get("budget", 0)) or args.budget or a.declutter_budget
@@ -196,15 +197,16 @@ class Job:
                                 pins=np.array([r[1] for r in self.traj], np.float32),
                                 pusher=np.array([r[2] for r in self.traj], np.float32))
         att = self.logs["attempts"]
-        json.dump(dict(protocol="h1 stop-and-go", sim="vec", spec=self.spec, config=self.spec["config"],
-                       episode=dict(self.cfg_e.__dict__, latency_samples=len(self.cfg_e.latency_samples)),
+        json.dump(dict(protocol="h1 s1-lockstep (plain lockstep, 2026-12-12)", sim="vec", spec=self.spec,
+                       config=self.spec["config"], episode=dict(self.cfg_e.__dict__), physics_dt=self.cfg_e.physics_dt,
+                       physics_steps_per_tick=1,
                        K=self.cfg_e.K, kinds=self.kinds, masses=self.masses, planner_cfg=self.pcfg,
                        args=vars(self.a), runner_args=vars(self.a), host=platform.node(), executor="vec",
                        openblas_coretype=os.environ.get("OPENBLAS_CORETYPE"), n_attempts=len(att),
                        n_success=int(sum(bool(r["success"]) for r in att)), n_plans=self.n_plans, massprops=MASSPROPS.get("bodies"),
                        exec_env=exec_env(), **extra),
                   open(os.path.join(self.dir, "run_config.json"), "w"), indent=1, default=str)
-        json.dump(dict(args=vars(self.a), stop_and_go=True, sim="vec", n_attempts=len(att),
+        json.dump(dict(args=vars(self.a), s1_lockstep=True, physics_dt=self.cfg_e.physics_dt, sim="vec", n_attempts=len(att),
                        n_success=int(sum(bool(r["success"]) for r in att)),
                        results=[dict(goal=r["attempt_idx"], success=r["success"], time=r["clock_end"],
                                      pos_err=r["pos_err_final"] * 1e-3, ang_err=r["yaw_err_final"]) for r in att]),
@@ -253,7 +255,7 @@ def check_massprops(sc, kinds, masses):
     return out
 
 
-PHYS_ARGS = ("object", "mass", "pusher_offset", "table_z", "sg_frames", "urdf")
+PHYS_ARGS = ("object", "mass", "pusher_offset", "table_z", "urdf")
 
 
 def _layout_from_env(env, z, kinds, masses):
@@ -342,13 +344,18 @@ def main():
     R0 = Rs[jk(plan[0])]
     base_cfg, base_scene = plan[0]["config"], plan[0]["scene"]      # the scene authored for every env (geometry)
     a0 = R0["a"]
-    import ci_mpc_planner as cmp
-    lf = a0.sg_latency or os.path.join(os.path.dirname(cmp.__file__), "..", "config", "robot_plan_latency.json")
-    lat = tuple(json.load(open(os.path.expanduser(lf)))["samples"]) if a0.sg_latency != "none" else ()
+    # physics rate: the config's PHYSICS_HZ (c3plus_batch: every S1 config = 1 / EpisodeConfig.physics_dt), one physics
+    # step per control tick; every job of the launch must use the same rate (checked via the env in scene_layouts)
+    hz = float(R0["env"].get("PHYSICS_HZ") or 0)
+    assert hz > 0, f"{plan[0]['config']}: no PHYSICS_HZ in the config env (plain lockstep needs it)"
+    dt = 1.0 / hz
+    assert abs(dt - SE.EpisodeConfig().physics_dt) < 1e-12, (dt, SE.EpisodeConfig().physics_dt)
     K_fix, D_fix = read_gains(R0["env"]["PUSH_FIXED_GAINS"])
 
-    sim = sim_utils.SimulationContext(sim_utils.SimulationCfg(dt=1.0 / 240.0, device="cuda:0"))
-    ref = os.path.expanduser("~/ci_mpc_runs/vec_env/ref/PDGc3pR1844s04/s0/physics_settings.json")
+    sim = sim_utils.SimulationContext(sim_utils.SimulationCfg(dt=dt, device="cuda:0"))
+    # reference PhysicsScene settings: the single-env pipeline's (dumped at 240 Hz); at another rate a copy with
+    # physxScene:timeStepsPerSecond = hz, everything else unchanged (headless_impedance_sim --physics-hz sets only that)
+    ref = os.path.join(HERE, "ref", f"physics_settings_{int(round(hz))}hz.json")
     sc = S1VecScene(sim, n, config=base_cfg, scene=base_scene, ref_settings=ref, stacked=True)
     print("[sg] physics scene diff vs reference:", sc.settings_diff, "| GPU capacities:", sc.gpu_capacities, flush=True)
     sim.reset()
@@ -379,10 +386,8 @@ def main():
     print(f"[sg] {len(layouts)} scene layouts, one physics set-up (authored {base_cfg} scene {base_scene}; formula "
           f"check {float(d0):.1e})", flush=True)
     lay = pins0.clone()                                  # per env: the layout its current job starts from
-    ctrl = BatchedCIC(n)
+    ctrl = BatchedCIC(n, dt=dt)                         # controller at the physics rate (update_rate = physics Hz)
     off, tz = a0.pusher_offset, a0.table_z
-    frames = a0.sg_frames
-    sub = 4 * frames                                    # physics steps per control tick (240 Hz / 60 Hz per frame)
     Kt = torch.tensor(K_fix, dtype=torch.float64).repeat(n, 1)
     Dt = torch.tensor(D_fix, dtype=torch.float64).repeat(n, 1)
     pool = C3Pool(args.workers or n)
@@ -427,9 +432,9 @@ def main():
         for e in env_ids:
             spec = queues[e][qi[e]]
             qi[e] += 1
-            cur[e] = Job(spec, Rs[jk(spec)], kinds, masses, lat, out, digest)
+            cur[e] = Job(spec, Rs[jk(spec)], kinds, masses, dt, out, digest)
             inits[e] = cur[e].init_args
-            settle_left[e] = int(round(args.settle * 60 / frames))
+            settle_left[e] = int(round(args.settle / dt))
         pool.call("sg_init", inits)
         pool.call("gs_init", {e: (cur[e].gs_args, cur[e].a.object if cur[e].a.declutter_shape else None)
                               for e in env_ids})
@@ -490,7 +495,7 @@ def main():
             if j.ep.done or t_sim - j.t_start >= j.budget:
                 continue
             ph_ = j.ep.phase
-            if j.diag is not None and j.dg["plan"] is not None and ph_ in ("exec", "settle"):
+            if j.diag is not None and j.dg["plan"] is not None and ph_ == "exec":
                 # as push_c3plus diag: pusher velocity over the last executed interval (knot K-1 .. K), before the stop
                 tau_ = S[e].t - j.dg["t0"]
                 if j.dg["nk"] <= j.cfg_e.K and tau_ >= float(j.dg["plan"].t_rel[j.dg["nk"]]) - 1e-9:
@@ -615,20 +620,14 @@ def main():
         if nxt:                                         # reset envs: the controller must see the written state
             q, dq = sc.q()[:, :7].double().cpu(), sc.dq()[:, :7].double().cpu()
             mo = ctrl.model.compute(q.numpy(), dq.numpy())
-        # ---- physics: the tick's command from the first substep on
+        # ---- physics: one controller update + one physics step with the tick's command (plain lockstep)
         t0 = time.time()
-        for k in range(sub):
-            if k:
-                qk, dqk = sc.q()[:, :7].double().cpu(), sc.dq()[:, :7].double().cpu()
-                tc = time.time()
-                tau = ctrl.step(qk, dqk, new_cmd_mask=torch.zeros(n, dtype=torch.bool))
-            else:
-                tc = time.time()
-                tau = ctrl.step(q, dq, new_cmd_mask=newm, model_out=mo)
-            tm["control"] += time.time() - tc
-            sc.set_effort(tau)
-            sim.step(render=False)
-            t_sim += 1.0 / 240.0
+        tc = time.time()
+        tau = ctrl.step(q, dq, new_cmd_mask=newm, model_out=mo)
+        tm["control"] += time.time() - tc
+        sc.set_effort(tau)
+        sim.step(render=False)
+        t_sim += dt
         tm["physics"] += time.time() - t0
         park[park == 1] = 2
         n_ticks += 1

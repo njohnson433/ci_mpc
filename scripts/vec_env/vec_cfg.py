@@ -72,7 +72,7 @@ def run_config(config, scene, seed=None):
 if __name__ == "__main__":
     r = run_config(sys.argv[1] if len(sys.argv) > 1 else "PDS1p", int(sys.argv[2]) if len(sys.argv) > 2 else 1)
     a = r["a"]
-    print("stop_and_go", a.stop_and_go, "seed", a.seed, "declutter", a.declutter, "sg_k", a.sg_k, "timeout", a.timeout)
+    print("s1_lockstep", a.s1_lockstep, "seed", a.seed, "declutter", a.declutter, "sg_k", a.sg_k, "timeout", a.timeout)
     print("cfg", {k: v for k, v in r["cfg"].items() if k != "over"})
     print("over", r["cfg"]["over"])
     print("env", {k: v for k, v in r["env"].items() if k.startswith(("PUSH", "DECL", "CONTROLLER"))})
