@@ -932,3 +932,10 @@ were held, the pre-merge tree (ea4935c) restored within about 2 min (no task had
   | 17 | 63.848 | 42.62 | 104.2 | 0 | void |
   | 18 | 3.418 | 1.77 | 16.2 | 0 | void |
   | 19 | 0.444 | 0.28 | 11.0 | 0 | void |
+- **12-12 — coarse-pass evaluation, complete batches (pin h1c1, cube 6 masses + T h1c2).** Working copies (hard
+  links) of the verified backups in ~/ci_mpc_runs/vec_env/h1/coarse_eval/ (SUMMARY.md, tables.md, figures). 0 invalid
+  runs. Selection (select_h1 at 7e4271b): pin 0.13, cube 5 g 0.13, 22.6 g 0.043, 50 g 0.13, 200 g 0.13, 500 g 0.13,
+  1 kg 0.4 (final); T 0.13 (provisional, 5 kept layouts); global fixed s 0.13, two-scale c_eta 0.13 (provisional,
+  need nut / wrench). Mass sweep: the lower edge of the working s band rises with mass; at 1 kg the optimum is 0.4,
+  significantly above 0.13 (+0.117, layout-bootstrap [+0.065, +0.173]). The Push Anything loose box is uninformative
+  (59-69 % of goals start inside it).
