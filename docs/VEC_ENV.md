@@ -1005,3 +1005,7 @@ were held, the pre-merge tree (ea4935c) restored within about 2 min (no task had
   events have the rod within the tipped nut's footprint (median 4.3 mm from its centre) and ~5.6 mm above its pushing
   height, i.e. on the top face during reposition / settle (~/ci_mpc_runs/vec_env/tipmech/): a planner issue present in
   the old setup as well.
+- **12-12 21:40 — correction to the launch-60 note:** L060 is slow mainly because of its content, not only the node:
+  all 10 jobs are nut pO (released-like osqp, no switch) runs, planner-bound (plan 3008 of 3508 s wall locally;
+  0.10-0.13 sim s / wall s per env on the workstation vs 0.05-0.07 on eu-g3-075). Expected done ~22:30-23:00. pO is
+  not a selection / test candidate, but the final pipeline still waits for it (coarse pass complete = condition 1).
