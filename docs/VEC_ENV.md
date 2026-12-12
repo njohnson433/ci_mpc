@@ -877,3 +877,9 @@ were held, the pre-merge tree (ea4935c) restored within about 2 min (no task had
   replicates: r0 0.55, r1 0.47, r2 0.57; pooled 58/109 = 0.53. Vec's ~0.77 is therefore a real systematic
   difference (vec over-succeeds by ~0.2-0.24), not noise; the known-difference entry above stands, now with R
   measured.
+- **12-12 ~10:45 — h1c1 leftovers cancelled (user).** The 51 held h1c1 tasks (arrays 24426255 idx 202-212, 219-242,
+  245-251; 24426269 idx 252-259; 24426293 idx 260 = launches of voided cube / T runs only, 0 pin runs) cancelled with
+  scancel. h1c2 had no queued tasks left (its wrench / nut entries were cancelled earlier and replaced by h1c2w /
+  h1c2n). No result directory touched: Euler h1c1/runs 3501 summary.json (incl. all 868 pin runs), h1c2/runs 5460
+  (cube 6 masses + T, complete). Queue after: only vec_h1_h1c2n (81) and vec_h1_h1c2w (37) of mine, plus the
+  owner's isaac_pl100a / isaac_smk100.
