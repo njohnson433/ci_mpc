@@ -993,3 +993,15 @@ were held, the pre-merge tree (ea4935c) restored within about 2 min (no task had
   RTX, node load 18 at start) and ran at 0.05-0.07 sim s / wall s per env (~10x slower than usual): 3/10 runs after
   2.5 h, 4 h limit at 22:05. The 3 finished runs were synced, the task cancelled and the launch rerun locally with
   --skip-done (local_h1.sh FORCE, 0ec253d; executor = local). Final backup + final pipeline wait for it.
+- **12-12 ~21:00 — nut / wrench vec 100 Hz smoke (test-stage condition 2), criterion fixed BEFORE the results.**
+  The 16-run vec smoke had no nut / wrench runs (no provisional s then); the owner's single-env nut smoke had 1 tip
+  event per new run (2/16 attempts vs 0 old). Batch smknw100v (job 24626112, code ad90783, RTX 4090): s013 r0,
+  layouts 0-19, nut + wrench = 40 runs. Baseline = the same runs of the old setup (h1c2n / h1c2w s013 r0): nut 11/141
+  attempts with a tip (0.078), success 83/141, first 11/20; wrench 0/35, success 25/35, first 12/18 (all 3 reps: nut
+  24/417 = 0.058, wrench 0/113). PASS if (a) the share of attempts with a tip event is not higher than the old r0
+  share at one-sided Fisher p < 0.05, for nut and wrench separately; (b) goal success within the old r0 rate's
+  range of chance: not lower at one-sided Fisher p < 0.05; (c) no body off the table / below its start height by
+  > 1 mm; (d) no mid-episode crash (startup crashes retried). Mechanism (old vec nut, all variants): 381/389 tip
+  events have the rod within the tipped nut's footprint (median 4.3 mm from its centre) and ~5.6 mm above its pushing
+  height, i.e. on the top face during reposition / settle (~/ci_mpc_runs/vec_env/tipmech/): a planner issue present in
+  the old setup as well.
