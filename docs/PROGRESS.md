@@ -15403,3 +15403,12 @@ for 15 pp, 2613 runs; 4895 with the observed psi. Final numbers after the coarse
   0/141, > 15 mm 22 vs 14. Pooled > 15 mm 29/178 vs 16/176 (Fisher p ~ 0.07). Prediction-flip rate: wrench 0.028 vs
   0.021, nut 0.005 vs 0.005. Reading: plain lockstep (no braking, plans from a moving state) overshoots after
   near-misses somewhat more often; overall success is still higher. Not established; open, user decision.
+
+## 2026-12-12 23:10 — H1 final selection confirmed (vec session, complete coarse pass) (H1 session)
+- Vec session's final run (7888 runs used, final backup verified, 0 invalid; ~/ci_mpc_runs/vec_env/h1/coarse_eval/
+  selection_final.json) is identical to the 20:15 provisional selection: global s 0.13 (0.732), two-scale c_eta 0.043
+  (0.541 vs 0.517), same per-unit best s and ties. Only T s0.005 differs (0.226 vs 0.235; my sync lacked 2 runs).
+  The 20:15 selection therefore stands as final.
+- Sizing under the user's revised rule (sizing_final.txt): 3840 test runs; N per unit pin 133, nut 136, T 113,
+  wrench 136, cube 5 g 141, 22.6 g 150, 50 g 110, 200 g 50, 500 g 61, 1 kg 150; arms pH / s013 / e0043 (+ s0043 at
+  22.6 g, s04 at 1 kg). Not launched: waiting for the user's decision on the wrench fall (entry 22:50).
