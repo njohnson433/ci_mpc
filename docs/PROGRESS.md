@@ -15328,3 +15328,14 @@ for 15 pp, 2613 runs; 4895 with the observed psi. Final numbers after the coarse
 - Spawn check (single-env, no pushing, SPAWN_<obj> = --physics-check rest, CONTACT_LOG poses; scripts/h1/spawn_check.py):
   every T layout 320-339 and old 0-19, the pin's 62 tuning scenes, nut / cube / wrench 0-19; pass = every body within
   0.5 mm of its layout xy at spawn, lockstep start and after 10 s. Submitted (spawn1 / spawn1o / spawn1t); result below.
+
+## 2026-12-12 — Spawn check result (H1 session; result of the T decision entry above)
+- First submission (spawn1*) void: every run failed the solver check before physics (SPAWN configs expected osqp, the
+  H1 episode configs use hpipm); fixed in b445dea, rerun as spawn2 / spawn2o / spawn2t (+ spawn3t: seed 329, whose
+  spawn2t job died at container start on eu-g3-069, exit 127). Single-env, 100 Hz, 10 s rest, no pushing;
+  ~/ci_mpc_runs/isaac_euler/spawn_all2/spawn_check.json (scripts/h1/spawn_check.py).
+- Pass (every body within 0.5 mm of its layout xy at spawn, lockstep start and end):
+  T replacements 320-334: 15/15 (max 0.0001 mm); spares 335-339: 5/5; pin 62/62, nut 0-19 20/20, cube 0-19 20/20,
+  wrench 0-19 20/20 (max 0.000 mm, yaw < 1.3e-5 rad). Old T 0-19: 0/20 (3.1-18.3 mm at spawn, including the kept
+  0/8/9/10/16, which stay in the coarse pass because every config starts from the same displaced scene).
+- Vec T rerun (h1c2t, vec-env d9bdab3 = 35b5a3d + layout lookup + v2 json): 320-334, 13 configs x 3 replicates.
