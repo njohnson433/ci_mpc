@@ -14,6 +14,7 @@
 import json
 import os
 import socket
+import time
 
 import numpy as np
 
@@ -127,22 +128,40 @@ class LockstepServer:
             self._send(self.state())          # "state" (or anything else) while free-running
 
     def serve(self):
-        """lockstep loop; returns on "quit" or when the client disconnects."""
+        """lockstep loop; returns on "quit" or when the client disconnects. Prints a wall-time breakdown at the end
+        (12-12 speed check): waiting for requests, app updates, pose log ticks, state readout."""
+        tw = dict(wait=0.0, update=0.0, tick=0.0, state=0.0)
+        pc = time.perf_counter
+
+        def report():
+            n = max(self.n_steps, 1)
+            print(f"[sim] lockstep wall: " + ", ".join(f"{k} {v:.1f} s ({1e3 * v / n:.2f} ms/step)" for k, v in tw.items())
+                  + f" over {self.n_steps} steps", flush=True)
         while True:
+            w0 = pc()
             try:
                 r = self._recv(block=True)
             except ConnectionError as e:
                 print(f"[sim] lockstep: {e}", flush=True)
+                report()
                 return
+            tw["wait"] += pc() - w0
             op = r.get("op")
             if op == "step":
                 tick = getattr(self.poller, "tick", None)   # push scene: poses.jsonl under PUSH_CONTACT_LOG
                 for _ in range(int(r.get("n", 1))):
+                    w1 = pc()
                     self.app.update()
+                    w2 = pc()
+                    tw["update"] += w2 - w1
                     self.n_steps += 1
                     if tick is not None:
                         tick()
-                self._send(self.state())
+                        tw["tick"] += pc() - w2
+                w3 = pc()
+                st = self.state()
+                tw["state"] += pc() - w3
+                self._send(st)
             elif op == "massprops":              # physics check (12-10): the mass / inertia PhysX uses per body
                 out = []
                 rps = [("slider", getattr(self.poller, "body", None))] + \
@@ -160,6 +179,7 @@ class LockstepServer:
                 self._send(self.state())
             elif op == "quit":
                 self._send({"ok": True})
+                report()
                 return
             else:
                 self._send(self.state())

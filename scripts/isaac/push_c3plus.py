@@ -1668,18 +1668,30 @@ def main():
             print("\n".join(lines), flush=True)
         ep.reset(sim_state())
         t_start = LS["s"]["t"]
+        # wall-time breakdown of the lockstep loop (12-12, speed check; cheap, always on): seconds per category
+        tw = dict(state=0.0, episode=0.0, goal=0.0, approach=0.0, plan=0.0, send=0.0, step=0.0, logs=0.0)
+        n_ticks, w_loop0 = 0, time.perf_counter()
+        pc = time.perf_counter
         while not ep.done and LS["s"]["t"] - t_start < a.declutter_budget:
+            w_ = pc()
             ss = sim_state()
+            w2_ = pc()
+            tw["state"] += w2_ - w_
             out = ep.step(ss)
+            tw["episode"] += pc() - w2_
             while out.freeze:
                 if out.goal_request is not None:
+                    w_ = pc()
                     g_ = gs.next_goal(out.goal_request.state)
+                    tw["goal"] += pc() - w_
                     log_fh.write(json.dumps(dict(t=ss.t, goal_request=out.goal_request.attempt_idx,
                                                  goal=None if g_ is None else [g_[0], g_[1].tolist()], why=gs.last_why),
                                             default=float) + "\n")
                     out = ep.set_goal(*(g_ if g_ is not None else (None,)))
                 elif out.approach_request is not None:
+                    w_ = pc()
                     st_, psi_, inf_ = ra.plan(out.approach_request)
+                    tw["approach"] += pc() - w_
                     log_fh.write(json.dumps(dict(t=ss.t, approach=out.approach_request.attempt_id, start=st_.tolist(),
                                                  hand_yaw=psi_, info=inf_), default=float) + "\n")
                     out = ep.set_approach(st_, psi_, info=inf_)
@@ -1687,7 +1699,9 @@ def main():
                     rq = out.plan_request
                     if diag is not None and diag["plan"] is not None:
                         diag_print_cycle(ss)
+                    w_ = pc()
                     plan = pool.submit(w_sg_plan, rq, diag is not None).result()
+                    tw["plan"] += pc() - w_
                     snap_ = None
                     if diag is not None:
                         plan, snap_ = plan
@@ -1733,13 +1747,24 @@ def main():
                 if e_["event"] == "attempt_end":
                     gs.report(e_["target"], e_["goal"], e_["status"] == "success")
                     print(f"push_c3plus: {e_['attempt_id']} {e_['status']} at clock {e_['clock']:.1f} s", flush=True)
+            w_ = pc()
             take_logs()
+            tw["logs"] += pc() - w_
             if ep.done:
                 break
             c_ = out.command
             tick_ff = c_.ff if np.any(c_.ff) else None
+            w_ = pc()
             send(c_.p, c_.v, R_yaw(c_.yaw), c_.integral, tick_ff)
+            w2_ = pc()
             req("step", n=1)
+            tw["send"] += w2_ - w_
+            tw["step"] += pc() - w2_
+            n_ticks += 1
+        w_loop = pc() - w_loop0
+        print("push_c3plus: loop wall %.1f s, %d ticks (%.2f ms / tick): " % (w_loop, n_ticks, 1e3 * w_loop / max(n_ticks, 1))
+              + ", ".join(f"{k_} {v_:.1f} s ({1e3 * v_ / max(n_ticks, 1):.2f} ms/tick)" for k_, v_ in tw.items()),
+              flush=True)
         take_logs()
         for f_ in live.values():
             f_.close()
@@ -1780,6 +1805,7 @@ def main():
                        qp_solver=cfg["over"]["c3"].get("qp_solver", "osqp"),
                        final_zero_tol=float(cfg["over"]["c3"].get("final_zero_tol", 0.0)),
                        start_head=a.sg_start_head, gpu=_gpu_name(), cpu_model=_cpu_model(),
+                       loop_wall_s=w_loop, loop_ticks=n_ticks, loop_wall_breakdown_s=tw,
                        load1_end=os.getloadavg()[0])
         json.dump(run_cfg, open(os.path.join(a.out, "run_config.json"), "w"), indent=1, default=str)
         att = logs["attempts"]
