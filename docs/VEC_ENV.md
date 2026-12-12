@@ -901,3 +901,34 @@ were held, the pre-merge tree (ea4935c) restored within about 2 min (no task had
   at spawn; the push-out is chaotic (same layout differs by up to 350 mm across configs / GPUs). The owner measures
   median 16.2 mm at the first goal request. User decision (via owner): T coarse results for selection only, flagged,
   no rerun. Script + rows: ~/ci_mpc_runs/vec_env/tspawn/.
+- **12-12 — T coarse pass: keep the good layouts, redo the bad ones (user rule).** KEPT iff all 13 configs x 3
+  replicates start from the same scene (every body's first-frame xy within 0.3 mm, max pairwise over the 39 runs),
+  no body displaced > 50 mm from the authored layout, and goals in every run. Result (h1c2, pin 35b5a3d):
+  **kept 0, 8, 9, 10, 16**; void 1-7, 11-15, 17-19 (15 layouts; 19: spread 0.44 mm, 11: spread 71 mm + 27 runs
+  without goals; 2 / 7: identical start but a body thrown 505 / 81 mm; 14: identical start, no goal in any run).
+  The owner generates 15 clean replacement layouts; those run 13 configs x 3 replicates on the SAME pinned old setup
+  as h1c2 (35b5a3d, stop-and-go 240 Hz), alongside wrench / nut. Evaluation: T = kept + replacements; provisional
+  until the replacements are done. Table (~/ci_mpc_runs/vec_env/tspawn/keep_layouts.json):
+
+  | layout | start spread mm | yaw spread deg | max displacement mm | runs without goals | |
+  |---|---|---|---|---|---|
+  | 0 | 0.155 | 0.13 | 10.5 | 0 | KEEP |
+  | 1 | 69.221 | 51.85 | 80.4 | 12 | void |
+  | 2 | 0.000 | 0.00 | 504.6 | 0 | void |
+  | 3 | 35.733 | 14.65 | 47.4 | 39 | void |
+  | 4 | 14.094 | 3.95 | 78.8 | 39 | void |
+  | 5 | 6.005 | 3.22 | 35.0 | 0 | void |
+  | 6 | 49.078 | 17.19 | 57.4 | 0 | void |
+  | 7 | 0.000 | 0.00 | 80.8 | 0 | void |
+  | 8 | 0.285 | 0.38 | 6.0 | 0 | KEEP |
+  | 9 | 0.017 | 0.01 | 3.4 | 0 | KEEP |
+  | 10 | 0.115 | 0.07 | 10.8 | 0 | KEEP |
+  | 11 | 35.284 | 23.07 | 46.8 | 27 | void |
+  | 12 | 350.038 | 60.15 | 362.6 | 36 | void |
+  | 13 | 39.255 | 27.87 | 59.0 | 0 | void |
+  | 14 | 0.046 | 0.04 | 6.3 | 39 | void |
+  | 15 | 11.982 | 10.77 | 47.4 | 39 | void |
+  | 16 | 0.146 | 0.15 | 12.7 | 0 | KEEP |
+  | 17 | 63.848 | 42.62 | 104.2 | 0 | void |
+  | 18 | 3.418 | 1.77 | 16.2 | 0 | void |
+  | 19 | 0.444 | 0.28 | 11.0 | 0 | void |
