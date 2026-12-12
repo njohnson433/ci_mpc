@@ -973,3 +973,6 @@ were held, the pre-merge tree (ea4935c) restored within about 2 min (no task had
   identical to vec-env (md5). Plan ~/ci_mpc_runs/vec_env/h1/h1c2t/plan.json (code_commit set to d9bdab3 before the
   first submit): 13 variants x 3 reps x seeds 320-334 = 585 runs, 14 launches. Seeds that fail the spawn check are
   replaced from 335-339 and re-planned before submitting.
+- **12-12 14:3x — h1c2n incident: task 24559725_18 (L018, eu-g3-066) FAILED (signal 11 after 41 min).** p0 and p1
+  finished (46 progress lines each); p2 segfaulted at Kit startup (carb.tasking, exit 139) before simulating. 1
+  missing run -> resubmitted as launch 94, job 24588399 (4090, gpuhe.4h, pinned 0b86d17).
