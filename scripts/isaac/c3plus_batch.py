@@ -838,6 +838,10 @@ def _qp_intent(name):
     return "osqp"
 
 
+for _obj in H1C.OBJECTS:                      # SPAWN checks keep their episode config's solver (hpipm)
+    QP_INTENT["SPAWN_" + _obj] = _qp_intent(SEED_ALIAS["SPAWN_" + _obj])
+
+
 # plain lockstep (user 2026-12-12, replaces the 12-10 stop-and-go): every S1 config runs the sim at the shared physics
 # rate (s1_episode.EpisodeConfig.physics_dt = 0.01 s: 100 Hz physics = app updates = controller update_rate, one physics
 # step per control step); the vec sim uses the same constant. Runs before this commit used stop-and-go at 240 Hz physics.
