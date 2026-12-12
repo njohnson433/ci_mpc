@@ -950,3 +950,19 @@ were held, the pre-merge tree (ea4935c) restored within about 2 min (no task had
   the results. 100 Hz plain-lockstep code; all working partitions + the workstation (one launch at a time, 24 CPUs,
   nice 19; the owner's setup switch is done); normal priority; backup_h1.sh extended to the test batches; final
   selection table to PROGRESS at launch.
+- **12-12 — vec 100 Hz plain-lockstep smoke test: PASS (test-stage condition 2).** Code eea093b (sg_vec ported to
+  plain lockstep, physics settings = ref 100 Hz) vs old 0b86d17 (240 Hz stop-and-go), same runs, RTX 2080 Ti,
+  `--procs 1`. Results: ~/ci_mpc_runs/vec_env/smk100/ (eval/compare.py, compare.txt, compare.json).
+  - 16-run smoke (each object's provisional best s, layouts 0 and 1, 1 env / 8 CPU): goals 76/79 (0.96) vs old
+    74/86 (0.86); first goals 15/15 vs 15/16; tip events 1 vs 1 (pin s0; runs with a body tipped at the end 0 vs 1);
+    no body off the workspace; body height never below its start by more than 0.02 mm (no penetration); all 16
+    runs complete, no mid-episode crash (Kit startup crashes, retried, 2 new / 5 old launches). T layout 1 has no goal
+    in the new run (0/0 vs 1/2): void layout, its displaced start differs.
+  - Packed (cube s013, layouts 0-19, 5 launches of 7/5/3/3/2 jobs, 16 CPU): goals 68/70 vs 68/71, first 20/20 vs
+    19/20, 0 tip events, nothing off the table or penetrating.
+  - Timing (sim s per wall s, summed over launches): 1 env 0.712 vs 0.427 (x1.67), per CPU 0.089 vs 0.053; packed
+    1.917 vs 1.366 (x1.40), per CPU 0.120 vs 0.085. Share of wall, new vs old (1 env): physics 0.49 vs 0.74
+    (physics_net 0.36 vs 0.53), controller 0.13 vs 0.21, state 0.15 vs 0.05, planning 0.23 vs 0.14, Episode.step
+    0.03 vs 0.02, goal setter 0.03 vs 0.02; packed: physics 0.39 vs 0.68, controller 0.10 vs 0.21, planning 0.35 vs
+    0.18. In vec the 100 Hz switch pays (fewer physics steps and controller calls per sim s); the planner is now the
+    second-largest share, so packing more jobs per launch gains less than before.
