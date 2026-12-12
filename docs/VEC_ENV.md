@@ -864,3 +864,16 @@ were held, the pre-merge tree (ea4935c) restored within about 2 min (no task had
   24456383 (4 started at once); the 16 gpupr launches (same random draw) cancelled and resubmitted on gpu.4h as
   24558849 (gpupr never started any; A100 queue wait was the problem). Lesson: a priority offset needs a release
   step tied to the drain of the batch it was ordering against, like the hold/release for the owner's jobs.
+- **Nut: known systematic difference, launched (user 2026-12-12, option 1).** Closed-loop check oc1 vs nutchk1
+  (layouts 0-5, 5 paired): vec UNDER-succeeds by ~0.15 (27/37 vs 22/38, interval -0.25 to 0.0) and is slower per
+  goal (median 27.8 vs 51.2 s, +84 %; vec ~2x planning cycles per attempt, 148 vs 76); final pose error, graspable
+  and tipping pass. Mechanism: the nut yaw splits by 5.3 deg within 0.15 s of the first corner contact (arm and
+  forces equal before it), and the trajectories diverge after. Sufficient for the coarse pass, which only selects
+  the test-stage contenders (user). h1c2n: 780 runs, 12 launches split into 82 of <= 10 jobs (~40 min target),
+  code pinned 0b86d17 (nut code identical to the checked ce716f0: the wrench merge only touches objects with
+  explicit mass properties); random 33 / 33 / 16 split (seed 202612121): gpu.4h 24559725, gpuhe.4h RTX 4090
+  24559752, gpu.24h 24559757; normal priority (nice 0).
+- **Wrench: single-env replicate spread (owner, 2026-12-12).** Single-env goal success is stable across
+  replicates: r0 0.55, r1 0.47, r2 0.57; pooled 58/109 = 0.53. Vec's ~0.77 is therefore a real systematic
+  difference (vec over-succeeds by ~0.2-0.24), not noise; the known-difference entry above stands, now with R
+  measured.
