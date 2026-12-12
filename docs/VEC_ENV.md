@@ -883,3 +883,12 @@ were held, the pre-merge tree (ea4935c) restored within about 2 min (no task had
   h1c2n). No result directory touched: Euler h1c1/runs 3501 summary.json (incl. all 868 pin runs), h1c2/runs 5460
   (cube 6 masses + T, complete). Queue after: only vec_h1_h1c2n (81) and vec_h1_h1c2w (37) of mine, plus the
   owner's isaac_pl100a / isaac_smk100.
+- **12-12 ~11:00 — coarse-pass backup (user).** Euler scratch: "Files older than 15 days will be automatically
+  DELETED without prior notice" (elsewhere on the same page: "after 2 weeks"), no backup, timestamp not stated
+  (docs.hpc.ethz.ch/hardware/storage/). Oldest H1 results date from 2026-12-10 -> at risk from ~12-24. Project space
+  is backed up (hourly / daily snapshots, 90 days retention). `scripts/vec_env/backup_h1.sh` copies every COMPLETE
+  run dir (summary.json) of h1c1, h1c2, h1c2w, h1c2n, oc1, ocw, ocw2 (+ runs/ top-level files, plan.json) to
+  ~/ci_mpc_runs/vec_env/h1/<batch>/runs/ and /cluster/project/meboldt/vec_env_h1_backup/<batch>/runs/, never deletes,
+  and verifies both copies against scratch: run counts + one md5 per run dir (sums.txt in each copy; round reports in
+  ~/ci_mpc_runs/vec_env/h1/backup/). Repeats every ~2 h until h1c2w / h1c2n and the local runner are done, then a
+  final round.
