@@ -15366,3 +15366,18 @@ for 15 pp, 2613 runs; 4895 with the observed psi. Final numbers after the coarse
   max over comparisons of the exact-McNemar N for power 0.8 at observed psi, difference 20 pp (or the observed
   difference for O-G where O != G), clamped to [50, 150]. The 150-scene power figures in the 20:15 entry no longer
   describe the design.
+
+## 2026-12-12 21:15 — Single-env smoke, nut + wrench (100 Hz plain lockstep vs old 240 Hz stop-and-go) (H1 session)
+- Runs: OS_decH1s013r0_{nut_m8,ycb_wrench}, layouts 0 and 1, Euler RTX 2080 Ti, CONTACT_LOG=1; new = b445dea
+  (~/ci_mpc_runs/isaac_euler/smk100nw), old = c8f28e2 (smkoldnw). s = 0.13 = selected best s of both objects.
+- Goals: nut 13/16 vs 11/16, first goals 2/2 vs 1/2; wrench 3/3 vs 2/3, first goals 2/2 vs 2/2. Rest displacement
+  0.000 mm in all 8 runs; no crash; wrench: 0 tip events, rod-object separation >= -0.9 mm (old -0.5 mm).
+- Nut: 1 tip event in each new run (0 old). Mechanism (contacts.jsonl, cycles.csv, poses.jsonl, new s0 t 222.9 s):
+  during a reposition (repos after a progress stop) the rod descends onto the TOP face of a resting neighbour nut
+  (contact normal -z at z = nut top, rod 1.3-2.3 mm into it over 40 ms); the nut tips (up to 147 deg) and climbs
+  8.8 mm. The descent target (568.3, 23.4) mm lies 4.8 mm from that nut's centre, i.e. inside its footprint, with
+  every body at rest: the planner chose a contact spot inside a neighbour. Rod-on-top landings: new 5 (s0 4, s1 1),
+  old 0. The -1.9 / -2.3 mm "separation" of the new nut runs is these landings, not pushing penetration.
+- Not shown to be a 100 Hz effect: the old-setup coarse pass (vec h1c2n) has nut tip events in 5.8 % of s013
+  attempts (24/417; 4-14 % across variants, pO 0 %); new 2/16 = 12.5 % (p ~ 0.25 at 5.8 %); wrench 0 % everywhere.
+  The repos-target clearance against clutter is a pre-existing planner issue, open (no fix made; user decision).
