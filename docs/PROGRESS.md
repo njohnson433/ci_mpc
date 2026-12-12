@@ -15381,3 +15381,9 @@ for 15 pp, 2613 runs; 4895 with the observed psi. Final numbers after the coarse
 - Not shown to be a 100 Hz effect: the old-setup coarse pass (vec h1c2n) has nut tip events in 5.8 % of s013
   attempts (24/417; 4-14 % across variants, pO 0 %); new 2/16 = 12.5 % (p ~ 0.25 at 5.8 %); wrench 0 % everywhere.
   The repos-target clearance against clutter is a pre-existing planner issue, open (no fix made; user decision).
+- 21:40 addendum (vec session, ~/ci_mpc_runs/vec_env/tipmech/): the old-setup nut tips are the same top-face landing.
+  Of 389 h1c2n tip events (all variants), 381 have the rod within the tipped nut's footprint and on its top face in
+  the 1.5 s before the tip (horizontal distance median 4.3 mm / p90 5.9 mm; rod +5.6 mm above its pushing height).
+  Phases: repos 289, settle 79, c3 21. So it is a pre-existing planner fault, not a 100 Hz effect. The vec session
+  runs a 100 Hz nut + wrench smoke (smknw100v, 40 runs) and compares tips per attempt with h1c2n / h1c2w before the
+  test-stage launch.
