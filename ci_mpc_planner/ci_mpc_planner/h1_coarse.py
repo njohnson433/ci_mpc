@@ -30,7 +30,9 @@ MASS_SWEEP_G = (5, 22.6, 50, 200, 500, 1000)          # 50 g = cube_wood's own m
 S_COARSE = (0.005, 0.015, 0.043, 0.13, 0.4, 1.49, 4.47)   # fixed s (lam and eta); every other step of H1_S
 CETA_COARSE = (0.043, 0.13, 0.4, 1.49)                # two-scale: lam at the part scale, eta at c_eta
 N_LAYOUTS, N_REPS_OBJECT, N_REPS_PIN = 20, 3, 1
-T_KEEP = (0, 8, 9, 10, 11, 16, 19)                    # PROVISIONAL (H1 session's read of vec h1c2; vec confirms)
+# kept T layouts (vec session 12-12, ~/ci_mpc_runs/vec_env/tspawn/keep_layouts.json): all 39 runs of a layout start
+# from the same scene (first-frame xy within 0.3 mm), no body displaced > 50 mm, every run has goals
+T_KEEP = (0, 8, 9, 10, 16)
 T_REPLACE0 = 320                                      # replacements: 320, 321, ... one per voided layout
 OBJECT_SCENES = {"pa_T": T_KEEP + tuple(range(T_REPLACE0, T_REPLACE0 + N_LAYOUTS - len(T_KEEP)))}
 STANDOFF = 0.012                                      # runner-approach standoff [m]: 12 mm (user 2026-12-10, standoff sweep; 8 mm deferred until the pusher-tip calibration is fixed)
