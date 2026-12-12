@@ -989,3 +989,7 @@ were held, the pre-merge tree (ea4935c) restored within about 2 min (no task had
   320-334 pass and no spare is used. Its 39 runs were appended as launch 13 (job 24594505, gpuhe.4h, d9bdab3); h1c2t =
   585 runs. T in the final selection = kept 0, 8, 9, 10, 16 (displaced 3.1-18.3 mm at spawn, identically across
   configs) + 320-334 (on their layout poses).
+- **12-12 20:37 — h1c2n launch 60 moved to the workstation.** Task 24559725_60 started 18:05 on eu-g3-075 (TITAN
+  RTX, node load 18 at start) and ran at 0.05-0.07 sim s / wall s per env (~10x slower than usual): 3/10 runs after
+  2.5 h, 4 h limit at 22:05. The 3 finished runs were synced, the task cancelled and the launch rerun locally with
+  --skip-done (local_h1.sh FORCE, 0ec253d; executor = local). Final backup + final pipeline wait for it.
