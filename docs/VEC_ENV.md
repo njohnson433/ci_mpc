@@ -1020,3 +1020,11 @@ were held, the pre-merge tree (ea4935c) restored within about 2 min (no task had
     body falling > 50 mm (offtable.py); 1/20 here (one-sided Fisher p ~0.025).
   - The 16-run smoke's off-table check (|y| > 0.6 m) was too loose; replaced by the height drop (> 50 mm). Re-checked
     all smoke batches with it: no other fall.
+- **12-12 22:45 — H1 coarse pass FINAL (condition 1 met).** Final backup 22:42 VERIFY OK (h1c1 3501, h1c2 5460, h1c2w
+  780, h1c2n 780, h1c2t 585 complete runs, 0 mismatches). final_pipeline.sh on hard-linked copies: 0 invalid; labels;
+  incidents (crashes / hangs all retried; logs fetched for h1c2 / h1c2w / h1c2n / h1c2t). select_h1: 7888 runs used,
+  585 void, complete. Global fixed s 0.13 (0.732), best two-scale c_eta 0.043 (0.541 vs 0.517, decided by the nut);
+  per unit 0.13 except cube 22.6 g 0.043 and cube 1 kg 0.4 (ties to the centre: pin 1.49, nut 0.043, cube 200 g
+  0.043). Identical to the owner's independent selection (their T s0.005 had 2 runs missing). Sizing (user rule):
+  3840 test runs (manifest ~/ci_mpc_runs/vec_env/h1t_manifest.json). Test stage NOT launched (condition 2, wrench
+  off the table) -> user decision. ~/ci_mpc_runs/vec_env/h1/coarse_eval/SUMMARY.md.
