@@ -966,3 +966,10 @@ were held, the pre-merge tree (ea4935c) restored within about 2 min (no task had
     0.03 vs 0.02, goal setter 0.03 vs 0.02; packed: physics 0.39 vs 0.68, controller 0.10 vs 0.21, planning 0.35 vs
     0.18. In vec the 100 Hz switch pays (fewer physics steps and controller calls per sim s); the planner is now the
     second-largest share, so packing more jobs per launch gains less than before.
+- **12-12 — T replacements h1c2t prepared, held for the owner's spawn-check pass list.** Owner: spawn1* never ran
+  physics (solver-intent check, SPAWN configs expected osqp; fixed b445dea), resubmitted as spawn2*; overlap check
+  clean (0 overlap, min gap 1.03 mm). Code: branch h1c2t-pin d9bdab3 = 35b5a3d (h1c2's pin) + declutter_layout /
+  seed_extra lookup (as 9047da1) + scripts/h1/scenes/tuning_layouts_pa_T_v2.json; seed_extra of seeds 320-339
+  identical to vec-env (md5). Plan ~/ci_mpc_runs/vec_env/h1/h1c2t/plan.json (code_commit set to d9bdab3 before the
+  first submit): 13 variants x 3 reps x seeds 320-334 = 585 runs, 14 launches. Seeds that fail the spawn check are
+  replaced from 335-339 and re-planned before submitting.
