@@ -30,19 +30,25 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), "ci_mpc_
 from ci_mpc_planner.c3plus import object_set as OS  # noqa: E402
 
 LAYOUTS = json.load(open(os.path.join(HERE, "object_set_layouts.json")))
-# H1 test stage (2026-12-12): declutter layouts from seed 20 on (same generator) in scripts/h1/scenes/test_layouts.json
-_TEST_F = os.path.join(os.path.dirname(HERE), "h1", "scenes", "test_layouts.json")
-_TEST = None
+# H1 (2026-12-12): extra declutter layout sets by seed, same generator: test layouts seeds 20-319 (test_layouts.json),
+# pa_T tuning v2 seeds 320-339 (tuning_layouts_pa_T_v2.json; the T tuning layouts 0-19 overlap under the current
+# colliders and are void)
+_EXTRA_F = [os.path.join(os.path.dirname(HERE), "h1", "scenes", f) for f in ("test_layouts.json",
+                                                                             "tuning_layouts_pa_T_v2.json")]
+_EXTRA = None
 
 
 def declutter_layout(name, s):
-    """declutter layout of object `name` at batch seed s: 0-19 tuning (object_set_layouts.json), >= 20 test layouts."""
-    global _TEST
+    """declutter layout of object `name` at batch seed s: 0-19 tuning (object_set_layouts.json), else the extra sets."""
+    global _EXTRA
     if s < len(LAYOUTS[name]["declutter"]):
         return LAYOUTS[name]["declutter"][s]
-    if _TEST is None:
-        _TEST = json.load(open(_TEST_F))["objects"]
-    return _TEST[name]["declutter"][str(s)]
+    if _EXTRA is None:
+        _EXTRA = [json.load(open(f))["objects"] for f in _EXTRA_F if os.path.exists(f)]
+    for E in _EXTRA:
+        if str(s) in E.get(name, {}).get("declutter", {}):
+            return E[name]["declutter"][str(s)]
+    raise KeyError(f"no declutter layout for {name} seed {s}")
 ARMS = ("B", "A", "Ap", "F013", "F149", "P", "T04")
 TASKS = ("arr", "dec")
 PA_MODEL = ["--set", "pp.m_obj=1.0", "--set", "pp.inertia=(0.003,0.003,0.006)", "--set", "c3.scale_fixed=0.0"]

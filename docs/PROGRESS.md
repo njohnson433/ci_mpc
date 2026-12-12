@@ -15308,3 +15308,5 @@ wrench do not since their footprints changed 12-11) and test_seeds.json (pin = t
 object_set_configs reads seeds >= 20 from the test file. Selection rule as code: scripts/h1/select_h1.py; power:
 scripts/h1/power_h1.py (adcd7ca). Provisional (nut missing, wrench 25-45/60 runs per cell): per-unit N 52-161 at psi
 for 15 pp, 2613 runs; 4895 with the observed psi. Final numbers after the coarse pass.
+- Addendum (smoke): the last old-setup run (cube 1 kg s1) finished 8/8 goals; old totals 74/83 (0.89), first goals
+  14/15 (not 72/81 as in the table above). Nothing else changes.

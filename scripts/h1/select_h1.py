@@ -6,7 +6,8 @@
 Each argument is one campaign directory with runs/<config>/s<seed>/attempts.csv (+ optional runs/VOID.md); campaigns are
 read in the given order and a later campaign's run of the same (config, seed) replaces an earlier one (reruns). Runs
 whose config matches a VOID rule of their campaign (a `regex` in backticks at the start of a VOID.md list item) are
-excluded.
+excluded, and so are runs on seeds outside the object's current tuning scenes (h1_coarse.scenes; 12-12: pa_T 320-339,
+its old layouts 0-19 are void).
 
 Rule:
 - goal success of a unit (object / cube mass) and variant = goals reached / goals attempted, pooled over every valid run
@@ -49,6 +50,13 @@ def unit_of(cfg):
     return m.group(3), (float(m.group(4)) if m.group(4) else None), m.group(1)
 
 
+def tuning_seeds(obj, _cache={}):
+    """the object's current tuning seeds (h1_coarse.scenes): runs on other seeds do not count."""
+    if obj not in _cache:
+        _cache[obj] = set(H1C.scenes(obj))
+    return _cache[obj]
+
+
 def void_rules(camp):
     f = os.path.join(camp, "runs", "VOID.md")
     if not os.path.exists(f):
@@ -87,6 +95,9 @@ def main():
         for f in glob.glob(os.path.join(camp, "runs", "*", "s*", "attempts.csv")):
             cfg, sd = f.split(os.sep)[-3], f.split(os.sep)[-2]
             if unit_of(cfg) is None:
+                continue
+            if int(sd[1:]) not in tuning_seeds(unit_of(cfg)[0]):     # e.g. the void T layouts 0-19 (12-12)
+                n_void += 1
                 continue
             if any(r.search(cfg) for r in rules):
                 n_void += 1

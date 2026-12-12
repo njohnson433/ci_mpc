@@ -817,6 +817,14 @@ for _k in range(len(H1A.STEPS)):
         CONFIG_ENV[_n] = dict(R1844_ENV, LOCKSTEP="1", PUSH_ROD="0.003184" + R1844_ENV["PUSH_ROD"][6:])
         QP_INTENT[_n] = "hpipm"
 H1A_RUNS = H1A.batch_runs()
+# SPAWN CHECK (user 12-12): every H1 tuning layout spawned in single-env, no pushing: the episode config of the
+# object (s 0.13 replicate 0; scene from the batch seed via SEED_ALIAS) with --physics-check rest (arm still above the
+# table, 10 s); poses.jsonl (CONTACT_LOG=1) vs the layout -> scripts/h1/spawn_check.py
+for _obj in H1C.OBJECTS:
+    _b = H1C.config_name(_obj, None, "s013", 0)
+    CONFIGS["SPAWN_" + _obj] = CONFIGS[_b] + ["--physics-check", "rest"]
+    CONFIG_ENV["SPAWN_" + _obj] = dict(CONFIG_ENV[_b])
+    SEED_ALIAS["SPAWN_" + _obj] = _b
 
 
 def _qp_intent(name):
