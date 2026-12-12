@@ -892,3 +892,12 @@ were held, the pre-merge tree (ea4935c) restored within about 2 min (no task had
   and verifies both copies against scratch: run counts + one md5 per run dir (sums.txt in each copy; round reports in
   ~/ci_mpc_runs/vec_env/h1/backup/). Repeats every ~2 h until h1c2w / h1c2n and the local runner are done, then a
   final round.
+- **12-12 — vec T coarse runs start displaced (user check; owner found the same, PROGRESS 2026-12-12).** Authored
+  layout pose (object_set_configs.seed_extra, h1c2 pin 35b5a3d) vs the first traj frame (t = 1.0 s, after the spawn
+  settle, before the robot moves), all 780 h1c2 T runs (4212 bodies): median 10.7 mm, p90 59.6 mm, max 505 mm; 72 % of
+  bodies > 5 mm, 56 % > 10 mm; target T (body 0) per layout median 8.6 mm, > 10 mm in 9 of 20 layouts (worst: L2
+  77 mm, L4 36, L17 34, L12 34). Cube control (all 6 masses, 4329 bodies each): 0.00 mm. Mechanism: the 20 T tuning
+  layouts overlap under the two-box T colliders (layouts made 12-08 with the old footprint) -> PhysX depenetration
+  at spawn; the push-out is chaotic (same layout differs by up to 350 mm across configs / GPUs). The owner measures
+  median 16.2 mm at the first goal request. User decision (via owner): T coarse results for selection only, flagged,
+  no rerun. Script + rows: ~/ci_mpc_runs/vec_env/tspawn/.
