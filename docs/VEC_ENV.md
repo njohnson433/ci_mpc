@@ -939,3 +939,14 @@ were held, the pre-merge tree (ea4935c) restored within about 2 min (no task had
   need nut / wrench). Mass sweep: the lower edge of the working s band rises with mass; at 1 kg the optimum is 0.4,
   significantly above 0.13 (+0.117, layout-bootstrap [+0.065, +0.173]). The Push Anything loose box is uninformative
   (59-69 % of goals start inside it).
+- **12-12 — test-stage pre-approval (user).** Launch without asking once (1) the coarse pass (wrench, nut, T
+  replacements) is complete, collected, validated and the final selection follows the pre-registered rule
+  (select_h1.py), and (2) the vec 100 Hz plain-lockstep smoke test passed (goals comparable to the old setup, no
+  extra tipping, no objects off the table / penetrating, no mid-episode crashes). Otherwise stop and report.
+  Design (user, replaces the power cap): FIXED 150 test scenes per unit (pin, nut, T, wrench, 6 cube masses) = the
+  first 150 seeds of the unit's list in scripts/h1/scenes/test_seeds.json, the same scenes for every arm (paired),
+  1 replicate; arms pH (part scale), best global fixed s, best per-object s, best two-scale; an arm that equals another
+  runs once. No run cap; exact count reported at launch. power_h1.py: achieved power per comparison reported with
+  the results. 100 Hz plain-lockstep code; all working partitions + the workstation (one launch at a time, 24 CPUs,
+  nice 19; the owner's setup switch is done); normal priority; backup_h1.sh extended to the test batches; final
+  selection table to PROGRESS at launch.
