@@ -15387,3 +15387,19 @@ for 15 pp, 2613 runs; 4895 with the observed psi. Final numbers after the coarse
   Phases: repos 289, settle 79, c3 21. So it is a pre-existing planner fault, not a 100 Hz effect. The vec session
   runs a 100 Hz nut + wrench smoke (smknw100v, 40 runs) and compares tips per attempt with h1c2n / h1c2w before the
   test-stage launch.
+
+## 2026-12-12 22:50 — Vec 100 Hz nut/wrench smoke: wrench fell off the table (test stage held by the vec session) (H1 session)
+- Vec smknw100v (ad90783, s013 r0, layouts 0-19) vs old h1c2n / h1c2w (same runs): goals better at 100 Hz (nut 0.745
+  vs 0.589, wrench 35/37 vs 25/35) but in wrench layout 7 attempt 0 the target wrench was pushed off the table edge
+  (old setup: 0 of 1519 nut / wrench coarse runs with a body falling > 50 mm). Fails test-stage condition 2.
+- Mechanism (cycles.csv + traj.npz): at clock 24.9 the wrench is ~3 mm from its goal (yaw not yet within tolerance);
+  C3 keeps pushing +y, rod ~70 mm/s, wrench 171 -> 292 mm in 2.7 s, never recovered. Just before, consecutive plans
+  alternate their predicted object y (190 / 166 / 193 / 171 / 194 / 169 mm: period-2 oscillation of the replanned C3
+  solution on a moving body) and pred_pusher_z jumps 5-15 mm (once -2.3 mm).
+- Single-env does not reproduce it (wrench layout 7, Euler: 100 Hz b445dea success 4.9 mm in 15.9 s; old c8f28e2
+  timeout 13.9 mm; no body drop) — one run each, trajectories differ between sims.
+- Runaway metric over the vec smoke vs old, per attempt: largest growth of the true goal error after it first came
+  within 10 mm (scratchpad runaway.py). Wrench: > 30 mm 3/37 new vs 1/35 old, > 15 mm 7 vs 2; nut: > 30 mm 1/141 vs
+  0/141, > 15 mm 22 vs 14. Pooled > 15 mm 29/178 vs 16/176 (Fisher p ~ 0.07). Prediction-flip rate: wrench 0.028 vs
+  0.021, nut 0.005 vs 0.005. Reading: plain lockstep (no braking, plans from a moving state) overshoots after
+  near-misses somewhat more often; overall success is still higher. Not established; open, user decision.
