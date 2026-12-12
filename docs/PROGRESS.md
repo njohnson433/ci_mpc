@@ -15253,3 +15253,58 @@ per replicate. 4 Isaac segfaults (rc=139) after their attempts were logged (coun
   0, 2, 5, 7, 9 succeed in all three; the rest flip with the seed.
 - No tipping (0 tip events in 109 attempts). Timeouts with yaw > 0.1 rad: r0 1/14, r1 3/20, r2 9/17 (r2's failures
   are more often yaw).
+
+## 2026-12-12 — H1 test-stage setup: plain lockstep at 100 Hz, smoke, test scenes, T layout overlap (H1 session)
+
+Plain lockstep (user 12-12; 048f36a, timing breakdown 23e6543)
+- s1_episode (shared with vec): every control step = one physics step: read state, plan if due, apply, step. A plan
+  is due at the attempt start and after the current plan's K = 4 knot intervals (0.3 s), from the state at that step
+  (pusher still moving): no brake, no settle phase, no latency on the clock (clock = executed pushing time). The
+  stop-and-go settle / latency code is removed (EpisodeConfig settle_* / latency_samples, PlanRequest.latency_drawn,
+  "settle" log). Extra diagnostics opt-in (EpisodeConfig.diag, default off): per-plan gap / true / obs / planned vs
+  executed columns, series, approach descent check; attempts + one light row per plan always.
+  EpisodeConfig.physics_dt = control_dt = 0.01 s is the shared 100 Hz constant.
+- Single-env: headless_impedance_sim --physics-hz (opt-in): PhysicsScene steps, app / timeline dt and the
+  controller_manager update_rate (YAML copy) all 100 Hz; lockstep reports physics / update dt; push_c3plus
+  --stop-and-go -> --s1-lockstep, fails unless one physics step per control step; c3plus_batch sets PHYSICS_HZ=100 for
+  every S1 config. Bug fixes (pusher velocity, colliders, travel height, push distances, HPIPM, switch rule) unchanged.
+  The real-robot runner's prepared (never deployed) --stop-and-go mode is untouched.
+- Dev check (pl100a, Euler): 10.000 ms sim per lockstep step. Rest 10 s (cube layout, 5 g and 1 kg): drift / z range
+  0.000 mm. Scripted 1 kg push 0.05 m/s: lag 2.2 mm mean / 3.4 max, lateral 2.5, z 0.95 mm, body 49.9 mm/s (240 Hz on
+  12-10: 2.2 / 3.7 / 3.5 / 0.9 mm, 51.2 mm/s): controller tracking at 1 kg unchanged.
+- Smoke (smk100 new vs smkold = c8f28e2 stop-and-go 240 Hz; tuning layouts 0, 1 / pin scenes 0, 1; RTX 2080 Ti;
+  contact logs on), best fixed s per unit from the coarse pass (final for these units): pin 0.13, cube 5 / 50 / 200 /
+  500 g 0.13, 22.6 g 0.043, 1 kg 0.4, T 0.13. Nut and wrench wait for their selection (coarse pass incomplete).
+  | | new (100 Hz plain lockstep) | old (stop-and-go 240 Hz) |
+  | goals | 67/72 (0.93) | 72/81 (0.89) |
+  | first goals | 14/15 | 14/15 |
+  | tip events / tipped at end | 0 / 0 | 1 (pin) / 0 |
+  | bodies at rest before first contact (11.5-17 s) | 0.000 mm | 0.000 mm |
+  | z below spawn (table penetration) | <= 0.005 mm | <= 0.003 mm |
+  | worst contact separation after lock (rod-object) | -0.5 to -2.2 mm, 1-3 points per run < -1 mm | -0.25 to -1.1 mm |
+  | wall / sim second | 2.27-2.55 (one 3.28) | 2.18-2.46 |
+  Rod-object penetration at impacts is larger at 100 Hz (bigger step), rare and brief. rc=139 Isaac segfaults (3 new,
+  1-2 old) all after SUMMARY: every attempt is complete.
+- Speedup (single-env): none. Wall per sim second is the same (~2.3). Breakdown per 100 Hz step (prof100): Kit
+  app.update 12.0 ms (one physics step; mostly per-frame overhead), sim state readout 4.0-4.2, runner 4.4-4.8 (send +
+  controller ack 1.4, planning amortised 1.2-1.3, goal / episode / state ~1.4) = 21 ms. 60 updates of 4 physics steps
+  cost about as much as 100 updates of 1. Not needed for H1 (test stage on vec); the vec session measures its speedup.
+
+T tuning layouts overlap (found in the smoke; user 12-12: use T coarse results for selection only, flagged; no rerun)
+- All 20 pa_T declutter tuning layouts (object_set_layouts.json, generated 12-08 with the old 10-piece T footprint)
+  overlap under the current two-box T colliders (12-11): 3-7 overlapping pairs per layout, up to 650 mm^2. PhysX
+  pushes the bodies apart at spawn: single-env T s0 10.2 / 10.5 mm (new / old setup) displacement at the first goal
+  request, s1 up to 14 mm and no goal left. Nut, cube, wrench layouts: 0 overlap, 0.0 mm displacement.
+- vec h1c2 T runs (311 with a first goal, read-only copy): displacement at the first goal request median 16.2 mm,
+  112 runs > 50 mm, up to 505 mm (a body thrown). Per layout: shared start across configs (spread <= 0.3 mm) in 0, 2,
+  7, 8, 9, 10, 11, 12, 16, 19; config-dependent start in 1, 5, 6, 13, 17, 18 (spread up to 6 / 49 / 39 / 63 / 2 mm);
+  no goal in any run of layouts 3, 4, 14, 15, in most of 11 (17/22) and 12 (19/22). So "all configs share the same
+  displaced start" holds for about half of the T layouts in vec; the T selection rests mostly on the other layouts.
+- Test layouts (seeds 20-319): 0/300 overlap for every object.
+
+Test scenes (04edee2): scripts/h1/make_test_layouts.py -> scripts/h1/scenes/test_layouts.json (declutter seeds
+20-319, nut / cube / T / wrench, same generator and seeding; nut and cube reproduce tuning 0-19 bit-identical, T and
+wrench do not since their footprints changed 12-11) and test_seeds.json (pin = test_pool.json 1040-1399).
+object_set_configs reads seeds >= 20 from the test file. Selection rule as code: scripts/h1/select_h1.py; power:
+scripts/h1/power_h1.py (adcd7ca). Provisional (nut missing, wrench 25-45/60 runs per cell): per-unit N 52-161 at psi
+for 15 pp, 2613 runs; 4895 with the observed psi. Final numbers after the coarse pass.
