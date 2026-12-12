@@ -858,3 +858,9 @@ were held, the pre-merge tree (ea4935c) restored within about 2 min (no task had
   (seed 202612113): from gpu.4h 16,21,42,44,48,62,77,86; from gpuhe.4h 45,51,60,63,69,74,83,89. Cancelled there and
   resubmitted with --gpu-type nvidia_a100_80gb_pcie as array 24482556 (same pin 98774bb, nice 2000, --concurrent 4).
   Wrench split now: gpu.4h 21, gpuhe.4h 21, gpupr.4h 16, gpu.24h 16.
+- **12-12 10:15 — wrench queue stall (my error).** nice 2000 (meant to order h1c2w after h1c2) was never reset
+  when h1c2 drained (01:24): the 21 gpuhe.4h and 16 gpupr.4h wrench launches sat on Priority behind other users for
+  ~9 h while gpu.4h / gpu.24h wrench finished (21 + 16 launches, 21-68 min each, mean ~37 min). Fix: nice 0 on
+  24456383 (4 started at once); the 16 gpupr launches (same random draw) cancelled and resubmitted on gpu.4h as
+  24558849 (gpupr never started any; A100 queue wait was the problem). Lesson: a priority offset needs a release
+  step tied to the drain of the batch it was ordering against, like the hold/release for the owner's jobs.
