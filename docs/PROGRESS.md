@@ -15354,3 +15354,15 @@ for 15 pp, 2613 runs; 4895 with the observed psi. Final numbers after the coarse
   (VEC_ENV.md, 12-12) fixes 150 scenes per unit = 4800 runs; achieved power at 150 (psi15) >= 0.93 for every
   comparison except nut G-pH 0.86 / E-G 0.72 and wrench G-pH 0.84 / E-G 0.76 (Bonferroni: nut E-G 0.62, wrench E-G
   0.67). Copies: ~/ci_mpc_runs/isaac_euler/h1_selection/{sel_final,power_final}.json.
+
+## 2026-12-12 20:40 — CORRECTION to the 20:15 entry (H1 session)
+- The 20:15 selection is PROVISIONAL, not final: the sync was taken while h1c2t launches 3 and 9 and h1c2n launch 60
+  were still running (vec session); "0 incomplete cells" only means every cell had >= 95 % of its planned runs. The
+  final selection is the vec session's run on the collected, validated data, which I will cross-check.
+- Two-scale c_eta 0.043 vs 0.13 (0.541 vs 0.517) is decided by the nut: e0043 0.592 vs e013 0.368 (the other objects
+  differ by <= 0.1 and partly favour e013, e.g. cube 500 g 0.717 vs 0.943); the vec session's preview without the nut
+  gave 0.13. Recheck on the final data.
+- Design: the user revised the test-stage N (as relayed by the vec session; not yet in VEC_ENV.md here): per unit N =
+  max over comparisons of the exact-McNemar N for power 0.8 at observed psi, difference 20 pp (or the observed
+  difference for O-G where O != G), clamped to [50, 150]. The 150-scene power figures in the 20:15 entry no longer
+  describe the design.
