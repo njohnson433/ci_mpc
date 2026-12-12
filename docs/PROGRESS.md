@@ -15339,3 +15339,18 @@ for 15 pp, 2613 runs; 4895 with the observed psi. Final numbers after the coarse
   wrench 0-19 20/20 (max 0.000 mm, yaw < 1.3e-5 rad). Old T 0-19: 0/20 (3.1-18.3 mm at spawn, including the kept
   0/8/9/10/16, which stay in the coarse pass because every config starts from the same displaced scene).
 - Vec T rerun (h1c2t, vec-env d9bdab3 = 35b5a3d + layout lookup + v2 json): 320-334, 13 configs x 3 replicates.
+
+## 2026-12-12 20:15 — H1 coarse pass complete: final selection (pre-registered rule) + power at 150 scenes (H1 session)
+- Data: vec campaigns h1c1, h1c2, h1c2n, h1c2w, h1c2t (attempts.csv synced 20:13); scripts/h1/select_h1.py: 7871 runs
+  used, 3218 void (VOID.md rules + T layouts outside 0/8/9/10/16/320-334), 0 incomplete cells (T s0.005 58/60).
+- Global fixed s = 0.13 (mean success over objects: 0.005 .209, 0.015 .310, 0.043 .582, 0.13 .732, 0.4 .682,
+  1.49 .664, 4.47 .603). Two-scale c_eta = 0.043 (.541; 0.13 .517, 0.4 .441, 1.49 .371).
+- Per unit best s: pin 0.13 (tie with 1.49: .614 / .630 -> grid centre), nut 0.13 (tie 0.043 .653 / 0.13 .655),
+  T 0.13 (.746), wrench 0.13 (.735), cube 5 g 0.13 (.926), 22.6 g 0.043 (.944 vs .898), 50 g 0.13 (.954),
+  200 g 0.13 (tie with 0.043, .948 / .954), 500 g 0.13 (.986), 1000 g 0.4 (.860 vs .742).
+- Arms per unit: pH, s013 (= G = O except cube 22.6 g: O s0043, cube 1000 g: O s04), e0043; 32 distinct arms.
+- Power (scripts/h1/power_h1.py, exact McNemar, alpha 0.05, 15 pp; psi from paired coarse-pass first goals):
+  N for power 0.8 at psi15: total 2958 runs (Bonferroni 3526); at observed psi 6413 (7895). The user's test design
+  (VEC_ENV.md, 12-12) fixes 150 scenes per unit = 4800 runs; achieved power at 150 (psi15) >= 0.93 for every
+  comparison except nut G-pH 0.86 / E-G 0.72 and wrench G-pH 0.84 / E-G 0.76 (Bonferroni: nut E-G 0.62, wrench E-G
+  0.67). Copies: ~/ci_mpc_runs/isaac_euler/h1_selection/{sel_final,power_final}.json.
