@@ -319,8 +319,9 @@ class Poller:
             os.makedirs(d, exist_ok=True)
             self._to_path = PhysicsSchemaTools.intToSdfPath
             self.timeline = omni.timeline.get_timeline_interface()
-            self.clog = open(os.path.join(d, "contacts.jsonl"), "w")
-            self.plog = open(os.path.join(d, "poses.jsonl"), "w")
+            # line-buffered: the sim ends with os._exit (headless_impedance_sim), which drops unflushed buffers
+            self.clog = open(os.path.join(d, "contacts.jsonl"), "w", buffering=1)
+            self.plog = open(os.path.join(d, "poses.jsonl"), "w", buffering=1)
             self.contact_sub = get_physx_simulation_interface().subscribe_contact_report_events(self._on_contacts)
             print(f"[sim] push: contact log -> {d}", flush=True)
 
@@ -372,19 +373,30 @@ class Poller:
         if self.frame % self.every == 0:
             out = self.state()
             p, q = out["cube"], out["quat_wxyz"]
-            if self.clog is not None:
-                rp = rq = None
-                if self.rod is not None:
-                    rpos, rquat = self.rod.get_world_poses()
-                    rp, rq = np.asarray(rpos).reshape(-1)[:3].tolist(), np.asarray(rquat).reshape(-1)[:4].tolist()
-                self.plog.write(json.dumps(dict(t=out.get("t", float(self.timeline.get_current_time())), obj=p,
-                                                quat_wxyz=q, rod=rp, rod_quat_wxyz=rq,
-                                                clutter=[(c_["pos"], c_["quat_wxyz"]) for c_ in out.get("clutter", [])])) + "\n")
-                self.clog.flush()
-                self.plog.flush()
+            self.log_pose(out)
             tmp = os.path.join(self.sync_dir, "object.json.tmp")
             json.dump(out, open(tmp, "w"))
             os.replace(tmp, os.path.join(self.sync_dir, "object.json"))
+
+    def log_pose(self, out=None):
+        """PUSH_CONTACT_LOG: object / rod / clutter poses -> poses.jsonl (line-buffered)."""
+        if self.clog is None:
+            return
+        out = out if out is not None else self.state()
+        rp = rq = None
+        if self.rod is not None:
+            rpos, rquat = self.rod.get_world_poses()
+            rp, rq = np.asarray(rpos).reshape(-1)[:3].tolist(), np.asarray(rquat).reshape(-1)[:4].tolist()
+        self.plog.write(json.dumps(dict(t=out.get("t", float(self.timeline.get_current_time())), obj=out["cube"],
+                                        quat_wxyz=out["quat_wxyz"], rod=rp, rod_quat_wxyz=rq,
+                                        clutter=[(c_["pos"], c_["quat_wxyz"]) for c_ in out.get("clutter", [])])) + "\n")
+
+    def tick(self):
+        """one app update driven from outside poll() (lockstep server, 2026-12-11): poses.jsonl keeps its every-2nd-frame
+        rate after the runner takes over (it stopped ~5 s into each run before)."""
+        self.frame += 1
+        if self.clog is not None and self.frame % self.every == 0:
+            self.log_pose()
 
     def reset_layout(self, xy, yaw):
         """slider to (xy, yaw [rad]) and the clutter to its layout, all at rest (--reset-per-goal; the lockstep server's

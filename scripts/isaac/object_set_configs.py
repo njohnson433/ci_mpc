@@ -30,6 +30,19 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), "ci_mpc_
 from ci_mpc_planner.c3plus import object_set as OS  # noqa: E402
 
 LAYOUTS = json.load(open(os.path.join(HERE, "object_set_layouts.json")))
+# H1 test stage (2026-12-12): declutter layouts from seed 20 on (same generator) in scripts/h1/scenes/test_layouts.json
+_TEST_F = os.path.join(os.path.dirname(HERE), "h1", "scenes", "test_layouts.json")
+_TEST = None
+
+
+def declutter_layout(name, s):
+    """declutter layout of object `name` at batch seed s: 0-19 tuning (object_set_layouts.json), >= 20 test layouts."""
+    global _TEST
+    if s < len(LAYOUTS[name]["declutter"]):
+        return LAYOUTS[name]["declutter"][s]
+    if _TEST is None:
+        _TEST = json.load(open(_TEST_F))["objects"]
+    return _TEST[name]["declutter"][str(s)]
 ARMS = ("B", "A", "Ap", "F013", "F149", "P", "T04")
 TASKS = ("arr", "dec")
 PA_MODEL = ["--set", "pp.m_obj=1.0", "--set", "pp.inertia=(0.003,0.003,0.006)", "--set", "c3.scale_fixed=0.0"]
@@ -114,7 +127,7 @@ def seed_extra(c, s):
         (x, y, yaw), g = L["start"], L["goal"]
         return ["--goal-seq", f"{g[0]:.5f}", f"{g[1]:.5f}", f"{g[2]:.5f}"], \
             dict(PUSH_XY=f"{x:.5f},{y:.5f}", PUSH_YAW=f"{math.degrees(yaw):.3f}")
-    P = LAYOUTS[name]["declutter"][s]["poses"]
+    P = declutter_layout(name, s)["poses"]
     k = kind(name)
     return [], dict(PUSH_XY=f"{P[0][0]:.5f},{P[0][1]:.5f}", PUSH_YAW=f"{math.degrees(P[0][2]):.3f}",
                     PUSH_CLUTTER=";".join(f"{k}:{p[0]:.5f},{p[1]:.5f},{math.degrees(p[2]):.3f}:{o['mass']}"

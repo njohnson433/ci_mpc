@@ -1,8 +1,10 @@
 # Isaac side of the S1 stop-and-go lockstep (2026-12-10; loaded by headless_impedance_sim.py --lockstep).
 # Before "lock" the sim free-runs as before (the runner loads the ros2_control controllers meanwhile). After "lock" the
 # physics advances ONLY on request, so results cannot depend on the planner's wall time or on the hardware:
-#   {"op": "lock"}           -> enter lockstep; reply state
-#   {"op": "step", "n": N}   -> N app updates (1/60 sim s each = 4 physics steps at 240 Hz); reply state
+#   {"op": "lock"}           -> enter lockstep; reply state + physics_dt / update_dt (sim s per app update, measured
+#                               over the settle frames)
+#   {"op": "step", "n": N}   -> N app updates; reply state. --physics-hz H (opt-in, 12-12; H1 test stage 100): one
+#                               physics step of 1/H s per app update (plain lockstep); default 1/60 s = 4 steps at 240 Hz
 #   {"op": "state"}          -> reply state without stepping
 #   {"op": "massprops"}      -> per body the mass and inertia PhysX uses (physics check); no step
 #   {"op": "home"}           -> joint-space re-home of the arm (set_home_pose), no step; reply state
@@ -12,12 +14,13 @@
 import json
 import os
 import socket
+import time
 
 import numpy as np
 
 
 class LockstepServer:
-    def __init__(self, sync_dir, app, timeline, poller, home_lib, root, start_xy=None, start_yaw=0.0):
+    def __init__(self, sync_dir, app, timeline, poller, home_lib, root, start_xy=None, start_yaw=0.0, physics_hz=0.0):
         from isaacsim.core.experimental.prims import Articulation
 
         self.app, self.timeline, self.poller, self.home_lib = app, timeline, poller, home_lib
@@ -35,6 +38,8 @@ class LockstepServer:
         open(tmp, "w").write(str(port))
         os.replace(tmp, os.path.join(sync_dir, "lockstep_port"))
         self.conn, self.buf, self.locked, self.n_steps = None, b"", False, 0
+        self.physics_hz = float(physics_hz) or 240.0
+        self.update_dt = None
         from isaacsim.core.experimental.prims import RigidPrim
         self.hand = RigidPrim(root + "/fr3_link1/fr3_link2/fr3_link3/fr3_link4/fr3_link5/fr3_link6/fr3_link7/fr3_link8/fr3_hand")
         self.q_prev, self.t_prev, self.n_probe = None, None, 0
@@ -102,29 +107,61 @@ class LockstepServer:
                 if r.get("reset", True) and self.start_xy is not None:
                     self.home_lib["set_home_pose"]()
                     self.poller.reset_layout(self.start_xy, self.start_yaw)
-                    for _ in range(int(r.get("settle_frames", 60))):
+                    # settle: 1 s of sim time (60 frames at the default 60 Hz app rate)
+                    n_settle = int(r.get("settle_frames", round(self.physics_hz) if self.physics_hz != 240.0 else 60))
+                    t_a = float(self.timeline.get_current_time())
+                    for _ in range(n_settle):
                         self.app.update()
                         self.n_steps += 1
+                    self.update_dt = (float(self.timeline.get_current_time()) - t_a) / max(n_settle, 1)
                 print(f"[sim] LOCKSTEP from sim t {self.timeline.get_current_time():.4f} (reset at lock, "
                       f"{self.n_steps} settle frames)", flush=True)
-                self._send(self.state())
+                if self.update_dt is None:
+                    t_a = float(self.timeline.get_current_time())
+                    self.app.update()
+                    self.n_steps += 1
+                    self.update_dt = float(self.timeline.get_current_time()) - t_a
+                print(f"[sim] lockstep: {self.update_dt * 1e3:.4f} ms sim per app update, physics "
+                      f"{1e3 / self.physics_hz:.4f} ms", flush=True)
+                self._send(dict(self.state(), physics_dt=1.0 / self.physics_hz, update_dt=self.update_dt))
                 return True
             self._send(self.state())          # "state" (or anything else) while free-running
 
     def serve(self):
-        """lockstep loop; returns on "quit" or when the client disconnects."""
+        """lockstep loop; returns on "quit" or when the client disconnects. Prints a wall-time breakdown at the end
+        (12-12 speed check): waiting for requests, app updates, pose log ticks, state readout."""
+        tw = dict(wait=0.0, update=0.0, tick=0.0, state=0.0)
+        pc = time.perf_counter
+
+        def report():
+            n = max(self.n_steps, 1)
+            print(f"[sim] lockstep wall: " + ", ".join(f"{k} {v:.1f} s ({1e3 * v / n:.2f} ms/step)" for k, v in tw.items())
+                  + f" over {self.n_steps} steps", flush=True)
         while True:
+            w0 = pc()
             try:
                 r = self._recv(block=True)
             except ConnectionError as e:
                 print(f"[sim] lockstep: {e}", flush=True)
+                report()
                 return
+            tw["wait"] += pc() - w0
             op = r.get("op")
             if op == "step":
+                tick = getattr(self.poller, "tick", None)   # push scene: poses.jsonl under PUSH_CONTACT_LOG
                 for _ in range(int(r.get("n", 1))):
+                    w1 = pc()
                     self.app.update()
+                    w2 = pc()
+                    tw["update"] += w2 - w1
                     self.n_steps += 1
-                self._send(self.state())
+                    if tick is not None:
+                        tick()
+                        tw["tick"] += pc() - w2
+                w3 = pc()
+                st = self.state()
+                tw["state"] += pc() - w3
+                self._send(st)
             elif op == "massprops":              # physics check (12-10): the mass / inertia PhysX uses per body
                 out = []
                 rps = [("slider", getattr(self.poller, "body", None))] + \
@@ -142,6 +179,7 @@ class LockstepServer:
                 self._send(self.state())
             elif op == "quit":
                 self._send({"ok": True})
+                report()
                 return
             else:
                 self._send(self.state())

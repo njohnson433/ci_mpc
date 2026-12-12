@@ -15144,3 +15144,167 @@ runner's direct overrides: pp.n_obstacle forced 0 with other pins present, cp.sa
     without trouble, the errors are yaw coupling. Figure ~/ci_mpc_runs/collider_probe/wrench_contacts.png.
 - Wrench grasp image for the user's choice (-30 vs -69.1 mm, open hand at both, three COMs):
   ~/ci_mpc_runs/h1_s1/grasp_review_wrench/wrench_grasp_choice.png (scripts/h1/wrench_grasp_choice.py).
+
+### 2026-12-11 (H1 session): wrench = one model for planner and physics (user decisions)
+- Workspace-edge overshoot (recorded, NO change during H1, user decision): objchk1 wrench s4_a0 was overshot to x 0.791,
+  beyond the pusher workspace limit ws_hi 0.78 (cp.ws_lo/ws_hi (0.22..0.78, +-0.38)); no repositioning point behind the
+  object was reachable and the attempt sat 60 s until the timeout. plan_push only checks the target centre in
+  0.30-0.70 x +-0.30; overshoot of a long object (R 145 mm) can carry it out of the reachable band.
+- b4a619a: ycb_wrench planner model = sim collider = 22 axis-aligned boxes fitted to the mesh's filled footprint
+  (scripts/objset/fit_strip_boxes.py: 0.5 mm raster strips -> prune with refinement; IoU 0.9505, was 0.79 for the old
+  4 boxes vs the CoACD pieces), full mesh height 14.66 mm, explicit offsets per box (0.3406 mm, rest 0). Mass
+  properties explicit from the mesh at uniform density: 252 g, COM (0, 0, -0.095) mm, full inertia (Izz 5.96e-4;
+  PhysX had derived 7.55e-4 from the CoACD pieces) - planner via ObjectSpec.com / inertia (ObjectGeometry), sim via
+  object_set.mass_properties -> MassAPI centerOfMass / diagonalInertia / principalAxes (vec sim: author the same).
+  Grasp -30 mm on the handle for the label config (unchanged) and the declutter rule (object_set grasp_xy).
+  Planner cost: geometry build 5.5 s once per process (support-triangle search over 176 candidates), distance query
+  91 vs 20 us.
+
+## 2026-12-11 — Wrench one-model check (wrchk2/3/4): timeouts persist at 0.45, wrench fails the 0.10 limit
+
+Code b4a619a (22 boxes = planner model = sim collider, IoU 0.9505 vs mesh; explicit mass properties, COM 0;
+grasp -30 mm) + 76e50ae (contact/pose logs line-buffered). OS_decH1s013r0_ycb_wrench, s = 0.13, single-env, Euler.
+Results: ~/ci_mpc_runs/collider_probe/{wrchk2,wrchk3,wrchk4}/OS_decH1s013r0_ycb_wrench/s<layout>/.
+- Readback (colprobe7): 22 Cube colliders, contact offset 0.3406 mm, rest 0, 0.252 kg, COM (0, 0, -0.095 mm),
+  inertia tensor as authored.
+- Timeouts: wrchk2 L0-5 3/9, wrchk3 L0-5 4/9, wrchk4 L6-19 10/22 (L20-29 do not exist: object_set_layouts.json
+  has 20 declutter layouts, the same 0-19 the vec H1 pass uses x 3 replicates). Pooled L0-19 (wrchk3+4) 14/31 =
+  0.45, Wilson 95 % CI 0.29-0.62; old 4-box model 13/15 = 0.87. Isaac segfaults (rc=139) in L1 (wrchk2) and L8
+  (wrchk4) after their attempts were logged. Tip events 0 in 40 attempts.
+- Failure mode: position, not yaw (yaw > 0.1 rad in 2 of 17 timeouts); median final position error 13.6 mm (old
+  14.6). Successes are faster: median 30.8 s (old 78.1 s). Mean time per attempt (wrchk4): approach 12, C3 contact
+  9, C3 gap 14, repos 10, settle + solve pauses 28 s (old 13/12/19/16/42). Phantom share median 0.31 (old 0.34).
+- Geometry is now consistent: PhysX rod-target contact points > 1 mm from the planner boxes 1.0 % (33k points,
+  pose matched within 5 ms; p99 1.0 mm; head 54 %); old geometric proxy 40 %. So the remaining timeouts are not a
+  planner-vs-sim model mismatch.
+- Cost: median C3 solve 547 ms (4 boxes: 102 ms); candidate evaluation 501 vs 85 ms (distance queries over 22
+  boxes), final QP unchanged 5 ms. Real-robot min plan latency is 0.30 s.
+- Logging gap: poses.jsonl stops after ~5 s (Poller.poll is not called in lockstep); contact analysis uses the
+  10 Hz ground-truth series poses instead.
+
+## 2026-12-11 — Correction to the wrench check entry above; 22-box solve time
+
+- Correction (user): there is no 0.10 timeout limit for the wrench; 0.10 is the limit on the vec vs single-env
+  DIFFERENCE in the fidelity rule. The wrench's own condition was success >= ~50 % with no new failure type:
+  17/31 = 55 % (layouts 0-19, wrchk3+4), position-stall failures, no tipping, 1 % unexpected contacts meets it. A
+  lower success at s = 0.13 may well be the H1 effect at 252 g. No hold: the vec session's fidelity comparison on
+  layouts 0-19 decides whether the wrench's 780 H1 runs stand.
+- Solve time: the 22-box wrench model makes the C3 solve ~547 ms median (102 ms with the old 4 boxes; candidate
+  evaluation 501 vs 85 ms, final QP 5 ms both). Fine for H1 in sim (stop-and-go waits for the planner), but too slow
+  for the robot's replan interval (min plan latency 0.30 s): a simpler wrench model (fewer boxes, or a cheaper
+  distance query) is needed before any wrench hardware experiment.
+- poses.jsonl gap fixed in 6c23738 (Poller.tick called by the lockstep server on every step).
+
+## 2026-12-11 17:50 CET — H1 PRE-REGISTERED selection rule and test stage (user decision; written before the coarse pass is complete)
+
+Decision (user): no refinement. H1 = coarse pass -> test stage. This rule is fixed now, before the coarse pass
+(h1_coarse.py: S_COARSE 0.005 / 0.015 / 0.043 / 0.13 / 0.4 / 1.49 / 4.47, CETA_COARSE 0.043 / 0.13 / 0.4 / 1.49;
+units pin, nut_m8, cube_wood 50 g, pa_T, ycb_wrench + cube_wood 5 / 22.6 / 200 / 500 / 1000 g) has finished.
+
+Selection rule (from the coarse pass):
+- Best global fixed s: the fixed s (S_COARSE) with the highest mean goal success across objects, each object weighted
+  equally; the cube counts as ONE object (its 6 masses averaged first). Objects: pin, nut, cube, T, wrench.
+  [change this line if the user decides otherwise]
+- Best two-scale: the same rule over the c_eta values (CETA_COARSE, variants e<c>).
+- Best per-object s: for each object (and each cube mass), its own best fixed s (S_COARSE only).
+- Ties within 2 percentage points: among the values within 2 pp of the best, pick the one closest to the grid's
+  geometric centre (log distance). Centres: S_COARSE geometric mean 0.141 -> preference order 0.13, 0.4, 0.043,
+  0.015, 1.49, 0.005, 4.47; CETA_COARSE geometric mean 0.240 -> 0.4, 0.13, 0.043, 1.49.
+- Operational definitions (mine, flagged for the user): "goal success" of a unit and value = goals reached / goals
+  attempted, pooled over all valid coarse runs of that unit (all layouts x replicates; pin: 62 tuning scenes),
+  success = within 5 mm and 0.1 rad within the attempt limit (attempts.csv success), as in the vec interim tables.
+  Runs under a VOID rule (runs/VOID.md of each campaign) are excluded; their valid reruns count. Variants pO, pH and
+  the pin's s013Q are not candidates for "fixed s".
+
+Test stage (on the new setup: 100 Hz, plain lockstep), on NEW scenes disjoint from the tuning scenes, for every
+object and cube mass, four arms: part scale (pH), best global fixed s, best per-object s, best two-scale.
+- Scenes: pin = scripts/h1/scenes/test_pool.json (360 generated scenes from 40, disjoint from tuning; first N);
+  other objects = declutter layouts from seed 20 on (object_set_scenes.declutter, same generator; the tuning
+  layouts are 0-19), first N per object; cube masses share the cube layouts. One replicate per scene; all arms on
+  the same scenes (paired).
+- Primary test: McNemar (exact, two-sided) on first-goal success, paired by scene, alpha 0.05, power 0.8,
+  smallest difference 15 pp. N from the power calculation below (to be confirmed by the user before launch).
+- Power calculation (McNemar, first goals, two-sided alpha 0.05, power 0.8, difference 15 pp). The required N
+  depends on the discordant-pair share psi = P(arms disagree on a scene). Estimated from the coarse pass so far
+  (valid vec first goals, 393 variant pairs with >= 15 shared runs): all pairs median 0.39; pairs whose success
+  differs by 10-20 pp median 0.32, p75 0.37; pin (62 scenes, 91 pairs) median 0.42.
+  Scenes per unit (exact test, simulated power; Connor's formula in brackets):
+  psi 0.32 -> 120 (110); 0.37 -> 137 (127); 0.42 -> 155 (145); 0.52 -> 190 (180).
+  Bonferroni over 3 comparisons per unit (alpha 0.0167; Connor): 147 / 170 / 193 / 240.
+  Proposed: N = 137 per object / cube mass (psi 0.37), pin N = 155 (psi 0.42, its own estimate).
+  Runs (4 arms, every arm on every scene): 9 units x 4 x 137 + pin 4 x 155 = 5552 (fewer where arms coincide,
+  e.g. per-object best = global best). Layout generation checked: declutter seeds 20-179 generate for nut, cube,
+  T, wrench (0 failures); pin test pool has 360 scenes.
+  Compute (estimate, vec sim measured in h1c1 / h1c2): pin ~1.1, objects ~0.8 GPU-task-minutes per run (1 GPU,
+  24-30 CPUs, 3 lockstep processes) -> ~78 task-hours at the current physics rate; 100 Hz physics costs at most
+  100/60 more where physics dominates -> 78-130 task-hours, wrench slower (547 ms solve). At ~10 concurrent tasks
+  under the current caps (gpu.4h 4, gpuhe.4h 4-5, gpu.24h 2): ~8-14 h wall. Single-env Isaac (~10 GPU-min per run)
+  would be ~925 GPU-hours: not viable for the test stage.
+
+## 2026-12-11 — Wrench single-env run-to-run spread (wrchk5, replicates r1 / r2, layouts 0-19)
+
+OS_decH1s013r{1,2}_ycb_wrench, code 6c23738 (= wrchk3/4 model and settings + pose-log fix), gpu.24h.
+~/ci_mpc_runs/collider_probe/wrchk5/. Layouts 13 and 17 have no goal (all graspable at start): 18 runs with attempts
+per replicate. 4 Isaac segfaults (rc=139) after their attempts were logged (counted).
+- Goal success (Wilson 95 %): r0 (wrchk3+4) 17/31 = 0.55 [0.38, 0.71]; r1 18/38 = 0.47 [0.32, 0.63];
+  r2 23/40 = 0.57 [0.42, 0.71]; r1+r2 41/78 = 0.53 [0.42, 0.63]. r0 vs r1+r2 Fisher p = 1.0; 3-way chi2 p = 0.65.
+- First goals: r0 9/18 = 0.50, r1 9/18 = 0.50, r2 13/18 = 0.72.
+- Per-layout success agreement between replicates is weak (Spearman 0.26-0.53): layouts 1, 15 fail in all three,
+  0, 2, 5, 7, 9 succeed in all three; the rest flip with the seed.
+- No tipping (0 tip events in 109 attempts). Timeouts with yaw > 0.1 rad: r0 1/14, r1 3/20, r2 9/17 (r2's failures
+  are more often yaw).
+
+## 2026-12-12 — H1 test-stage setup: plain lockstep at 100 Hz, smoke, test scenes, T layout overlap (H1 session)
+
+Plain lockstep (user 12-12; 048f36a, timing breakdown 23e6543)
+- s1_episode (shared with vec): every control step = one physics step: read state, plan if due, apply, step. A plan
+  is due at the attempt start and after the current plan's K = 4 knot intervals (0.3 s), from the state at that step
+  (pusher still moving): no brake, no settle phase, no latency on the clock (clock = executed pushing time). The
+  stop-and-go settle / latency code is removed (EpisodeConfig settle_* / latency_samples, PlanRequest.latency_drawn,
+  "settle" log). Extra diagnostics opt-in (EpisodeConfig.diag, default off): per-plan gap / true / obs / planned vs
+  executed columns, series, approach descent check; attempts + one light row per plan always.
+  EpisodeConfig.physics_dt = control_dt = 0.01 s is the shared 100 Hz constant.
+- Single-env: headless_impedance_sim --physics-hz (opt-in): PhysicsScene steps, app / timeline dt and the
+  controller_manager update_rate (YAML copy) all 100 Hz; lockstep reports physics / update dt; push_c3plus
+  --stop-and-go -> --s1-lockstep, fails unless one physics step per control step; c3plus_batch sets PHYSICS_HZ=100 for
+  every S1 config. Bug fixes (pusher velocity, colliders, travel height, push distances, HPIPM, switch rule) unchanged.
+  The real-robot runner's prepared (never deployed) --stop-and-go mode is untouched.
+- Dev check (pl100a, Euler): 10.000 ms sim per lockstep step. Rest 10 s (cube layout, 5 g and 1 kg): drift / z range
+  0.000 mm. Scripted 1 kg push 0.05 m/s: lag 2.2 mm mean / 3.4 max, lateral 2.5, z 0.95 mm, body 49.9 mm/s (240 Hz on
+  12-10: 2.2 / 3.7 / 3.5 / 0.9 mm, 51.2 mm/s): controller tracking at 1 kg unchanged.
+- Smoke (smk100 new vs smkold = c8f28e2 stop-and-go 240 Hz; tuning layouts 0, 1 / pin scenes 0, 1; RTX 2080 Ti;
+  contact logs on), best fixed s per unit from the coarse pass (final for these units): pin 0.13, cube 5 / 50 / 200 /
+  500 g 0.13, 22.6 g 0.043, 1 kg 0.4, T 0.13. Nut and wrench wait for their selection (coarse pass incomplete).
+  | | new (100 Hz plain lockstep) | old (stop-and-go 240 Hz) |
+  | goals | 67/72 (0.93) | 72/81 (0.89) |
+  | first goals | 14/15 | 14/15 |
+  | tip events / tipped at end | 0 / 0 | 1 (pin) / 0 |
+  | bodies at rest before first contact (11.5-17 s) | 0.000 mm | 0.000 mm |
+  | z below spawn (table penetration) | <= 0.005 mm | <= 0.003 mm |
+  | worst contact separation after lock (rod-object) | -0.5 to -2.2 mm, 1-3 points per run < -1 mm | -0.25 to -1.1 mm |
+  | wall / sim second | 2.27-2.55 (one 3.28) | 2.18-2.46 |
+  Rod-object penetration at impacts is larger at 100 Hz (bigger step), rare and brief. rc=139 Isaac segfaults (3 new,
+  1-2 old) all after SUMMARY: every attempt is complete.
+- Speedup (single-env): none. Wall per sim second is the same (~2.3). Breakdown per 100 Hz step (prof100): Kit
+  app.update 12.0 ms (one physics step; mostly per-frame overhead), sim state readout 4.0-4.2, runner 4.4-4.8 (send +
+  controller ack 1.4, planning amortised 1.2-1.3, goal / episode / state ~1.4) = 21 ms. 60 updates of 4 physics steps
+  cost about as much as 100 updates of 1. Not needed for H1 (test stage on vec); the vec session measures its speedup.
+
+T tuning layouts overlap (found in the smoke; user 12-12: use T coarse results for selection only, flagged; no rerun)
+- All 20 pa_T declutter tuning layouts (object_set_layouts.json, generated 12-08 with the old 10-piece T footprint)
+  overlap under the current two-box T colliders (12-11): 3-7 overlapping pairs per layout, up to 650 mm^2. PhysX
+  pushes the bodies apart at spawn: single-env T s0 10.2 / 10.5 mm (new / old setup) displacement at the first goal
+  request, s1 up to 14 mm and no goal left. Nut, cube, wrench layouts: 0 overlap, 0.0 mm displacement.
+- vec h1c2 T runs (311 with a first goal, read-only copy): displacement at the first goal request median 16.2 mm,
+  112 runs > 50 mm, up to 505 mm (a body thrown). Per layout: shared start across configs (spread <= 0.3 mm) in 0, 2,
+  7, 8, 9, 10, 11, 12, 16, 19; config-dependent start in 1, 5, 6, 13, 17, 18 (spread up to 6 / 49 / 39 / 63 / 2 mm);
+  no goal in any run of layouts 3, 4, 14, 15, in most of 11 (17/22) and 12 (19/22). So "all configs share the same
+  displaced start" holds for about half of the T layouts in vec; the T selection rests mostly on the other layouts.
+- Test layouts (seeds 20-319): 0/300 overlap for every object.
+
+Test scenes (04edee2): scripts/h1/make_test_layouts.py -> scripts/h1/scenes/test_layouts.json (declutter seeds
+20-319, nut / cube / T / wrench, same generator and seeding; nut and cube reproduce tuning 0-19 bit-identical, T and
+wrench do not since their footprints changed 12-11) and test_seeds.json (pin = test_pool.json 1040-1399).
+object_set_configs reads seeds >= 20 from the test file. Selection rule as code: scripts/h1/select_h1.py; power:
+scripts/h1/power_h1.py (adcd7ca). Provisional (nut missing, wrench 25-45/60 runs per cell): per-unit N 52-161 at psi
+for 15 pp, 2613 runs; 4895 with the observed psi. Final numbers after the coarse pass.

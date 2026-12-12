@@ -1,42 +1,45 @@
-"""S1 episode logic: ONE sim-agnostic module (2026-12-10; v2 with the vec session's interface points).
+"""S1 episode logic: ONE sim-agnostic module (2026-12-10; plain lockstep since 2026-12-12, user: H1 test stage).
 
-Used unchanged by the Isaac pipeline (scripts/isaac/push_c3plus.py --stop-and-go), the vectorized Isaac Lab envs (branch
-vec-env) and, as a switchable mode, the real-robot runner. No ROS, no file protocol, no module-level state, no wall
-clock: the caller owns the simulator, the impedance controller, the planner (ci_mpc_planner/s1_planner.py: C3Planner,
-PlanPushGoalSetter) and the output files. step() is light (no planner, no goal search, no collision query).
+Used unchanged by the Isaac pipeline (scripts/isaac/push_c3plus.py --s1-lockstep) and the vectorized Isaac Lab envs
+(branch vec-env). No ROS, no file protocol, no module-level state, no wall clock: the caller owns the simulator, the
+impedance controller, the planner (ci_mpc_planner/s1_planner.py: C3Planner, PlanPushGoalSetter) and the output files.
+step() is light (no planner, no goal search, no collision query).
 
 One `Episode` per environment = one scene, sequential decluttering:
-  GoalRequest -> set_goal -> [first goal: PRE-ROLL to cfg.start] -> attempt [SETTLE -> PlanRequest -> set_plan ->
-  EXECUTE K knot intervals]* -> success / timeout -> RETRACT + final settle -> next GoalRequest ... -> done.
+  GoalRequest -> set_goal -> [runner approach | first goal: PRE-ROLL to cfg.start] -> attempt [PlanRequest -> set_plan
+  -> EXECUTE K knot intervals]* -> success / timeout -> RETRACT + final settle -> next GoalRequest ... -> done.
 
-Request / answer + freeze (STATE GUARANTEE): a step() that returns freeze=True has issued a GoalRequest or PlanRequest.
-From then until the answer (set_goal / set_plan) the caller must not advance physics; ep.frozen is True and step()
-raises. The answer returns the StepOut for that SAME frozen state (for set_plan: the set-point of knot 0, u_0 first);
-the caller then steps physics with it and calls step() with the next state. Results therefore cannot depend on how
-long the answer took (planner wall time) or on the hardware.
+Plain lockstep (user 2026-12-12; replaces the 12-10 stop-and-go): every control step = read state, plan if a plan is
+due, apply the command immediately, step physics (cfg.control_dt = cfg.physics_dt: one physics step per control step,
+100 Hz). A plan is due when the attempt starts and when the current plan's K knot intervals (t_rel[K] = 0.3 s at
+K 4, knot 0.075 s) have been executed; the next plan starts from the state at that step, the pusher still moving: no
+braking, no settle phase, no latency (the planner's time = sim time, latency compensation off).
 
-Stop-and-go (the first knot of every plan is applied to exactly the state it was planned from):
-  SETTLE   hold at the last set-point (zero velocity / force feed-forward, integral off: the impedance controller brakes
-           the pusher); sim time runs. Ends when every object within settle_radius of the pusher or the target moves
-           < settle_v_obj AND the pusher < settle_v_pusher, at the latest after settle_max (logged).
-  PLAN     PlanRequest: the planner gets the OBSERVED target (Gaussian pos / yaw noise drawn here, seeded, once per plan:
-           the world is at rest, so observation latency / rate do not matter) + the clutter snapshot; latency
-           compensation OFF (planner time = sim time + the drawn latencies, never wall time).
+Request / answer + freeze (STATE GUARANTEE): a step() that returns freeze=True has issued a GoalRequest,
+ApproachRequest or PlanRequest. Until the answer (set_goal / set_approach / set_plan) the caller must not advance
+physics; ep.frozen is True and step() raises. The answer returns the StepOut for that SAME frozen state (for set_plan:
+the set-point of knot 0, u_0 first); the caller then steps physics with it and calls step() with the next state.
+Results therefore cannot depend on how long the answer took (planner wall time) or on the hardware.
+
+  PLAN     PlanRequest: the planner gets the OBSERVED target (Gaussian pos / yaw noise drawn here, seeded, once per
+           plan) + the clutter (snapshot at goal set, or the current poses).
   EXECUTE  K knot intervals from knot 0: position linear between knots, velocity = the segment slope, plan force = the
            segment's start knot.
-Episode clock of an attempt = sim time in SETTLE + EXECUTE + seeded draws from the robot's plan-latency samples (one
-per plan). Pre-roll and retract are not counted. Success = TRUE target pose within pos_tol AND |yaw err| <= yaw_tol
-(symmetry: grasp_areas.yaml; pin none), checked on every step; timeout: clock >= t_limit.
-Command shaping (as the runner did per publish, now per control tick of cfg.control_dt): set-point height rate limit,
-hand yaw = the face toward the next contact (repositioning target), turned only above z_push + yaw_air, rate-limited;
-integral on only in free space (pre-roll / retract); optional force feed-forward from the plan.
+Episode clock of an attempt = sim time in EXECUTE (planning takes no sim time). Pre-roll, runner approach and retract
+are not counted. Success = TRUE target pose within pos_tol AND |yaw err| <= yaw_tol (symmetry: grasp_areas.yaml; pin
+none), checked on every step; timeout: clock >= t_limit.
+Command shaping per control tick: set-point height rate limit, hand yaw (pending turn above z_push + yaw_air, rate
+limit), integral on only in free space (pre-roll / approach / retract); optional force feed-forward from the plan.
 Frames: object pos / quat world; pusher (and every PusherCommand position / plan knot) in the PLANNER frame = world
 x, y and z above the table top (cfg.table_z). Planar yaw of a body = heading of its x axis projected on the table plane
 (y axis - 90 deg when the x axis is vertical): defined for tilted / rolling objects too.
-Logs (drain_logs): flat rows (scalars and JSON strings only), schemas at the bottom. Hand-check labels (coal) and the
-planner's 2-D graspable rule are added afterwards from the logged poses (s1_planner.label_attempts): same poses ->
-same labels, wherever they are computed.
-Determinism: all draws come from np.random.Generator(cfg.seed) (latency) and (cfg.seed + 1000) (observation noise).
+Logs (drain_logs): flat rows (scalars and JSON strings only), schemas at the bottom. Always: "attempts" (incl. tip
+events) and "cycles" (one row per plan: mode, solve stats). With cfg.diag (opt-in, default off) also the per-plan
+gaps / observed vs true / planned vs executed columns, "series" (cfg.series_rate) and the runner-approach descent
+check (footprint gaps every step).
+Hand-check labels (coal) and the planner's 2-D graspable rule are added afterwards from the logged poses
+(s1_planner.label_attempts): same poses -> same labels, wherever they are computed.
+Determinism: observation noise from np.random.Generator(cfg.seed + 1000).
 """
 from __future__ import annotations
 
@@ -55,14 +58,10 @@ class EpisodeConfig:
     pos_tol: float = 0.005                     # [m] goal success
     yaw_tol: float = 0.1                       # [rad]
     t_limit: float = 90.0                      # [s] episode clock per attempt
-    K: int = 4                                 # knot intervals executed per cycle (same for all H1 configs)
+    K: int = 4                                 # knot intervals executed per plan (= replan interval t_rel[K])
     knot_dt: float = 0.075                     # [s] C3+ knot spacing (lcs.py dt); run-config record only
-    control_dt: float = 1.0 / 60.0             # [s] the caller's control tick (rate limits are per tick)
-    settle_v_obj: float = 0.001                # [m/s] objects within settle_radius of the pusher or the target
-    settle_w_obj: float = math.inf             # [rad/s] optional angular-speed criterion (default off)
-    settle_v_pusher: float = 0.002             # [m/s]
-    settle_max: float = 0.5                    # [s]
-    settle_radius: float = 0.10                # [m] "within reach"
+    physics_dt: float = 0.01                   # [s] the caller's physics step (100 Hz); run-config record
+    control_dt: float = 0.01                   # [s] the caller's control tick = one physics step (rate limits per tick)
     table_z: float = 0.2                       # [m] table top (world z)
     z_push: float = 0.008                      # [m] push height above the table (planner frame)
     start: tuple = (0.38, 0.0, 0.03)           # [m] pre-roll target (planner frame)
@@ -70,7 +69,7 @@ class EpisodeConfig:
     preroll_settle: float = 1.0                # [s]
     retract_z: float = 0.10                    # [m] pusher height after the retract (planner frame)
     retract_time: float = 1.5                  # [s]
-    retract_settle: float = 1.0                # [s] before the final poses
+    retract_settle: float = 1.0                # [s] before the final poses (not on the episode clock)
     yaw_air: float = 0.03                      # [m] turn the hand only above z_push + yaw_air
     max_speed_z: float = 0.0                   # [m/s] set-point height rate limit (0 = off)
     max_rot_speed: float = 0.0                 # [rad/s] hand-yaw rate limit (0 = off)
@@ -78,11 +77,11 @@ class EpisodeConfig:
     ff_max: float = 5.0                        # [N] |F_xy| clip
     obs_pos_std: float = 0.0                   # [m] planner's view of the target: Gaussian xy noise, per plan
     obs_yaw_std: float = 0.0                   # [rad]
-    clutter_snapshot: bool = True              # planner clutter = the poses at goal set, at rest (--multi-static)
-    series_rate: float = 10.0                  # [Hz] per-attempt time series
-    ee_radius: float = 0.0031                  # [m] pusher rod radius (gap in the series)
+    clutter_snapshot: bool = True              # planner clutter = the poses at goal set (--multi-static)
+    diag: bool = False                         # extra diagnostics: cycles + series logs, approach descent check
+    series_rate: float = 10.0                  # [Hz] per-attempt time series (diag)
+    ee_radius: float = 0.0031                  # [m] pusher rod radius (gaps)
     contact_gap: float = 0.001                 # [m] series contact flag when the sim gives none
-    latency_samples: tuple = ()                # robot plan latencies [s]; empty = 0
     seed: int = 0
     max_goals: int = 0                         # 0 = until the goal setter returns None
     # first contact and hand yaw (user 2026-12-10: default = the real-robot runner; the old sim rules selectable)
@@ -220,10 +219,9 @@ class PlanRequest:
     obs_pos: np.ndarray                        # (3,) observed target position (world)
     obs_quat: np.ndarray                       # (4,) observed target orientation
     clutter: list                              # [(id, pos (3,), quat (4,), lin_vel (3,), ang_vel (3,))] other objects
-    t_planner: float                           # planner clock = sim time + drawn latencies (no wall time)
+    t_planner: float                           # planner clock = sim time (no wall time, no latency)
     t_exec: float                              # executed pushing time of this attempt so far [s] (progress window)
     new_goal: bool                             # first cycle of this attempt
-    latency_drawn: float                       # [s] added to the episode clock for this plan
 
 
 @dataclass
@@ -276,18 +274,16 @@ class Episode:
         """kinds: body kind per object id ("pin", "os_pa_T", ...). meta: identity columns (run, config, seed)."""
         self.cfg, self.kinds, self.scene_id = cfg, list(kinds), str(scene_id)
         self.meta = {"run": "", "config": "", "seed": cfg.seed, **(meta or {})}
-        self.rng = np.random.default_rng(cfg.seed)
         self.rng_obs = np.random.default_rng(cfg.seed + 1000)
-        self.lat = np.asarray(cfg.latency_samples, float)
-        self.logs = {"attempts": [], "cycles": [], "series": [], "settle": []}
+        self.logs = {"attempts": [], "cycles": [], "series": []}
         self.phase, self._done, self._frozen = "idle", False, None
         self.n_att, self.att, self.plan, self.cyc = 0, None, None, None
-        self.t_prev, self.lat_total, self.preroll_done = None, 0.0, False
+        self.t_prev, self.preroll_done = None, False
 
     # ------------------------------------------------------------------ public
     def reset(self, state: SimState) -> None:
         self.phase, self._done, self._frozen, self.att, self.plan = "need_goal", False, None, None, None
-        self.t_prev, self.lat_total, self.preroll_done = float(state.t), 0.0, False
+        self.t_prev, self.preroll_done = float(state.t), False
         self.hold = np.asarray(state.pusher, float).copy()
         self.last_p = self.hold.copy()
         self.sp_z = None
@@ -321,7 +317,7 @@ class Episode:
 
     def _phase_label(self) -> str:
         """phase of the episode for tip events: approach_up / approach_over / approach_descent (runner moves), c3 / repos
-        (executed plan mode), settle, retract, preroll, ..."""
+        (executed plan mode), retract, preroll, ..."""
         if self.phase == "approach" and getattr(self, "appr", None) is not None:
             return ("approach_up", "approach_over", "approach_descent")[min(self.appr["i"], 2)]
         if self.phase == "exec" and self.plan is not None:
@@ -362,7 +358,7 @@ class Episode:
             P = state.poses
             self.psi = face_yaw(self.kinds[int(target)], P[int(target)], self.cfg.start, self.psi0)
         else:
-            self._start_settle(float(state.t))
+            self.phase = "need_plan"
         out = self._advance(state, 0.0)
         out.events = ev + out.events
         return out
@@ -395,7 +391,8 @@ class Episode:
                                   approach_head_faces=",".join(str(v) for v in inf_.get("head_faces", [])) or None)
         # descent check (standoff sweep, user 12-10): footprint gaps while the pusher is below the start height, and
         # how far every body moved during the whole approach (contact during the descent)
-        a["desc_appr"] = dict(gap_t=math.inf, gap_n=math.inf, gap_n_id=None, P0=np.array(state.poses, float))
+        if c.diag:
+            a["desc_appr"] = dict(gap_t=math.inf, gap_n=math.inf, gap_n_id=None, P0=np.array(state.poses, float))
         a["t_approach"] = 0.0
         self.psi = psi
         self.phase = "approach"
@@ -420,6 +417,7 @@ class Episode:
             cy.update(pred_obj_x=1e3 * float(q[0]), pred_obj_y=1e3 * float(q[1]), pred_obj_yaw=float(q[2]))
             self._pred_obj0 = np.asarray(plan.pred_obj[0], float)
         a["solve_wall"].append(cy["solve_wall_ms"])
+        a["t_solve_wall"] += 1e-3 * cy["solve_wall_ms"] if math.isfinite(cy["solve_wall_ms"]) else 0.0
         a["travel"].append(cy["artifact_travel"])
         if self.cfg.hand_yaw_rule == "face" and plan.mode == "repos" and plan.repos_target is not None:
             P = state.poses
@@ -448,7 +446,7 @@ class Episode:
             ap = self.appr
             self.att["t_approach"] += dt
             da = self.att.get("desc_appr")
-            if da is not None and state.pusher[2] < self.cfg.approach_start_z - 0.002:
+            if da is not None and state.pusher[2] < self.cfg.approach_start_z - 0.002:     # diag only
                 P_ = state.poses
                 k_ = self.att["k"]
                 for j_ in range(len(self.kinds)):
@@ -479,8 +477,7 @@ class Episode:
             if da is not None:
                 d_ = np.linalg.norm(np.array(state.poses, float)[:, :2] - da["P0"][:, :2], axis=1)
                 da["disp_max"], da["disp_id"] = float(d_.max()), int(d_.argmax())
-            self._start_settle(t)
-            dt = 0.0
+            self.phase, dt = "need_plan", 0.0
         if self.phase == "preroll":
             c = self.cfg
             tau = t - self.t_pre0
@@ -492,13 +489,13 @@ class Episode:
                 self.hold, self.psi_cmd, self.sp_z = np.asarray(c.start, float).copy(), yaw, None
                 return StepOut(PusherCommand(p, np.zeros(3), yaw, np.zeros(3), True, "preroll"), events=ev)
             self.preroll_done = True
-            self._start_settle(t)
-            dt = 0.0
+            self.phase, dt = "need_plan", 0.0
         if self.phase == "retract":
             return self._retract(state, ev)
         a = self.att
-        a["clock"] += dt
-        a["t_settle" if self.phase == "settle" else "t_push"] += dt
+        if self.phase == "exec":
+            a["clock"] += dt
+            a["t_push"] += dt
         end = self._track(state)
         if end:
             return self._end_attempt(state, end, ev)
@@ -510,17 +507,7 @@ class Episode:
                 self._series(state, "exec")
                 return StepOut(self._cmd(p, v, self.plan.mode, state, f), events=ev)
             self._close_cycle(state)
-            # stop (user 2026-12-10): hold the last COMMANDED set-point (after the height rate limit), not the plan's
-            # knot K: the rate-limited set-point kept climbing to knot K during settle (cap hits after repositioning)
-            self.hold = self.last_p.copy()
-            self._start_settle(t)
-        self._series(state, "settle")
-        vo, vid, vp = self._speeds(state)
-        st = t - self.t_settle0
-        calm = vo < self.cfg.settle_v_obj and vp < self.cfg.settle_v_pusher
-        if calm or st >= self.cfg.settle_max - 1e-9:
-            return self._request(state, st, not calm, vo, vid, vp, ev)
-        return StepOut(self._cmd(self.hold, np.zeros(3), "hold", state), events=ev)
+        return self._request(state, ev)              # plan due: no stop, the pusher keeps its motion
 
     def _cmd(self, p, v, mode, state, f=None) -> PusherCommand:
         """command shaping per control tick: height rate limit, hand yaw (pending turn above z_push + yaw_air, rate
@@ -557,7 +544,7 @@ class Episode:
         d = g[:2] - s[:2]
         cs, sn = math.cos(s[2]), math.sin(s[2])
         a = dict(id=f"{self.scene_id}_a{self.n_att}", idx=self.n_att, k=k, kind=ER.object_name(kind), kind_raw=kind,
-                 goal=g, P0=P0, sym=sym, clock=0.0, t_push=0.0, t_settle=0.0, t_solve=0.0, n_cycles=0, n_cap=0,
+                 goal=g, P0=P0, sym=sym, clock=0.0, t_push=0.0, t_solve_wall=0.0, n_cycles=0,
                  status=None, clock_end=math.nan, min_pos=math.inf, t_min_pos=math.nan, min_yaw=math.inf,
                  t_min_yaw=math.nan, min_margin=math.inf, t_min_margin=math.nan,
                  first={n: math.nan for n, _, _ in TOL_LEVELS}, disp=np.zeros(len(self.kinds)), min_nn=math.inf,
@@ -652,9 +639,7 @@ class Episode:
                    goal_x=1e3 * a["goal"][0], goal_y=1e3 * a["goal"][1], goal_yaw=float(a["goal"][2]),
                    start_x=1e3 * a["P0"][k][0], start_y=1e3 * a["P0"][k][1], start_yaw=float(a["P0"][k][2]),
                    success=a["status"] == "success", end_reason=a["status"], clock_end=a["clock_end"],
-                   t_push=a["t_push"], t_settle=a["t_settle"], t_solve=a["t_solve"],
-                   n_cycles=a["n_cycles"], n_settle_cap_hit=a["n_cap"],
-                   solve_wall_s_total=1e-3 * float(np.nansum(a["solve_wall"])) if a["solve_wall"] else 0.0,
+                   t_push=a["t_push"], n_cycles=a["n_cycles"], solve_wall_s_total=a["t_solve_wall"],
                    pos_err_final=1e3 * ep, yaw_err_final=ey, yaw_err_mod_pi_final=ey_pi,
                    obs_pos_err_final=1e3 * oep, obs_yaw_err_final=oey,
                    pos_err_min=1e3 * a["min_pos"], t_pos_err_min=a["t_min_pos"],
@@ -686,26 +671,11 @@ class Episode:
                    phantom_share=float(np.mean(ph)) if ph else math.nan,
                    solve_wall_ms_p50=sw[0], solve_wall_ms_p90=float(np.nanpercentile(a["solve_wall"], 90))
                    if a["solve_wall"] else math.nan, solve_wall_ms_max=sw[2],
-                   K=c.K, settle_v_obj=c.settle_v_obj, settle_v_pusher=c.settle_v_pusher, settle_max=c.settle_max,
-                   pos_tol=c.pos_tol, yaw_tol=c.yaw_tol, t_limit=c.t_limit)
+                   K=c.K, physics_dt=c.physics_dt, control_dt=c.control_dt, pos_tol=c.pos_tol, yaw_tol=c.yaw_tol,
+                   t_limit=c.t_limit)
         self.logs["attempts"].append(row)
 
     # ------------------------------------------------------------------ cycles
-    def _start_settle(self, t: float):
-        self.phase, self.t_settle0 = "settle", t
-
-    def _speeds(self, state: SimState):
-        c, a = self.cfg, self.att
-        P, V = state.poses, state.vel
-        ref = [np.asarray(state.pusher, float)[:2], P[a["k"]][:2]]
-        near = [j for j in range(len(P)) if min(np.linalg.norm(P[j, :2] - r) for r in ref) <= c.settle_radius]
-        near = near or [a["k"]]
-        sp = np.linalg.norm(V[near, :2], axis=1)
-        if math.isfinite(c.settle_w_obj):
-            sp = np.where(np.abs(V[near, 2]) > c.settle_w_obj, np.inf, sp)
-        i = int(np.argmax(sp))
-        return float(sp[i]), near[i], float(np.linalg.norm(np.asarray(state.pusher_vel, float)))
-
     def _observe(self, state: SimState, k: int):
         """observed target pose (world pos, quat) with the seeded per-plan noise; tilt kept, yaw rotated."""
         c = self.cfg
@@ -717,36 +687,27 @@ class Episode:
             q = quat_mul(quat_yaw(float(self.rng_obs.normal(0.0, c.obs_yaw_std))), q)
         return pos, q
 
-    def _request(self, state, st, cap_hit, vo, vid, vp, ev) -> StepOut:
+    def _request(self, state, ev) -> StepOut:
         a, c = self.att, self.cfg
-        lat = float(self.rng.choice(self.lat)) if self.lat.size else 0.0
         P = state.poses
         k = a["k"]
         opos, oq = self._observe(state, k)
         a["obs_last"] = np.array([opos[0], opos[1], planar_yaw(oq)])
-        ep, ey = ER.pose_error(P[k], a["goal"], a["sym"])
-        g_t, g_n, g_id = _gaps(self.kinds, P, k, state.pusher, c.ee_radius)
         cy = dict(**self.meta, scene_id=self.scene_id, attempt_id=a["id"], cycle=self.ncyc, clock_start=a["clock"],
-                  gap_target=1e3 * g_t, gap_nbr=1e3 * g_n, gap_nbr_id=g_id,
-                  sim_t_plan=float(state.t), plan_mode=None, K=c.K, K_done=True,
-                  settle_time=st, settle_cap_hit=bool(cap_hit), v_obj_max=1e3 * vo, v_obj_max_id=vid,
-                  v_pusher=1e3 * vp, true_x=1e3 * P[k][0], true_y=1e3 * P[k][1], true_yaw=float(P[k][2]),
-                  obs_x=1e3 * opos[0], obs_y=1e3 * opos[1], obs_yaw=planar_yaw(oq),
-                  pusher_x=1e3 * float(state.pusher[0]), pusher_y=1e3 * float(state.pusher[1]),
-                  pusher_z=1e3 * float(state.pusher[2]), pos_err=1e3 * ep, yaw_err=ey,
-                  latency_drawn=lat, solve_wall_ms=math.nan, phantom=None, artifact_travel=None)
-        self.logs["settle"].append(dict(attempt_id=a["id"], cycle=self.ncyc, kind_fastest=ER.object_name(self.kinds[vid]),
-                                        id_fastest=vid, settle_time=st, settle_cap_hit=bool(cap_hit),
-                                        v_obj_max=1e3 * vo, v_pusher=1e3 * vp))
+                  sim_t_plan=float(state.t), plan_mode=None, K=c.K, K_done=True, solve_wall_ms=math.nan, phantom=None,
+                  artifact_travel=None)
+        if c.diag:
+            ep, ey = ER.pose_error(P[k], a["goal"], a["sym"])
+            g_t, g_n, g_id = _gaps(self.kinds, P, k, state.pusher, c.ee_radius)
+            cy.update(gap_target=1e3 * g_t, gap_nbr=1e3 * g_n, gap_nbr_id=g_id,
+                      v_obj=1e3 * float(np.linalg.norm(state.vel[k, :2])),
+                      v_pusher=1e3 * float(np.linalg.norm(np.asarray(state.pusher_vel, float))),
+                      true_x=1e3 * P[k][0], true_y=1e3 * P[k][1], true_yaw=float(P[k][2]),
+                      obs_x=1e3 * opos[0], obs_y=1e3 * opos[1], obs_yaw=planar_yaw(oq),
+                      pusher_x=1e3 * float(state.pusher[0]), pusher_y=1e3 * float(state.pusher[1]),
+                      pusher_z=1e3 * float(state.pusher[2]), pos_err=1e3 * ep, yaw_err=ey)
         a["n_cycles"] += 1
-        a["n_cap"] += int(bool(cap_hit))
-        a["clock"] += lat
-        a["t_solve"] += lat
-        self.lat_total += lat
         self.cyc = cy
-        if a["clock"] >= c.t_limit:                # the drawn latency ran out the clock: no plan
-            self.logs["cycles"].append(cy)
-            return self._end_attempt(state, "timeout", ev)
         if c.clutter_snapshot:
             clutter = a["clutter"]
         else:
@@ -754,13 +715,15 @@ class Episode:
                         np.asarray(state.lin_vel[j], float), np.asarray(state.ang_vel[j], float))
                        for j in range(len(self.kinds)) if j != k]
         req = PlanRequest(a["id"], self.ncyc, k, a["goal"].copy(), state, opos, oq, clutter,
-                          t_planner=float(state.t) + self.lat_total, t_exec=a["t_push"], new_goal=self.ncyc == 0,
-                          latency_drawn=lat)
+                          t_planner=float(state.t), t_exec=a["t_push"], new_goal=self.ncyc == 0)
         self.ncyc += 1
         self.phase, self._frozen = "plan", ("plan", state)
         return StepOut(None, freeze=True, plan_request=req, events=ev)
 
     def _close_cycle(self, state: SimState):
+        if not self.cfg.diag:                      # plan row only (mode, solve stats)
+            self.logs["cycles"].append(self.cyc)
+            return
         cy, k = self.cyc, self.att["k"]
         P = state.poses
         pu = np.asarray(state.pusher, float)
@@ -807,6 +770,8 @@ class Episode:
 
     def _series(self, state: SimState, phase: str):
         a, c = self.att, self.cfg
+        if not c.diag:
+            return
         t = a["clock"] if phase != "retract" else a["clock_end"] + (float(state.t) - self.t_ret0)
         if t < a["next_ts"]:
             return
@@ -836,8 +801,8 @@ class Episode:
 ATTEMPT_FIELDS = (
     "run", "config", "scene_id", "seed", "attempt_id", "attempt_idx", "target_id", "kind", "yaw_symmetry",
     "first_goal", "goal_x", "goal_y", "goal_yaw", "start_x", "start_y", "start_yaw",
-    "success", "end_reason", "clock_end", "t_push", "t_settle", "t_solve", "n_cycles", "n_settle_cap_hit",
-    "solve_wall_s_total",
+    "success", "end_reason", "clock_end", "t_push", "n_cycles",
+    "solve_wall_s_total",                                                 # planner wall time (not on the clock)
     "pos_err_final", "yaw_err_final", "yaw_err_mod_pi_final", "obs_pos_err_final", "obs_yaw_err_final",
     "pos_err_min", "t_pos_err_min", "yaw_err_min", "t_yaw_err_min", "margin_min", "t_margin_min",
     "pos_margin_final", "yaw_margin_final", "pos_margin_min", "yaw_margin_min",
@@ -853,7 +818,7 @@ ATTEMPT_FIELDS = (
     "goal_dist", "goal_rot", "nn_dist_start", "nn_dist_goal", "n_nb_30mm_goal", "push_dir_obj",
     "kinds", "goal_set_poses", "final_poses", "final_obs_pose",            # JSON: [[x, y, yaw], ...] by object id
     "artifact_travel_mean", "phantom_share", "solve_wall_ms_p50", "solve_wall_ms_p90", "solve_wall_ms_max",
-    "K", "settle_v_obj", "settle_v_pusher", "settle_max", "pos_tol", "yaw_tol", "t_limit",
+    "K", "physics_dt", "control_dt", "pos_tol", "yaw_tol", "t_limit",
 )
 # added by s1_planner.label_attempts (from goal_set_poses / final_poses; coal hand check + plan_push's 2-D rule):
 LABEL_FIELDS = (
@@ -883,13 +848,13 @@ def _desc_cols(da):
     return dict(descent_gap_target=f(da["gap_t"]), descent_gap_nbr=f(da["gap_n"]), descent_gap_nbr_id=da["gap_n_id"],
                 approach_disp_max=f(da.get("disp_max")), approach_disp_id=da.get("disp_id"))
 
-CYCLE_FIELDS = (
+CYCLE_FIELDS = (                                          # gaps / true / obs / pusher / pred / act: cfg.diag only
     "run", "config", "scene_id", "attempt_id", "cycle", "clock_start", "sim_t_plan", "plan_mode", "K",
     "gap_target", "gap_nbr", "gap_nbr_id",
     "K_done",                                             # False: the attempt ended inside the segment
-    "settle_time", "settle_cap_hit", "v_obj_max", "v_obj_max_id", "v_pusher",
+    "v_obj", "v_pusher",                                  # target / pusher speed at the plan (no stop: both moving)
     "true_x", "true_y", "true_yaw", "obs_x", "obs_y", "obs_yaw", "pusher_x", "pusher_y", "pusher_z",
-    "pos_err", "yaw_err", "latency_drawn", "solve_wall_ms",
+    "pos_err", "yaw_err", "solve_wall_ms",
     "solve.n_samples", "solve.sample_wall_ms", "solve.sample_wall_ms_p50", "solve.sample_wall_ms_max",
     "solve.admm_rounds", "solve.osqp_iters", "solve.osqp_iters_mean", "solve.osqp_iters_max",
     "solve.final_qp_ms", "solve.sample_rank_ms", "solve.warm_start",
@@ -903,5 +868,3 @@ SERIES_FIELDS = (
     "attempt_id", "clock", "sim_t", "phase", "pos_err", "yaw_err", "obs_pos_err", "obs_yaw_err",
     "gap", "contact", "obj_x", "obj_y", "obj_yaw", "pusher_x", "pusher_y", "pusher_z", "v_obj", "v_pusher",
 )
-SETTLE_FIELDS = ("attempt_id", "cycle", "kind_fastest", "id_fastest", "settle_time", "settle_cap_hit", "v_obj_max",
-                 "v_pusher")

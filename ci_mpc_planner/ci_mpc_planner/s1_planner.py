@@ -5,7 +5,7 @@ the Isaac pipeline and the vectorized envs. No module-level state: every instanc
   C3Planner(cfg)            the C3+ glue of scripts/isaac/push_c3plus.py (w_init / _clutter_update / _multi_state /
                             w_plan_sg) as one object: plan(req) -> s1_episode.Plan. Latency compensation OFF: the
                             filtered solve time stays 0 (knots start AT the planning moment), cp.use_predicted_x0 must be
-                            False (plan from the measured state), t = req.t_planner (sim time + drawn latencies). The
+                            False (plan from the measured state), t = req.t_planner (= sim time, plain lockstep). The
                             planner's wall time is measured and logged only.
   PlanPushGoalSetter(...)   high level (declutter.plan_push) for GoalRequests; its own avoid list
   CoalGraspChecker()        3-D hand check (grasp_check.check, coal with qhull)
@@ -25,7 +25,7 @@ from ci_mpc_planner import s1_episode as SE
 
 def planner_state(req: SE.PlanRequest, table_z: float, kinds, masses):
     """(x (19,), clutter [dict(kind, pos, quat_wxyz, lin_vel, ang_vel, mass)]) for C3+: pusher (planner frame), the
-    OBSERVED target pose (req.obs_*), the target's true velocities (the world is at rest: ~0), the clutter of the
+    OBSERVED target pose (req.obs_*), the pusher's and target's true velocities (plain lockstep: moving), the clutter of the
     request (snapshot at goal set with cfg.clutter_snapshot)."""
     from ci_mpc_planner.c3plus.lcs import NX
     s, k = req.state, req.target
@@ -179,7 +179,7 @@ class C3Planner:
     def plan(self, req: SE.PlanRequest) -> SE.Plan:
         from ci_mpc_planner.c3plus.lcs import IPE, IPO, IQ, yaw_of
         c = self.ctrl
-        assert c.fst == 0.0 and not c.cp.use_predicted_x0, "stop-and-go: latency compensation must be off"
+        assert c.fst == 0.0 and not c.cp.use_predicted_x0, "S1 lockstep: latency compensation must be off"
         if req.new_goal:
             self.reset_goal(req.goal[:2], req.goal[2])
         c.exec_clock = getattr(req, "t_exec", 0.0)     # cp.progress_window_s: seconds of executed pushing (old pickles: 0)
