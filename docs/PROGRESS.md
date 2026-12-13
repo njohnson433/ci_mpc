@@ -15412,3 +15412,39 @@ for 15 pp, 2613 runs; 4895 with the observed psi. Final numbers after the coarse
 - Sizing under the user's revised rule (sizing_final.txt): 3840 test runs; N per unit pin 133, nut 136, T 113,
   wrench 136, cube 5 g 141, 22.6 g 150, 50 g 110, 200 g 50, 500 g 61, 1 kg 150; arms pH / s013 / e0043 (+ s0043 at
   22.6 g, s04 at 1 kg). Not launched: waiting for the user's decision on the wrench fall (entry 22:50).
+
+## 2026-12-13 — Hand check v2 labels for H1 (post hoc; v1 stays the pre-registered H1 label) (H1 session)
+- Why (user): grasp_check.check (v1, grasp_check.py:119-150, used by label_sg.py) tests only the open hand at 80 mm
+  against the other objects, so a neighbour between the open fingers and the closing motion are never tested; in H1
+  every nut counted graspable (rl-h3 start-scene measurement: nut 1.00 under v1, 0.09 under v2). Spec docs/RL_H3.md
+  §17 on rl-h3 (9ec862f).
+- Code (9c6bc54): grasp_check.check_v2 beside the unchanged check (pre-grasp opening = width + 2 x
+  hand.pregrasp_gap_mm (8, new key in grasp_areas.yaml; v1 keeps opening_mm 80); > max_opening_mm 80 -> not
+  graspable; finger closing sweep + palm collision-free with every other object and >= table_clearance_min_mm; part
+  not in the open fingers; both pads' closing paths hit the part). Port of scripts/rl_h3/hand_check_v2.check:
+  identical on 300 random scenes (5 objects). s1_planner.CoalGraspChecker(version="v1" | "v2"); label_sg.py
+  --hand v2 [--out-root ROOT] [--procs N] writes attempts_labeled_v2.csv = the v1 columns (unchanged) + NEW
+  hand_graspable_v2, goal_pose_graspable_v2, grasp_final_v2 / grasp_goal_v2 (JSON per closing yaw: ok, first failed
+  rule, closest id), hand_gap_mm; existing files untouched. test/test_grasp_check_v2.py (IsaacLab venv, 8 tests).
+  Note: under ROS python, importing ROS's coal segfaults (pre-existing; test_s1_episode::test_labels_neighbour_blocks_grasp
+  crashes the ROS-python run) -> the new test file skips there.
+- Run on the complete coarse pass (inputs: vec session's verified copies ~/ci_mpc_runs/vec_env/h1/<campaign>/runs,
+  read-only; output ~/ci_mpc_runs/h1_labels_v2/<campaign>/runs/...; h1c1 3501, h1c2 5229, h1c2n 780, h1c2w 702,
+  h1c2t 585 run dirs = every dir with attempts; < 1 min on 6 cores). Recomputed v1 columns identical to the vec
+  session's attempts_labeled.csv: 0 of 3.52 M cells differ (8164 files).
+- Result, valid runs (tuning seeds, void rules), attempt-level, selected arms (final pose of the target; v1 -> v2):
+
+  | unit | pH final | s013 final | e0043 final | s013 success & graspable |
+  |---|---|---|---|---|
+  | pin | 0.57 -> 0.72 | 0.62 -> 0.93 | 0.66 -> 0.80 | 0.39 -> 0.61 |
+  | nut | 0.99 -> 0.59 | 1.00 -> 0.90 | 0.98 -> 0.89 | 0.65 -> 0.65 |
+  | T | 0.82 -> 0.89 | 0.84 -> 0.91 | 0.86 -> 0.95 | 0.62 -> 0.68 |
+  | wrench | 0.67 -> 0.94 | 0.65 -> 0.98 | 0.61 -> 0.93 | 0.47 -> 0.73 |
+  | cube 50 g | 0.90 -> 0.95 | 0.94 -> 0.99 | 0.90 -> 0.98 | 0.90 -> 0.94 |
+
+  (cube masses alike: v2 0.95-1.00.) Goal-pose graspability: v1 0.57-1.00, v2 1.00 everywhere except T (0.90-0.92).
+  Reading: the nut drops only where neighbours stay close (pH 0.59); after a successful push the target nut is
+  usually clear (s013 0.90; the 0.09 above is ALL nuts in the START scenes). Pin / wrench / T / cube rise: the v2
+  opening (width + 16 mm: pin 26, nut 29, wrench 38, cube / T 56 mm) is narrower than v1's fixed 80 mm, so fewer
+  neighbours are hit. Success (5 mm / 0.1 rad) is unaffected. Full table ~/ci_mpc_runs/h1_labels_v2/summary_coarse.json.
+- Pending: the same on the test stage once it has run (not launched; held on the wrench-fall decision).
