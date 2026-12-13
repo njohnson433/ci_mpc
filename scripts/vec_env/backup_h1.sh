@@ -9,7 +9,7 @@
 # Sums lists: <dest>/<batch>/sums.txt (one line "dir hash" per run dir); report: ~/ci_mpc_runs/vec_env/h1/backup/.
 # Usage: backup_h1.sh [batch ...]   (default: all)
 set -uo pipefail
-BATCHES=${*:-"h1c1 h1c2 h1c2w h1c2n h1c2t oc1 ocw ocw2"}
+BATCHES=${*:-"h1c1 h1c2 h1c2w h1c2n h1c2t h1t oc1 ocw ocw2"}
 H=euler; SR=/cluster/scratch/gimenol/isaac_runs/vec_env/h1; PR=/cluster/project/meboldt/vec_env_h1_backup
 LR=~/ci_mpc_runs/vec_env/h1; REP=$LR/backup; mkdir -p $REP
 T=$(date +%Y%m%d_%H%M); OUT=$REP/round_$T.txt
