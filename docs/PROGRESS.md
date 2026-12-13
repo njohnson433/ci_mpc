@@ -15507,3 +15507,20 @@ Capped units' contrasts are reported with exact CIs and marked capped.
   the episode does not stop on off_table: a0 ran to the 90 s timeout with steady lockstep progress, then a1 started
   normally and succeeded in 13 s, no NaN; off_table is assigned in eval.
 - Backup: backup_h1.sh covers h1t (round every 2 h; workstation + project space, checksums).
+
+## 2026-12-13 12:00 — H1 test stage: wrench released; T off_table rule changed (user decision) (vec session)
+- Wrench: user released the 46 wrench launches (12-13). The layout 7 rerun (smkw7v) did not reproduce the fall; the
+  clean off_table end was shown by the original fall run and by two fresh T falls in h1t (attempt runs to its 90 s
+  timeout with steady lockstep, next attempt normal, no NaN).
+- T two-scale c_eta 0.043: 2/19 attempts off_table early in h1t (s60 a1, s115 a1, both the target T, runaway pushes
+  past the goal over the table edge; x 0.83 m vs goal 0.63, y 0.43 vs goal 0.30). Same mechanism as the coarse pass,
+  where T off_table already occurred (h1c2t clean layouts: e0043 2/113, e013 4/112, e149 7/110, s013 0/98, pH 0/114;
+  h1c2 incl. void layouts: e0043 4/101, e149 13/99, s013 1/93; pin e149 9/302; cube e04 1/222; nut / wrench 0).
+- User decision: counted as off_table failures; T is NOT held at 5 %. T pauses only if the off_table rate passes 20 %
+  in any T arm, a non-target body goes off the table, or an off_table attempt does not end cleanly (NaN, stall,
+  crash). The 5 % rule stays for all other units.
+- Final validation must confirm all 3840 runs exist with an outcome (no launch counted as done with missing runs).
+  Found early: Euler node eu-lo-g3-027 (GPU "busy or unavailable" at Kit start) ended h1t L005 / L008 with rc 0 and
+  0/9 runs each; node excluded, the 18 runs resubmitted (array 24702739); the monitor now flags ended launches with
+  missing runs.
+- Evaluation will report off_table per unit and arm next to success, with the coarse-pass rates for comparison.
