@@ -16,6 +16,7 @@ hand:
   max_opening_mm: 80.0
   opening_mm: 80.0
   table_clearance_min_mm: 2.0
+  pregrasp_gap_mm: 8.0           # hand check v2 (grasp_check.check_v2): pre-grasp opening = width + 2 gap; v1 uses opening_mm
 others_geometry: collision_model
 objects:
   pin:

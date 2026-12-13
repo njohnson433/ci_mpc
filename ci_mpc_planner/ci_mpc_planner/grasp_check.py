@@ -152,3 +152,104 @@ def check(kind: str, pose, others, areas: dict | None = None) -> dict:
     return dict(graspable=bool(free), table_contact=any(k["table_contact"] for k in cands), candidates=cands,
                 min_clearance_mm=min(k["clearance_mm"] for k in cands),
                 best_clearance_mm=max(k["clearance_mm"] for k in cands))
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Hand check v2 (user 2026-12-13; spec docs/RL_H3.md §17 on rl-h3 9ec862f, prototype scripts/rl_h3/hand_check_v2.py).
+# check (v1, above, unchanged) places the hand open at the fixed 80 mm and tests palm + open fingers against the OTHER
+# objects only: a neighbour between the open fingers is never tested, nor the closing motion, nor that the part ends
+# between the pads (in H1 every nut counted graspable). check_v2, per allowed closing yaw:
+#   1. pre-grasp opening o = part width (grasp_areas width_mm) + 2 gap (hand.pregrasp_gap_mm per side, 8 mm);
+#      o > hand.max_opening_mm (80) -> not graspable at that grasp area
+#   2. closing sweep: each finger box swept from y = o/2 to y = w/2 (convex hull of its open and closed copies: exact
+#      for a translating convex box), palm at its fixed pose: collision-free (distance > 0) with every other object and
+#      the lowest swept point >= hand.table_clearance_min_mm above the table
+#   3. the open fingers do not intersect the part itself
+#   4. each pad's closing path (rubber-tip box swept from open to fully closed) intersects the part, on both sides
+# graspable = some yaw passes 1-4. Pure geometric query on planar poses, like check.
+
+def _hand_v2(o, w):
+    key = ("hand_v2", round(o, 6), round(w, 6))
+    if key not in _CACHE:
+        sweep, fingers_open, pads = [], [], []
+        for (nm, kind, data, To), (_, _, _, Tw), (_, _, _, Ts) in zip(FH.parts(o), FH.parts(w), FH.parts(0.0)):
+            if kind == "mesh":
+                V = (FH.palm_vertices() @ To[:3, :3].T) + To[:3, 3]
+                sweep.append((nm, _convex(V), V))
+                continue
+            hx, hy, hz = (0.5 * d for d in data)
+            B = np.array([[sx * hx, sy * hy, sz * hz] for sx in (-1, 1) for sy in (-1, 1) for sz in (-1, 1)])
+            Vo = B @ To[:3, :3].T + To[:3, 3]
+            Vw = B @ Tw[:3, :3].T + Tw[:3, 3]
+            V = np.vstack([Vo, Vw])                              # hand frame: swept hull of the translating box
+            sweep.append((nm, _convex(V), V))
+            fingers_open.append((nm, _convex(Vo), Vo))
+            if nm.endswith("_tip"):
+                Vs = np.vstack([Vo, B @ Ts[:3, :3].T + Ts[:3, 3]])  # pad closing path, open -> fully closed
+                pads.append((nm, _convex(Vs), Vs))
+        _CACHE[key] = (sweep, fingers_open, pads)
+    return _CACHE[key]
+
+
+def _posed(kind, pose):
+    n = object_name(kind)
+    T = _pose_T(pose, -min(float(v[:, 2].min()) for _, v in object_pieces(n)))     # resting on the table
+    return [(shp, _tf(T), (T[:3, :3] @ V.T).T + T[:3, 3]) for shp, V in object_pieces(n)]
+
+
+def _dist(a, ta, b, tb):
+    L = _lib()
+    return float(L.distance(a, ta, b, tb, L.DistanceRequest(), L.DistanceResult()))
+
+
+def check_v2(kind: str, pose, others, gap: float | None = None, areas: dict | None = None) -> dict:
+    """Hand check v2 of object `kind` at planar pose (x, y, yaw) against `others` = [(kind, pose), ...]. gap [m] per
+    side; None = grasp_areas.yaml hand.pregrasp_gap_mm. Candidate `why` = first failed rule (None = passes)."""
+    cfg = areas or grasp_areas()
+    hand = cfg["hand"]
+    gap = 1e-3 * float(hand.get("pregrasp_gap_mm", 8.0)) if gap is None else float(gap)
+    area = cfg["objects"].get(object_name(kind))
+    if not area or not area.get("closing_yaws_deg"):
+        return dict(graspable=None, candidates=[], opening_mm=math.nan, gap_mm=1e3 * gap)
+    w = 1e-3 * float(area["width_mm"])
+    o = w + 2 * gap
+    if o > 1e-3 * float(hand.get("max_opening_mm", 1e3 * FH.MAX_OPEN)) + 1e-9:
+        return dict(graspable=False, candidates=[], opening_mm=1e3 * o, gap_mm=1e3 * gap, why="opening > max")
+    zmin_req = 1e-3 * float(hand.get("table_clearance_min_mm", 0.0))
+    sweep, fopen, pads = _hand_v2(o, w)
+    c, s = math.cos(pose[2]), math.sin(pose[2])
+    gx, gy = (1e-3 * v for v in area["grasp_xy_mm"])
+    wx, wy = pose[0] + c * gx - s * gy, pose[1] + s * gx + c * gy
+    obst = [(j, *x) for j, (k2, p2) in enumerate(others) for x in _posed(k2, p2)]
+    tgt = _posed(kind, pose)
+    cands = []
+    for yd in area["closing_yaws_deg"]:
+        Th = FH.pose(wx, wy, 1e-3 * area["z_tip_mm"], pose[2] + math.radians(yd))
+        tw = _tf(Th)
+        why, who = None, None
+        zmin = min(float((V @ Th[:3, :3].T + Th[:3, 3])[:, 2].min()) for _, _, V in sweep)
+        if zmin < zmin_req:
+            why = "table"
+        if why is None:
+            hc = Th[:3, 3]
+            for nm, shp, _ in sweep:
+                for j, oshp, to, W in obst:
+                    if np.linalg.norm(W.mean(0) - hc) > 0.25:
+                        continue
+                    if _dist(shp, tw, oshp, to) <= 0.0:
+                        why, who = f"sweep:{nm}", j
+                        break
+                if why:
+                    break
+        if why is None:
+            for nm, shp, _ in fopen:
+                if any(_dist(shp, tw, oshp, to) <= 0.0 for oshp, to, _ in tgt):
+                    why = "part does not fit the opening"
+                    break
+        if why is None:
+            for nm, shp, _ in pads:
+                if not any(_dist(shp, tw, oshp, to) <= 0.0 for oshp, to, _ in tgt):
+                    why = f"no contact {nm}"
+                    break
+        cands.append(dict(yaw_deg=float(yd), ok=why is None, why=why, closest=who, table_clearance_mm=1e3 * zmin))
+    return dict(graspable=any(k["ok"] for k in cands), candidates=cands, opening_mm=1e3 * o, gap_mm=1e3 * gap)

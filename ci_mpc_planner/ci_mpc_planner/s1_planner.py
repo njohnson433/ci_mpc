@@ -340,15 +340,21 @@ class RobotApproach:
 
 
 class CoalGraspChecker:
-    """grasp_check.check (coal; needs a build with qhull) with object ids: closest = object id."""
+    """grasp_check.check (version "v1", the H1 label) or grasp_check.check_v2 ("v2", 2026-12-13) (coal; needs a build
+    with qhull) with object ids: closest = object id."""
+
+    def __init__(self, version="v1"):
+        assert version in ("v1", "v2"), version
+        self.version = version
 
     def check(self, k, kinds, poses, pose_k=None):
         from ci_mpc_planner import grasp_check as GC
         P = np.asarray(poses, float)
         ids = [j for j in range(len(kinds)) if j != k]
-        r = GC.check(kinds[k], P[k] if pose_k is None else np.asarray(pose_k, float), [(kinds[j], P[j]) for j in ids])
+        fn = GC.check if self.version == "v1" else GC.check_v2
+        r = fn(kinds[k], P[k] if pose_k is None else np.asarray(pose_k, float), [(kinds[j], P[j]) for j in ids])
         for c in r["candidates"]:
-            c["closest"] = None if c["closest"] is None else ids[c["closest"]]
+            c["closest"] = None if c.get("closest") is None else ids[c["closest"]]
         return r
 
 
