@@ -15448,3 +15448,62 @@ for 15 pp, 2613 runs; 4895 with the observed psi. Final numbers after the coarse
   opening (width + 16 mm: pin 26, nut 29, wrench 38, cube / T 56 mm) is narrower than v1's fixed 80 mm, so fewer
   neighbours are hit. Success (5 mm / 0.1 rad) is unaffected. Full table ~/ci_mpc_runs/h1_labels_v2/summary_coarse.json.
 - Pending: the same on the test stage once it has run (not launched; held on the wrench-fall decision).
+
+## 2026-12-13 11:20 — H1 test stage launched (vec session)
+User launch approval 12-13 (100 Hz plain lockstep, vec-env 69642f9; sim code identical to the smoke's ad90783 / 6c507aa,
+only scripts / docs changed). No controller changes.
+
+Final selection (coarse pass, 7888 runs used, 585 void; pre-registered rule: per unit best fixed s, best global fixed s,
+best two-scale; ties within 2 pp -> grid centre). Success = all-goal success rate over tuning layouts 0-19 (T: 0, 8, 9,
+10, 16, 320-334).
+
+| unit | s 0.005 | 0.015 | 0.043 | 0.13 | 0.4 | 1.49 | 4.47 | best s | note |
+|---|---|---|---|---|---|---|---|---|---|
+| pin | 0.157 | 0.225 | 0.518 | 0.614 | 0.564 | 0.630 | 0.573 | **0.13** | tie 0.13 / 1.49 (1.6 pp) -> centre 0.13 |
+| nut | 0.248 | 0.346 | 0.653 | 0.655 | 0.620 | 0.591 | 0.563 | **0.13** | tie 0.043 / 0.13 (0.2 pp) -> 0.13 |
+| T | 0.226 | 0.265 | 0.553 | 0.746 | 0.689 | 0.657 | 0.636 | **0.13** | see T caveat |
+| wrench | 0.055 | 0.223 | 0.449 | 0.735 | 0.703 | 0.702 | 0.632 | **0.13** | |
+| cube 5 g | 0.524 | 0.767 | 0.887 | 0.926 | 0.682 | 0.716 | 0.643 | **0.13** | |
+| cube 22.6 g | 0.506 | 0.734 | 0.944 | 0.898 | 0.835 | 0.732 | 0.678 | **0.043** | own arm s0043 |
+| cube 50 g | 0.463 | 0.642 | 0.925 | 0.954 | 0.861 | 0.784 | 0.716 | **0.13** | |
+| cube 200 g | 0.268 | 0.537 | 0.948 | 0.954 | 0.837 | 0.779 | 0.690 | **0.13** | tie 0.043 / 0.13 (0.6 pp) -> 0.13 |
+| cube 500 g | 0.150 | 0.150 | 0.628 | 0.986 | 0.946 | 0.760 | 0.565 | **0.13** | |
+| cube 1 kg | 0.185 | 0.110 | 0.100 | 0.742 | 0.860 | 0.664 | 0.388 | **0.4** | own arm s04 |
+| **global** (mean of 5 objects) | 0.207 | 0.310 | 0.582 | **0.732** | 0.682 | 0.664 | 0.603 | **0.13** | |
+
+- Two-scale c_eta (mean over objects): 0.043 0.541, 0.13 0.517, 0.4 0.441, 1.49 0.371 -> **0.043**. It wins only because
+  of the nut (e0043 0.592 vs e013 0.368, +22 pp = +4.5 pp on the 5-object mean, gap 2.4 pp); without the nut 0.13 would
+  win.
+- T caveat: the 5 kept T tuning layouts (0, 8, 9, 10, 16) start 3-18 mm off their intended poses (spawn overlap pushed
+  apart; identical across configs); the replacement layouts 320-334 and all test layouts have 0 overlap.
+
+Test stage (sizing_final: exact McNemar on first goals, alpha 0.05, power 0.8, d 20 pp, core O-G at the observed
+difference; N per unit = max over comparisons, clamped [50, 150]): 3840 runs, paired scenes, 1 replicate.
+
+| unit | N | arms | driving comparison |
+|---|---|---|---|
+| pin | 133 | pH, s013, e0043 | s013-pH |
+| nut | 136 | pH, s013, e0043 | s013-pH |
+| T | 113 | pH, s013, e0043 | s013-pH |
+| wrench | 136 | pH, s013, e0043 | s013-pH |
+| cube 5 g | 141 | pH, s013, e0043 | s013-pH |
+| cube 22.6 g | 150 **capped** (needed 501) | pH, s013, s0043, e0043 | s0043-s013: first-goal diff 5.0 pp (0.883 vs 0.933), psi 0.15 |
+| cube 50 g | 110 | pH, s013, e0043 | s013-pH |
+| cube 200 g | 50 (floor; needed 39) | pH, s013, e0043 | |
+| cube 500 g | 61 | pH, s013, e0043 | e0043-s013 |
+| cube 1 kg | 150 **capped** (needed 1925) | pH, s013, s04, e0043 | s04-s013: first-goal diff +3.3 pp (0.800 vs 0.767, 60 pairs), psi 0.27; the +11.7 pp is the all-goal diff (would need 165) |
+
+Capped units' contrasts are reported with exact CIs and marked capped.
+- off_table (user 12-13): an attempt where any body drops > 50 mm below its start height counts as a failure with its
+  own type off_table (eval-side, test_eval/off_table.py); reported per unit and arm. Old coarse pass nut + wrench
+  (1560 runs): 0 events. Rule: if any arm's off_table rate exceeds 5 % of attempts in a unit (judged from >= 20
+  attempts), that unit's pending launches are held and reported; nothing is changed to fix it.
+- Layout: batch h1t, 177 launches (nut / wrench <= 10 runs per launch, others <= 45; 3 lockstep processes, 30 CPUs).
+  Submitted 11:12 without the wrench (user 12-13): arrays 24700791 (gpu.4h), 24700830 (4h, RTX 4090: gpuhe.4h),
+  24700873 (gpu.24h, not gpuhe.24h), %7 each, nut first; workstation local_h1.sh (one launch, 24 CPUs, nice 19).
+  Wrench (46 launches) held until the rerun of the fallen scene confirms a clean off_table end.
+- Wrench rerun (smkw7v = smknw100v L003 exactly, RTX 4090 vs the original 3090, 6c507aa): the fall did not reproduce;
+  layout 7 a0 succeeded in 7.9 s; 7 attempts, 0 off_table, no NaN, no errors. In the original fall run (smknw100v L003)
+  the episode does not stop on off_table: a0 ran to the 90 s timeout with steady lockstep progress, then a1 started
+  normally and succeeded in 13 s, no NaN; off_table is assigned in eval.
+- Backup: backup_h1.sh covers h1t (round every 2 h; workstation + project space, checksums).
