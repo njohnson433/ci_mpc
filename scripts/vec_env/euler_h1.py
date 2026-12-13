@@ -148,7 +148,7 @@ def _push(a, S, launches_idx):
 def submit(a, idx):
     S = scratch()
     P, R, code = _push(a, S, idx)
-    excl = "eu-g3-062"
+    excl = "eu-g3-062,eu-lo-g3-027"         # eu-lo-g3-027: GPU "busy or unavailable" at Kit start (h1t L005, L008 12-13)
     a100 = sh(f"ssh {HOST} \"sinfo -h -N -o '%N %G'\" 2>/dev/null").splitlines()
     a100 = sorted({ln.split()[0] for ln in a100 if "a100" in ln})
     if a100 and "a100" not in a.gpu_type:              # A100 only where asked for (gpupr): elsewhere excluded as before
