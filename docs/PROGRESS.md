@@ -15630,3 +15630,18 @@ up to ~0.02 too high if those targets are counted not graspable; other coarse ce
 target), hand_graspable_v2 changed in exactly those 38. summary_h1t.json now reads the CSV column and is identical to
 the 03:20 version, so CSVs and summary agree. v1 columns stay pose-only in the CSV (the summary applies the rule to v1
 too). Coarse-pass CSVs not changed (no off-table rule applied there; see 03:25).
+
+## 2026-12-14 09:30 — H1 test stage: final summary (Holm, CIs, PA tight, GPU check) (vec session)
+- Full summary: ~/ci_mpc_runs/vec_env/h1/test_eval/SUMMARY.md (+ figs/, tables.md, summary_data.json; summary_h1.py).
+- Verdict: C3+ is measurably sensitive to s on the light / hard parts: part scale -> s 0.13 raises first-goal success
+  19-68 pp on pin, nut, T, cube 5 / 22.6 / 50 g (Holm p < 0.001); cube 1 kg s 0.4 beats 0.13 by +9.5 pp [+3.3, +12.6]
+  (Holm p 0.033, capped). No measurable difference part scale vs 0.13 on cube 200 g-1 kg and (after Holm) the wrench,
+  nor 0.043 vs 0.13 on cube 22.6 g. Two-scale c_eta 0.043 is never better than s 0.13.
+- Holm over all 22 comparisons changes two verdicts against the 02:45 entry: wrench part scale - s 0.13 (p 0.011 ->
+  Holm 0.13) and cube 500 g two-scale - s 0.13 (p 0.016 -> Holm 0.17) are no longer significant.
+- GPU model is fixed per launch and differs in mix between arms (cube 1 kg s013 101 / 148 on 2080 Ti, s04 none).
+  Within-arm GPU effect in 1 / 31 cells (nut pH, p 0.006, n.s. after Holm); GPU-matched pairs keep every direction
+  (1 kg s04 - s013 +14.9 pp, 47 matched scenes, 7/0, p 0.016). gpu_check.txt.
+- PA tight (2 cm / 0.1 rad within 90 s) from traj.npz; the same code at 5 mm reproduces attempts.csv success on
+  14582 / 14583 attempts. Planar yaw must use the projected body x axis: 115 nut and 60 pin attempts start upside
+  down, where 2 atan2(qz, qw) is undefined.
