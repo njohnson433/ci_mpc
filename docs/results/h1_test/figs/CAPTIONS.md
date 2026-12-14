@@ -11,10 +11,11 @@ total; 49 scenes with nothing to push are excluded identically in every arm). A 
 is within 5 mm and 0.1 rad within 90 s; an attempt in which any part leaves the table counts as a failure.
 
 **Fig. A (fig_h1_success).** Goal success of C3+ per object and arm in the H1 test stage: part scale, the best global
-fixed scale s = 0.13, and the best two-scale variant (c_eta = 0.043); diamonds mark each cube mass's own best s where
-it differs from 0.13 (22.6 g: s = 0.043, 1 kg: s = 0.4). For every other object the own best s selected on the
-coarse-pass tuning scenes is 0.13 itself (pin, nut and 200 g by the pre-registered tie rule: within 2 pp of the best,
-the value closest to the grid centre), so their s = 0.13 bar is also their own-best-s result. Bars are the fraction of all goals reached (n scenes per
+fixed scale s = 0.13, and the best two-scale variant (c_eta = 0.043); diamonds mark each object's own best s, selected on the
+coarse-pass tuning scenes. It is 0.13 for every object except the 22.6 g cube (s = 0.043) and the 1 kg cube (s = 0.4),
+which ran as a separate arm (labelled diamonds with their own error bars); elsewhere the diamond sits on the s = 0.13
+bar, which is also the own-best-s result (pin, nut and 200 g reach 0.13 by the pre-registered tie rule: within 2 pp of
+the best, the value closest to the grid centre). Bars are the fraction of all goals reached (n scenes per
 object as listed; 157-1080 goals per bar). Error bars: 95 % confidence intervals from a bootstrap over runs (4000
 resamples), which keeps the goals of one run together.
 

@@ -252,7 +252,10 @@ def fig_a(plt, M, arms, out):
                         mfc=COL["O"], mec=INK, mew=0.6, ecolor=INK, elinewidth=0.8, capsize=1.6, zorder=4)
             sval = u["arms"]["O"][1:]
             ax.annotate(f"s = {float(sval[0] + '.' + sval[1:]):g}", (x, a["ci"][1]), xytext=(0, 3),
-                        textcoords="offset points", ha="center", va="bottom", fontsize=7.5, color=INK)
+                        textcoords="offset points", ha="center", va="bottom", fontsize=8, color=INK)
+        else:   # own best s = 0.13: the s = 0.13 bar is also the own-best-s result
+            a = arms[(lab, u["arms"]["G"])]
+            ax.plot(i + off["G"], a["all"], MRK["O"], ms=5, mfc=COL["O"], mec=INK, mew=0.6, zorder=4)
     ax.set_xticks(range(len(ORDER)))
     ax.set_xticklabels([XLAB.get(x, x) for x in ORDER])
     ax.set_ylim(0, 1.12)
@@ -262,7 +265,8 @@ def fig_a(plt, M, arms, out):
     ax.set_axisbelow(True)
     ax.tick_params(axis="x", length=0)
     h = [plt.Rectangle((0, 0), 1, 1, color=COL[r], label=NAME[r]) for r in ("pH", "G", "E")]
-    h.append(plt.Line2D([], [], marker=MRK["O"], ls="none", mfc=COL["O"], mec=INK, mew=0.6, ms=5, label=NAME["O"]))
+    h.append(plt.Line2D([], [], marker=MRK["O"], ls="none", mfc=COL["O"], mec=INK, mew=0.6, ms=5,
+                           label="own best s (= 0.13 unless labelled)"))
     ax.legend(handles=h, ncol=4, loc="lower left", bbox_to_anchor=(0.0, 1.0), frameon=False, handlelength=1.2,
               columnspacing=1.2, borderaxespad=0.2)
     save(fig, out, "fig_h1_success")
@@ -281,7 +285,7 @@ def fig_b(plt, M, comps, out, capped):
                 mfc=COL[r] if sig else "white", zorder=3)
         if r == "O" and c["unit"] in capped:
             ax.annotate("capped", (100 * c["ci"][1], y), xytext=(4, 0), textcoords="offset points", va="center",
-                        fontsize=7.5, color=INK2)
+                        fontsize=8, color=INK2)
     ax.axvline(0, color=INK, lw=0.8, zorder=1)
     ax.set_yticks(range(len(ORDER)))
     ax.set_yticklabels([YLAB.get(x, x) for x in ORDER[::-1]])
@@ -324,7 +328,7 @@ def fig_c(plt, M, arms, out):
         if role == "O":
             for xx, yy, v in zip(xm, hi, vs):
                 ax.annotate(f"{float(v[1] + '.' + v[2:]):g}", (xx, yy), xytext=(0, 2), textcoords="offset points",
-                            ha="center", va="bottom", fontsize=7, color=INK2)
+                            ha="center", va="bottom", fontsize=8, color=INK2)
     ax.set_xscale("log")
     ax.set_xticks(mass)
     ax.set_xticklabels([f"{m:g}" for m in mass])
