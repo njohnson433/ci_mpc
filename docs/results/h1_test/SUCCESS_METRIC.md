@@ -19,7 +19,7 @@ folder). Values are the test-stage settings (`run_config.json` of every run).
   goals within 15 mm of it are skipped for that object.
 - **Attempt:** C3+ pushing one object towards one goal. One row in `attempts.csv`. The **first goal** of a run is
   its attempt 0: same start state in every arm, so it is the unit of the paired test.
-- **Scenes without goals:** 49 scenes where the goal setter found nothing to push have no attempts; they are left out
+- **Scenes without goals:** 15 of the 1180 scenes (49 runs over the arms), where the goal setter found nothing to push, have no attempts; they are left out
   identically in every arm (3791 runs with goals, 14583 attempts).
 
 ## 2. Clock and time limit

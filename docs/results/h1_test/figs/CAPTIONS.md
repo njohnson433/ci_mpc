@@ -7,7 +7,7 @@ matches `docs/results/h1_test/SUMMARY.md`. Widths: Fig. A double column (7.16 in
 Common facts for the captions: test stage = new scenes disjoint from tuning, every arm run on the same scenes
 (paired), one replicate, Isaac Sim with 100 Hz plain lockstep. Scenes with a goal per unit (n): pin 133, nut 136,
 T 110, wrench 133, cube 5 g 139, 22.6 g 148, 50 g 109, 200 g 49, 500 g 60, 1 kg 148 (3791 runs, 14583 goals in
-total; 49 scenes with nothing to push are excluded identically in every arm). A goal counts as reached if the target
+total; 15 of 1180 scenes, 49 runs, had nothing to push and are excluded identically in every arm). A goal counts as reached if the target
 is within 5 mm and 0.1 rad within 90 s; an attempt in which any part leaves the table counts as a failure.
 
 **Fig. A (fig_h1_success).** Goal success of C3+ per object and arm in the H1 test stage: part scale, the best global
@@ -45,3 +45,13 @@ rate and job sizes, so the comparison is descriptive.
 CPU-core-hours. Euler: every Slurm allocation that ran (failed, voided and excluded work included; one GPU and 30 CPU cores
 for 481 of 502 jobs, 16-32 for the rest, so job hours = GPU-hours); workstation: local launches with one RTX 4090 and a 24-core cap.
 Totals above the bars.
+
+## Additional figures
+
+**fig_h1_success_graspable** (`scripts/h1/plot_success_graspable.py`, table `../SUCCESS_GRASPABLE.md`). Goal
+success and graspability of the final pose per object and arm (same scenes and attempts as Fig. A). Solid bar: goal
+reached and the target's final pose passes the hand check (hand opened to object width + 16 mm, closing sweep free of
+the neighbouring parts; a part that left the table is not graspable); light segment on top: goal reached but not
+graspable; black tick: final pose graspable whatever the outcome; diamonds: own best s for the 22.6 g and 1 kg cubes
+(success and graspable). Error bars: 95 % confidence intervals from a bootstrap over runs (4000 resamples) on the
+solid part.
