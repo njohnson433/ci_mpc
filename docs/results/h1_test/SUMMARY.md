@@ -182,3 +182,8 @@ Notes on the tables
   22 paired comparisons, scripts/h1/pa_criterion.py. Under PA, 3 of the 10 significant comparisons remain (part scale
   on pin, nut, 5 g cube); the s effect is mostly in the final 5 mm placement.
 - SIM_OVERVIEW.md: simulation counts, incidents, compute, timeline (scripts/h1/sim_overview.py).
+- HEURISTIC_S.md, heuristic_s.json, figs/fig_h1_heuristic_s: the s the part-scale arm actually used per C3 replan
+  (scripts/h1/heuristic_s.py; validated against logged planner calls). Pin median 8.8e-4; s = 0.135 x m [kg] for the
+  cube; 1.9-670x below 0.13 except the 1 kg cube (0.134).
+- SUCCESS_GRASPABLE(.md, _PA.md), figs/fig_h1_success_graspable(_pa), figs/table_h1_*: success vs graspable final pose,
+  scenes per object and time to goal, for the 5 mm and PA criteria (scripts/h1/plot_success_graspable.py).

@@ -1,0 +1,56 @@
+[
+ {
+  "run": "/home/njohnson/ci_mpc_runs/vec_env/h1/h1c1/runs/PDS2H1_pH/s0",
+  "exact_c3": 382,
+  "recon_c3": 382,
+  "matched": 382,
+  "max_rel": 2.5550166926624485e-07,
+  "t_grid_err": 0.0,
+  "solver_check": "15/15"
+ },
+ {
+  "run": "/home/njohnson/ci_mpc_runs/vec_env/h1/h1c2n/runs/OS_decH1pHr0_nut_m8/s0",
+  "exact_c3": 1011,
+  "recon_c3": 1011,
+  "matched": 1011,
+  "max_rel": 1.6867390073560529e-07,
+  "t_grid_err": 0.0,
+  "solver_check": "15/15"
+ },
+ {
+  "run": "/home/njohnson/ci_mpc_runs/vec_env/h1/h1c2/runs/OS_decH1pHr0_pa_T/s0",
+  "exact_c3": 125,
+  "recon_c3": 125,
+  "matched": 125,
+  "max_rel": 4.001856823698802e-08,
+  "t_grid_err": 0.0,
+  "solver_check": "15/15"
+ },
+ {
+  "run": "/home/njohnson/ci_mpc_runs/vec_env/h1/h1c2w/runs/OS_decH1pHr0_ycb_wrench/s0",
+  "exact_c3": 92,
+  "recon_c3": 92,
+  "matched": 92,
+  "max_rel": 1.3964623235551699e-08,
+  "t_grid_err": 0.0,
+  "solver_check": "15/15"
+ },
+ {
+  "run": "/home/njohnson/ci_mpc_runs/vec_env/h1/h1c2/runs/OS_decH1pHr0_cube_wood__m5/s0",
+  "exact_c3": 527,
+  "recon_c3": 527,
+  "matched": 527,
+  "max_rel": 9.362446257155099e-07,
+  "t_grid_err": 0.0,
+  "solver_check": "15/15"
+ },
+ {
+  "run": "/home/njohnson/ci_mpc_runs/vec_env/h1/h1c2/runs/OS_decH1pHr0_cube_wood__m1000/s0",
+  "exact_c3": 225,
+  "recon_c3": 225,
+  "matched": 225,
+  "max_rel": 2.1864718746655853e-07,
+  "t_grid_err": 0.0,
+  "solver_check": "15/15"
+ }
+]

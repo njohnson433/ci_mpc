@@ -67,3 +67,10 @@ mean with 95 % run-bootstrap CI, SD, median).
 point within 90 s, no dwell; off_table = failure), evaluated on the logged trajectories. Same attempts: an attempt
 ran until 5 mm / 0.1 rad or 90 s, so "graspable" is the pose at that end, not when the 20 mm box was first reached;
 time to goal = time until the target first enters the 20 mm / 0.1 rad box.
+
+**fig_h1_heuristic_s** (`scripts/h1/heuristic_s.py`, table `../HEURISTIC_S.md`). LCS scale s used by the part-scale
+arm, per object: s = ||A|| / ||D|| of the LCS at each C3 replan of the test stage, recomputed from the logged states
+(802,085 replans in 1,165 runs; validated against 2,362 logged planner calls, relative error < 1e-6). Square and
+label: median; box: interquartile range; whiskers: 5th-95th percentile; dotted: min-max (the spread is within a few
+per cent, so boxes are thin). Diamonds: best fixed s per object from the coarse pass; dashed: s = 0.13; grey lines
+(right labels): the coarse-pass grid of fixed s. Log axis.
