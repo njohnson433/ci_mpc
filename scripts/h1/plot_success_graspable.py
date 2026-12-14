@@ -82,6 +82,7 @@ def main():
     print(f"check vs summary_data.json: {'all match' if not bad else bad}")
     write_md(M, arms)
     figure(M, arms)
+    table_images(M, arms)
     if bad:
         sys.exit(1)
 
@@ -172,6 +173,76 @@ def figure(M, arms):
     ax.legend(handles=h, ncol=4, loc="lower left", bbox_to_anchor=(0.0, 1.0), frameon=False, handlelength=1.2,
               columnspacing=1.0, borderaxespad=0.2)
     PT.save(fig, os.path.join(OUT, "figs"), "fig_h1_success_graspable")
+
+
+NM = {"pH": "part scale", "s013": "s = 0.13", "e0043": "two-scale", "s0043": "own best s = 0.043",
+      "s04": "own best s = 0.4"}
+
+
+def _table_png(plt, header, rows, groups, widths, name, bold_col):
+    """rows: list of cell lists; groups: index of the first row of each object (for shading / rules)."""
+    n = len(rows)
+    fig_h = 0.30 + 0.205 * (n + 1)
+    fig, ax = plt.subplots(figsize=(7.16, fig_h))
+    ax.axis("off")
+    tb = ax.table(cellText=rows, colLabels=header, colWidths=widths, loc="upper center", cellLoc="center")
+    tb.auto_set_font_size(False)
+    tb.set_fontsize(8)
+    tb.auto_set_column_width(list(range(len(header))))      # columns sized to their content (no clipping)
+    tb.scale(1.0, 1.25)
+    shade = set()
+    for gi, g0 in enumerate(groups):
+        g1 = groups[gi + 1] if gi + 1 < len(groups) else n
+        if gi % 2:
+            shade.update(range(g0, g1))
+    for (r, c), cell in tb.get_celld().items():
+        cell.set_edgecolor("white")
+        cell.set_linewidth(0.0)
+        cell.PAD = 0.03
+        if r == 0:
+            cell.set_facecolor("#404040")
+            cell.get_text().set_color("white")
+            cell.get_text().set_fontweight("bold")
+            cell.set_height(cell.get_height() * 2.6)
+            continue
+        cell.set_facecolor("#f0f0f0" if (r - 1) in shade else "white")
+        if c == 0:
+            cell.get_text().set_fontweight("bold")
+        if c == bold_col:
+            cell.get_text().set_fontweight("bold")
+    PT.save(fig, os.path.join(OUT, "figs"), name)
+
+
+def table_images(M, arms):
+    plt = PT.style()
+    # 1) success vs graspable
+    head = ["object", "arm", "goals", "success\n%", "success &\ngraspable %\n[95 % CI]", "success,\nnot\ngraspable %",
+            "graspable\nat end (any\noutcome) %", "graspable\ngiven\nsuccess %"]
+    rows, groups = [], []
+    for u in PT.ORDER:
+        groups.append(len(rows))
+        for j, v in enumerate(M["units"][u]["variants"]):
+            a = arms[(u, v)]
+            rows.append([PT.YLAB.get(u, u) if j == 0 else "", NM.get(v, v), f"{a['attempts']}",
+                         f"{100 * a['success']:.1f}",
+                         f"{100 * a['sg']:.1f} [{100 * a['sg_ci'][0]:.1f}, {100 * a['sg_ci'][1]:.1f}]",
+                         f"{100 * a['s_not_g']:.1f}", f"{100 * a['grasp']:.1f}",
+                         f"{100 * a['sg'] / a['success']:.1f}"])
+    _table_png(plt, head, rows, groups, [0.11, 0.16, 0.07, 0.08, 0.17, 0.13, 0.15, 0.13], "table_h1_success_graspable", 4)
+    # 2) scenes and time to goal
+    head = ["object", "scenes\n(with\ngoals)", "arm", "goals", "goals\nper\nscene", "goals\nreached",
+            "mean time\nto goal s\n[95 % CI]", "SD\ns", "median\ns"]
+    rows, groups = [], []
+    for u in PT.ORDER:
+        U = M["units"][u]
+        groups.append(len(rows))
+        for j, v in enumerate(U["variants"]):
+            a = arms[(u, v)]
+            rows.append([PT.YLAB.get(u, u) if j == 0 else "", f"{U['N']} ({a['runs']})" if j == 0 else "", NM.get(v, v),
+                         f"{a['attempts']}", f"{a['attempts'] / a['runs']:.1f}", f"{a['n_succ']}",
+                         f"{a['t_mean']:.1f} [{a['t_mean_ci'][0]:.1f}, {a['t_mean_ci'][1]:.1f}]",
+                         f"{a['t_sd']:.1f}", f"{a['t_med']:.1f}"])
+    _table_png(plt, head, rows, groups, [0.11, 0.11, 0.16, 0.07, 0.09, 0.08, 0.18, 0.06, 0.08], "table_h1_time_to_goal", 6)
 
 
 if __name__ == "__main__":

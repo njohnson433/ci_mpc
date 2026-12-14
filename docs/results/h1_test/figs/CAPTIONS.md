@@ -55,3 +55,9 @@ the neighbouring parts; a part that left the table is not graspable); light segm
 graspable; black tick: final pose graspable whatever the outcome; diamonds: own best s for the 22.6 g and 1 kg cubes
 (success and graspable). Error bars: 95 % confidence intervals from a bootstrap over runs (4000 resamples) on the
 solid part.
+
+**table_h1_success_graspable / table_h1_time_to_goal** (images of the tables in `../SUCCESS_GRASPABLE.md`, same
+script). Success vs graspable final pose per object and arm (% of goals; 95 % run-bootstrap CI on success &
+graspable), and scenes per object (with goals), goals, goals per scene, goals reached and the time to reach the goal
+(simulated time from the start of pushing until the target is first within 5 mm / 0.1 rad, over reached goals only:
+mean with 95 % run-bootstrap CI, SD, median).
