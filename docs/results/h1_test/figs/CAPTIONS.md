@@ -27,3 +27,17 @@ difference (+9.5 pp, Holm p = 0.033) is significant despite the cap.
 part scale, s = 0.13, two-scale (c_eta = 0.043), and the best s per mass (labels: the selected s, chosen on the
 separate coarse-pass tuning scenes). Error bars and bands: 95 % run-bootstrap confidence intervals (n scenes per mass:
 139, 148, 109, 49, 60, 148). Markers are offset slightly along the mass axis for legibility.
+
+## Simulation overview figures (`scripts/h1/sim_overview.py`, see `../SIM_OVERVIEW.md`)
+
+**fig_h1_sim_wall_per_run.** Wall time per simulation run by object, coarse pass (stop-and-go coupling, 240 Hz
+physics; 7888 used runs, of which those with goals) vs test stage (plain lockstep, 100 Hz; 3791 runs with goals).
+Wall time per run = the run's latency inside its vectorized Isaac process, i.e. the process wall time when the run
+finished (all environments of a process step together on one GPU); not a per-run compute cost. Boxes: interquartile
+range with median; whiskers: 5th-95th percentile; dots: runs outside; log axis. Stages differ in coupling, physics
+rate and job sizes, so the comparison is descriptive.
+
+**fig_h1_compute.** Compute used by the H1 simulations per stage and platform: job wall time, GPU-hours and
+CPU-core-hours. Euler: every Slurm allocation that ran (failed, voided and excluded work included; one GPU and 24-32
+CPU cores per job, so job hours = GPU-hours); workstation: local launches with one RTX 4090 and a 24-core cap.
+Totals above the bars.
