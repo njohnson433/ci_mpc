@@ -177,3 +177,8 @@ Notes on the tables
 - Repo copy: ci_mpc docs/results/h1_test/ (this folder's summary, tables, figures, gpu_check.txt, eval_final.txt,
   summary_data.json and scripts; snapshot, the scripts read ~/ci_mpc_runs and ~/wt_vecenv paths). Coarse pass:
   docs/results/h1_coarse/.
+- SUCCESS_METRIC.md: how success is measured (goal, attempt, clock, tolerances, off_table, statistics).
+- PA_CRITERION.md, pa_criterion.json: all results under the Push Anything criterion (20 mm / 0.1 rad) with CIs and the
+  22 paired comparisons, scripts/h1/pa_criterion.py. Under PA, 3 of the 10 significant comparisons remain (part scale
+  on pin, nut, 5 g cube); the s effect is mostly in the final 5 mm placement.
+- SIM_OVERVIEW.md: simulation counts, incidents, compute, timeline (scripts/h1/sim_overview.py).
