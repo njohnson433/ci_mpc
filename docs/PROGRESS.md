@@ -15524,3 +15524,57 @@ Capped units' contrasts are reported with exact CIs and marked capped.
   0/9 runs each; node excluded, the 18 runs resubmitted (array 24702739); the monitor now flags ended launches with
   missing runs.
 - Evaluation will report off_table per unit and arm next to success, with the coarse-pass rates for comparison.
+
+## 2026-12-14 02:45 — H1 test stage complete: results (vec session)
+- Validation: 3840/3840 planned runs have an outcome (summary.json + one first-goal row), 0 missing, 0 incomplete.
+  49 runs are "no goal" (0 attempts, nothing to push); they are the same scenes in every arm of a unit, so N per unit
+  below excludes them. Last launch L181 (6 pin runs resubmitted from L152) ended 02:28.
+- Pauses: none triggered. All off_table events were the target body; 0 non-target, 0 NaN / unclean ends.
+- Arms: pH = heuristic baseline, G = global best s 0.13 (s013), O = the unit's own best s (cube 22.6 g s0043,
+  cube 1 kg s04; all other units' O is s013 = G), E = two-scale c_eta 0.043 (e0043). Success = first goal, with
+  off_table attempts counted as failures.
+
+| unit | N | pH | G s013 | O | E e0043 | off_table pH / G / E (test) | E off_table coarse |
+|---|---|---|---|---|---|---|---|
+| pin | 133 | 0.165 | 0.789 | = G | 0.451 | 0/785, 0/431, 5/595 (0.8 %) | 1/307 (0.3 %) |
+| nut | 136 | 0.088 | 0.765 | = G | 0.735 | 0/1080, 0/950, 1/961 (0.1 %) | 0/407 |
+| cube 5 g | 139 | 0.489 | 0.971 | = G | 0.978 | 0, 0, 0 | 0 |
+| cube 22.6 g | 148 | 0.709 | 0.993 | s0043 0.980 | 0.993 | 0, 0, 0 (s0043 0) | 0 |
+| cube 50 g | 109 | 0.789 | 0.982 | = G | 1.000 | 0, 0, 0 | 0 |
+| cube 200 g | 49 | 0.980 | 0.980 | = G | 1.000 | 0, 0, 0 | 0 |
+| cube 500 g | 60 | 1.000 | 1.000 | = G | 0.883 | 0, 0, 0 | 0 |
+| cube 1 kg | 148 | 0.885 | 0.878 | s04 0.973 | 0.291 | 0, 0, 0 (s04 0) | 0 |
+| T | 110 | 0.491 | 0.882 | = G | 0.636 | 4/254 (1.6 %), 3/247 (1.2 %), 24/242 (9.9 %) | 3/154 (1.9 %) |
+| wrench | 133 | 0.594 | 0.737 | = G | 0.639 | 0/391, 1/377 (0.3 %), 0/371 | 0/119 |
+
+Coarse-pass off_table for pH and G was 0 in every unit; full per-arm table (with all-goal success) in
+~/ci_mpc_runs/vec_env/h1/test_eval/eval_final.txt / eval_final.json.
+
+Paired contrasts (first goal, exact McNemar, exact conditional 95 % CI; power = achieved power at the design d):
+
+| unit | G - pH | E - G | O - G |
+|---|---|---|---|
+| pin | +0.624 [+0.535, +0.668], 87/4, p<1e-4, pow 0.78 | **-0.338** [-0.405, -0.237], 8/53, p<1e-4, pow 0.92 | |
+| nut | +0.676 [+0.589, +0.719], 96/4, p<1e-4, pow 0.76 | -0.029 [-0.131, +0.076], 22/26, p 0.67, pow 0.98 | |
+| cube 5 g | +0.482 [+0.404, +0.516], 70/3, p<1e-4, pow 0.89 | +0.007 [-0.032, +0.040], 4/3, p 1.0 | |
+| cube 22.6 g | +0.284 [+0.236, +0.284], 42/0, p<1e-4 | +0.000 [-0.013, +0.013], 1/1, p 1.0 | s0043: -0.014 [-0.014, +0.009], 0/2, p 0.50, pow 0.76 at d 0.05, **CAPPED** (N 150, needed 501) |
+| cube 50 g | +0.193 [+0.110, +0.225], 23/2, p<1e-4 | +0.018 [-0.013, +0.018], 2/0, p 0.50 | |
+| cube 200 g | +0.000 [-0.040, +0.040], 1/1, p 1.0 | +0.020 [-0.019, +0.020], 1/0, p 1.0 | |
+| cube 500 g | +0.000, 0/0, p 1.0 | **-0.117** [-0.117, -0.021], 0/7, p 0.016 | |
+| cube 1 kg | -0.007 [-0.066, +0.054], 9/10, p 1.0 | **-0.588** [-0.588, -0.539], 0/87, p<1e-4, pow 0.88 | s04: **+0.095** [+0.033, +0.126], 17/3, p 0.0026, pow 0.14 at d 0.033, **CAPPED** (N 150, needed 1925) |
+| T | +0.391 [+0.283, +0.452], 48/5, p<1e-4, pow 0.85 | **-0.245** [-0.289, -0.154], 3/30, p<1e-4 | |
+| wrench | +0.143 [+0.032, +0.237], 35/16, p 0.011, pow 0.97 | -0.098 [-0.190, +0.008], 16/29, p 0.073, pow 0.98 | |
+
+(b/c = pairs where only the first / only the second variant reached the first goal. p-values are unadjusted.)
+
+- G vs pH: G wins in 7 of 10 units (pin, nut, T, wrench, cube 5 / 22.6 / 50 g); ties at cube 200 g, 500 g, 1 kg.
+- E vs G: E is never better. Worse at pin (-34 pp), T (-25 pp, plus 9.9 % off_table: runaway pushes past the goal,
+  rate 5x the coarse pass), cube 500 g (-12 pp) and cube 1 kg (-59 pp); no detectable difference at nut, wrench
+  (-10 pp, CI reaches +0.8 pp), cube 5 / 22.6 / 50 / 200 g. The coarse-pass case for two-scale (it won only through
+  the nut) does not hold up: at the nut E - G is -2.9 pp [-13.1, +7.6].
+- O vs G (both capped): cube 1 kg s04 beats s013 by +9.5 pp [+3.3, +12.6], p 0.0026 — significant although the
+  design power at d 0.033 is 0.14, because the observed effect is ~3x the design d (coarse first-goal diff was
+  +3.3 pp). cube 22.6 g s0043 vs s013: no difference (-1.4 pp, 0/2 discordant).
+- Backup: final round 03:00 VERIFY OK, 3840 runs on scratch, project space and workstation, 0 checksum mismatches.
+- Data for the owner's v2 labels: ~/ci_mpc_runs/vec_env/h1/h1t/runs (read-only); off_table per attempt in
+  ~/ci_mpc_runs/vec_env/h1/test_eval/off_table_h1t_final.json.
