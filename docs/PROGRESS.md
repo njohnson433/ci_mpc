@@ -15578,3 +15578,28 @@ Paired contrasts (first goal, exact McNemar, exact conditional 95 % CI; power = 
 - Backup: final round 03:00 VERIFY OK, 3840 runs on scratch, project space and workstation, 0 checksum mismatches.
 - Data for the owner's v2 labels: ~/ci_mpc_runs/vec_env/h1/h1t/runs (read-only); off_table per attempt in
   ~/ci_mpc_runs/vec_env/h1/test_eval/off_table_h1t_final.json.
+
+## 2026-12-14 03:05 — H1 test stage (h1t): hand check v2 graspability labels (post hoc)
+
+`scripts/h1/label_sg.py --hand v2` (check_v2, pregrasp gap 8 mm; code 9c6bc54) on the finished h1t runs, read-only from
+~/ci_mpc_runs/vec_env/h1/h1t/runs; output ~/ci_mpc_runs/h1_labels_v2/h1t/runs/<config>/s<seed>/attempts_labeled_v2.csv
+(v1 columns kept, *_v2 added), summary ~/ci_mpc_runs/h1_labels_v2/summary_h1t.json. 3791 run dirs labelled = 3840
+minus the 49 no-goal runs (0 attempts). Success results unchanged (labels only).
+
+Share of attempts whose FINAL pose is hand-graspable, v1 -> v2 (pH / G = s013 / E = e0043):
+
+| unit | pH | s013 | e0043 |
+|---|---|---|---|
+| pin | 0.55 -> 0.61 | 0.62 -> 0.96 | 0.67 -> 0.85 |
+| nut | 1.00 -> 0.49 | 0.98 -> 0.91 | 0.99 -> 0.86 |
+| T | 0.78 -> 0.85 | 0.81 -> 0.89 | 0.80 -> 0.90 |
+| wrench | 0.59 -> 0.95 | 0.63 -> 0.98 | 0.62 -> 0.97 |
+| cube 50 g | 0.90 -> 0.96 | 0.93 -> 0.99 | 0.92 -> 0.98 |
+| cube 5 g ... 1 kg | 0.88-0.92 -> 0.96-0.98 | 0.91-0.94 -> 0.98-0.99 | 0.90-0.93 -> 0.96-0.99 |
+
+- Same direction as the coarse pass: v2 lowers the nut (v1 counted every nut graspable; the closing sweep now
+  hits neighbouring nuts), most strongly for part scale (pH 0.49: pH pushes rarely reach the goal and leave the nut
+  in the cluster). v2 raises pin, wrench, T and cube: v1 tested the 80 mm open hand, v2 opens only width + 16 mm.
+- Goal pose graspable under v2: 1.00 everywhere except T (0.91).
+- Success AND final pose graspable (v2): s013 pin 0.83, nut 0.78, T 0.76, wrench 0.79, cubes 0.85-0.99; under v2
+  nearly every successful attempt also ends graspable (largest gap: T s013 0.87 success vs 0.76).
