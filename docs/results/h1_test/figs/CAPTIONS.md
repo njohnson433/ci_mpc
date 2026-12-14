@@ -38,6 +38,6 @@ range with median; whiskers: 5th-95th percentile; dots: runs outside; log axis. 
 rate and job sizes, so the comparison is descriptive.
 
 **fig_h1_compute.** Compute used by the H1 simulations per stage and platform: job wall time, GPU-hours and
-CPU-core-hours. Euler: every Slurm allocation that ran (failed, voided and excluded work included; one GPU and 24-32
-CPU cores per job, so job hours = GPU-hours); workstation: local launches with one RTX 4090 and a 24-core cap.
+CPU-core-hours. Euler: every Slurm allocation that ran (failed, voided and excluded work included; one GPU and 30 CPU cores
+for 481 of 502 jobs, 16-32 for the rest, so job hours = GPU-hours); workstation: local launches with one RTX 4090 and a 24-core cap.
 Totals above the bars.
