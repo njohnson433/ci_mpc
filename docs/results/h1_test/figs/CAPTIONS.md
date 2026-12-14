@@ -12,12 +12,15 @@ is within 5 mm and 0.1 rad within 90 s; an attempt in which any part leaves the 
 
 **Fig. A (fig_h1_success).** Goal success of C3+ per object and arm in the H1 test stage: part scale, the best global
 fixed scale s = 0.13, and the best two-scale variant (c_eta = 0.043); diamonds mark each cube mass's own best s where
-it differs from 0.13 (22.6 g: s = 0.043, 1 kg: s = 0.4). Bars are the fraction of all goals reached (n scenes per
+it differs from 0.13 (22.6 g: s = 0.043, 1 kg: s = 0.4). For every other object the own best s selected on the
+coarse-pass tuning scenes is 0.13 itself (pin, nut and 200 g by the pre-registered tie rule: within 2 pp of the best,
+the value closest to the grid centre), so their s = 0.13 bar is also their own-best-s result. Bars are the fraction of all goals reached (n scenes per
 object as listed; 157-1080 goals per bar). Error bars: 95 % confidence intervals from a bootstrap over runs (4000
 resamples), which keeps the goals of one run together.
 
 **Fig. B (fig_h1_contrasts).** Paired difference in first-goal success against s = 0.13, per object, in percentage
-points: part scale, two-scale (c_eta = 0.043), and own best s for the 22.6 g and 1 kg cubes. Lines are exact 95 %
+points: part scale, two-scale (c_eta = 0.043), and own best s for the 22.6 g and 1 kg cubes (the only
+units whose own best s is not 0.13; for all others own best s = 0.13 and there is no separate comparison). Lines are exact 95 %
 confidence intervals (Clopper-Pearson on the discordant pairs); filled markers are significant at alpha = 0.05 in an
 exact McNemar test with Holm correction over all 22 comparisons, open markers are not. "Capped": these two cubes ran
 150 scenes instead of the 501 (22.6 g) and 1925 (1 kg) needed for 80 % power at their design difference; the 1 kg
