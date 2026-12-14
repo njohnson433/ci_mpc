@@ -15615,3 +15615,9 @@ T e0043 0.70 -> 0.81 (was 0.80 -> 0.90; 24/242 off-table), T pH 0.76 -> 0.83 (wa
 2 decimals, and the success-AND-graspable shares are unchanged. summary_h1t.json now uses this rule. Coarse pass:
 off-table there was <= 1 attempt per cell (vec coarse eval), so its 12-13 table is unaffected at 2 decimals. The CSV
 labels stay pose-only; join off_table when using them.
+
+## 2026-12-14 03:25 — fix to 03:20
+
+"Coarse pass: off-table <= 1 attempt per cell" is wrong: coarse T e0043 had 3/154 off-table attempts (vec
+eval_final.txt; all other coarse cells <= 1). The coarse T two-scale final-pose v2 share (12-13: 0.95) is therefore
+up to ~0.02 too high if those targets are counted not graspable; other coarse cells unaffected at 2 decimals.
