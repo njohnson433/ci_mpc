@@ -15603,3 +15603,15 @@ Share of attempts whose FINAL pose is hand-graspable, v1 -> v2 (pH / G = s013 / 
 - Goal pose graspable under v2: 1.00 everywhere except T (0.91).
 - Success AND final pose graspable (v2): s013 pin 0.83, nut 0.78, T 0.76, wrench 0.79, cubes 0.85-0.99; under v2
   nearly every successful attempt also ends graspable (largest gap: T s013 0.87 success vs 0.76).
+
+## 2026-12-14 03:20 — correction to 03:05 (h1t v2 labels): off-table targets
+
+check_v2 (and v1) sees only the logged pose, not whether the part is still on the table: all 38 h1t attempts whose
+target left the table (vec off_table_h1t_final.json, target_off) are labelled hand_graspable_v2 = True. Success is
+unaffected (all 38 are already failures, in attempts.csv and in the vec evaluation). Counting off-table targets as
+NOT graspable (same rule as the evaluation) changes the final-pose shares of 03:05 only here, v1 -> v2:
+T e0043 0.70 -> 0.81 (was 0.80 -> 0.90; 24/242 off-table), T pH 0.76 -> 0.83 (was 0.78 -> 0.85), T s013 0.79 -> 0.88
+(was 0.81 -> 0.89), pin e0043 0.66 -> 0.84 (was 0.67 -> 0.85), nut e0043 v1 0.98 (was 0.99); other cells unchanged at
+2 decimals, and the success-AND-graspable shares are unchanged. summary_h1t.json now uses this rule. Coarse pass:
+off-table there was <= 1 attempt per cell (vec coarse eval), so its 12-13 table is unaffected at 2 decimals. The CSV
+labels stay pose-only; join off_table when using them.
