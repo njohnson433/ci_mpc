@@ -1,0 +1,100 @@
+/home/njohnson/wt_vecenv/scripts/vec_env/euler_h1.py:219: SyntaxWarning: invalid escape sequence '\['
+  sh(f"rsync -az {jf} {HOST}:{R}/")
+process starts 413: ok 381, crash 30, hang 2
+incidents: L106p2 try1 crash, L107p0 try1 crash, L110p1 try1 crash, L111p1 try1 crash, L113p2 try1 crash, L120p1 try1 crash, L120p2 try1 crash, L121p1 try1 crash, L124p0 try1 crash, L124p1 try1 crash, L129p2 try1 crash, L136p1 try1 crash, L140p1 try1 crash, L150p1 try1 crash, L166p2 try1 crash, L180p0 try1 hang, L180p2 try1 crash, L181p1 try1 crash, L188p2 try1 crash, L194p0 try1 hang, L199p2 try1 crash, L207p1 try1 crash, L219p2 try1 crash, L222p2 try1 crash, L226p2 try1 crash, L229p2 try1 crash, L232p1 try1 crash, L233p1 try1 crash, L233p2 try1 crash, L237p1 try1 crash, L242p1 try1 crash, L245p0 try1 crash
+object       mass      variant starts crash hang retried runs->resubmit
+cube_wood    1000 g    e0043       17     2    0       2              0
+cube_wood    1000 g    e013        17     2    0       2              0
+cube_wood    1000 g    e04         23     2    0       2              0
+cube_wood    1000 g    e149        17     2    0       2              0
+cube_wood    1000 g    pH          23     2    0       2              0
+cube_wood    1000 g    pO          17     2    0       2              0
+cube_wood    1000 g    s0005       33     3    0       3              0
+cube_wood    1000 g    s0015       16     1    0       1              0
+cube_wood    1000 g    s0043       23     2    0       2              0
+cube_wood    1000 g    s013        17     2    0       2              0
+cube_wood    1000 g    s04         22     2    0       2              0
+cube_wood    1000 g    s149        16     1    0       1              0
+cube_wood    1000 g    s447        16     1    0       1              0
+cube_wood    200 g     e0043       15     0    0       0              0
+cube_wood    200 g     e013        15     0    0       0              0
+cube_wood    200 g     e04         22     1    0       1              0
+cube_wood    200 g     e149        16     1    0       1              0
+cube_wood    200 g     pH          22     1    0       1              0
+cube_wood    200 g     pO          15     0    0       0              0
+cube_wood    200 g     s0005       33     2    1       3              0
+cube_wood    200 g     s0015       18     2    1       3              0
+cube_wood    200 g     s0043       25     3    1       4              0
+cube_wood    200 g     s013        17     2    0       2              0
+cube_wood    200 g     s04         23     3    0       3              0
+cube_wood    200 g     s149        17     2    0       2              0
+cube_wood    200 g     s447        17     2    0       2              0
+cube_wood    22.6 g    e0043       16     1    0       1              0
+cube_wood    22.6 g    e013        16     1    0       1              0
+cube_wood    22.6 g    e04         22     1    0       1              0
+cube_wood    22.6 g    e149        16     1    0       1              0
+cube_wood    22.6 g    pH          22     1    0       1              0
+cube_wood    22.6 g    pO          16     1    0       1              0
+cube_wood    22.6 g    s0005       33     3    0       3              0
+cube_wood    22.6 g    s0015       17     2    0       2              0
+cube_wood    22.6 g    s0043       24     3    0       3              0
+cube_wood    22.6 g    s013        16     1    0       1              0
+cube_wood    22.6 g    s04         21     1    0       1              0
+cube_wood    22.6 g    s149        15     0    0       0              0
+cube_wood    22.6 g    s447        15     0    0       0              0
+cube_wood    5 g       e0043       16     1    0       1              0
+cube_wood    5 g       e013        16     1    0       1              0
+cube_wood    5 g       e04         22     1    0       1              0
+cube_wood    5 g       e149        16     1    0       1              0
+cube_wood    5 g       pH          22     1    0       1              0
+cube_wood    5 g       pO          16     1    0       1              0
+cube_wood    5 g       s0005       33     3    0       3              0
+cube_wood    5 g       s0015       17     2    0       2              0
+cube_wood    5 g       s0043       23     2    0       2              0
+cube_wood    5 g       s013        16     1    0       1              0
+cube_wood    5 g       s04         22     1    1       2              0
+cube_wood    5 g       s149        17     1    1       2              0
+cube_wood    5 g       s447        17     1    1       2              0
+cube_wood    500 g     e0043       15     0    0       0              0
+cube_wood    500 g     e013        15     0    0       0              0
+cube_wood    500 g     e04         23     2    0       2              0
+cube_wood    500 g     e149        17     2    0       2              0
+cube_wood    500 g     pH          23     2    0       2              0
+cube_wood    500 g     pO          15     0    0       0              0
+cube_wood    500 g     s0005       31     1    0       1              0
+cube_wood    500 g     s0015       16     1    0       1              0
+cube_wood    500 g     s0043       22     1    0       1              0
+cube_wood    500 g     s013        16     1    0       1              0
+cube_wood    500 g     s04         21     1    0       1              0
+cube_wood    500 g     s149        17     2    0       2              0
+cube_wood    500 g     s447        17     2    0       2              0
+cube_wood    default   e0043       19     4    0       4              0
+cube_wood    default   e013        19     4    0       4              0
+cube_wood    default   e04         26     5    0       5              0
+cube_wood    default   e149        19     4    0       4              0
+cube_wood    default   pH          25     4    0       4              0
+cube_wood    default   pO          18     3    0       3              0
+cube_wood    default   s0005       33     3    0       3              0
+cube_wood    default   s0015       15     0    0       0              0
+cube_wood    default   s0043       21     0    0       0              0
+cube_wood    default   s013        15     0    0       0              0
+cube_wood    default   s04         20     0    0       0              0
+cube_wood    default   s149        15     0    0       0              0
+cube_wood    default   s447        15     0    0       0              0
+pa_T         default   e0043        9     0    0       0              0
+pa_T         default   e013        16     1    0       1              0
+pa_T         default   e04         13     1    0       1              0
+pa_T         default   e149        17     2    0       2              0
+pa_T         default   pH          13     1    0       1              0
+pa_T         default   pO          12     0    0       0              0
+pa_T         default   s0005       16     1    0       1              0
+pa_T         default   s0015       13     1    0       1              0
+pa_T         default   s0043       13     1    0       1              0
+pa_T         default   s013        16     1    0       1              0
+pa_T         default   s04         14     2    0       2              0
+pa_T         default   s149        16     1    0       1              0
+pa_T         default   s447         9     0    0       0              0
+process starts (with group overlap) 1699, crash 130, hang 6, retried 136
+by object: cube_wood 124/1522, pa_T 12/177
+by mass: cube_wood 1000 g 24/257, cube_wood 200 g 22/255, cube_wood 22.6 g 16/249, cube_wood 5 g 20/253, cube_wood 500 g 15/248, cube_wood default 27/260, pa_T default 12/177
+by variant: e0043 8/107, e013 9/114, e04 13/151, e149 13/118, pH 12/150, pO 7/109, s0005 17/212, s0015 10/112, s0043 13/151, s013 8/113, s04 11/143, s149 8/113, s447 7/106

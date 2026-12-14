@@ -1,0 +1,22 @@
+/home/njohnson/wt_vecenv/scripts/vec_env/euler_h1.py:219: SyntaxWarning: invalid escape sequence '\['
+  sh(f"rsync -az {jf} {HOST}:{R}/")
+process starts 234: ok 222, crash 12, hang 0
+incidents: L024p1 try1 crash, L029p0 try1 crash, L038p1 try1 crash, L047p2 try1 crash, L051p2 try1 crash, L070p2 try1 crash, L072p2 try1 crash, L075p2 try1 crash, L079p1 try1 crash, L084p2 try1 crash, L085p2 try1 crash, L089p1 try1 crash
+object       mass      variant starts crash hang retried runs->resubmit
+ycb_wrench   default   e0043       24     0    0       0              0
+ycb_wrench   default   e013        29     1    0       1              0
+ycb_wrench   default   e04         25     1    0       1              0
+ycb_wrench   default   e149        33     2    0       2              0
+ycb_wrench   default   pH          25     1    0       1              0
+ycb_wrench   default   pO          29     2    0       2              0
+ycb_wrench   default   s0005       31     1    0       1              0
+ycb_wrench   default   s0015       31     1    0       1              0
+ycb_wrench   default   s0043       28     2    0       2              0
+ycb_wrench   default   s013        39     4    0       4              0
+ycb_wrench   default   s04         26     2    0       2              0
+ycb_wrench   default   s149        35     2    0       2              0
+ycb_wrench   default   s447        26     2    0       2              0
+process starts (with group overlap) 381, crash 21, hang 0, retried 21
+by object: ycb_wrench 21/381
+by mass: ycb_wrench default 21/381
+by variant: e0043 0/24, e013 1/29, e04 1/25, e149 2/33, pH 1/25, pO 2/29, s0005 1/31, s0015 1/31, s0043 2/28, s013 4/39, s04 2/26, s149 2/35, s447 2/26

@@ -1,0 +1,2 @@
+/home/njohnson/ci_mpc_runs/vec_env/h1/coarse_eval/work/h1c2n/runs: 780 runs, 0 invalid
+/home/njohnson/ci_mpc_runs/vec_env/h1/coarse_eval/work/h1c2t/runs: 585 runs, 0 invalid

@@ -1,0 +1,22 @@
+/home/njohnson/wt_vecenv/scripts/vec_env/euler_h1.py:219: SyntaxWarning: invalid escape sequence '\['
+  sh(f"rsync -az {jf} {HOST}:{R}/")
+process starts 38: ok 36, crash 1, hang 1
+incidents: L006p0 try1 hang, L007p2 try1 crash
+object       mass      variant starts crash hang retried runs->resubmit
+pa_T         default   e0043        9     0    0       0              0
+pa_T         default   e013        12     0    0       0              0
+pa_T         default   e04          9     0    0       0              0
+pa_T         default   e149        15     0    0       0              0
+pa_T         default   pH          12     0    0       0              0
+pa_T         default   pO           9     0    0       0              0
+pa_T         default   s0005       12     0    0       0              0
+pa_T         default   s0015        6     0    0       0              0
+pa_T         default   s0043        9     0    0       0              0
+pa_T         default   s013        13     0    1       1              0
+pa_T         default   s04         10     0    1       1              0
+pa_T         default   s149        14     1    1       2              0
+pa_T         default   s447        10     1    0       1              0
+process starts (with group overlap) 140, crash 2, hang 3, retried 5
+by object: pa_T 5/140
+by mass: pa_T default 5/140
+by variant: e0043 0/9, e013 0/12, e04 0/9, e149 0/15, pH 0/12, pO 0/9, s0005 0/12, s0015 0/6, s0043 0/9, s013 1/13, s04 1/10, s149 2/14, s447 1/10

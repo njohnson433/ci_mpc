@@ -1,0 +1,11 @@
+pin          N 133 x 3 arms ['pH', 's013', 'e0043'] -> 399
+nut          N 136 x 3 arms ['pH', 's013', 'e0043'] -> 408
+cube 50 g    N 110 x 3 arms ['pH', 's013', 'e0043'] -> 330
+T            N 113 x 3 arms ['pH', 's013', 'e0043'] -> 339
+wrench       N 136 x 3 arms ['pH', 's013', 'e0043'] -> 408
+cube 5 g     N 141 x 3 arms ['pH', 's013', 'e0043'] -> 423
+cube 22.6 g  N 150 x 4 arms ['pH', 's013', 's0043', 'e0043'] -> 600
+cube 200 g   N  50 x 3 arms ['pH', 's013', 'e0043'] -> 150
+cube 500 g   N  61 x 3 arms ['pH', 's013', 'e0043'] -> 183
+cube 1000 g  N 150 x 4 arms ['pH', 's013', 's04', 'e0043'] -> 600
+total 3840 runs

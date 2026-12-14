@@ -1,0 +1,521 @@
+{
+ "rule": "user 12-12: d 0.20 (core O-G: observed), power 0.8, alpha 0.05, exact McNemar first goals, psi observed, N per unit = max, clamp [50, 150]",
+ "global_s": 0.13,
+ "two_scale": 0.043,
+ "provisional": false,
+ "units": [
+  {
+   "unit": "pin",
+   "arms": {
+    "pH": "pH",
+    "G": "s013",
+    "O": "s013",
+    "E": "e0043"
+   },
+   "comps": [
+    {
+     "pair": "O-G",
+     "note": "same variant: dropped"
+    },
+    {
+     "pair": "G-pH",
+     "variants": "s013-pH",
+     "n_pairs": 62,
+     "psi": 0.6451612903225806,
+     "delta": 0.2,
+     "delta_rule": "20 pp",
+     "first_succ": [
+      0.7096774193548387,
+      0.12903225806451613
+     ],
+     "d_first": 0.5806451612903226,
+     "d_all_goals": 0.5159073323926995,
+     "n_required": 133
+    },
+    {
+     "pair": "E-G",
+     "variants": "e0043-s013",
+     "n_pairs": 62,
+     "psi": 0.41935483870967744,
+     "delta": 0.2,
+     "delta_rule": "20 pp",
+     "first_succ": [
+      0.3870967741935484,
+      0.7096774193548387
+     ],
+     "d_first": 0.32258064516129037,
+     "d_all_goals": 0.2819256713431994,
+     "n_required": 88
+    }
+   ],
+   "N_raw": 133,
+   "N": 133,
+   "n_arms": 3,
+   "runs": 399
+  },
+  {
+   "unit": "nut",
+   "arms": {
+    "pH": "pH",
+    "G": "s013",
+    "O": "s013",
+    "E": "e0043"
+   },
+   "comps": [
+    {
+     "pair": "O-G",
+     "note": "same variant: dropped"
+    },
+    {
+     "pair": "G-pH",
+     "variants": "s013-pH",
+     "n_pairs": 60,
+     "psi": 0.6666666666666666,
+     "delta": 0.2,
+     "delta_rule": "20 pp",
+     "first_succ": [
+      0.6666666666666666,
+      0.2
+     ],
+     "d_first": 0.4666666666666666,
+     "d_all_goals": 0.4939997262232498,
+     "n_required": 136
+    },
+    {
+     "pair": "E-G",
+     "variants": "e0043-s013",
+     "n_pairs": 60,
+     "psi": 0.48333333333333334,
+     "delta": 0.2,
+     "delta_rule": "20 pp",
+     "first_succ": [
+      0.6833333333333333,
+      0.6666666666666666
+     ],
+     "d_first": 0.01666666666666672,
+     "d_all_goals": 0.0625386668552137,
+     "n_required": 100
+    }
+   ],
+   "N_raw": 136,
+   "N": 136,
+   "n_arms": 3,
+   "runs": 408
+  },
+  {
+   "unit": "cube 50 g",
+   "arms": {
+    "pH": "pH",
+    "G": "s013",
+    "O": "s013",
+    "E": "e0043"
+   },
+   "comps": [
+    {
+     "pair": "O-G",
+     "note": "same variant: dropped"
+    },
+    {
+     "pair": "G-pH",
+     "variants": "s013-pH",
+     "n_pairs": 60,
+     "psi": 0.5333333333333333,
+     "delta": 0.2,
+     "delta_rule": "20 pp",
+     "first_succ": [
+      0.9666666666666667,
+      0.4666666666666667
+     ],
+     "d_first": 0.5,
+     "d_all_goals": 0.4847114556416882,
+     "n_required": 110
+    },
+    {
+     "pair": "E-G",
+     "variants": "e0043-s013",
+     "n_pairs": 60,
+     "psi": 0.1,
+     "delta": 0.2,
+     "delta_rule": "20 pp",
+     "first_succ": [
+      0.9333333333333333,
+      0.9666666666666667
+     ],
+     "d_first": 0.033333333333333326,
+     "d_all_goals": 0.060846560846560815,
+     "n_required": 39
+    }
+   ],
+   "N_raw": 110,
+   "N": 110,
+   "n_arms": 3,
+   "runs": 330
+  },
+  {
+   "unit": "T",
+   "arms": {
+    "pH": "pH",
+    "G": "s013",
+    "O": "s013",
+    "E": "e0043"
+   },
+   "comps": [
+    {
+     "pair": "O-G",
+     "note": "same variant: dropped"
+    },
+    {
+     "pair": "G-pH",
+     "variants": "s013-pH",
+     "n_pairs": 60,
+     "psi": 0.55,
+     "delta": 0.2,
+     "delta_rule": "20 pp",
+     "first_succ": [
+      0.8166666666666667,
+      0.3
+     ],
+     "d_first": 0.5166666666666666,
+     "d_all_goals": 0.46134371957156767,
+     "n_required": 113
+    },
+    {
+     "pair": "E-G",
+     "variants": "e0043-s013",
+     "n_pairs": 60,
+     "psi": 0.38333333333333336,
+     "delta": 0.2,
+     "delta_rule": "20 pp",
+     "first_succ": [
+      0.5666666666666667,
+      0.8166666666666667
+     ],
+     "d_first": 0.25,
+     "d_all_goals": 0.21368631368631374,
+     "n_required": 81
+    }
+   ],
+   "N_raw": 113,
+   "N": 113,
+   "n_arms": 3,
+   "runs": 339
+  },
+  {
+   "unit": "wrench",
+   "arms": {
+    "pH": "pH",
+    "G": "s013",
+    "O": "s013",
+    "E": "e0043"
+   },
+   "comps": [
+    {
+     "pair": "O-G",
+     "note": "same variant: dropped"
+    },
+    {
+     "pair": "G-pH",
+     "variants": "s013-pH",
+     "n_pairs": 54,
+     "psi": 0.6666666666666666,
+     "delta": 0.2,
+     "delta_rule": "20 pp",
+     "first_succ": [
+      0.6851851851851852,
+      0.24074074074074073
+     ],
+     "d_first": 0.44444444444444453,
+     "d_all_goals": 0.37486415152926567,
+     "n_required": 136
+    },
+    {
+     "pair": "E-G",
+     "variants": "e0043-s013",
+     "n_pairs": 54,
+     "psi": 0.5925925925925926,
+     "delta": 0.2,
+     "delta_rule": "20 pp",
+     "first_succ": [
+      0.3888888888888889,
+      0.6851851851851852
+     ],
+     "d_first": 0.29629629629629634,
+     "d_all_goals": 0.22190823231947654,
+     "n_required": 123
+    }
+   ],
+   "N_raw": 136,
+   "N": 136,
+   "n_arms": 3,
+   "runs": 408
+  },
+  {
+   "unit": "cube 5 g",
+   "arms": {
+    "pH": "pH",
+    "G": "s013",
+    "O": "s013",
+    "E": "e0043"
+   },
+   "comps": [
+    {
+     "pair": "O-G",
+     "note": "same variant: dropped"
+    },
+    {
+     "pair": "G-pH",
+     "variants": "s013-pH",
+     "n_pairs": 60,
+     "psi": 0.6833333333333333,
+     "delta": 0.2,
+     "delta_rule": "20 pp",
+     "first_succ": [
+      0.9166666666666666,
+      0.23333333333333334
+     ],
+     "d_first": 0.6833333333333333,
+     "d_all_goals": 0.6686456878170722,
+     "n_required": 141
+    },
+    {
+     "pair": "E-G",
+     "variants": "e0043-s013",
+     "n_pairs": 60,
+     "psi": 0.16666666666666666,
+     "delta": 0.2,
+     "delta_rule": "20 pp",
+     "first_succ": [
+      0.8833333333333333,
+      0.9166666666666666
+     ],
+     "d_first": 0.033333333333333326,
+     "d_all_goals": 0.03931592155404773,
+     "n_required": 39
+    }
+   ],
+   "N_raw": 141,
+   "N": 141,
+   "n_arms": 3,
+   "runs": 423
+  },
+  {
+   "unit": "cube 22.6 g",
+   "arms": {
+    "pH": "pH",
+    "G": "s013",
+    "O": "s0043",
+    "E": "e0043"
+   },
+   "comps": [
+    {
+     "pair": "O-G",
+     "variants": "s0043-s013",
+     "n_pairs": 60,
+     "psi": 0.15,
+     "delta": 0.050000000000000044,
+     "delta_rule": "observed first-goal difference (core O-G)",
+     "first_succ": [
+      0.8833333333333333,
+      0.9333333333333333
+     ],
+     "d_first": 0.050000000000000044,
+     "d_all_goals": 0.04553149116255906,
+     "n_required": 501
+    },
+    {
+     "pair": "G-pH",
+     "variants": "s013-pH",
+     "n_pairs": 60,
+     "psi": 0.6,
+     "delta": 0.2,
+     "delta_rule": "20 pp",
+     "first_succ": [
+      0.9333333333333333,
+      0.36666666666666664
+     ],
+     "d_first": 0.5666666666666667,
+     "d_all_goals": 0.5235408779098101,
+     "n_required": 125
+    },
+    {
+     "pair": "E-G",
+     "variants": "e0043-s013",
+     "n_pairs": 60,
+     "psi": 0.11666666666666667,
+     "delta": 0.2,
+     "delta_rule": "20 pp",
+     "first_succ": [
+      0.95,
+      0.9333333333333333
+     ],
+     "d_first": 0.016666666666666607,
+     "d_all_goals": 0.04666536566326773,
+     "n_required": 39
+    }
+   ],
+   "N_raw": 501,
+   "N": 150,
+   "n_arms": 4,
+   "runs": 600
+  },
+  {
+   "unit": "cube 200 g",
+   "arms": {
+    "pH": "pH",
+    "G": "s013",
+    "O": "s013",
+    "E": "e0043"
+   },
+   "comps": [
+    {
+     "pair": "O-G",
+     "note": "same variant: dropped"
+    },
+    {
+     "pair": "G-pH",
+     "variants": "s013-pH",
+     "n_pairs": 60,
+     "psi": 0.1,
+     "delta": 0.2,
+     "delta_rule": "20 pp",
+     "first_succ": [
+      0.9833333333333333,
+      0.9166666666666666
+     ],
+     "d_first": 0.06666666666666665,
+     "d_all_goals": 0.14310623988043336,
+     "n_required": 39
+    },
+    {
+     "pair": "E-G",
+     "variants": "e0043-s013",
+     "n_pairs": 60,
+     "psi": 0.11666666666666667,
+     "delta": 0.2,
+     "delta_rule": "20 pp",
+     "first_succ": [
+      0.9,
+      0.9833333333333333
+     ],
+     "d_first": 0.08333333333333326,
+     "d_all_goals": 0.06985907967675142,
+     "n_required": 39
+    }
+   ],
+   "N_raw": 39,
+   "N": 50,
+   "n_arms": 3,
+   "runs": 150
+  },
+  {
+   "unit": "cube 500 g",
+   "arms": {
+    "pH": "pH",
+    "G": "s013",
+    "O": "s013",
+    "E": "e0043"
+   },
+   "comps": [
+    {
+     "pair": "O-G",
+     "note": "same variant: dropped"
+    },
+    {
+     "pair": "G-pH",
+     "variants": "s013-pH",
+     "n_pairs": 60,
+     "psi": 0.08333333333333333,
+     "delta": 0.2,
+     "delta_rule": "20 pp",
+     "first_succ": [
+      1.0,
+      0.9166666666666666
+     ],
+     "d_first": 0.08333333333333337,
+     "d_all_goals": 0.1100213675213676,
+     "n_required": 39
+    },
+    {
+     "pair": "E-G",
+     "variants": "e0043-s013",
+     "n_pairs": 60,
+     "psi": 0.3,
+     "delta": 0.2,
+     "delta_rule": "20 pp",
+     "first_succ": [
+      0.7,
+      1.0
+     ],
+     "d_first": 0.30000000000000004,
+     "d_all_goals": 0.268088133839255,
+     "n_required": 61
+    }
+   ],
+   "N_raw": 61,
+   "N": 61,
+   "n_arms": 3,
+   "runs": 183
+  },
+  {
+   "unit": "cube 1000 g",
+   "arms": {
+    "pH": "pH",
+    "G": "s013",
+    "O": "s04",
+    "E": "e0043"
+   },
+   "comps": [
+    {
+     "pair": "O-G",
+     "variants": "s04-s013",
+     "n_pairs": 60,
+     "psi": 0.26666666666666666,
+     "delta": 0.033333333333333326,
+     "delta_rule": "observed first-goal difference (core O-G)",
+     "first_succ": [
+      0.8,
+      0.7666666666666667
+     ],
+     "d_first": 0.033333333333333326,
+     "d_all_goals": 0.11737042818471033,
+     "n_required": 1925
+    },
+    {
+     "pair": "G-pH",
+     "variants": "s013-pH",
+     "n_pairs": 60,
+     "psi": 0.06666666666666667,
+     "delta": 0.2,
+     "delta_rule": "20 pp",
+     "first_succ": [
+      0.7666666666666667,
+      0.8
+     ],
+     "d_first": 0.033333333333333326,
+     "d_all_goals": 0.05251371626917478,
+     "n_required": 39
+    },
+    {
+     "pair": "E-G",
+     "variants": "e0043-s013",
+     "n_pairs": 60,
+     "psi": 0.6666666666666666,
+     "delta": 0.2,
+     "delta_rule": "20 pp",
+     "first_succ": [
+      0.1,
+      0.7666666666666667
+     ],
+     "d_first": 0.6666666666666667,
+     "d_all_goals": 0.6416118099459036,
+     "n_required": 136
+    }
+   ],
+   "N_raw": 1925,
+   "N": 150,
+   "n_arms": 4,
+   "runs": 600
+  }
+ ],
+ "total_runs": 3840
+}

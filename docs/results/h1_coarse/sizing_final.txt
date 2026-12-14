@@ -1,0 +1,12 @@
+global s 0.13, two-scale 0.043
+pin          arms 3 N 133 (raw 133) runs 399 | O-G  same variant: dropped; G-pH s013-pH psi 0.65 d 0.200 (first 0.581, all 0.516) -> 133; E-G e0043-s013 psi 0.42 d 0.200 (first 0.323, all 0.282) -> 88
+nut          arms 3 N 136 (raw 136) runs 408 | O-G  same variant: dropped; G-pH s013-pH psi 0.67 d 0.200 (first 0.467, all 0.494) -> 136; E-G e0043-s013 psi 0.48 d 0.200 (first 0.017, all 0.063) -> 100
+cube 50 g    arms 3 N 110 (raw 110) runs 330 | O-G  same variant: dropped; G-pH s013-pH psi 0.53 d 0.200 (first 0.500, all 0.485) -> 110; E-G e0043-s013 psi 0.10 d 0.200 (first 0.033, all 0.061) -> 39
+T            arms 3 N 113 (raw 113) runs 339 | O-G  same variant: dropped; G-pH s013-pH psi 0.55 d 0.200 (first 0.517, all 0.461) -> 113; E-G e0043-s013 psi 0.38 d 0.200 (first 0.250, all 0.214) -> 81
+wrench       arms 3 N 136 (raw 136) runs 408 | O-G  same variant: dropped; G-pH s013-pH psi 0.67 d 0.200 (first 0.444, all 0.375) -> 136; E-G e0043-s013 psi 0.59 d 0.200 (first 0.296, all 0.222) -> 123
+cube 5 g     arms 3 N 141 (raw 141) runs 423 | O-G  same variant: dropped; G-pH s013-pH psi 0.68 d 0.200 (first 0.683, all 0.669) -> 141; E-G e0043-s013 psi 0.17 d 0.200 (first 0.033, all 0.039) -> 39
+cube 22.6 g  arms 4 N 150 (raw 501) runs 600 | O-G s0043-s013 psi 0.15 d 0.050 (first 0.050, all 0.046) -> 501; G-pH s013-pH psi 0.60 d 0.200 (first 0.567, all 0.524) -> 125; E-G e0043-s013 psi 0.12 d 0.200 (first 0.017, all 0.047) -> 39
+cube 200 g   arms 3 N 50 (raw 39) runs 150 | O-G  same variant: dropped; G-pH s013-pH psi 0.10 d 0.200 (first 0.067, all 0.143) -> 39; E-G e0043-s013 psi 0.12 d 0.200 (first 0.083, all 0.070) -> 39
+cube 500 g   arms 3 N 61 (raw 61) runs 183 | O-G  same variant: dropped; G-pH s013-pH psi 0.08 d 0.200 (first 0.083, all 0.110) -> 39; E-G e0043-s013 psi 0.30 d 0.200 (first 0.300, all 0.268) -> 61
+cube 1000 g  arms 4 N 150 (raw 1925) runs 600 | O-G s04-s013 psi 0.27 d 0.033 (first 0.033, all 0.117) -> 1925; G-pH s013-pH psi 0.07 d 0.200 (first 0.033, all 0.053) -> 39; E-G e0043-s013 psi 0.67 d 0.200 (first 0.667, all 0.642) -> 136
+total runs 3840
