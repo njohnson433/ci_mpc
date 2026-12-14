@@ -15621,3 +15621,12 @@ labels stay pose-only; join off_table when using them.
 "Coarse pass: off-table <= 1 attempt per cell" is wrong: coarse T e0043 had 3/154 off-table attempts (vec
 eval_final.txt; all other coarse cells <= 1). The coarse T two-scale final-pose v2 share (12-13: 0.95) is therefore
 up to ~0.02 too high if those targets are counted not graspable; other coarse cells unaffected at 2 decimals.
+
+## 2026-12-14 08:50 — h1t v2 label CSVs: off-table rule applied (user)
+
+`label_sg.py --hand v2 --off-table FILE` (opt-in): adds off_table, target_off_table and hand_graspable_v2_pose
+(pose-only check result) and sets hand_graspable_v2 = False where the target left the table. Rerun on h1t with
+~/ci_mpc_runs/vec_env/h1/test_eval/off_table_h1t_final.json: 14583 attempts = 14583 JSON rows, 38 off-table (all
+target), hand_graspable_v2 changed in exactly those 38. summary_h1t.json now reads the CSV column and is identical to
+the 03:20 version, so CSVs and summary agree. v1 columns stay pose-only in the CSV (the summary applies the rule to v1
+too). Coarse-pass CSVs not changed (no off-table rule applied there; see 03:25).

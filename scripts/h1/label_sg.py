@@ -12,6 +12,12 @@ hand_graspable_v2, goal_pose_graspable_v2, grasp_final_v2 (JSON per closing yaw:
 grasp_goal_v2, hand_gap_mm, next to the unchanged v1 columns (taken from the run's attempts_labeled.csv if present, else
 recomputed). Written to attempts_labeled_v2.csv, so existing files stay byte-identical; --out-root ROOT writes it to
 ROOT/<path relative to the RUN_DIR argument> instead of the run dir (read-only inputs). v1 stays the H1 label.
+
+--off-table FILE (--hand v2, 2026-12-14): per-attempt off-table classification (the vec evaluation's
+off_table_<batch>.json: rows with run, attempt_idx, off_table, target_off). Adds columns off_table (any body left the
+table) and target_off_table, keeps the pose-only check result in hand_graspable_v2_pose, and sets hand_graspable_v2 =
+False where the target left the table (the hand check sees only the logged pose, not the table edge). Every attempt
+must have a row in FILE. v1 columns stay pose-only.
 """
 import os as _os  # noqa: E402  (environment check before numpy is imported)
 import sys as _sys  # noqa: E402
@@ -65,6 +71,21 @@ def label_v2(rows, chk):
     return out
 
 
+def apply_off_table(rows, off, run_key):
+    """off-table columns; hand_graspable_v2 False where the target left the table. off: {(cfg, seed, idx): row}."""
+    out = []
+    for i, r in enumerate(rows):
+        o = off.get(run_key + (i,))
+        assert o is not None, f"no off-table row for {run_key} attempt {i}"
+        pose = r.get("hand_graspable_v2_pose", r["hand_graspable_v2"])
+        out.append(dict(r, off_table=bool(o["off_table"]), target_off_table=bool(o["target_off"]),
+                        hand_graspable_v2_pose=pose, hand_graspable_v2=bool(pose) and not o["target_off"]))
+    return out
+
+
+_OFF = {}
+
+
 def _one(job):
     f, out, hand, force = job
     if os.path.exists(out) and not force:
@@ -82,6 +103,8 @@ def _one(job):
         lab = SP.label_attempts(rows, SP.CoalGraspChecker("v1"), SP.PlanPushGoalSetter(margin=margin))
     if hand == "v2":
         lab = label_v2(lab, SP.CoalGraspChecker("v2"))
+        if _OFF:
+            lab = apply_off_table(lab, _OFF, tuple(os.path.dirname(f).split(os.sep)[-2:]))
     cols = list(dict.fromkeys(k for r in lab for k in r))
     os.makedirs(os.path.dirname(out), exist_ok=True)
     with open(out + ".tmp", "w", newline="") as fh:
@@ -100,8 +123,14 @@ def main():
                     help="v1 (default): attempts_labeled.csv; v2: + check_v2 columns -> attempts_labeled_v2.csv")
     ap.add_argument("--out-root", default="", help="--hand v2: write under ROOT/<path relative to each RUN_DIR>")
     ap.add_argument("--procs", type=int, default=1)
+    ap.add_argument("--off-table", default="", help="--hand v2: off_table_<batch>.json; target off the table -> "
+                    "hand_graspable_v2 False")
     a = ap.parse_args()
     assert not a.out_root or a.hand == "v2", "--out-root is for --hand v2"
+    assert not a.off_table or a.hand == "v2", "--off-table is for --hand v2"
+    if a.off_table:
+        for o in json.load(open(a.off_table))["rows"]:
+            _OFF[tuple(o["run"].rstrip(os.sep).split(os.sep)[-2:]) + (int(o["attempt_idx"]),)] = o
     name = "attempts_labeled.csv" if a.hand == "v1" else "attempts_labeled_v2.csv"
     jobs = []
     for d in a.dirs:
