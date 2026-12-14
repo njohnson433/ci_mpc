@@ -61,3 +61,9 @@ script). Success vs graspable final pose per object and arm (% of goals; 95 % ru
 graspable), and scenes per object (with goals), goals, goals per scene, goals reached and the time to reach the goal
 (simulated time from the start of pushing until the target is first within 5 mm / 0.1 rad, over reached goals only:
 mean with 95 % run-bootstrap CI, SD, median).
+
+**fig_h1_success_graspable_pa, table_h1_success_graspable_pa, table_h1_time_to_goal_pa** (`--criterion pa`, table
+`../SUCCESS_GRASPABLE_PA.md`). The same with the Push Anything success rule (target within 20 mm / 0.1 rad at some
+point within 90 s, no dwell; off_table = failure), evaluated on the logged trajectories. Same attempts: an attempt
+ran until 5 mm / 0.1 rad or 90 s, so "graspable" is the pose at that end, not when the 20 mm box was first reached;
+time to goal = time until the target first enters the 20 mm / 0.1 rad box.
