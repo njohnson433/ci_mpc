@@ -74,7 +74,7 @@ Q_LO = np.array([-2.7437, -1.7837, -2.9007, -3.0421, -2.8065, 0.5445, -3.0159]) 
 Q_HI = np.array([2.7437, 1.7837, 2.9007, -0.1518, 2.8065, 4.5169, 3.0159])
 
 
-def parse_args():
+def parse_args(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--mode", choices=["perceive", "hold", "push"], default="push")
     ap.add_argument("--out", default=os.path.expanduser(f"~/ci_mpc_runs/real/c3push/run_{time.strftime('%H%M%S')}"))
@@ -380,8 +380,18 @@ def parse_args():
                     "plan arrives -> SETTLE ... H1 rules: goal = 5 mm AND cp.ang_tol on a settled state, --timeout 90, "
                     "no graspable stop / neighbour guard / away stop (asserted)")
     ap.add_argument("--sg-k", type=int, default=4, help="--stop-and-go: knot intervals executed per plan")
+    ap.add_argument("--preset", default="", help="(opt-in, 2026-12-15) robot_preset.py preset, e.g. h1_pin_best: the "
+                    "planner settings and runner args of a sim run_config (the source of truth), plus that preset's listed "
+                    "intentional deviations. Command-line --set entries are dropped (printed); use --preset-set")
+    ap.add_argument("--preset-set", action="append", default=[], metavar="cp.KEY=VAL", help="--preset: a deliberate "
+                    "planner deviation on top of the preset (recorded in summary.json args)")
+    ap.add_argument("--preset-arg", action="append", default=[], metavar="ARG=VAL", help="--preset: a deliberate runner "
+                    "argument deviation (e.g. start_head=0.025), applied after the preset and printed")
+    ap.add_argument("--dump-planner-cfg", default="", help="write the effective planner cfg (planner_cfg, args) as JSON "
+                    "and exit BEFORE any ROS / robot connection (no motion); the other pins are assumed present (declutter "
+                    "loop). robot_preset.py diff compares it with the sim run_config")
     ap.add_argument("--sg-settle", default="0.001,0.002,0.5", help="--stop-and-go: v_obj [m/s], v_pusher [m/s], max [s]")
-    return ap.parse_args()
+    return ap.parse_args(argv)
 
 
 def _descendants(pid):
@@ -404,8 +414,33 @@ def _descendants(pid):
     return out[::-1]
 
 
+def planner_cfg(a, over, table_z, other_polys, zinfo):
+    """the planner cfg dict for the solver process (w_init); also applies the runner's pin / neighbour rules to over
+    (in place, as before 2026-12-15). Shared by the push and --dump-planner-cfg."""
+    cfg = dict(object=a.object, mass=a.mass, mu_ee=a.mu_ee, mu_ground=a.mu_ground, ee_radius=a.ee_radius, N=a.N,
+               admm=a.admm, samples=a.samples, seed=a.seed, g_scale=a.g_scale, over=over, aware=bool(other_polys),
+               route=False, route_mode="pose", multi=int(a.multi), table_z=table_z, obs_r_min=0.004,
+               executor=a.executor, line_v=a.line_v, line_k=a.line_k, line_lat=a.line_lat, period=a.period,
+               line_lead=(a.line_lead if a.line_lead > 0 else None), line_clear=a.line_clear,
+               line_others=[list(o_) for o_ in zinfo.get("others", [])], line_fixdir=a.line_fixdir == "on")
+    # the other pins (static, from the scan / ZED) as planner obstacles: sampler rejects touch-downs on them, the LCS
+    # sees them as fixed discs
+    if other_polys and not any(v.startswith("cp.obstacle_clearance") for v in a.set):
+        over["cp"]["obstacle_clearance"] = 0.004     # 12 mm (+ disc inflation) blocked every side in a cluster
+    if a.object == "pin" and not any(v.startswith("cp.sample_parts") for v in a.set):
+        over["cp"]["sample_parts"] = (0,)            # touch-downs on the square head only (pinpush_1134 analysis)
+    if other_polys and not any(v.startswith("pp.n_obstacle") for v in a.set):
+        # neighbours only as a sampler keep-out (+ the set-point guard), NOT as fixed walls in the LCS: fake robot on
+        # the pinpush_1114 scan, pin 1: LCS walls -> TIMEOUT (27-34 repositions), sampler-only -> reached 23 s, 5 repos
+        over["pp"]["n_obstacle"] = 0
+    return cfg
+
+
 def main():
     a = parse_args()
+    if a.preset:
+        import robot_preset
+        robot_preset.apply(a, a.preset)
     if a.stop_and_go:
         # H1 rules of the sim (user 2026-12-10): attempt = one goal, 5 mm + ang_tol on a settled state within --timeout;
         # no task-level stop rules; latency compensation off; the C3 executor only
@@ -504,6 +539,14 @@ def main():
         print(f"push_c3plus_real: travel height rule: repos_height {_rh * 1e3:.1f} -> {travel(_rh) * 1e3:.1f} mm", flush=True)
     cp_ = ControllerParams(**over["cp"])
     z_push = cp_.z_push
+    if a.dump_planner_cfg:
+        tz_ = float(a.table_z) if a.table_z != "auto" else None
+        cfg_ = planner_cfg(a, over, tz_, [True], {})
+        json.dump(dict(planner_cfg=cfg_, args=vars(a), defaults=vars(parse_args([])),
+                       loop_env={k: v for k, v in os.environ.items() if k.startswith(("PIN_", "DECLUTTER_"))}),
+                  open(a.dump_planner_cfg, "w"), indent=1, default=str)
+        print(f"push_c3plus_real: planner cfg -> {a.dump_planner_cfg} (no ROS, no motion)", flush=True)
+        return 0
 
     import pinocchio as pin
     import rclpy
@@ -1488,22 +1531,7 @@ def main():
             return finish(0)
 
         # ---- planner (solver in a spawned process, as in Isaac)
-        cfg = dict(object=a.object, mass=a.mass, mu_ee=a.mu_ee, mu_ground=a.mu_ground, ee_radius=a.ee_radius, N=a.N,
-                   admm=a.admm, samples=a.samples, seed=a.seed, g_scale=a.g_scale, over=over, aware=bool(other_polys),
-                   route=False, route_mode="pose", multi=int(a.multi), table_z=table_z, obs_r_min=0.004,
-                   executor=a.executor, line_v=a.line_v, line_k=a.line_k, line_lat=a.line_lat, period=a.period,
-                   line_lead=(a.line_lead if a.line_lead > 0 else None), line_clear=a.line_clear,
-                   line_others=[list(o_) for o_ in zinfo.get("others", [])], line_fixdir=a.line_fixdir == "on")
-        # the other pins (static, from the scan / ZED) as planner obstacles: sampler rejects touch-downs on them, the LCS
-        # sees them as fixed discs
-        if other_polys and not any(v.startswith("cp.obstacle_clearance") for v in a.set):
-            over["cp"]["obstacle_clearance"] = 0.004     # 12 mm (+ disc inflation) blocked every side in a cluster
-        if a.object == "pin" and not any(v.startswith("cp.sample_parts") for v in a.set):
-            over["cp"]["sample_parts"] = (0,)            # touch-downs on the square head only (pinpush_1134 analysis)
-        if other_polys and not any(v.startswith("pp.n_obstacle") for v in a.set):
-            # neighbours only as a sampler keep-out (+ the set-point guard), NOT as fixed walls in the LCS: fake robot on
-            # the pinpush_1114 scan, pin 1: LCS walls -> TIMEOUT (27-34 repositions), sampler-only -> reached 23 s, 5 repos
-            over["pp"]["n_obstacle"] = 0
+        cfg = planner_cfg(a, over, table_z, other_polys, zinfo)
         # --multi needs full body states (push_c3plus._multi_state: pos incl. height, velocities, mass): the scan pins are
         # static -> zero velocity, centre at table + the pin's half height (5 mm), the planner's object mass
         clutter = [dict(kind="pin", pos=[o_[0], o_[1], table_z + 0.005 if a.multi > 0 else 0.0],
@@ -1604,6 +1632,9 @@ def main():
             pool.submit(pc.w_set_progress, dict(others=[o_.tolist() for o_ in dc_others], margin=a.grasp_margin,
                                                 stop_buffer=a.stop_buffer, need=list(dc_need))).result()
         t_goal0 = time.monotonic()
+        # cp.progress_window_s > 0 (the H1 preset): seconds of executed pushing for the progress window = time since the
+        # goal started minus stale-track holds (the sim: t_push, solve pauses excluded; the robot moves while solving)
+        pw = dict(t0=t_goal0, held=0.0, h0=None)
         fut, fut_t, last_solve = None, None, None
         x = state()
         cmd = dict(mode="hold", t=np.array([time.monotonic()]), p=x[IPE][None].copy(), f=np.zeros((1, 3)))
@@ -1654,6 +1685,7 @@ def main():
             stale = obs.stale(a.perc_hold, a.cam_stale)
             if stale and not held:          # stale box: no new solves; retreat out of the ZED's view
                 held = True
+                pw["h0"] = t
                 p0_ = x[IPE].copy()
                 if a.retreat_z > 0:
                     u_r = bxy / max(np.linalg.norm(bxy), 1e-6)
@@ -1683,6 +1715,8 @@ def main():
                         viz.event(f"box track {age:.1f} s old: holding", "warn")
             elif not stale and held:
                 held = False
+                pw["held"] += t - (pw["h0"] if pw["h0"] is not None else t)
+                pw["h0"] = None
             if fut is not None and fut.done():
                 r = fut.result()
                 last_solve, fut = t - fut_t, None
@@ -1766,6 +1800,7 @@ def main():
                         break                        # a stop (neighbour, away, graspable) ends a same-pin sequence
                     pool.submit(w_reset_goal, *goals[gi]).result()
                     t_goal0, last_solve, next_solve = time.monotonic(), None, time.monotonic()
+                    pw = dict(t0=t_goal0, held=0.0, h0=None)
                     if ffa is not None:
                         ffa.reset()
                     s["err_min"] = float("inf")
@@ -1841,7 +1876,8 @@ def main():
                         fut, fut_t = pool.submit(w_cycle, x, t, None, None, clutter, sg["exec_clock"]), t
                         sg.update(phase="solve", t0=t)
             elif fut is None and t >= next_solve and (not held or t - t_goal0 > t_lim_):
-                fut, fut_t = pool.submit(w_cycle, x, t, last_solve, None, clutter), t
+                ec_ = t - pw["t0"] - pw["held"] if cp_.progress_window_s > 0 else None
+                fut, fut_t = pool.submit(w_cycle, x, t, last_solve, None, clutter, ec_), t
                 next_solve = t + a.period
             if t >= next_pub:
                 p, v = interp(cmd, t)

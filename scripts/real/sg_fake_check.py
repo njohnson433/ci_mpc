@@ -40,6 +40,9 @@ SG = R1706 + ["--stop-and-go", "--sg-k", "4", "--set", "cp.use_predicted_x0=Fals
               "--set", "cp.switch_on_infeasible=True", "--fix-ee-velocity", "--log-yaw-inputs"]
 PS.CONFIGS["r1706"] = R1706
 PS.CONFIGS["sg"] = SG
+# robot preset h1_pin_best (user 2026-12-15; robot_preset.py): the H1 test-stage pin winner in real time (no stop-and-go):
+# the code path of the robot launch (preset load, progress window on the real-time clock, HPIPM, --fix-ee-velocity)
+PS.CONFIGS["h1pb"] = R1706 + ["--preset", "h1_pin_best"]
 
 
 def main():

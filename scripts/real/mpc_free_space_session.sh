@@ -376,12 +376,7 @@ if [ "$PRESET" = c3push ] || [ "$PRESET" = pinpush ]; then
   echo "--- 4. push_c3plus_real.py $* -> $D"
   PIN_DEFAULTS=()
   if [ "$PRESET" = pinpush ]; then
-    # C3+ pin push defaults (fake robot V6, 2026-11-17: reached; see PROGRESS): the user adds --tool, --pin-hint, --goal-rel
-    PIN_DEFAULTS=(--object pin --mass 0.0226 --tracker pin --gripper-max-width -1 --z-push 0.008 --z-floor 0.006
-                  --table-guard 0.004 --mu-ee 0.2 --max-speed 0.10 --timeout 120 --max-force 8.0
-                  --set cp.w_Q=8000.0 --set cp.w_Q_pos=5000.0 --set cp.repos_height=0.04 --set cp.progress_loops=48
-                  --set cp.buffer_distance=0.015 --set cp.sample_clearance=0.012 --set cp.ang_tol=0.2
-                  --zed-stills "$D/zed")
+    source "$HERE/pin_defaults.sh"          # PIN_DEFAULTS (+ --preset "$PIN_PRESET" when set)
   fi
   if [ "$PRESET" = pinpush ] && echo " $* " | grep -q -- " --pin-hint auto " && ! echo " $* " | grep -qE -- " --goal(-rel)? "; then
     # declutter loop (2026-11-17, pinpush_1646: one push per run left the cluster unfinished): ZED detect -> declutter

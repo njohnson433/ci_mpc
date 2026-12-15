@@ -15645,3 +15645,53 @@ too). Coarse-pass CSVs not changed (no off-table rule applied there; see 03:25).
 - PA tight (2 cm / 0.1 rad within 90 s) from traj.npz; the same code at 5 mm reproduces attempts.csv success on
   14582 / 14583 attempts. Planar yaw must use the projected body x axis: 115 nut and 60 pin attempts start upside
   down, where 2 atan2(qz, qw) is undefined.
+
+## 2026-12-15 — robot launch preset h1_pin_best (H1 test-stage pin winner, arm s 0.13); prepared, robot NOT run (H1 session)
+
+User: prepare a robot run of exactly the H1 winner for the pin, scored as the full declutter loop; diff against the sim
+field by field; no robot run.
+- Source of truth: `scripts/real/presets/h1_pin_best.run_config.json` = byte copy of
+  ~/ci_mpc_runs/vec_env/h1/h1t/runs/PDS2H1_s013/s1040/run_config.json (sha256 checked at load; all 133 runs of the arm
+  have identical planner_cfg / episode apart from the seed). Code of the run: h1t/code_69642f9990; its planner package
+  equals HEAD except grasp_check / s1_planner (hand check v2, not in the planner path).
+- `scripts/real/robot_preset.py`: the runner's planner --set list := the sim's planner_cfg.over (+ 3 listed
+  deviations); runner args from the sim (N 7, admm 3, samples 4, g_scale 1, multi 1, z_push 8 mm, timeout 90 s, yaw_air,
+  vertical / rotation speed limits, start_z 3 cm, approach speed 0.06, first contact runner, hand yaw cost, start_head
+  12 mm, grasp margin 12 mm, select score, w_sep 0, sep_cap 3 cm, stop_buffer 2 mm, no graspable stop, neighbour guard
+  0, away stop 0, conv gate off, region; replanning period = K 4 x 0.075 = 0.3 s); set-point rules the sim does not have
+  off (z_first 0, sp_guards off, room_stop off); --fix-ee-velocity on, plan blend 0. Loop env (declutter_loop.sh /
+  pin_plan.py) as the sim's PlanPushGoalSetter: `--planner greedy` (= declutter.plan_push, select score) with margin 12 mm,
+  w_sep 0, sep_cap 3 cm, no near-miss ordering, DECLUTTER_AVOID=1 + new DECLUTTER_MISS=avoid (a missed push is
+  remembered, targets within 15 mm skipped, the loop goes on, like the sim; default unchanged: stop after 2 misses),
+  PIN_LOOP 8 (= sim max_goals). Command-line --set entries (pinpush PIN_DEFAULTS) are dropped and printed;
+  deliberate deviations only via --preset-set / --preset-arg (printed, and the diff reports them as MISMATCH).
+- Runner changes (opt-in, defaults unchanged): `--preset`, `--preset-set`, `--preset-arg`, `--dump-planner-cfg` (exit
+  before any ROS import), planner cfg build moved into `planner_cfg()` (same rules), and the real-time progress clock:
+  with cp.progress_window_s > 0 the runner passes the executed time of the goal (minus stale-track holds) to the planner
+  (before: assertion error; the window only worked in --stop-and-go). Session: PIN_DEFAULTS moved to
+  `scripts/real/pin_defaults.sh` (+ `--preset $PIN_PRESET` when set), so the dry run uses the session's exact argv.
+- Intentional differences (robot_preset.py diff, final run: same 238, intentional 9, robot-only 26, MISMATCH 0):
+  cp.use_predicted_x0 True + predict_clamp_dt 0.025 (real time: the arm moves during the 0.1-0.4 s solve; the sim paused
+  physics while solving); cp.eval_workers 4 (compute only); seed (scene seed vs 0); table_z (frame); cfg.period (line
+  executor only); --fix-ee-velocity (brings the robot to the sim); plan_blend 0 (the sim switches plans at once).
+  Robot-only: perception (wrist tracker, gated filter, hold gate, tracker-swap overlap stop, table tilt check, scans and
+  the strict-margin final check), safety (force 8 N, table guard, z floor, set-point speed 0.1 m/s, leash, lag abort,
+  joint margin, stale-track retreat), flat push (tip held at z_push in contact mode). Sim-only: perception noise model,
+  episode reset / preroll / retract, the 0.8 s approach settle.
+- Tip offset (~8 mm, open since 12-02/12-10): NOT handled by the preset. The sim value 12 mm standoff gives a retry
+  ladder 12 / 9.6 / 7.2 mm = touch-down clearance 8.8 / 6.4 / 4.0 mm with the 3.18 mm tool; 12-10 called 8 mm (4.8 mm)
+  unsafe while the offset is unexplained. Either recalibrate the tip first (tool session tipcal + ruler tipcheck, then
+  check the tip-to-outline gap at pin-motion onsets) or launch with `--preset-arg start_head=0.025` (12-03 value; a
+  deliberate deviation the diff reports).
+- Dry run (`scripts/real/h1_pin_best.sh --dry-run --tool <tool>`; no ROS, no motion), tool_1040, recorded state
+  pinpush_1706 push_1: preset loads; diff rc 0; planner (HPIPM, scale 0.13, switch_on_infeasible, progress window 5.1 s)
+  plans c3 on all 6 cycles, ~30 ms per solve, 24/24 QPs in the main process answered by HPIPM balance; its first-cycle
+  current cost 60.6956 equals the cost logged on the robot for that state (12-03, OSQP), best 32.8544 vs 32.8547 logged.
+  Fake robot (sg_fake_check.py --configs h1pb, domain 88; runner real-time loop with the preset): 2/2 3 cm goals reached
+  (32.7 s, 11.1 s; true error 2.1 / 3.4 mm), no aborts, tip min 7.99 mm, 3 progress-window repositions, C3 median
+  13-14 ms. Tests: ci_mpc_planner/test/test_robot_preset.py (3 passed).
+  Offline declutter loop (scripts/sim/declutter_e2e.sh --seed 3 with the preset's loop env; its own simulated push
+  runner, so this checks the LOOP only): pin_plan ran `greedy`, push 6 missed -> avoid list -> loop continued (new
+  DECLUTTER_MISS=avoid path), 8-push cap reached, truth 6/7 graspable, no collisions.
+- Launch (robot, not run): `scripts/real/h1_pin_best.sh --tool <today's tool_tip.yaml>` (+ `--preset-arg
+  start_head=0.025` unless the tip is recalibrated). Run the dry run with the same --tool first.

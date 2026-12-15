@@ -20,6 +20,23 @@ declutter_loop() {
     GM_ARGS=(); STRICT_DONE=""; ROI_ARGS=(); FAILS=0; i=0; NEED_SCAN=1; NSCAN=0; PJ=""; PLAN=""; LAST_AFTER=""; LEARN_FROM=""; PLAN_DONE=0
     # PIN_PLAN_ARGS: extra pin_plan.py arguments (2026-11-25, e.g. "--seq --search-c-cont 5 --search-c-turn 12")
     PLAN_ARGS=(${PLANNER:+--planner "$PLANNER"} ${PIN_PLAN_ARGS:-} $([ "${DECLUTTER_AVOID:-0}" = 1 ] && echo --avoid "$D/avoid.json") --tool-r "$(python3 -c "import yaml; print(yaml.safe_load(open('$(echo " $* " | grep -oE -- " --tool [^ ]+" | awk '{print $2}')'))['radius'])" 2>/dev/null || echo 0.0031)")
+    record_avoid() {   # avoid.json += {end, target} of push $i (pin_plan --avoid: the same push is not planned again)
+      python3 - "$D/push_$i" "$D/avoid.json" <<'PYEOF'
+import json, os, sys
+import numpy as np
+d, f = sys.argv[1], sys.argv[2]
+try:
+    s = json.load(open(os.path.join(d, "summary.json")))
+    z = np.load(os.path.join(d, "traj.npz"), allow_pickle=True)
+    rec = dict(end=[float(v) for v in z["obj"][-1][:2]], target=[float(v) for v in s["declutter"]["target"][:2]])
+    L = json.load(open(f)) if os.path.exists(f) else []
+    json.dump(L + [rec], open(f, "w"), indent=1)
+    print(f"=== avoid list: + pin at ({rec['end'][0]:.3f}, {rec['end'][1]:.3f}) -> ({rec['target'][0]:.3f}, "
+          f"{rec['target'][1]:.3f})", flush=True)
+except Exception as e:
+    print(f"=== avoid list: not recorded ({e})", flush=True)
+PYEOF
+    }
     pin_plan() {   # pins.json, out plan.json, title, extra args
       [ "${PIN_PLAN:-1}" = 1 ] || return 0
       python3 -u "$HERE/pin_plan.py" --pins "$1" --out "$2" --img "${2%.json}.png" --title "$3" --zed-dir "$D/zed" \
@@ -152,7 +169,14 @@ PYEOF
           echo "=== push $i: chosen pin not where the list says (no contact made) -> full scan + replan"
           FORCE_SCAN=1 ;;
         aborted|error) echo "=== stopped: push $i $STATE (see $D/push_$i)"; break ;;
-        missed) FAILS=$((FAILS + 1)); [ $FAILS -ge 2 ] && { echo "=== stopped: 2 pushes missed their goal"; break; } ;;
+        missed)
+          if [ "${DECLUTTER_MISS:-stop2}" = avoid ]; then
+            # (opt-in 2026-12-15, H1 preset) the sim's rule (s1_planner.PlanPushGoalSetter.report): a push that missed its
+            # goal is remembered (targets within 15 mm are skipped for that pin) and the loop goes on, up to PIN_LOOP
+            echo "=== push $i missed its goal -> avoid list, continue (DECLUTTER_MISS=avoid)"; record_avoid
+          else
+            FAILS=$((FAILS + 1)); [ $FAILS -ge 2 ] && { echo "=== stopped: 2 pushes missed their goal"; break; }
+          fi ;;
         # neighbour stop: the push was stopped on purpose (contact / track swap), not a failed push -> rescan + replan
         # (declutter_e2e batch1: two neighbour stops in a row ended 2 of 4 runs as "2 pushes missed")
         neighbour)
@@ -160,21 +184,7 @@ PYEOF
           # (pinpush_1601_2: push 3 shoved a neighbour, push 4 chose it at its stale pose -> abort) -> always rescan
           FORCE_SCAN=1
           if [ "${DECLUTTER_AVOID:-0}" = 1 ]; then      # remember it: the planner must not plan the same push again
-            python3 - "$D/push_$i" "$D/avoid.json" <<'PYEOF'
-import json, os, sys
-import numpy as np
-d, f = sys.argv[1], sys.argv[2]
-try:
-    s = json.load(open(os.path.join(d, "summary.json")))
-    z = np.load(os.path.join(d, "traj.npz"), allow_pickle=True)
-    rec = dict(end=[float(v) for v in z["obj"][-1][:2]], target=[float(v) for v in s["declutter"]["target"][:2]])
-    L = json.load(open(f)) if os.path.exists(f) else []
-    json.dump(L + [rec], open(f, "w"), indent=1)
-    print(f"=== avoid list: + pin at ({rec['end'][0]:.3f}, {rec['end'][1]:.3f}) -> ({rec['target'][0]:.3f}, "
-          f"{rec['target'][1]:.3f})", flush=True)
-except Exception as e:
-    print(f"=== avoid list: not recorded ({e})", flush=True)
-PYEOF
+            record_avoid
           fi ;;
         reached) FAILS=0 ;;
       esac
